@@ -64,6 +64,19 @@ public static class AiConfigEndpoints
             };
 
             db.AiProviders.Add(provider);
+
+            var userPrefs = await db.UserPreferences.FirstOrDefaultAsync(p => p.UserId == userId.Value, ct);
+            if (userPrefs is not null && userPrefs.UseOwnerAiConfig is null)
+            {
+                var isOwner = await db.Users
+                    .AsNoTracking()
+                    .AnyAsync(u => u.Id == userId.Value && u.Role == AuthConstants.OwnerRole, ct);
+                if (!isOwner)
+                {
+                    userPrefs.UseOwnerAiConfig = false;
+                }
+            }
+
             await db.SaveChangesAsync(ct);
             return Results.Created($"/api/ai/providers/{provider.Id}", AiConfigService.ToProviderDto(provider));
         });
@@ -127,17 +140,21 @@ public static class AiConfigEndpoints
             var removedModelIds = provider.Models.Select(m => m.Id).ToHashSet();
             if (removedModelIds.Count > 0)
             {
-                var prefs = await db.UserPreferences.FirstOrDefaultAsync(p => p.UserId == userId.Value, ct);
-                if (prefs is not null)
+                var affectedPrefs = await db.UserPreferences
+                    .Where(p =>
+                        (p.DefaultAiModelId.HasValue && removedModelIds.Contains(p.DefaultAiModelId.Value))
+                        || (p.DefaultVisionModelId.HasValue && removedModelIds.Contains(p.DefaultVisionModelId.Value)))
+                    .ToListAsync(ct);
+                foreach (var pref in affectedPrefs)
                 {
-                    if (prefs.DefaultAiModelId.HasValue && removedModelIds.Contains(prefs.DefaultAiModelId.Value))
+                    if (pref.DefaultAiModelId.HasValue && removedModelIds.Contains(pref.DefaultAiModelId.Value))
                     {
-                        prefs.DefaultAiModelId = null;
+                        pref.DefaultAiModelId = null;
                     }
 
-                    if (prefs.DefaultVisionModelId.HasValue && removedModelIds.Contains(prefs.DefaultVisionModelId.Value))
+                    if (pref.DefaultVisionModelId.HasValue && removedModelIds.Contains(pref.DefaultVisionModelId.Value))
                     {
-                        prefs.DefaultVisionModelId = null;
+                        pref.DefaultVisionModelId = null;
                     }
                 }
             }
@@ -251,10 +268,12 @@ public static class AiConfigEndpoints
 
             if (!model.SupportsVision)
             {
-                var prefs = await db.UserPreferences.FirstOrDefaultAsync(p => p.UserId == userId.Value, ct);
-                if (prefs is not null && prefs.DefaultVisionModelId == model.Id)
+                var affectedVisionPrefs = await db.UserPreferences
+                    .Where(p => p.DefaultVisionModelId == model.Id)
+                    .ToListAsync(ct);
+                foreach (var pref in affectedVisionPrefs)
                 {
-                    prefs.DefaultVisionModelId = null;
+                    pref.DefaultVisionModelId = null;
                 }
             }
 
@@ -275,16 +294,80 @@ public static class AiConfigEndpoints
                 .FirstOrDefaultAsync(m => m.Id == id && m.UserId == userId.Value, ct);
             if (model is null) return Results.NotFound();
 
-            var prefs = await db.UserPreferences.FirstOrDefaultAsync(p => p.UserId == userId.Value, ct);
-            if (prefs is not null)
+            var affectedPrefs = await db.UserPreferences
+                .Where(p => p.DefaultAiModelId == model.Id || p.DefaultVisionModelId == model.Id)
+                .ToListAsync(ct);
+            foreach (var pref in affectedPrefs)
             {
-                if (prefs.DefaultAiModelId == model.Id) prefs.DefaultAiModelId = null;
-                if (prefs.DefaultVisionModelId == model.Id) prefs.DefaultVisionModelId = null;
+                if (pref.DefaultAiModelId == model.Id) pref.DefaultAiModelId = null;
+                if (pref.DefaultVisionModelId == model.Id) pref.DefaultVisionModelId = null;
             }
 
             db.AiModels.Remove(model);
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
+        });
+
+        group.MapPut("/sharing", async (
+            UpdateAiSharingRequest request,
+            ClaimsPrincipal principal,
+            AppDbContext db,
+            AiConfigService service,
+            CancellationToken ct) =>
+        {
+            var userId = principal.GetUserId();
+            if (userId is null) return Results.Unauthorized();
+
+            var user = await db.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Id == userId.Value && u.IsActive, ct);
+            if (user is null) return Results.Unauthorized();
+
+            var prefs = await db.UserPreferences.FirstOrDefaultAsync(p => p.UserId == userId.Value, ct);
+            if (prefs is null) return Results.NotFound();
+
+            var isOwner = string.Equals(user.Role, AuthConstants.OwnerRole, StringComparison.OrdinalIgnoreCase);
+
+            if (request.ShareWithHousehold.HasValue)
+            {
+                if (!isOwner)
+                {
+                    return Results.Forbid();
+                }
+
+                prefs.ShareAiConfigWithHousehold = request.ShareWithHousehold.Value;
+            }
+
+            if (request.UseOwnerConfig.HasValue)
+            {
+                if (isOwner)
+                {
+                    return Results.BadRequest(new { error = "Household owners always use their own AI configuration." });
+                }
+
+                if (request.UseOwnerConfig.Value)
+                {
+                    var ownerSharingEnabled = await db.Users
+                        .AsNoTracking()
+                        .Where(u => u.Role == AuthConstants.OwnerRole && u.IsActive)
+                        .Join(
+                            db.UserPreferences.AsNoTracking(),
+                            u => u.Id,
+                            p => p.UserId,
+                            (_, p) => p.ShareAiConfigWithHousehold)
+                        .FirstOrDefaultAsync(ct);
+                    if (!ownerSharingEnabled)
+                    {
+                        return Results.BadRequest(new { error = "The household owner has not enabled shared AI API access." });
+                    }
+                }
+
+                prefs.UseOwnerAiConfig = request.UseOwnerConfig.Value;
+            }
+
+            await db.SaveChangesAsync(ct);
+            var updated = await service.GetConfigAsync(userId.Value, ct);
+            return Results.Ok(updated);
         });
 
         group.MapPut("/defaults", async (
@@ -301,10 +384,13 @@ public static class AiConfigEndpoints
             var prefs = await db.UserPreferences.FirstOrDefaultAsync(p => p.UserId == userId.Value, ct);
             if (prefs is null) return Results.NotFound();
 
+            var sharingState = await service.GetSharingStateAsync(userId.Value, ct);
+            var effectiveModelUserId = sharingState.EffectiveConfigUserId;
+
             if (request.DefaultModelId.HasValue)
             {
                 var exists = await db.AiModels.AnyAsync(
-                    m => m.Id == request.DefaultModelId.Value && m.UserId == userId.Value,
+                    m => m.Id == request.DefaultModelId.Value && m.UserId == effectiveModelUserId,
                     ct);
                 if (!exists)
                 {
@@ -317,7 +403,7 @@ public static class AiConfigEndpoints
                 var visionModel = await db.AiModels
                     .AsNoTracking()
                     .FirstOrDefaultAsync(
-                        m => m.Id == request.DefaultVisionModelId.Value && m.UserId == userId.Value,
+                        m => m.Id == request.DefaultVisionModelId.Value && m.UserId == effectiveModelUserId,
                         ct);
                 if (visionModel is null)
                 {
@@ -330,41 +416,47 @@ public static class AiConfigEndpoints
                 }
             }
 
-            var webProvider = string.IsNullOrWhiteSpace(request.WebSearchProvider)
-                ? WebSearchProviders.DuckDuckGo
-                : request.WebSearchProvider.Trim().ToLowerInvariant();
-            if (!WebSearchProviders.Valid.Contains(webProvider))
-            {
-                return Results.BadRequest(new { error = "Unsupported web search provider." });
-            }
-
-            string? normalizedWebUrl = null;
-            if (!string.IsNullOrWhiteSpace(request.WebSearchUrl))
-            {
-                if (!AiConfigService.IsValidHttpUrl(request.WebSearchUrl, out var validUrl))
-                {
-                    return Results.BadRequest(new { error = "Web search URL must be a valid http(s) URL." });
-                }
-
-                normalizedWebUrl = validUrl;
-            }
-            else if (webProvider == WebSearchProviders.SearXng)
-            {
-                return Results.BadRequest(new { error = "SearXNG requires a base URL." });
-            }
-
             prefs.DefaultAiModelId = request.DefaultModelId;
             prefs.DefaultVisionModelId = request.DefaultVisionModelId;
-            prefs.WebSearchProvider = webProvider;
-            prefs.WebSearchUrl = normalizedWebUrl;
 
-            if (request.ClearWebSearchApiKey)
+            // When using the household owner's shared AI config, web search also uses the owner's config
+            // so do not overwrite the member's personal web search credentials.
+            if (!sharingState.UsingOwnerConfig)
             {
-                prefs.WebSearchApiKeyEncrypted = null;
-            }
-            else if (!string.IsNullOrWhiteSpace(request.WebSearchApiKey))
-            {
-                prefs.WebSearchApiKeyEncrypted = secretProtector.Protect(request.WebSearchApiKey.Trim());
+                var webProvider = string.IsNullOrWhiteSpace(request.WebSearchProvider)
+                    ? WebSearchProviders.DuckDuckGo
+                    : request.WebSearchProvider.Trim().ToLowerInvariant();
+                if (!WebSearchProviders.Valid.Contains(webProvider))
+                {
+                    return Results.BadRequest(new { error = "Unsupported web search provider." });
+                }
+
+                string? normalizedWebUrl = null;
+                if (!string.IsNullOrWhiteSpace(request.WebSearchUrl))
+                {
+                    if (!AiConfigService.IsValidHttpUrl(request.WebSearchUrl, out var validUrl))
+                    {
+                        return Results.BadRequest(new { error = "Web search URL must be a valid http(s) URL." });
+                    }
+
+                    normalizedWebUrl = validUrl;
+                }
+                else if (webProvider == WebSearchProviders.SearXng)
+                {
+                    return Results.BadRequest(new { error = "SearXNG requires a base URL." });
+                }
+
+                prefs.WebSearchProvider = webProvider;
+                prefs.WebSearchUrl = normalizedWebUrl;
+
+                if (request.ClearWebSearchApiKey)
+                {
+                    prefs.WebSearchApiKeyEncrypted = null;
+                }
+                else if (!string.IsNullOrWhiteSpace(request.WebSearchApiKey))
+                {
+                    prefs.WebSearchApiKeyEncrypted = secretProtector.Protect(request.WebSearchApiKey.Trim());
+                }
             }
 
             await db.SaveChangesAsync(ct);

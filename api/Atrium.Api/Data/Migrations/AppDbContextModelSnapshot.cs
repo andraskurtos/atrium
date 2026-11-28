@@ -230,8 +230,10 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.Property<bool>("EventReminders").HasColumnType("boolean").HasColumnName("event_reminders");
             b.Property<bool>("MorningBrief").HasColumnType("boolean").HasColumnName("morning_brief");
             b.Property<bool>("RequireAgentApproval").HasColumnType("boolean").HasColumnName("require_agent_approval");
+            b.Property<bool>("ShareAiConfigWithHousehold").ValueGeneratedOnAdd().HasColumnType("boolean").HasDefaultValue(false).HasColumnName("share_ai_config_with_household");
             b.Property<string>("Theme").IsRequired().HasMaxLength(16).HasColumnType("character varying(16)").HasColumnName("theme");
             b.Property<string>("TimeFormat").IsRequired().HasMaxLength(8).HasColumnType("character varying(8)").HasColumnName("time_format");
+            b.Property<bool?>("UseOwnerAiConfig").HasColumnType("boolean").HasColumnName("use_owner_ai_config");
             b.Property<string>("WebSearchApiKeyEncrypted").HasColumnType("text").HasColumnName("web_search_api_key_encrypted");
             b.Property<string>("WebSearchProvider").HasMaxLength(32).HasColumnType("character varying(32)").HasColumnName("web_search_provider");
             b.Property<string>("WebSearchUrl").HasMaxLength(500).HasColumnType("character varying(500)").HasColumnName("web_search_url");

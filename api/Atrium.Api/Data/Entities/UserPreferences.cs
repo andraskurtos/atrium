@@ -17,6 +17,8 @@ public sealed class UserPreferences
     public string? WebSearchProvider { get; set; }
     public string? WebSearchUrl { get; set; }
     public string? WebSearchApiKeyEncrypted { get; set; }
+    public bool ShareAiConfigWithHousehold { get; set; }
+    public bool? UseOwnerAiConfig { get; set; }
 
     public User User { get; set; } = null!;
     public AiModel? DefaultAiModel { get; set; }

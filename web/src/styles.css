@@ -6244,6 +6244,92 @@ select {
 
 /* ── Multi-Provider AI Settings & Chat Attachments ──────────────────────── */
 
+.ai-sharing-box {
+  padding: 0.75rem 0.9rem;
+  margin-bottom: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+}
+
+.ai-source-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0 0 1rem;
+  min-inline-size: 0;
+}
+
+.ai-source-fieldset > legend {
+  margin-bottom: 0.45rem;
+}
+
+.ai-source-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.ai-source-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  min-height: 48px;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.ai-source-option:hover {
+  border-color: var(--accent);
+}
+
+.ai-source-option.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.ai-source-option:has(.ai-source-radio:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ai-source-radio {
+  margin-top: 0.18rem;
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.ai-source-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.ai-shared-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.9rem 1rem;
+  margin-bottom: 1.1rem;
+}
+
+.ai-shared-websearch-note {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .ai-source-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .ai-provider-form {
   display: flex;
   flex-direction: column;

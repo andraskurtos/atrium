@@ -12,17 +12,33 @@ public sealed class AiConfigService(
     SecretProtector secretProtector,
     IHttpClientFactory httpClientFactory)
 {
+    public sealed record EffectiveAiSharingState(
+        bool UsingOwnerConfig,
+        Guid EffectiveConfigUserId);
+
+    private sealed record AiSharingContext(
+        bool IsOwner,
+        bool ShareWithHousehold,
+        bool OwnerSharingAvailable,
+        bool UsingOwnerConfig,
+        Guid EffectiveConfigUserId,
+        string? OwnerDisplayName,
+        UserPreferences? CallerPreferences,
+        UserPreferences? OwnerPreferences);
+
+    public async Task<EffectiveAiSharingState> GetSharingStateAsync(Guid userId, CancellationToken ct)
+    {
+        var ctx = await ResolveSharingContextAsync(userId, ct);
+        return new EffectiveAiSharingState(ctx.UsingOwnerConfig, ctx.EffectiveConfigUserId);
+    }
+
     public async Task<AiConfigResponse> GetConfigAsync(Guid userId, CancellationToken ct)
     {
-        await EnsureLegacyBackfillAsync(userId, ct);
-
-        var prefs = await db.UserPreferences
-            .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.UserId == userId, ct);
+        var ctx = await ResolveSharingContextAsync(userId, ct);
 
         var providers = (await db.AiProviders
             .AsNoTracking()
-            .Where(p => p.UserId == userId)
+            .Where(p => p.UserId == ctx.EffectiveConfigUserId)
             .ToListAsync(ct))
             .OrderBy(p => p.CreatedAt)
             .ToList();
@@ -31,51 +47,93 @@ public sealed class AiConfigService(
 
         var models = (await db.AiModels
             .AsNoTracking()
-            .Where(m => m.UserId == userId)
+            .Where(m => m.UserId == ctx.EffectiveConfigUserId)
             .ToListAsync(ct))
             .OrderBy(m => m.SortOrder)
             .ThenBy(m => m.CreatedAt)
             .ToList();
 
-        var providerDtos = providers.Select(ToProviderDto).ToList();
+        // Never expose owner provider base URLs or key metadata to household members.
+        var providerDtos = ctx.UsingOwnerConfig
+            ? []
+            : providers.Select(ToProviderDto).ToList();
+
         var modelDtos = models
             .Select(m => ToModelDto(m, providerNames.GetValueOrDefault(m.ProviderId, string.Empty)))
             .ToList();
 
-        var webProvider = string.IsNullOrWhiteSpace(prefs?.WebSearchProvider)
-            ? WebSearchProviders.DuckDuckGo
-            : prefs.WebSearchProvider;
+        var modelIds = models.Select(m => m.Id).ToHashSet();
+        var visionModelIds = models.Where(m => m.SupportsVision).Select(m => m.Id).ToHashSet();
 
-        var webSearch = new WebSearchConfigDto(
-            webProvider,
-            prefs?.WebSearchUrl,
-            !string.IsNullOrWhiteSpace(prefs?.WebSearchApiKeyEncrypted));
+        Guid? defaultModelId = ctx.CallerPreferences?.DefaultAiModelId is Guid callerDefault && modelIds.Contains(callerDefault)
+            ? callerDefault
+            : null;
+        Guid? defaultVisionModelId = ctx.CallerPreferences?.DefaultVisionModelId is Guid callerVision && visionModelIds.Contains(callerVision)
+            ? callerVision
+            : null;
+
+        if (ctx.UsingOwnerConfig)
+        {
+            defaultModelId ??= ctx.OwnerPreferences?.DefaultAiModelId is Guid ownerDefault && modelIds.Contains(ownerDefault)
+                ? ownerDefault
+                : null;
+            defaultVisionModelId ??= ctx.OwnerPreferences?.DefaultVisionModelId is Guid ownerVision && visionModelIds.Contains(ownerVision)
+                ? ownerVision
+                : null;
+        }
+
+        WebSearchConfigDto webSearch;
+        if (ctx.UsingOwnerConfig)
+        {
+            var ownerWebProvider = string.IsNullOrWhiteSpace(ctx.OwnerPreferences?.WebSearchProvider)
+                ? WebSearchProviders.DuckDuckGo
+                : ctx.OwnerPreferences.WebSearchProvider;
+            // Do not expose owner's private SearXNG URL or API key state to members.
+            webSearch = new WebSearchConfigDto(ownerWebProvider, null, false);
+        }
+        else
+        {
+            var webProvider = string.IsNullOrWhiteSpace(ctx.CallerPreferences?.WebSearchProvider)
+                ? WebSearchProviders.DuckDuckGo
+                : ctx.CallerPreferences.WebSearchProvider;
+            webSearch = new WebSearchConfigDto(
+                webProvider,
+                ctx.CallerPreferences?.WebSearchUrl,
+                !string.IsNullOrWhiteSpace(ctx.CallerPreferences?.WebSearchApiKeyEncrypted));
+        }
+
+        var sharing = new HouseholdAiSharingDto(
+            ctx.IsOwner,
+            ctx.ShareWithHousehold,
+            ctx.OwnerSharingAvailable,
+            ctx.UsingOwnerConfig,
+            ctx.OwnerDisplayName);
 
         return new AiConfigResponse(
             providerDtos,
             modelDtos,
-            prefs?.DefaultAiModelId,
-            prefs?.DefaultVisionModelId,
-            webSearch);
+            defaultModelId,
+            defaultVisionModelId,
+            webSearch,
+            sharing);
     }
 
     public async Task<ResolvedWebSearchSettings> GetWebSearchSettingsAsync(Guid userId, CancellationToken ct)
     {
-        var prefs = await db.UserPreferences
-            .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.UserId == userId, ct);
+        var ctx = await ResolveSharingContextAsync(userId, ct);
+        var activePrefs = ctx.UsingOwnerConfig ? ctx.OwnerPreferences : ctx.CallerPreferences;
 
-        var provider = string.IsNullOrWhiteSpace(prefs?.WebSearchProvider)
+        var provider = string.IsNullOrWhiteSpace(activePrefs?.WebSearchProvider)
             ? WebSearchProviders.DuckDuckGo
-            : prefs.WebSearchProvider.Trim().ToLowerInvariant();
+            : activePrefs.WebSearchProvider.Trim().ToLowerInvariant();
 
         string? apiKey = null;
-        if (!string.IsNullOrWhiteSpace(prefs?.WebSearchApiKeyEncrypted))
+        if (!string.IsNullOrWhiteSpace(activePrefs?.WebSearchApiKeyEncrypted))
         {
-            apiKey = secretProtector.Unprotect(prefs.WebSearchApiKeyEncrypted);
+            apiKey = secretProtector.Unprotect(activePrefs.WebSearchApiKeyEncrypted);
         }
 
-        return new ResolvedWebSearchSettings(provider, prefs?.WebSearchUrl, apiKey);
+        return new ResolvedWebSearchSettings(provider, activePrefs?.WebSearchUrl, apiKey);
     }
 
     public async Task<ResolvedChatModelResult> ResolveModelForChatAsync(
@@ -84,16 +142,12 @@ public sealed class AiConfigService(
         bool turnHasImages,
         CancellationToken ct)
     {
-        await EnsureLegacyBackfillAsync(userId, ct);
-
-        var prefs = await db.UserPreferences
-            .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.UserId == userId, ct);
+        var ctx = await ResolveSharingContextAsync(userId, ct);
 
         var models = (await db.AiModels
             .AsNoTracking()
             .Include(m => m.Provider)
-            .Where(m => m.UserId == userId)
+            .Where(m => m.UserId == ctx.EffectiveConfigUserId)
             .ToListAsync(ct))
             .OrderBy(m => m.SortOrder)
             .ThenBy(m => m.CreatedAt)
@@ -113,18 +167,29 @@ public sealed class AiConfigService(
                     null);
             }
         }
-        else if (prefs?.DefaultAiModelId is Guid defaultId)
+        else
         {
-            selected = models.FirstOrDefault(m => m.Id == defaultId);
+            if (ctx.CallerPreferences?.DefaultAiModelId is Guid defaultId)
+            {
+                selected = models.FirstOrDefault(m => m.Id == defaultId);
+            }
+
+            if (selected is null && ctx.UsingOwnerConfig && ctx.OwnerPreferences?.DefaultAiModelId is Guid ownerDefaultId)
+            {
+                selected = models.FirstOrDefault(m => m.Id == ownerDefaultId);
+            }
         }
 
         selected ??= models.FirstOrDefault();
 
         if (selected is null)
         {
+            var notConfiguredMsg = ctx.UsingOwnerConfig
+                ? "The household owner has enabled shared AI access, but has not configured any AI models yet. Switch to your own API in Account → AI Assistant or ask the owner to add a model."
+                : "AI Assistant is not configured yet. Add an AI provider and model in Account → AI Assistant.";
             return new ResolvedChatModelResult(
                 false,
-                "AI Assistant is not configured yet. Add an AI provider and model in Account → AI Assistant.",
+                notConfiguredMsg,
                 null,
                 false,
                 null);
@@ -136,15 +201,23 @@ public sealed class AiConfigService(
 
         if (turnHasImages && !selected.SupportsVision)
         {
-            var visionModel = prefs?.DefaultVisionModelId is Guid visionId
+            var visionModel = ctx.CallerPreferences?.DefaultVisionModelId is Guid visionId
                 ? models.FirstOrDefault(m => m.Id == visionId && m.SupportsVision)
                 : null;
 
+            if (visionModel is null && ctx.UsingOwnerConfig && ctx.OwnerPreferences?.DefaultVisionModelId is Guid ownerVisionId)
+            {
+                visionModel = models.FirstOrDefault(m => m.Id == ownerVisionId && m.SupportsVision);
+            }
+
             if (visionModel is null)
             {
+                var visionErr = ctx.UsingOwnerConfig
+                    ? "This message includes images, but neither the selected model nor a Default Vision Model supports vision. Ask the household owner to configure a vision-capable model, or configure your own API in Account → AI Assistant."
+                    : "This message includes images, but neither the selected model nor a Default Vision Model supports vision. Configure a vision-capable model in Account → AI Assistant.";
                 return new ResolvedChatModelResult(
                     false,
-                    "This message includes images, but neither the selected model nor a Default Vision Model supports vision. Configure a vision-capable model in Account → AI Assistant.",
+                    visionErr,
                     null,
                     false,
                     userSelectedModelId);
@@ -160,9 +233,12 @@ public sealed class AiConfigService(
             apiKey = secretProtector.Unprotect(active.Provider.ApiKeyEncrypted);
             if (apiKey is null)
             {
+                var decryptErr = ctx.UsingOwnerConfig
+                    ? "The household owner's stored API key could not be decrypted. Ask the owner to re-enter it in Account → AI Assistant, or configure your own API."
+                    : $"Stored API key for provider '{active.Provider.Name}' could not be decrypted. Please re-enter it in Account → AI Assistant.";
                 return new ResolvedChatModelResult(
                     false,
-                    $"Stored API key for provider '{active.Provider.Name}' could not be decrypted. Please re-enter it in Account → AI Assistant.",
+                    decryptErr,
                     null,
                     false,
                     userSelectedModelId);
@@ -178,6 +254,93 @@ public sealed class AiConfigService(
             active.SupportsVision);
 
         return new ResolvedChatModelResult(true, null, resolved, switchedToVision, userSelectedModelId);
+    }
+
+    private async Task<AiSharingContext> ResolveSharingContextAsync(Guid userId, CancellationToken ct)
+    {
+        await EnsureLegacyBackfillAsync(userId, ct);
+
+        var caller = await db.Users
+            .AsNoTracking()
+            .Where(u => u.Id == userId)
+            .Select(u => new { u.Id, u.Role, u.DisplayName })
+            .FirstOrDefaultAsync(ct);
+
+        var callerPrefs = await db.UserPreferences
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.UserId == userId, ct);
+
+        var isOwner = string.Equals(caller?.Role, AuthConstants.OwnerRole, StringComparison.OrdinalIgnoreCase);
+        if (isOwner)
+        {
+            var shareWithHousehold = callerPrefs?.ShareAiConfigWithHousehold ?? false;
+            return new AiSharingContext(
+                IsOwner: true,
+                ShareWithHousehold: shareWithHousehold,
+                OwnerSharingAvailable: shareWithHousehold,
+                UsingOwnerConfig: false,
+                EffectiveConfigUserId: userId,
+                OwnerDisplayName: caller?.DisplayName,
+                CallerPreferences: callerPrefs,
+                OwnerPreferences: callerPrefs);
+        }
+
+        var owner = await db.Users
+            .AsNoTracking()
+            .Where(u => u.Role == AuthConstants.OwnerRole && u.IsActive)
+            .Select(u => new { u.Id, u.DisplayName })
+            .FirstOrDefaultAsync(ct);
+
+        if (owner is null)
+        {
+            return new AiSharingContext(
+                IsOwner: false,
+                ShareWithHousehold: false,
+                OwnerSharingAvailable: false,
+                UsingOwnerConfig: false,
+                EffectiveConfigUserId: userId,
+                OwnerDisplayName: null,
+                CallerPreferences: callerPrefs,
+                OwnerPreferences: null);
+        }
+
+        var ownerPrefs = await db.UserPreferences
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.UserId == owner.Id, ct);
+
+        var ownerSharingAvailable = ownerPrefs?.ShareAiConfigWithHousehold ?? false;
+        bool usingOwnerConfig;
+        if (!ownerSharingAvailable)
+        {
+            usingOwnerConfig = false;
+        }
+        else if (callerPrefs?.UseOwnerAiConfig is bool explicitChoice)
+        {
+            usingOwnerConfig = explicitChoice;
+        }
+        else
+        {
+            var hasPersonalProviders = await db.AiProviders.AnyAsync(p => p.UserId == userId, ct);
+            usingOwnerConfig = !hasPersonalProviders;
+        }
+
+        if (usingOwnerConfig)
+        {
+            await EnsureLegacyBackfillAsync(owner.Id, ct);
+            ownerPrefs = await db.UserPreferences
+                .AsNoTracking()
+                .FirstOrDefaultAsync(p => p.UserId == owner.Id, ct);
+        }
+
+        return new AiSharingContext(
+            IsOwner: false,
+            ShareWithHousehold: ownerSharingAvailable,
+            OwnerSharingAvailable: ownerSharingAvailable,
+            UsingOwnerConfig: usingOwnerConfig,
+            EffectiveConfigUserId: usingOwnerConfig ? owner.Id : userId,
+            OwnerDisplayName: owner.DisplayName,
+            CallerPreferences: callerPrefs,
+            OwnerPreferences: ownerPrefs);
     }
 
     public async Task<DiscoverProviderModelsResponse> DiscoverModelsAsync(

@@ -10,6 +10,7 @@ import {
   updateAiDefaults,
   updateAiModel,
   updateAiProvider,
+  updateAiSharing,
 } from '../lib/aiConfigClient';
 import { ApiError, formatRelativeTime, type CreateInvitePayload } from '../lib/authClient';
 import type {
@@ -353,6 +354,69 @@ export function AccountPage({
     }
   }
 
+  const ownerSharingEnabled = aiConfig?.sharing.shareWithHousehold ?? false;
+  const ownerSharingAvailable = aiConfig?.sharing.ownerSharingAvailable ?? false;
+  const usingOwnerAiConfig = !isOwner && Boolean(aiConfig?.sharing.usingOwnerConfig);
+  const ownerDisplayLabel = aiConfig?.sharing.ownerDisplayName?.trim() || 'the household owner';
+
+  function formatWebSearchProviderLabel(provider?: WebSearchProviderKind): string {
+    switch (provider) {
+      case 'tavily':
+        return 'Tavily Search';
+      case 'brave':
+        return 'Brave Search';
+      case 'searxng':
+        return 'SearXNG';
+      default:
+        return 'DuckDuckGo';
+    }
+  }
+
+  async function handleToggleHouseholdAiSharing(checked: boolean) {
+    setAiSettingsError('');
+    setSavingAiSettings(true);
+    try {
+      const updated = await updateAiSharing({ shareWithHousehold: checked });
+      onAiConfigChange(updated);
+      onAnnounce(
+        checked
+          ? 'Household members can now use your AI API'
+          : 'Household AI API sharing turned off',
+      );
+    } catch (err) {
+      setAiSettingsError(
+        err instanceof ApiError ? err.message : 'Failed to update household AI sharing.',
+      );
+    } finally {
+      setSavingAiSettings(false);
+    }
+  }
+
+  async function handleSelectAiSource(useOwner: boolean) {
+    if (useOwner === usingOwnerAiConfig) return;
+    setAiSettingsError('');
+    setSavingAiSettings(true);
+    try {
+      const updated = await updateAiSharing({ useOwnerConfig: useOwner });
+      if (useOwner) {
+        resetProviderForm();
+        setAddingModelForProviderId(null);
+      }
+      onAiConfigChange(updated);
+      onAnnounce(
+        useOwner
+          ? `Switched to ${ownerDisplayLabel}'s shared AI API`
+          : 'Switched to your own AI API configuration',
+      );
+    } catch (err) {
+      setAiSettingsError(
+        err instanceof ApiError ? err.message : 'Failed to switch AI API source.',
+      );
+    } finally {
+      setSavingAiSettings(false);
+    }
+  }
+
   async function handleSaveAiDefaults(e: FormEvent, clearWebKey = false) {
     e.preventDefault();
     setAiSettingsError('');
@@ -368,7 +432,13 @@ export function AccountPage({
       });
       onAiConfigChange(updated);
       setWebSearchApiKey('');
-      onAnnounce(clearWebKey ? 'Web search API key cleared' : 'AI defaults & web search saved');
+      onAnnounce(
+        usingOwnerAiConfig
+          ? 'Default AI models saved'
+          : clearWebKey
+            ? 'Web search API key cleared'
+            : 'AI defaults & web search saved',
+      );
     } catch (err) {
       setAiSettingsError(
         err instanceof ApiError ? err.message : 'Failed to save AI defaults.',
@@ -1285,23 +1355,31 @@ export function AccountPage({
               <h2 id="ai-assistant-heading" className="card-title">
                 AI Assistant
               </h2>
-              <span className="pill-accent">Multi-Provider</span>
+              <span className="pill-accent">
+                {usingOwnerAiConfig
+                  ? `Shared · ${ownerDisplayLabel}`
+                  : isOwner && ownerSharingEnabled
+                    ? 'Shared with household'
+                    : 'Multi-Provider'}
+              </span>
             </div>
-            <button
-              type="button"
-              className="btn btn-secondary btn-xs"
-              onClick={() => {
-                if (showAddProvider) {
-                  resetProviderForm();
-                } else {
-                  setEditingProviderId(null);
-                  setShowAddProvider(true);
-                }
-              }}
-            >
-              <PlusIcon />
-              <span>{showAddProvider ? 'Cancel' : 'Add Provider'}</span>
-            </button>
+            {!usingOwnerAiConfig && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-xs"
+                onClick={() => {
+                  if (showAddProvider) {
+                    resetProviderForm();
+                  } else {
+                    setEditingProviderId(null);
+                    setShowAddProvider(true);
+                  }
+                }}
+              >
+                <PlusIcon />
+                <span>{showAddProvider ? 'Cancel' : 'Add Provider'}</span>
+              </button>
+            )}
           </div>
 
           {aiSettingsError && (
@@ -1310,266 +1388,392 @@ export function AccountPage({
             </p>
           )}
 
-          {showAddProvider && (
-            <form
-              className="card-soft ai-provider-form"
-              onSubmit={(e) => void handleSaveProvider(e)}
-            >
-              <div className="form-grid-2">
-                <div className="form-field">
-                  <label className="field-label" htmlFor="ai-provider-name">
-                    Provider Name
-                  </label>
-                  <input
-                    id="ai-provider-name"
-                    type="text"
-                    className="input"
-                    value={providerName}
-                    onChange={(e) => setProviderName(e.target.value)}
-                    placeholder="OpenRouter, OpenAI, Local Ollama…"
-                    maxLength={80}
-                    required
-                  />
-                </div>
-                <div className="form-field">
-                  <label className="field-label" htmlFor="ai-provider-url">
-                    Base URL
-                  </label>
-                  <input
-                    id="ai-provider-url"
-                    type="url"
-                    className="input mono-num"
-                    value={providerBaseUrl}
-                    onChange={(e) => setProviderBaseUrl(e.target.value)}
-                    placeholder="https://openrouter.ai/api/v1"
-                    maxLength={500}
-                    required
-                  />
-                </div>
-              </div>
-              <div className="form-field">
-                <div className="field-label-row">
-                  <label className="field-label" htmlFor="ai-provider-key">
-                    API Key{' '}
-                    <span className="meta-text">
-                      (Encrypted at rest · optional for local servers)
-                    </span>
-                  </label>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-xs"
-                    onClick={() => setShowProviderKey((p) => !p)}
-                  >
-                    {showProviderKey ? <EyeOffIcon /> : <EyeIcon />}
-                    <span>{showProviderKey ? 'Hide' : 'Show'}</span>
-                  </button>
-                </div>
+          {/* Owner household API sharing toggle */}
+          {isOwner && (
+            <div className="ai-sharing-box">
+              <label className="checklist-label" htmlFor="ai-share-household">
                 <input
-                  id="ai-provider-key"
-                  type={showProviderKey ? 'text' : 'password'}
-                  className="input mono-num"
-                  value={providerApiKey}
-                  onChange={(e) => {
-                    setProviderApiKey(e.target.value);
-                    setClearProviderKey(false);
-                  }}
-                  placeholder={
-                    editingProviderId
-                      ? 'Leave empty to keep existing key'
-                      : 'sk-…'
-                  }
-                  autoComplete="off"
-                />
-                {editingProviderId && (
-                  <label className="check-label-inline">
-                    <input
-                      type="checkbox"
-                      checked={clearProviderKey}
-                      onChange={(e) => setClearProviderKey(e.target.checked)}
-                    />
-                    <span className="meta-text">Clear saved API key</span>
-                  </label>
-                )}
-              </div>
-              <div className="form-footer">
-                <span className="meta-text">
-                  OpenAI-compatible `/chat/completions` endpoint.
-                </span>
-                <button
-                  type="submit"
-                  className="btn btn-primary btn-xs"
+                  id="ai-share-household"
+                  type="checkbox"
+                  className="native-checkbox"
+                  checked={ownerSharingEnabled}
                   disabled={savingAiSettings}
-                >
-                  {editingProviderId ? 'Update Provider' : 'Save Provider'}
-                </button>
-              </div>
-            </form>
+                  onChange={(e) => void handleToggleHouseholdAiSharing(e.target.checked)}
+                />
+                <span className="checklist-content">
+                  <span className="checklist-title">
+                    Let household members use my API
+                  </span>
+                  <span className="meta-text">
+                    Route invited household members&apos; AI chat, study tools, and web search
+                    through your configured providers and keys. Members never see your API keys
+                    or provider URLs, and their notes and data stay private.
+                  </span>
+                </span>
+              </label>
+            </div>
           )}
 
-          {/* Configured Providers & Models */}
-          <div className="ai-providers-list">
-            {(aiConfig?.providers ?? []).length === 0 ? (
+          {/* Member API source selector (shown when owner has enabled sharing) */}
+          {!isOwner && ownerSharingAvailable && (
+            <fieldset className="ai-source-fieldset" disabled={savingAiSettings}>
+              <legend className="field-label">AI API Source</legend>
+              <div className="ai-source-grid">
+                <label
+                  className={`ai-source-option ${usingOwnerAiConfig ? 'is-active' : ''}`}
+                  htmlFor="ai-source-owner"
+                >
+                  <input
+                    id="ai-source-owner"
+                    type="radio"
+                    name="ai-api-source"
+                    className="ai-source-radio"
+                    checked={usingOwnerAiConfig}
+                    onChange={() => void handleSelectAiSource(true)}
+                  />
+                  <span className="ai-source-copy">
+                    <span className="checklist-title">Use owner&apos;s API</span>
+                    <span className="meta-text">
+                      Use {ownerDisplayLabel}&apos;s shared models &amp; web search
+                    </span>
+                  </span>
+                </label>
+
+                <label
+                  className={`ai-source-option ${!usingOwnerAiConfig ? 'is-active' : ''}`}
+                  htmlFor="ai-source-custom"
+                >
+                  <input
+                    id="ai-source-custom"
+                    type="radio"
+                    name="ai-api-source"
+                    className="ai-source-radio"
+                    checked={!usingOwnerAiConfig}
+                    onChange={() => void handleSelectAiSource(false)}
+                  />
+                  <span className="ai-source-copy">
+                    <span className="checklist-title">Configure my own</span>
+                    <span className="meta-text">
+                      Use your own API keys, providers &amp; web search
+                    </span>
+                  </span>
+                </label>
+              </div>
+            </fieldset>
+          )}
+
+          {usingOwnerAiConfig ? (
+            <div className="card-soft ai-shared-summary">
+              <div className="ai-provider-title-row">
+                <strong>Using {ownerDisplayLabel}&apos;s shared AI API</strong>
+              </div>
               <p className="meta-text">
-                No AI providers configured yet. Click <strong>Add Provider</strong> to connect OpenAI, OpenRouter, Ollama, or any OpenAI-compatible server.
+                Your chats, study guides, quizzes, and web search route through{' '}
+                {ownerDisplayLabel}&apos;s configured providers. Your notes, calendar, courses,
+                and chat threads remain private to your account.
               </p>
-            ) : (
-              (aiConfig?.providers ?? []).map((provider) => {
-                const providerModels = (aiConfig?.models ?? []).filter(
-                  (m) => m.providerId === provider.id,
-                );
-                const discovered = discoveredByProvider[provider.id] ?? [];
-                const isAddingModel = addingModelForProviderId === provider.id;
 
-                return (
-                  <div key={provider.id} className="card-soft ai-provider-card">
-                    <div className="ai-provider-header">
-                      <div>
-                        <div className="ai-provider-title-row">
-                          <strong>{provider.name}</strong>
-                          <span className="meta-text">
-                            {provider.hasApiKey ? 'Key saved' : 'No key'}
-                          </span>
-                        </div>
-                        <div className="meta-text mono-num">{provider.baseUrl}</div>
+              {(aiConfig?.models ?? []).length === 0 ? (
+                <p className="meta-text">
+                  No shared models are available yet. Ask {ownerDisplayLabel} to add a model, or
+                  switch to <strong>Configure my own</strong> above.
+                </p>
+              ) : (
+                <ul className="ai-models-list" aria-label="Available shared models">
+                  {(aiConfig?.models ?? []).map((model) => (
+                    <li key={model.id} className="ai-model-row">
+                      <div className="ai-model-info">
+                        <span className="row-title">{model.displayName}</span>
+                        <span className="meta-text">{model.providerName}</span>
                       </div>
-                      <div className="avatar-actions">
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-xs"
-                          disabled={discoveringProviderId === provider.id}
-                          onClick={() => void handleDiscoverModels(provider.id)}
-                        >
-                          {discoveringProviderId === provider.id
-                            ? 'Fetching…'
-                            : 'Fetch models'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-xs"
-                          onClick={() => {
-                            setAddingModelForProviderId(
-                              isAddingModel ? null : provider.id,
-                            );
-                            setNewModelId('');
-                            setNewModelDisplayName('');
-                            setNewModelVision(false);
-                          }}
-                        >
-                          + Model
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-xs"
-                          onClick={() => startEditProvider(provider)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-xs"
-                          disabled={savingAiSettings}
-                          onClick={() => void handleDeleteProvider(provider)}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </div>
-
-                    {providerModels.length > 0 && (
-                      <ul className="ai-models-list">
-                        {providerModels.map((model) => (
-                          <li key={model.id} className="ai-model-row">
-                            <div className="ai-model-info">
-                              <span className="row-title">{model.displayName}</span>
-                              {model.displayName !== model.modelId && (
-                                <span className="meta-text mono-num">{model.modelId}</span>
-                              )}
-                            </div>
-                            <div className="avatar-actions">
-                              <button
-                                type="button"
-                                className={`mode-chip ${model.supportsVision ? 'is-active' : ''}`}
-                                disabled={savingAiSettings}
-                                onClick={() => void handleToggleModelVision(model)}
-                                title="Toggle vision / image input support"
-                              >
-                                {model.supportsVision ? 'Vision ✓' : 'Text only'}
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-ghost btn-xs"
-                                disabled={savingAiSettings}
-                                onClick={() => void handleDeleteModel(model)}
-                                aria-label={`Remove ${model.displayName}`}
-                              >
-                                ×
-                              </button>
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-
-                    {isAddingModel && (
-                      <form
-                        className="ai-model-add-form"
-                        onSubmit={(e) => void handleAddModel(e, provider.id)}
+                      <span
+                        className={`mode-chip ${model.supportsVision ? 'is-active' : ''}`}
                       >
-                        <div className="form-grid-2">
-                          <div className="form-field">
-                            <label className="field-label">Model ID</label>
-                            <input
-                              type="text"
-                              className="input mono-num"
-                              list={`discovered-${provider.id}`}
-                              value={newModelId}
-                              onChange={(e) => setNewModelId(e.target.value)}
-                              placeholder="gpt-4o, openai/gpt-4o-mini, qwen2.5…"
-                              required
-                            />
-                            {discovered.length > 0 && (
-                              <datalist id={`discovered-${provider.id}`}>
-                                {discovered.map((id) => (
-                                  <option key={id} value={id} />
-                                ))}
-                              </datalist>
-                            )}
-                          </div>
-                          <div className="form-field">
-                            <label className="field-label">Display Name (optional)</label>
-                            <input
-                              type="text"
-                              className="input"
-                              value={newModelDisplayName}
-                              onChange={(e) => setNewModelDisplayName(e.target.value)}
-                              placeholder="Defaults to Model ID"
-                            />
-                          </div>
-                        </div>
-                        <div className="form-footer">
-                          <label className="check-label-inline">
-                            <input
-                              type="checkbox"
-                              checked={newModelVision}
-                              onChange={(e) => setNewModelVision(e.target.checked)}
-                            />
-                            <span className="meta-text">Supports vision (image inputs)</span>
-                          </label>
-                          <button
-                            type="submit"
-                            className="btn btn-primary btn-xs"
-                            disabled={savingAiSettings}
-                          >
-                            Add Model
-                          </button>
-                        </div>
-                      </form>
+                        {model.supportsVision ? 'Vision ✓' : 'Text only'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : (
+            <>
+              {showAddProvider && (
+                <form
+                  className="card-soft ai-provider-form"
+                  onSubmit={(e) => void handleSaveProvider(e)}
+                >
+                  <div className="form-grid-2">
+                    <div className="form-field">
+                      <label className="field-label" htmlFor="ai-provider-name">
+                        Provider Name
+                      </label>
+                      <input
+                        id="ai-provider-name"
+                        type="text"
+                        className="input"
+                        value={providerName}
+                        onChange={(e) => setProviderName(e.target.value)}
+                        placeholder="OpenRouter, OpenAI, Local Ollama…"
+                        maxLength={80}
+                        required
+                      />
+                    </div>
+                    <div className="form-field">
+                      <label className="field-label" htmlFor="ai-provider-url">
+                        Base URL
+                      </label>
+                      <input
+                        id="ai-provider-url"
+                        type="url"
+                        className="input mono-num"
+                        value={providerBaseUrl}
+                        onChange={(e) => setProviderBaseUrl(e.target.value)}
+                        placeholder="https://openrouter.ai/api/v1"
+                        maxLength={500}
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div className="form-field">
+                    <div className="field-label-row">
+                      <label className="field-label" htmlFor="ai-provider-key">
+                        API Key{' '}
+                        <span className="meta-text">
+                          (Encrypted at rest · optional for local servers)
+                        </span>
+                      </label>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-xs"
+                        onClick={() => setShowProviderKey((p) => !p)}
+                      >
+                        {showProviderKey ? <EyeOffIcon /> : <EyeIcon />}
+                        <span>{showProviderKey ? 'Hide' : 'Show'}</span>
+                      </button>
+                    </div>
+                    <input
+                      id="ai-provider-key"
+                      type={showProviderKey ? 'text' : 'password'}
+                      className="input mono-num"
+                      value={providerApiKey}
+                      onChange={(e) => {
+                        setProviderApiKey(e.target.value);
+                        setClearProviderKey(false);
+                      }}
+                      placeholder={
+                        editingProviderId
+                          ? 'Leave empty to keep existing key'
+                          : 'sk-…'
+                      }
+                      autoComplete="off"
+                    />
+                    {editingProviderId && (
+                      <label className="check-label-inline">
+                        <input
+                          type="checkbox"
+                          checked={clearProviderKey}
+                          onChange={(e) => setClearProviderKey(e.target.checked)}
+                        />
+                        <span className="meta-text">Clear saved API key</span>
+                      </label>
                     )}
                   </div>
-                );
-              })
-            )}
-          </div>
+                  <div className="form-footer">
+                    <span className="meta-text">
+                      OpenAI-compatible `/chat/completions` endpoint.
+                    </span>
+                    <button
+                      type="submit"
+                      className="btn btn-primary btn-xs"
+                      disabled={savingAiSettings}
+                    >
+                      {editingProviderId ? 'Update Provider' : 'Save Provider'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Configured Providers & Models */}
+              <div className="ai-providers-list">
+                {(aiConfig?.providers ?? []).length === 0 ? (
+                  <p className="meta-text">
+                    {isOwner || ownerSharingAvailable
+                      ? (
+                        <>
+                          No personal AI providers configured yet. Click{' '}
+                          <strong>Add Provider</strong> to connect OpenAI, OpenRouter, Ollama, or
+                          any OpenAI-compatible server.
+                        </>
+                      )
+                      : (
+                        <>
+                          No AI providers configured yet. Click <strong>Add Provider</strong> to
+                          connect your own server, or ask the household owner to enable shared AI
+                          API access.
+                        </>
+                      )}
+                  </p>
+                ) : (
+                  (aiConfig?.providers ?? []).map((provider) => {
+                    const providerModels = (aiConfig?.models ?? []).filter(
+                      (m) => m.providerId === provider.id,
+                    );
+                    const discovered = discoveredByProvider[provider.id] ?? [];
+                    const isAddingModel = addingModelForProviderId === provider.id;
+
+                    return (
+                      <div key={provider.id} className="card-soft ai-provider-card">
+                        <div className="ai-provider-header">
+                          <div>
+                            <div className="ai-provider-title-row">
+                              <strong>{provider.name}</strong>
+                              <span className="meta-text">
+                                {provider.hasApiKey ? 'Key saved' : 'No key'}
+                              </span>
+                            </div>
+                            <div className="meta-text mono-num">{provider.baseUrl}</div>
+                          </div>
+                          <div className="avatar-actions">
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-xs"
+                              disabled={discoveringProviderId === provider.id}
+                              onClick={() => void handleDiscoverModels(provider.id)}
+                            >
+                              {discoveringProviderId === provider.id
+                                ? 'Fetching…'
+                                : 'Fetch models'}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-xs"
+                              onClick={() => {
+                                setAddingModelForProviderId(
+                                  isAddingModel ? null : provider.id,
+                                );
+                                setNewModelId('');
+                                setNewModelDisplayName('');
+                                setNewModelVision(false);
+                              }}
+                            >
+                              + Model
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-xs"
+                              onClick={() => startEditProvider(provider)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-xs"
+                              disabled={savingAiSettings}
+                              onClick={() => void handleDeleteProvider(provider)}
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+
+                        {providerModels.length > 0 && (
+                          <ul className="ai-models-list">
+                            {providerModels.map((model) => (
+                              <li key={model.id} className="ai-model-row">
+                                <div className="ai-model-info">
+                                  <span className="row-title">{model.displayName}</span>
+                                  {model.displayName !== model.modelId && (
+                                    <span className="meta-text mono-num">{model.modelId}</span>
+                                  )}
+                                </div>
+                                <div className="avatar-actions">
+                                  <button
+                                    type="button"
+                                    className={`mode-chip ${model.supportsVision ? 'is-active' : ''}`}
+                                    disabled={savingAiSettings}
+                                    onClick={() => void handleToggleModelVision(model)}
+                                    title="Toggle vision / image input support"
+                                  >
+                                    {model.supportsVision ? 'Vision ✓' : 'Text only'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-xs"
+                                    disabled={savingAiSettings}
+                                    onClick={() => void handleDeleteModel(model)}
+                                    aria-label={`Remove ${model.displayName}`}
+                                  >
+                                    ×
+                                  </button>
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+
+                        {isAddingModel && (
+                          <form
+                            className="ai-model-add-form"
+                            onSubmit={(e) => void handleAddModel(e, provider.id)}
+                          >
+                            <div className="form-grid-2">
+                              <div className="form-field">
+                                <label className="field-label">Model ID</label>
+                                <input
+                                  type="text"
+                                  className="input mono-num"
+                                  list={`discovered-${provider.id}`}
+                                  value={newModelId}
+                                  onChange={(e) => setNewModelId(e.target.value)}
+                                  placeholder="gpt-4o, openai/gpt-4o-mini, qwen2.5…"
+                                  required
+                                />
+                                {discovered.length > 0 && (
+                                  <datalist id={`discovered-${provider.id}`}>
+                                    {discovered.map((id) => (
+                                      <option key={id} value={id} />
+                                    ))}
+                                  </datalist>
+                                )}
+                              </div>
+                              <div className="form-field">
+                                <label className="field-label">Display Name (optional)</label>
+                                <input
+                                  type="text"
+                                  className="input"
+                                  value={newModelDisplayName}
+                                  onChange={(e) => setNewModelDisplayName(e.target.value)}
+                                  placeholder="Defaults to Model ID"
+                                />
+                              </div>
+                            </div>
+                            <div className="form-footer">
+                              <label className="check-label-inline">
+                                <input
+                                  type="checkbox"
+                                  checked={newModelVision}
+                                  onChange={(e) => setNewModelVision(e.target.checked)}
+                                />
+                                <span className="meta-text">Supports vision (image inputs)</span>
+                              </label>
+                              <button
+                                type="submit"
+                                className="btn btn-primary btn-xs"
+                                disabled={savingAiSettings}
+                              >
+                                Add Model
+                              </button>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          )}
 
           {/* Defaults & Web Search */}
           <form
@@ -1587,7 +1791,9 @@ export function AccountPage({
                   value={defaultModelId}
                   onChange={(e) => setDefaultModelId(e.target.value)}
                 >
-                  <option value="">Auto (first configured)</option>
+                  <option value="">
+                    {usingOwnerAiConfig ? "Use owner's default" : 'Auto (first configured)'}
+                  </option>
                   {(aiConfig?.models ?? []).map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.displayName} ({m.providerName})
@@ -1605,7 +1811,9 @@ export function AccountPage({
                   value={defaultVisionModelId}
                   onChange={(e) => setDefaultVisionModelId(e.target.value)}
                 >
-                  <option value="">None configured</option>
+                  <option value="">
+                    {usingOwnerAiConfig ? "Use owner's default" : 'None configured'}
+                  </option>
                   {(aiConfig?.models ?? [])
                     .filter((m) => m.supportsVision)
                     .map((m) => (
@@ -1617,88 +1825,95 @@ export function AccountPage({
               </div>
             </div>
 
-            <div className="form-grid-2">
-              <div className="form-field">
-                <label className="field-label" htmlFor="ai-web-search-provider">
-                  Web Search Provider
-                </label>
-                <select
-                  id="ai-web-search-provider"
-                  className="input"
-                  value={webSearchProvider}
-                  onChange={(e) =>
-                    setWebSearchProvider(e.target.value as WebSearchProviderKind)
-                  }
-                >
-                  <option value="duckduckgo">DuckDuckGo (Built-in, no key)</option>
-                  <option value="tavily">Tavily Search (API key)</option>
-                  <option value="brave">Brave Search (API key)</option>
-                  <option value="searxng">SearXNG (Self-hosted URL)</option>
-                </select>
-              </div>
-
-              {webSearchProvider === 'searxng' && (
+            {usingOwnerAiConfig ? (
+              <p className="meta-text ai-shared-websearch-note">
+                Web search uses {ownerDisplayLabel}&apos;s shared configuration (
+                <strong>{formatWebSearchProviderLabel(aiConfig?.webSearch.provider)}</strong>).
+              </p>
+            ) : (
+              <div className="form-grid-2">
                 <div className="form-field">
-                  <label className="field-label" htmlFor="ai-web-search-url">
-                    SearXNG Base URL
+                  <label className="field-label" htmlFor="ai-web-search-provider">
+                    Web Search Provider
                   </label>
-                  <input
-                    id="ai-web-search-url"
-                    type="url"
-                    className="input mono-num"
-                    value={webSearchUrl}
-                    onChange={(e) => setWebSearchUrl(e.target.value)}
-                    placeholder="http://localhost:8888"
-                    required
-                  />
+                  <select
+                    id="ai-web-search-provider"
+                    className="input"
+                    value={webSearchProvider}
+                    onChange={(e) =>
+                      setWebSearchProvider(e.target.value as WebSearchProviderKind)
+                    }
+                  >
+                    <option value="duckduckgo">DuckDuckGo (Built-in, no key)</option>
+                    <option value="tavily">Tavily Search (API key)</option>
+                    <option value="brave">Brave Search (API key)</option>
+                    <option value="searxng">SearXNG (Self-hosted URL)</option>
+                  </select>
                 </div>
-              )}
 
-              {webSearchProvider !== 'duckduckgo' && (
-                <div className="form-field">
-                  <div className="field-label-row">
-                    <label className="field-label" htmlFor="ai-web-search-key">
-                      Search API Key{' '}
-                      <span className="meta-text">
-                        ({aiConfig?.webSearch.hasApiKey ? 'Saved · encrypted' : 'Optional for SearXNG'})
-                      </span>
+                {webSearchProvider === 'searxng' && (
+                  <div className="form-field">
+                    <label className="field-label" htmlFor="ai-web-search-url">
+                      SearXNG Base URL
                     </label>
-                    <div className="avatar-actions">
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-xs"
-                        onClick={() => setShowWebSearchKey((p) => !p)}
-                      >
-                        {showWebSearchKey ? <EyeOffIcon /> : <EyeIcon />}
-                      </button>
-                      {aiConfig?.webSearch.hasApiKey && (
+                    <input
+                      id="ai-web-search-url"
+                      type="url"
+                      className="input mono-num"
+                      value={webSearchUrl}
+                      onChange={(e) => setWebSearchUrl(e.target.value)}
+                      placeholder="http://localhost:8888"
+                      required
+                    />
+                  </div>
+                )}
+
+                {webSearchProvider !== 'duckduckgo' && (
+                  <div className="form-field">
+                    <div className="field-label-row">
+                      <label className="field-label" htmlFor="ai-web-search-key">
+                        Search API Key{' '}
+                        <span className="meta-text">
+                          ({aiConfig?.webSearch.hasApiKey ? 'Saved · encrypted' : 'Optional for SearXNG'})
+                        </span>
+                      </label>
+                      <div className="avatar-actions">
                         <button
                           type="button"
                           className="btn btn-ghost btn-xs"
-                          disabled={savingAiSettings}
-                          onClick={(e) => void handleSaveAiDefaults(e, true)}
+                          onClick={() => setShowWebSearchKey((p) => !p)}
                         >
-                          Clear
+                          {showWebSearchKey ? <EyeOffIcon /> : <EyeIcon />}
                         </button>
-                      )}
+                        {aiConfig?.webSearch.hasApiKey && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-xs"
+                            disabled={savingAiSettings}
+                            onClick={(e) => void handleSaveAiDefaults(e, true)}
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
                     </div>
+                    <input
+                      id="ai-web-search-key"
+                      type={showWebSearchKey ? 'text' : 'password'}
+                      className="input mono-num"
+                      value={webSearchApiKey}
+                      onChange={(e) => setWebSearchApiKey(e.target.value)}
+                      placeholder={
+                        aiConfig?.webSearch.hasApiKey
+                          ? '•••••••• (enter new key to replace)'
+                          : 'API key'
+                      }
+                      autoComplete="off"
+                    />
                   </div>
-                  <input
-                    id="ai-web-search-key"
-                    type={showWebSearchKey ? 'text' : 'password'}
-                    className="input mono-num"
-                    value={webSearchApiKey}
-                    onChange={(e) => setWebSearchApiKey(e.target.value)}
-                    placeholder={
-                      aiConfig?.webSearch.hasApiKey
-                        ? '•••••••• (enter new key to replace)'
-                        : 'API key'
-                    }
-                    autoComplete="off"
-                  />
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
 
             <div className="form-footer">
               <span className="meta-text">
@@ -1710,7 +1925,11 @@ export function AccountPage({
                 className="btn btn-primary"
                 disabled={savingAiSettings}
               >
-                {savingAiSettings ? 'Saving…' : 'Save Defaults & Search'}
+                {savingAiSettings
+                  ? 'Saving…'
+                  : usingOwnerAiConfig
+                    ? 'Save Default Models'
+                    : 'Save Defaults & Search'}
               </button>
             </div>
           </form>
