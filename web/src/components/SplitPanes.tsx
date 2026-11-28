@@ -14,6 +14,7 @@ import {
 import { normalizeBlockMathFences } from '../lib/markdownUtils';
 import { getNote } from '../lib/notesClient';
 import type { AttachmentSummary, NoteDetail } from '../types/atrium';
+import { ArrowLeftIcon } from './Icons';
 
 interface PaneChromeProps {
   title: string;
@@ -35,6 +36,15 @@ function PaneChrome({
   return (
     <section className="notes-split-pane" aria-label={title}>
       <header className="notes-split-pane-header">
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs notes-split-mobile-back"
+          onClick={onClose}
+          aria-label="Back to note"
+        >
+          <ArrowLeftIcon />
+          <span>Back</span>
+        </button>
         <div className="notes-split-pane-title">
           <span className="notes-split-pane-name" title={title}>
             {title}
@@ -45,7 +55,7 @@ function PaneChrome({
           {actions}
           <button
             type="button"
-            className="btn btn-ghost btn-xs"
+            className="btn btn-ghost btn-xs notes-split-swap-btn"
             onClick={onSwap}
             title="Swap sides"
             aria-label="Swap sides"
@@ -54,7 +64,7 @@ function PaneChrome({
           </button>
           <button
             type="button"
-            className="btn btn-ghost btn-xs"
+            className="btn btn-ghost btn-xs notes-split-close-desktop"
             onClick={onClose}
             title="Close split view"
             aria-label="Close split view"

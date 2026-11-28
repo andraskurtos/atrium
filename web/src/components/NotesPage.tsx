@@ -71,10 +71,12 @@ import type {
   PendingNoteTarget,
   UniversitySemesterNotesTree,
 } from '../types/atrium';
+import { MenuIcon, MoreHorizontalIcon } from './Icons';
 import {
   MarkdownEditor,
   type MarkdownEditorHandle,
 } from './MarkdownEditor';
+import { MobileActionSheet, type ActionSheetItem } from './MobileActionSheet';
 import { NotePropertiesBar } from './NotePropertiesBar';
 import { NotesSidebar } from './NotesSidebar';
 import { NoteReadPane, PdfViewerPane } from './SplitPanes';
@@ -192,6 +194,7 @@ export function NotesPage({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflictNote, setConflictNote] = useState<NoteDetail | null>(null);
   const [confirmDeleteNote, setConfirmDeleteNote] = useState(false);
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
 
   const editorRef = useRef<MarkdownEditorHandle | null>(null);
   const modeRef = useRef<NotesViewMode>(mode);
@@ -358,6 +361,9 @@ export function NotesPage({
       const seq = ++loadSeqRef.current;
       setSelectedNoteId(noteId);
       setConfirmDeleteNote(false);
+      if (typeof window !== 'undefined' && window.innerWidth < 768) {
+        setSidebarOpen(false);
+      }
       setConflictNote(null);
       conflictRef.current = false;
       setSaveState('idle');
@@ -1372,6 +1378,168 @@ export function NotesPage({
   );
   const stats = useMemo(() => countWordsAndChars(readingBody), [readingBody]);
 
+  const mobileNoteActions: ActionSheetItem[] = activeNote
+    ? [
+        ...(mode !== 'reading'
+          ? [
+              {
+                id: 'note-find',
+                label: 'Find & replace',
+                onSelect: () => {
+                  setFindOpen(true);
+                  setReplaceOpen(true);
+                  requestAnimationFrame(() => findInputRef.current?.focus());
+                },
+              },
+            ]
+          : []),
+        {
+          id: 'note-attach',
+          label: uploadingArtifact ? 'Uploading file…' : 'Attach file',
+          disabled: uploadingArtifact,
+          onSelect: () => noteArtifactInputRef.current?.click(),
+        },
+        {
+          id: 'note-agent-access',
+          label: activeNote.effectiveAllowAgentRead
+            ? 'Hide from AI agents'
+            : 'Allow AI agents to read',
+          description:
+            activeNote.allowAgentRead && !activeNote.effectiveAllowAgentRead
+              ? 'Inherited hidden from parent folder'
+              : undefined,
+          disabled:
+            activeNote.allowAgentRead && !activeNote.effectiveAllowAgentRead,
+          onSelect: () => void handleToggleNoteAgentRead(),
+        },
+        ...(splitPane
+          ? [
+              {
+                id: 'note-close-split',
+                label: 'Close reference pane',
+                onSelect: () => closeSplit(),
+              },
+            ]
+          : []),
+        {
+          id: 'note-delete',
+          label: 'Delete note',
+          tone: 'danger',
+          confirmLabel: 'Confirm delete note',
+          onSelect: () => void handleDeleteCurrentNote(),
+        },
+      ]
+    : [];
+
+  const renderFormatButtons = () => (
+    <>
+      <button
+        type="button"
+        className="btn btn-ghost btn-xs notes-fmt-btn"
+        title="Heading 1"
+        onClick={() => editorRef.current?.runCommand(setHeading(1))}
+      >
+        H1
+      </button>
+      <button
+        type="button"
+        className="btn btn-ghost btn-xs notes-fmt-btn"
+        title="Heading 2"
+        onClick={() => editorRef.current?.runCommand(setHeading(2))}
+      >
+        H2
+      </button>
+      <button
+        type="button"
+        className="btn btn-ghost btn-xs notes-fmt-btn"
+        title="Heading 3"
+        onClick={() => editorRef.current?.runCommand(setHeading(3))}
+      >
+        H3
+      </button>
+      <span className="notes-toolbar-sep" aria-hidden="true" />
+      <button
+        type="button"
+        className="btn btn-ghost btn-xs notes-fmt-btn"
+        title="Bold (Cmd/Ctrl+B)"
+        onClick={() => editorRef.current?.runCommand(toggleBold)}
+      >
+        <strong>B</strong>
+      </button>
+      <button
+        type="button"
+        className="btn btn-ghost btn-xs notes-fmt-btn"
+        title="Italic (Cmd/Ctrl+I)"
+        onClick={() => editorRef.current?.runCommand(toggleItalic)}
+      >
+        <em>I</em>
+      </button>
+      <button
+        type="button"
+        className="btn btn-ghost btn-xs notes-fmt-btn"
+        title="Blockquote"
+        onClick={() => editorRef.current?.runCommand(toggleBlockquote)}
+      >
+        Quote
+      </button>
+      <button
+        type="button"
+        className="btn btn-ghost btn-xs notes-fmt-btn"
+        title="Insert callout (> [!note])"
+        onClick={() => editorRef.current?.runCommand(insertCallout)}
+      >
+        Callout
+      </button>
+      <button
+        type="button"
+        className="btn btn-ghost btn-xs notes-fmt-btn"
+        title="Insert code block (```lang)"
+        onClick={() => editorRef.current?.runCommand(insertCodeBlock)}
+      >
+        Code
+      </button>
+      <button
+        type="button"
+        className="btn btn-ghost btn-xs notes-fmt-btn"
+        title="Insert LaTeX math ($...$ or $$...$$)"
+        onClick={() => editorRef.current?.runCommand(insertMathBlock)}
+      >
+        Math
+      </button>
+      <span className="notes-toolbar-sep" aria-hidden="true" />
+      <button
+        type="button"
+        className="btn btn-ghost btn-xs notes-fmt-btn"
+        title="Insert link (Cmd/Ctrl+Shift+K)"
+        onClick={() => editorRef.current?.runCommand(insertLink)}
+      >
+        Link
+      </button>
+      <button
+        type="button"
+        className="btn btn-ghost btn-xs notes-fmt-btn"
+        title="Upload & insert image (Shift+Click for image URL)"
+        onClick={(e) => {
+          if (e.shiftKey) {
+            editorRef.current?.runCommand(insertImage);
+          } else {
+            inlineImageInputRef.current?.click();
+          }
+        }}
+      >
+        Image
+      </button>
+      <button
+        type="button"
+        className="btn btn-ghost btn-xs notes-fmt-btn"
+        title="Horizontal rule"
+        onClick={() => editorRef.current?.runCommand(insertHorizontalRule)}
+      >
+        HR
+      </button>
+    </>
+  );
+
   return (
     <main className="notes-page-shell" aria-label="Markdown Notes">
       <div className="notes-toolbar-bar">
@@ -1379,12 +1547,16 @@ export function NotesPage({
           <button
             id="notes-sidebar-toggle"
             type="button"
-            className="btn btn-ghost btn-xs"
+            className="btn btn-ghost btn-xs notes-sidebar-toggle-btn"
             onClick={toggleSidebar}
             title="Toggle sidebar (Cmd/Ctrl+\)"
             aria-expanded={sidebarOpen}
           >
-            {sidebarOpen ? 'Hide sidebar' : 'Sidebar'}
+            <MenuIcon className="notes-mobile-only" />
+            <span className="notes-label-desktop">
+              {sidebarOpen ? 'Hide sidebar' : 'Sidebar'}
+            </span>
+            <span className="notes-label-mobile">Files</span>
           </button>
 
           {activeNote && (
@@ -1396,9 +1568,9 @@ export function NotesPage({
               >
                 {(
                   [
-                    { id: 'live', label: 'Live Preview' },
-                    { id: 'reading', label: 'Reading' },
-                    { id: 'source', label: 'Source' },
+                    { id: 'live', label: 'Live Preview', shortLabel: 'Live' },
+                    { id: 'reading', label: 'Reading', shortLabel: 'Read' },
+                    { id: 'source', label: 'Source', shortLabel: 'Src' },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -1409,141 +1581,32 @@ export function NotesPage({
                     className={`mode-chip ${mode === opt.id ? 'is-active' : ''}`}
                     onClick={() => switchMode(opt.id)}
                   >
-                    {opt.label}
+                    <span className="notes-label-desktop">{opt.label}</span>
+                    <span className="notes-label-mobile">{opt.shortLabel}</span>
                   </button>
                 ))}
               </div>
 
+              <input
+                ref={inlineImageInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                hidden
+                onChange={(e) => void handleToolbarImagePicked(e)}
+              />
+
               {mode !== 'reading' && (
                 <div
-                  className="notes-format-toolbar"
+                  className="notes-format-toolbar notes-desktop-only"
                   role="toolbar"
                   aria-label="Markdown formatting"
                 >
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-xs notes-fmt-btn"
-                    title="Heading 1"
-                    onClick={() => editorRef.current?.runCommand(setHeading(1))}
-                  >
-                    H1
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-xs notes-fmt-btn"
-                    title="Heading 2"
-                    onClick={() => editorRef.current?.runCommand(setHeading(2))}
-                  >
-                    H2
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-xs notes-fmt-btn"
-                    title="Heading 3"
-                    onClick={() => editorRef.current?.runCommand(setHeading(3))}
-                  >
-                    H3
-                  </button>
-                  <span className="notes-toolbar-sep" aria-hidden="true" />
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-xs notes-fmt-btn"
-                    title="Bold (Cmd/Ctrl+B)"
-                    onClick={() => editorRef.current?.runCommand(toggleBold)}
-                  >
-                    <strong>B</strong>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-xs notes-fmt-btn"
-                    title="Italic (Cmd/Ctrl+I)"
-                    onClick={() => editorRef.current?.runCommand(toggleItalic)}
-                  >
-                    <em>I</em>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-xs notes-fmt-btn"
-                    title="Blockquote"
-                    onClick={() =>
-                      editorRef.current?.runCommand(toggleBlockquote)
-                    }
-                  >
-                    Quote
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-xs notes-fmt-btn"
-                    title="Insert callout (> [!note])"
-                    onClick={() => editorRef.current?.runCommand(insertCallout)}
-                  >
-                    Callout
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-xs notes-fmt-btn"
-                    title="Insert code block (```lang)"
-                    onClick={() =>
-                      editorRef.current?.runCommand(insertCodeBlock)
-                    }
-                  >
-                    Code
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-xs notes-fmt-btn"
-                    title="Insert LaTeX math ($...$ or $$...$$)"
-                    onClick={() =>
-                      editorRef.current?.runCommand(insertMathBlock)
-                    }
-                  >
-                    Math
-                  </button>
-                  <span className="notes-toolbar-sep" aria-hidden="true" />
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-xs notes-fmt-btn"
-                    title="Insert link (Cmd/Ctrl+Shift+K)"
-                    onClick={() => editorRef.current?.runCommand(insertLink)}
-                  >
-                    Link
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-xs notes-fmt-btn"
-                    title="Upload & insert image (Shift+Click for image URL)"
-                    onClick={(e) => {
-                      if (e.shiftKey) {
-                        editorRef.current?.runCommand(insertImage);
-                      } else {
-                        inlineImageInputRef.current?.click();
-                      }
-                    }}
-                  >
-                    Image
-                  </button>
-                  <input
-                    ref={inlineImageInputRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp,image/gif"
-                    hidden
-                    onChange={(e) => void handleToolbarImagePicked(e)}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-xs notes-fmt-btn"
-                    title="Horizontal rule"
-                    onClick={() =>
-                      editorRef.current?.runCommand(insertHorizontalRule)
-                    }
-                  >
-                    HR
-                  </button>
+                  {renderFormatButtons()}
                 </div>
               )}
 
               <div className="notes-toolbar-right">
-                <div className="notes-split-controls">
+                <div className="notes-split-controls notes-desktop-only">
                   <select
                     className="input notes-split-select"
                     aria-label="Open beside the current note"
@@ -1607,36 +1670,58 @@ export function NotesPage({
                   </button>
                 )}
 
-                {confirmDeleteNote ? (
-                  <div className="uni-inline-confirm">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon notes-mobile-only"
+                  aria-label="More note actions"
+                  title="More note actions"
+                  onClick={() => setMobileSheetOpen(true)}
+                >
+                  <MoreHorizontalIcon />
+                </button>
+
+                <div className="notes-desktop-only">
+                  {confirmDeleteNote ? (
+                    <div className="uni-inline-confirm">
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-xs"
+                        onClick={() => void handleDeleteCurrentNote()}
+                      >
+                        Delete
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-xs"
+                        onClick={() => setConfirmDeleteNote(false)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
                     <button
                       type="button"
-                      className="btn btn-danger btn-xs"
-                      onClick={() => void handleDeleteCurrentNote()}
+                      className="btn btn-ghost btn-xs uni-danger-text"
+                      onClick={() => setConfirmDeleteNote(true)}
                     >
                       Delete
                     </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-xs"
-                      onClick={() => setConfirmDeleteNote(false)}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-xs uni-danger-text"
-                    onClick={() => setConfirmDeleteNote(true)}
-                  >
-                    Delete
-                  </button>
-                )}
+                  )}
+                </div>
               </div>
             </>
           )}
         </div>
+
+        {activeNote && mode !== 'reading' && (
+          <div
+            className="notes-mobile-format-row notes-mobile-only"
+            role="toolbar"
+            aria-label="Markdown formatting"
+          >
+            {renderFormatButtons()}
+          </div>
+        )}
       </div>
 
       <div className="notes-vault-layout">
@@ -2040,7 +2125,7 @@ export function NotesPage({
               ? `${stats.words} ${stats.words === 1 ? 'word' : 'words'} · ${stats.chars} ${stats.chars === 1 ? 'char' : 'chars'} · v${activeNote.version}`
               : `${notes.length} ${notes.length === 1 ? 'note' : 'notes'} · ${folders.length} ${folders.length === 1 ? 'folder' : 'folders'}`}
           </span>
-          <span className="meta-text">
+          <span className="meta-text notes-statusbar-hint">
             {mode === 'live'
               ? 'Live Preview · Cmd/Ctrl+E for Reading · Cmd/Ctrl+\\ Sidebar'
               : mode === 'reading'
@@ -2049,6 +2134,53 @@ export function NotesPage({
           </span>
         </div>
       </footer>
+
+      {activeNote && (
+        <MobileActionSheet
+          isOpen={mobileSheetOpen}
+          title={activeNote.title || 'Untitled'}
+          subtitle="Note actions"
+          actions={mobileNoteActions}
+          onClose={() => setMobileSheetOpen(false)}
+        >
+          {(splitOptions.notes.filter((o) => o.id !== activeNote.id).length > 0 ||
+            splitOptions.pdfs.length > 0) && (
+            <div className="form-field">
+              <label className="field-label" htmlFor="notes-mobile-split-select">
+                Open reference note or PDF
+              </label>
+              <select
+                id="notes-mobile-split-select"
+                className="input"
+                value=""
+                onChange={(e) => {
+                  if (!e.target.value) return;
+                  handleSplitSelect(e.target.value);
+                  setMobileSheetOpen(false);
+                }}
+              >
+                <option value="">Choose a note or PDF…</option>
+                <optgroup label="Notes">
+                  {splitOptions.notes
+                    .filter((o) => o.id !== activeNote.id)
+                    .map((o) => (
+                      <option key={o.id} value={`note:${o.id}`}>
+                        {o.label}
+                      </option>
+                    ))}
+                </optgroup>
+                <optgroup label="PDFs">
+                  {splitOptions.pdfs.map((p) => (
+                    <option key={p.att.id} value={`pdf:${p.att.id}`}>
+                      {p.label}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+            </div>
+          )}
+        </MobileActionSheet>
+      )}
     </main>
   );
 }

@@ -198,3 +198,26 @@ test('Task 4: UniversityPage provides mobile Courses/Schedule sub-tabs and Mobil
   );
   assert.match(css, /\.uni-course-notes-list\s+\.btn[^}]*max-width:\s*100%/s);
 });
+
+test('Task 5: NotesPage and SplitPanes provide non-overflowing mobile toolbar, action sheet, and full-pane reference overlay', () => {
+  const notesSrc = readWebFile('src/components/NotesPage.tsx');
+  assert.match(notesSrc, /<MobileActionSheet/);
+  assert.match(notesSrc, /notes-mobile-format-row/);
+  assert.match(notesSrc, /confirmLabel:/);
+
+  const splitSrc = readWebFile('src/components/SplitPanes.tsx');
+  assert.match(splitSrc, /notes-split-mobile-back/);
+  assert.match(splitSrc, /Back/);
+
+  const css = readWebFile('src/styles.css');
+  assert.doesNotMatch(css, /100dvh\s*-\s*53px\s*-\s*58px/);
+  assert.doesNotMatch(css, /top:\s*53px;\s*\n\s*bottom:\s*58px;/);
+  assert.match(
+    css,
+    /@media\s*\(max-width:\s*767px\)[\s\S]*?\.notes-sidebar\s*\{[^}]*position:\s*absolute[^}]*inset-block:\s*0/s,
+  );
+  assert.match(
+    css,
+    /@media\s*\(max-width:\s*767px\)[\s\S]*?\.notes-split-pane\s*\{[^}]*position:\s*absolute[^}]*inset:\s*0/s,
+  );
+});
