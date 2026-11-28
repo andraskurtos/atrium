@@ -30,6 +30,7 @@ import {
 } from './data/mockData';
 import { useApiHealth } from './hooks/useApiHealth';
 import { useTheme } from './hooks/useTheme';
+import { useVisualViewport } from './hooks/useVisualViewport';
 import { getAiConfig } from './lib/aiConfigClient';
 import {
   changePassword,
@@ -208,6 +209,7 @@ export function App() {
     refresh: refreshHealth,
   } = useApiHealth();
   const { theme, setTheme, cycleTheme } = useTheme();
+  const { isKeyboardOpen } = useVisualViewport();
 
   const [authBooting, setAuthBooting] = useState(true);
   const [initialized, setInitialized] = useState(true);
@@ -259,6 +261,7 @@ export function App() {
   const [announcement, setAnnouncement] = useState<string>('');
 
   const quickCaptureRef = useRef<HTMLInputElement | null>(null);
+  const viewPaneRef = useRef<HTMLDivElement | null>(null);
   const activeViewRef = useRef<AppView>(activeView);
   const selectedDateKeyRef = useRef<string>(selectedDateKey);
   const calendarViewYearRef = useRef<number>(parseDateKey(selectedDateKey).getFullYear());
@@ -645,6 +648,7 @@ export function App() {
         `${window.location.pathname}${nextHash}`,
       );
     }
+    viewPaneRef.current?.scrollTo({ top: 0, behavior: 'auto' });
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
@@ -654,6 +658,10 @@ export function App() {
   };
 
   const handleSelectMobileTab = (tab: MobileTab) => {
+    if (isChatOpen) {
+      setIsChatOpen(false);
+      setIsChatFullscreen(false);
+    }
     if (tab === 'university') {
       openUniversityView();
       return;
@@ -663,6 +671,7 @@ export function App() {
       return;
     }
     setMobileTab(tab);
+    viewPaneRef.current?.scrollTo({ top: 0, behavior: 'auto' });
     if (activeView !== 'dashboard') {
       navigateTo('dashboard');
     }
@@ -2042,13 +2051,37 @@ export function App() {
     : formatShortDate(selectedDate);
 
   const greetingText = `${getGreeting(today)}, ${profile.displayName || profile.username}`;
+  const mobileTopBarTitle =
+    activeView === 'account'
+      ? 'Account'
+      : activeView === 'university'
+        ? 'University'
+        : activeView === 'notes'
+          ? 'Notes'
+          : mobileTab === 'calendar'
+            ? 'Calendar'
+            : 'Today';
+  const resolvedMobileTab: MobileTab | null =
+    activeView === 'account'
+      ? null
+      : activeView === 'university'
+        ? 'university'
+        : activeView === 'notes'
+          ? 'notes'
+          : mobileTab;
 
   return (
-    <div className="app-shell">
+    <div
+      className="app-shell"
+      data-keyboard-open={isKeyboardOpen ? 'true' : undefined}
+    >
       <TopBar
         activeView={activeView}
         profile={profile}
         theme={theme}
+        mobileTitle={mobileTopBarTitle}
+        showMobileBack={activeView === 'account'}
+        onMobileBack={() => navigateTo('dashboard')}
         isChatOpen={isChatOpen}
         onToggleChat={() => setIsChatOpen((prev) => !prev)}
         onCycleTheme={cycleTheme}
@@ -2057,40 +2090,43 @@ export function App() {
         onSignOut={() => void handleSignOut()}
       />
 
-      {activeView === 'account' ? (
-        <AccountPage
-          profile={profile}
-          preferences={preferences}
-          aiConfig={aiConfig}
-          theme={theme}
-          agentTokens={agentTokens}
-          sessions={sessions}
-          invites={invites}
-          members={members}
-          apiState={apiState}
-          apiLabel={apiLabel}
-          lastChecked={lastChecked}
-          onBackToDashboard={() => navigateTo('dashboard')}
-          onUpdateProfile={handleUpdateProfile}
-          onUpdatePreferences={handleUpdatePreferences}
-          onAiConfigChange={handleAiConfigChange}
-          onSetTheme={setTheme}
-          onChangePassword={handleChangePassword}
-          onCreateToken={handleCreateToken}
-          onRevokeToken={handleRevokeToken}
-          onRevokeSession={handleRevokeSession}
-          onSignOutOtherSessions={handleSignOutOtherSessions}
-          onCreateInvite={handleCreateInvite}
-          onRevokeInvite={handleRevokeInvite}
-          onToggleMemberActive={handleToggleMemberActive}
-          onDeleteMember={handleDeleteMember}
-          onExportData={handleExportData}
-          onSignOut={() => void handleSignOut()}
-          onRefreshHealth={refreshHealth}
-          onAnnounce={announce}
-        />
-      ) : activeView === 'university' ? (
-        <>
+      <div
+        ref={viewPaneRef}
+        className={`app-view-pane ${activeView === 'notes' ? 'is-fixed-pane' : ''}`}
+      >
+        {activeView === 'account' ? (
+          <AccountPage
+            profile={profile}
+            preferences={preferences}
+            aiConfig={aiConfig}
+            theme={theme}
+            agentTokens={agentTokens}
+            sessions={sessions}
+            invites={invites}
+            members={members}
+            apiState={apiState}
+            apiLabel={apiLabel}
+            lastChecked={lastChecked}
+            onBackToDashboard={() => navigateTo('dashboard')}
+            onUpdateProfile={handleUpdateProfile}
+            onUpdatePreferences={handleUpdatePreferences}
+            onAiConfigChange={handleAiConfigChange}
+            onSetTheme={setTheme}
+            onChangePassword={handleChangePassword}
+            onCreateToken={handleCreateToken}
+            onRevokeToken={handleRevokeToken}
+            onRevokeSession={handleRevokeSession}
+            onSignOutOtherSessions={handleSignOutOtherSessions}
+            onCreateInvite={handleCreateInvite}
+            onRevokeInvite={handleRevokeInvite}
+            onToggleMemberActive={handleToggleMemberActive}
+            onDeleteMember={handleDeleteMember}
+            onExportData={handleExportData}
+            onSignOut={() => void handleSignOut()}
+            onRefreshHealth={refreshHealth}
+            onAnnounce={announce}
+          />
+        ) : activeView === 'university' ? (
           <UniversityPage
             todayKey={todayKey}
             selectedDateKey={selectedDateKey}
@@ -2138,16 +2174,7 @@ export function App() {
             onOpenQuizThread={(jobKey) => void handleOpenQuizThread(jobKey)}
             onAnnounce={announce}
           />
-
-          <MobileTabBar
-            activeTab="university"
-            isChatOpen={isChatOpen}
-            onSelectTab={handleSelectMobileTab}
-            onToggleChat={() => setIsChatOpen((prev) => !prev)}
-          />
-        </>
-      ) : activeView === 'notes' ? (
-        <>
+        ) : activeView === 'notes' ? (
           <Suspense
             fallback={
               <main
@@ -2173,16 +2200,7 @@ export function App() {
               onAnnounce={announce}
             />
           </Suspense>
-
-          <MobileTabBar
-            activeTab="notes"
-            isChatOpen={isChatOpen}
-            onSelectTab={handleSelectMobileTab}
-            onToggleChat={() => setIsChatOpen((prev) => !prev)}
-          />
-        </>
-      ) : (
-        <>
+        ) : (
           <div className="dashboard-container" data-mobile-tab={mobileTab}>
             <main className="focus-stream">
               <header className="stream-header" data-mobile-section="stream">
@@ -2425,6 +2443,15 @@ export function App() {
                   onSaveNote={handleSaveDailyNote}
                 />
               </div>
+
+              <div className="dashboard-mobile-uni-tile" data-mobile-section="stream">
+                <UniversityTileCard
+                  courses={universityCourses}
+                  loading={universityLoading}
+                  timeFormat={preferences.timeFormat}
+                  onOpenUniversity={openUniversityView}
+                />
+              </div>
             </main>
 
             <aside className="context-rail" aria-label="Context utility rail">
@@ -2472,15 +2499,15 @@ export function App() {
               </div>
             </aside>
           </div>
+        )}
+      </div>
 
-          <MobileTabBar
-            activeTab={mobileTab}
-            isChatOpen={isChatOpen}
-            onSelectTab={handleSelectMobileTab}
-            onToggleChat={() => setIsChatOpen((prev) => !prev)}
-          />
-        </>
-      )}
+      <MobileTabBar
+        activeTab={resolvedMobileTab}
+        isChatOpen={isChatOpen}
+        onSelectTab={handleSelectMobileTab}
+        onToggleChat={() => setIsChatOpen((prev) => !prev)}
+      />
 
       <ChatSidebar
         isOpen={isChatOpen}

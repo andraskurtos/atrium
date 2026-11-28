@@ -592,6 +592,12 @@ select {
   color: var(--text-muted);
 }
 
+.topbar-mobile-title,
+.topbar-mobile-back,
+.dashboard-mobile-uni-tile {
+  display: none;
+}
+
 .topbar-actions {
   display: inline-flex;
   align-items: center;
@@ -1833,14 +1839,56 @@ select {
     flex-direction: column;
   }
 
+  .topbar {
+    position: relative;
+    flex-shrink: 0;
+  }
+
   .topbar-inner {
-    padding: var(--space-2) var(--space-4);
+    padding: 6px var(--space-3);
+    min-height: 48px;
+    gap: var(--space-2);
   }
 
   .topbar-welcome-link,
   .command-trigger-label,
-  .account-pill-label {
+  .account-pill-label,
+  .brand-name,
+  .breadcrumb-sep,
+  .breadcrumb-current,
+  .topbar .kbd,
+  .topbar-chat-btn {
     display: none;
+  }
+
+  .topbar-mobile-title {
+    display: inline-block;
+    font-family: var(--font-display);
+    font-size: 1.0625rem;
+    font-weight: 600;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .topbar-mobile-back {
+    display: inline-flex;
+    margin-left: -6px;
+  }
+
+  .brand-button {
+    padding: 4px;
+  }
+
+  .command-trigger {
+    padding: 0;
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    border-color: transparent;
+    background-color: transparent;
   }
 
   .account-pill-btn {
@@ -1851,20 +1899,23 @@ select {
   }
 
   .dashboard-container {
-    padding: var(--space-4) var(--space-4) calc(84px + env(safe-area-inset-bottom));
+    padding: var(--space-4) var(--space-4) var(--space-6);
     gap: var(--space-4);
   }
 
+  .dashboard-mobile-uni-tile {
+    display: block;
+  }
+
   .account-container {
-    padding-bottom: calc(var(--space-8) + env(safe-area-inset-bottom));
+    padding-bottom: var(--space-6);
   }
 
   .context-rail {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .form-grid-2,
-  .segmented-group {
+  .form-grid-2 {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -1896,7 +1947,12 @@ select {
   }
 
   .calendar-day {
-    height: 40px;
+    height: 44px;
+  }
+
+  .row-remove-btn,
+  .checklist-move-btn {
+    opacity: 0.72;
   }
 
   /* Filter visible sections by active mobile tab */
@@ -1914,37 +1970,26 @@ select {
   }
 
   .mobile-tabbar {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
+    position: relative;
+    flex-shrink: 0;
     z-index: 30;
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     align-items: stretch;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x proximity;
-    scrollbar-width: none;
     background-color: var(--surface);
     border-top: 1px solid var(--border);
-    padding: 6px var(--space-1) max(6px, env(safe-area-inset-bottom));
-  }
-
-  .mobile-tabbar::-webkit-scrollbar {
-    display: none;
+    padding: 4px var(--space-1) max(6px, env(safe-area-inset-bottom));
   }
 
   .mobile-tab-btn {
-    flex: 1 0 20%;
-    min-width: 68px;
-    scroll-snap-align: start;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 3px;
-    min-height: 44px;
-    padding: 2px 4px;
+    gap: 2px;
+    min-height: 48px;
+    padding: 2px 2px;
     border: none;
     border-radius: var(--radius-md);
     background: transparent;
@@ -1960,12 +2005,21 @@ select {
   .mobile-tab-icon-wrap {
     position: relative;
     display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 3px 12px;
+    border-radius: var(--radius-pill);
+    transition: background-color var(--duration-fast) var(--ease-tactile);
+  }
+
+  .mobile-tab-btn.is-active .mobile-tab-icon-wrap {
+    background-color: var(--accent-soft);
   }
 
   .mobile-tab-badge {
     position: absolute;
     top: -4px;
-    right: -8px;
+    right: -4px;
     min-width: 15px;
     height: 15px;
     padding: 0 4px;
@@ -1982,12 +2036,13 @@ select {
   .mobile-tab-label {
     font-size: 0.6875rem;
     font-weight: 500;
+    line-height: 1.1;
   }
 
   .toast-status {
     left: var(--space-4);
     right: var(--space-4);
-    bottom: calc(68px + env(safe-area-inset-bottom));
+    bottom: calc(70px + env(safe-area-inset-bottom));
   }
 }
 

@@ -150,3 +150,31 @@ test('Task 2: styles.css uses valid Atelier tokens in modals/quizzes with zero u
   assert.doesNotMatch(css, /#18181b/i);
   assert.match(css, /\.mobile-action-sheet\[open\]/);
 });
+
+test('Task 3: MobileTabBar uses 5-column non-scrolling grid with concise labels and nullable activeTab for Account', () => {
+  const tabBarSrc = readWebFile('src/components/MobileTabBar.tsx');
+  assert.match(tabBarSrc, /activeTab:\s*MobileTab\s*\|\s*null/);
+  assert.match(tabBarSrc, /label:\s*'Uni'/);
+  assert.match(tabBarSrc, /aria-label=\{tab\.ariaLabel\s*\?\?\s*tab\.label\}|aria-label="AI Assistant"/);
+
+  const css = readWebFile('src/styles.css');
+  assert.match(css, /\.mobile-tabbar\s*\{[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/s);
+  assert.match(css, /\.topbar\s+\.kbd|\.command-trigger\s+\.kbd/);
+  assert.match(css, /\.topbar-chat-btn\s*\{[^}]*display:\s*none/s);
+});
+
+test('Task 3: App shell wires useVisualViewport, persistent MobileTabBar across views, mobile TopBar, and Dashboard UniversityTileCard', () => {
+  const appSrc = readWebFile('src/App.tsx');
+  assert.match(appSrc, /useVisualViewport\(\)/);
+  assert.match(appSrc, /data-keyboard-open=/);
+  assert.match(appSrc, /className=\{`app-view-pane/);
+  assert.match(appSrc, /dashboard-mobile-uni-tile/);
+
+  const topBarSrc = readWebFile('src/components/TopBar.tsx');
+  assert.match(topBarSrc, /mobileTitle\?:/);
+  assert.match(topBarSrc, /showMobileBack\?:/);
+  assert.match(topBarSrc, /topbar-mobile-title/);
+
+  const dailyNoteSrc = readWebFile('src/components/DailyNoteCard.tsx');
+  assert.match(dailyNoteSrc, /daily-note-open-btn/);
+});
