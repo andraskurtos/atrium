@@ -796,8 +796,11 @@ export function App() {
   useEffect(() => {
     if (isChatOpen && profile) {
       void refreshChatThreads();
+      void getAiConfig()
+        .then(handleAiConfigChange)
+        .catch(() => undefined);
     }
-  }, [isChatOpen, isChatFullscreen, profile, refreshChatThreads]);
+  }, [isChatOpen, isChatFullscreen, profile, refreshChatThreads, handleAiConfigChange]);
 
   const handleStopChat = useCallback(() => {
     chatAbortRef.current?.abort();
@@ -848,7 +851,7 @@ export function App() {
         setChatStreaming(false);
         setChatStatusText(null);
       }
-      if (detail.lastModelId) {
+      if (detail.lastModelId && aiConfig?.models.some((m) => m.id === detail.lastModelId)) {
         setSelectedChatModelId(detail.lastModelId);
       }
     } catch {
@@ -856,7 +859,7 @@ export function App() {
     } finally {
       setLoadingChatThread(false);
     }
-  }, [announce]);
+  }, [aiConfig, announce]);
 
   const handleDeleteChatThread = useCallback(
     async (threadId: string) => {

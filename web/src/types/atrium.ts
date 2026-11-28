@@ -366,12 +366,21 @@ export interface WebSearchConfig {
   hasApiKey: boolean;
 }
 
+export interface HouseholdAiSharing {
+  isOwner: boolean;
+  shareWithHousehold: boolean;
+  ownerSharingAvailable: boolean;
+  usingOwnerConfig: boolean;
+  ownerDisplayName?: string | null;
+}
+
 export interface AiConfig {
   providers: AiProvider[];
   models: AiModel[];
   defaultModelId: string | null;
   defaultVisionModelId: string | null;
   webSearch: WebSearchConfig;
+  sharing: HouseholdAiSharing;
 }
 
 export interface ChatMessage {

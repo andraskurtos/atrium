@@ -297,4 +297,279 @@ public sealed class AiConfigAndAttachmentsTests
         var afterStream = await storage.OpenReadAsync(storageKey, CancellationToken.None);
         Assert.Null(afterStream);
     }
+
+    [Fact]
+    public async Task HouseholdAiSharing_OwnerEnablesSharing_RoutesMemberModelAndWebSearchWithoutLeakingSecrets()
+    {
+        await using var factory = new TestAppFactory();
+        using var ownerClient = factory.CreateClient();
+        using var memberClient = factory.CreateClient();
+        var owner = await SetupOwnerAsync(ownerClient);
+        var member = await RegisterSecondUserAsync(ownerClient, memberClient);
+
+        var providerRes = await ownerClient.PostAsJsonAsync(
+            "/api/ai/providers",
+            new CreateAiProviderRequest("OpenRouter", "https://owner-secret.example.test/v1", "sk-owner-super-secret"));
+        Assert.Equal(HttpStatusCode.Created, providerRes.StatusCode);
+        var provider = await providerRes.Content.ReadFromJsonAsync<AiProviderDto>();
+        Assert.NotNull(provider);
+
+        var textModelRes = await ownerClient.PostAsJsonAsync(
+            "/api/ai/models",
+            new CreateAiModelRequest(provider.Id, "deepseek/r1", "DeepSeek R1", SupportsVision: false));
+        Assert.Equal(HttpStatusCode.Created, textModelRes.StatusCode);
+        var textModel = await textModelRes.Content.ReadFromJsonAsync<AiModelDto>();
+        Assert.NotNull(textModel);
+
+        var visionModelRes = await ownerClient.PostAsJsonAsync(
+            "/api/ai/models",
+            new CreateAiModelRequest(provider.Id, "openai/gpt-4o", "GPT-4o Vision", SupportsVision: true));
+        Assert.Equal(HttpStatusCode.Created, visionModelRes.StatusCode);
+        var visionModel = await visionModelRes.Content.ReadFromJsonAsync<AiModelDto>();
+        Assert.NotNull(visionModel);
+
+        var ownerDefaultsRes = await ownerClient.PutAsJsonAsync(
+            "/api/ai/defaults",
+            new UpdateAiDefaultsRequest(
+                DefaultModelId: textModel.Id,
+                DefaultVisionModelId: visionModel.Id,
+                WebSearchProvider: "tavily",
+                WebSearchUrl: null,
+                WebSearchApiKey: "tvly-owner-secret",
+                ClearWebSearchApiKey: false));
+        Assert.Equal(HttpStatusCode.OK, ownerDefaultsRes.StatusCode);
+
+        // Before Owner enables sharing: member cannot see or use owner's models or enable sharing.
+        var memberConfigBefore = await memberClient.GetFromJsonAsync<AiConfigResponse>("/api/ai/config");
+        Assert.NotNull(memberConfigBefore);
+        Assert.False(memberConfigBefore.Sharing.IsOwner);
+        Assert.False(memberConfigBefore.Sharing.OwnerSharingAvailable);
+        Assert.False(memberConfigBefore.Sharing.UsingOwnerConfig);
+        Assert.Empty(memberConfigBefore.Models);
+        Assert.Equal("duckduckgo", memberConfigBefore.WebSearch.Provider);
+
+        var memberTryShare = await memberClient.PutAsJsonAsync(
+            "/api/ai/sharing",
+            new UpdateAiSharingRequest(ShareWithHousehold: true));
+        Assert.Equal(HttpStatusCode.Forbidden, memberTryShare.StatusCode);
+
+        var memberTryUseOwnerBefore = await memberClient.PutAsJsonAsync(
+            "/api/ai/sharing",
+            new UpdateAiSharingRequest(UseOwnerConfig: true));
+        Assert.Equal(HttpStatusCode.BadRequest, memberTryUseOwnerBefore.StatusCode);
+
+        // Owner enables household sharing.
+        var enableShareRes = await ownerClient.PutAsJsonAsync(
+            "/api/ai/sharing",
+            new UpdateAiSharingRequest(ShareWithHousehold: true));
+        Assert.Equal(HttpStatusCode.OK, enableShareRes.StatusCode);
+        var ownerSharedCfg = await enableShareRes.Content.ReadFromJsonAsync<AiConfigResponse>();
+        Assert.NotNull(ownerSharedCfg);
+        Assert.True(ownerSharedCfg.Sharing.IsOwner);
+        Assert.True(ownerSharedCfg.Sharing.ShareWithHousehold);
+        Assert.False(ownerSharedCfg.Sharing.UsingOwnerConfig);
+
+        // Member with no personal providers automatically defaults to using owner's shared API.
+        var memberConfigRes = await memberClient.GetAsync("/api/ai/config");
+        Assert.Equal(HttpStatusCode.OK, memberConfigRes.StatusCode);
+        var memberRawJson = await memberConfigRes.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("sk-owner-super-secret", memberRawJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("tvly-owner-secret", memberRawJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("https://owner-secret.example.test/v1", memberRawJson, StringComparison.Ordinal);
+
+        var memberConfig = JsonSerializer.Deserialize<AiConfigResponse>(memberRawJson, JsonOptions);
+        Assert.NotNull(memberConfig);
+        Assert.True(memberConfig.Sharing.OwnerSharingAvailable);
+        Assert.True(memberConfig.Sharing.UsingOwnerConfig);
+        Assert.Equal("András", memberConfig.Sharing.OwnerDisplayName);
+        Assert.Empty(memberConfig.Providers);
+        Assert.Equal(2, memberConfig.Models.Count);
+        Assert.Equal(textModel.Id, memberConfig.DefaultModelId);
+        Assert.Equal(visionModel.Id, memberConfig.DefaultVisionModelId);
+        Assert.Equal("tavily", memberConfig.WebSearch.Provider);
+        Assert.Null(memberConfig.WebSearch.Url);
+        Assert.False(memberConfig.WebSearch.HasApiKey);
+
+        // Member still cannot edit/delete/discover owner's providers or models.
+        Assert.Equal(HttpStatusCode.NotFound, (await memberClient.DeleteAsync($"/api/ai/providers/{provider.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await memberClient.DeleteAsync($"/api/ai/models/{textModel.Id}")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await memberClient.PutAsJsonAsync($"/api/ai/models/{textModel.Id}", new UpdateAiModelRequest("hijack", "Hijack", false))).StatusCode);
+
+        // Member can choose their own default model from the owner's shared models without altering owner's default.
+        var memberSetDefRes = await memberClient.PutAsJsonAsync(
+            "/api/ai/defaults",
+            new UpdateAiDefaultsRequest(visionModel.Id, visionModel.Id, null, null, null, false));
+        Assert.Equal(HttpStatusCode.OK, memberSetDefRes.StatusCode);
+        var memberUpdated = await memberSetDefRes.Content.ReadFromJsonAsync<AiConfigResponse>();
+        Assert.NotNull(memberUpdated);
+        Assert.Equal(visionModel.Id, memberUpdated.DefaultModelId);
+
+        var ownerCheck = await ownerClient.GetFromJsonAsync<AiConfigResponse>("/api/ai/config");
+        Assert.NotNull(ownerCheck);
+        Assert.Equal(textModel.Id, ownerCheck.DefaultModelId);
+
+        // Backend chat & web search resolution routes member through owner's credentials server-side.
+        using var scope = factory.Services.CreateScope();
+        var aiConfigService = scope.ServiceProvider.GetRequiredService<AiConfigService>();
+
+        var resolvedChat = await aiConfigService.ResolveModelForChatAsync(member.User.Id, null, false, CancellationToken.None);
+        Assert.True(resolvedChat.Success);
+        Assert.NotNull(resolvedChat.Model);
+        Assert.Equal(visionModel.Id, resolvedChat.Model.ModelEntityId);
+        Assert.Equal("https://owner-secret.example.test/v1", resolvedChat.Model.BaseUrl);
+        Assert.Equal("sk-owner-super-secret", resolvedChat.Model.ApiKey);
+
+        // Explicit text model + image attachment auto-switches to vision model on owner's credentials.
+        var resolvedVision = await aiConfigService.ResolveModelForChatAsync(member.User.Id, textModel.Id, true, CancellationToken.None);
+        Assert.True(resolvedVision.Success);
+        Assert.True(resolvedVision.SwitchedToVision);
+        Assert.Equal(visionModel.Id, resolvedVision.Model!.ModelEntityId);
+        Assert.Equal("sk-owner-super-secret", resolvedVision.Model.ApiKey);
+
+        var resolvedWeb = await aiConfigService.GetWebSearchSettingsAsync(member.User.Id, CancellationToken.None);
+        Assert.Equal("tavily", resolvedWeb.Provider);
+        Assert.Equal("tvly-owner-secret", resolvedWeb.ApiKey);
+
+        // Verify owner still resolves cleanly too.
+        var resolvedOwnerChat = await aiConfigService.ResolveModelForChatAsync(owner.User.Id, null, false, CancellationToken.None);
+        Assert.True(resolvedOwnerChat.Success);
+        Assert.Equal(textModel.Id, resolvedOwnerChat.Model!.ModelEntityId);
+    }
+
+    [Fact]
+    public async Task HouseholdAiSharing_MemberSwitchesBetweenOwnerAndOwn_PreservesOwnConfigAndRespectsOwnerRevoke()
+    {
+        await using var factory = new TestAppFactory();
+        using var ownerClient = factory.CreateClient();
+        using var memberClient = factory.CreateClient();
+        await SetupOwnerAsync(ownerClient);
+        var member = await RegisterSecondUserAsync(ownerClient, memberClient);
+
+        var ownerProvider = await (await ownerClient.PostAsJsonAsync(
+            "/api/ai/providers",
+            new CreateAiProviderRequest("OwnerAPI", "https://owner.example.test/v1", "sk-owner"))).Content.ReadFromJsonAsync<AiProviderDto>();
+        var ownerModel = await (await ownerClient.PostAsJsonAsync(
+            "/api/ai/models",
+            new CreateAiModelRequest(ownerProvider!.Id, "owner-gpt", "Owner GPT", false))).Content.ReadFromJsonAsync<AiModelDto>();
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await ownerClient.PutAsJsonAsync("/api/ai/sharing", new UpdateAiSharingRequest(ShareWithHousehold: true))).StatusCode);
+
+        // Member switches to "Configure my own" and sets up their own provider + web search.
+        var switchOwnRes = await memberClient.PutAsJsonAsync(
+            "/api/ai/sharing",
+            new UpdateAiSharingRequest(UseOwnerConfig: false));
+        Assert.Equal(HttpStatusCode.OK, switchOwnRes.StatusCode);
+        var ownCfgEmpty = await switchOwnRes.Content.ReadFromJsonAsync<AiConfigResponse>();
+        Assert.NotNull(ownCfgEmpty);
+        Assert.True(ownCfgEmpty.Sharing.OwnerSharingAvailable);
+        Assert.False(ownCfgEmpty.Sharing.UsingOwnerConfig);
+        Assert.Empty(ownCfgEmpty.Models);
+
+        var memberProvider = await (await memberClient.PostAsJsonAsync(
+            "/api/ai/providers",
+            new CreateAiProviderRequest("MemberAPI", "https://member.example.test/v1", "sk-member"))).Content.ReadFromJsonAsync<AiProviderDto>();
+        var memberModel = await (await memberClient.PostAsJsonAsync(
+            "/api/ai/models",
+            new CreateAiModelRequest(memberProvider!.Id, "member-llm", "Member LLM", false))).Content.ReadFromJsonAsync<AiModelDto>();
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await memberClient.PutAsJsonAsync(
+                "/api/ai/defaults",
+                new UpdateAiDefaultsRequest(memberModel!.Id, null, "brave", null, "brave-member-key", false))).StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var svc = scope.ServiceProvider.GetRequiredService<AiConfigService>();
+            var ownResolved = await svc.ResolveModelForChatAsync(member.User.Id, null, false, CancellationToken.None);
+            Assert.True(ownResolved.Success);
+            Assert.Equal("https://member.example.test/v1", ownResolved.Model!.BaseUrl);
+            Assert.Equal("sk-member", ownResolved.Model.ApiKey);
+
+            var ownWeb = await svc.GetWebSearchSettingsAsync(member.User.Id, CancellationToken.None);
+            Assert.Equal("brave", ownWeb.Provider);
+            Assert.Equal("brave-member-key", ownWeb.ApiKey);
+        }
+
+        // Member switches back to Owner's API.
+        var switchOwnerRes = await memberClient.PutAsJsonAsync(
+            "/api/ai/sharing",
+            new UpdateAiSharingRequest(UseOwnerConfig: true));
+        Assert.Equal(HttpStatusCode.OK, switchOwnerRes.StatusCode);
+        var usingOwnerCfg = await switchOwnerRes.Content.ReadFromJsonAsync<AiConfigResponse>();
+        Assert.True(usingOwnerCfg!.Sharing.UsingOwnerConfig);
+        Assert.Single(usingOwnerCfg.Models);
+        Assert.Equal(ownerModel!.Id, usingOwnerCfg.Models[0].Id);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var svc = scope.ServiceProvider.GetRequiredService<AiConfigService>();
+            var sharedResolved = await svc.ResolveModelForChatAsync(member.User.Id, null, false, CancellationToken.None);
+            Assert.True(sharedResolved.Success);
+            Assert.Equal("https://owner.example.test/v1", sharedResolved.Model!.BaseUrl);
+            Assert.Equal("sk-owner", sharedResolved.Model.ApiKey);
+        }
+
+        // Owner turns sharing OFF — member immediately falls back to own preserved config and cannot access owner's model.
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await ownerClient.PutAsJsonAsync("/api/ai/sharing", new UpdateAiSharingRequest(ShareWithHousehold: false))).StatusCode);
+
+        var afterRevoke = await memberClient.GetFromJsonAsync<AiConfigResponse>("/api/ai/config");
+        Assert.NotNull(afterRevoke);
+        Assert.False(afterRevoke.Sharing.OwnerSharingAvailable);
+        Assert.False(afterRevoke.Sharing.UsingOwnerConfig);
+        Assert.Single(afterRevoke.Providers);
+        Assert.Equal("MemberAPI", afterRevoke.Providers[0].Name);
+        Assert.Single(afterRevoke.Models);
+        Assert.Equal(memberModel.Id, afterRevoke.Models[0].Id);
+        Assert.Equal("brave", afterRevoke.WebSearch.Provider);
+        Assert.True(afterRevoke.WebSearch.HasApiKey);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var svc = scope.ServiceProvider.GetRequiredService<AiConfigService>();
+            var blockedOwnerModel = await svc.ResolveModelForChatAsync(member.User.Id, ownerModel.Id, false, CancellationToken.None);
+            Assert.False(blockedOwnerModel.Success);
+        }
+    }
+
+    [Fact]
+    public async Task HouseholdAiSharing_ExistingMemberWithOwnProvider_NotHijackedWhenOwnerEnablesSharing()
+    {
+        await using var factory = new TestAppFactory();
+        using var ownerClient = factory.CreateClient();
+        using var memberClient = factory.CreateClient();
+        await SetupOwnerAsync(ownerClient);
+        await RegisterSecondUserAsync(ownerClient, memberClient);
+
+        // Member sets up their own provider BEFORE owner enables sharing.
+        var memberProvider = await (await memberClient.PostAsJsonAsync(
+            "/api/ai/providers",
+            new CreateAiProviderRequest("Personal", "https://personal.example.test/v1", "sk-personal"))).Content.ReadFromJsonAsync<AiProviderDto>();
+        await memberClient.PostAsJsonAsync(
+            "/api/ai/models",
+            new CreateAiModelRequest(memberProvider!.Id, "personal-model", "Personal Model", false));
+
+        // Owner configures provider and enables sharing.
+        var ownerProvider = await (await ownerClient.PostAsJsonAsync(
+            "/api/ai/providers",
+            new CreateAiProviderRequest("Household", "https://household.example.test/v1", "sk-household"))).Content.ReadFromJsonAsync<AiProviderDto>();
+        await ownerClient.PostAsJsonAsync(
+            "/api/ai/models",
+            new CreateAiModelRequest(ownerProvider!.Id, "household-model", "Household Model", false));
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await ownerClient.PutAsJsonAsync("/api/ai/sharing", new UpdateAiSharingRequest(ShareWithHousehold: true))).StatusCode);
+
+        // Member remains on their personal config, with the option to opt in to owner's config.
+        var memberConfig = await memberClient.GetFromJsonAsync<AiConfigResponse>("/api/ai/config");
+        Assert.NotNull(memberConfig);
+        Assert.True(memberConfig.Sharing.OwnerSharingAvailable);
+        Assert.False(memberConfig.Sharing.UsingOwnerConfig);
+        Assert.Single(memberConfig.Providers);
+        Assert.Equal("Personal", memberConfig.Providers[0].Name);
+    }
 }

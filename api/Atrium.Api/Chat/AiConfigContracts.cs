@@ -40,12 +40,24 @@ public sealed record WebSearchConfigDto(
     string? Url,
     bool HasApiKey);
 
+public sealed record HouseholdAiSharingDto(
+    bool IsOwner,
+    bool ShareWithHousehold,
+    bool OwnerSharingAvailable,
+    bool UsingOwnerConfig,
+    string? OwnerDisplayName);
+
 public sealed record AiConfigResponse(
     IReadOnlyList<AiProviderDto> Providers,
     IReadOnlyList<AiModelDto> Models,
     Guid? DefaultModelId,
     Guid? DefaultVisionModelId,
-    WebSearchConfigDto WebSearch);
+    WebSearchConfigDto WebSearch,
+    HouseholdAiSharingDto Sharing);
+
+public sealed record UpdateAiSharingRequest(
+    bool? ShareWithHousehold = null,
+    bool? UseOwnerConfig = null);
 
 public sealed record CreateAiProviderRequest(
     string Name,

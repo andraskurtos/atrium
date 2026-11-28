@@ -95,3 +95,13 @@ export async function updateAiDefaults(input: {
   });
 }
 
+export async function updateAiSharing(input: {
+  shareWithHousehold?: boolean;
+  useOwnerConfig?: boolean;
+}): Promise<AiConfig> {
+  return apiFetch<AiConfig>('/api/ai/sharing', {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  });
+}
+

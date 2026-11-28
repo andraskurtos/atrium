@@ -44,6 +44,9 @@ public sealed class MigrationModelTests
         Assert.Contains("20261126180000_AddUniversityModule", sql, StringComparison.Ordinal);
         Assert.Contains("20261126230000_AddDailyTracker", sql, StringComparison.Ordinal);
         Assert.Contains("20261127120000_AddNotesVault", sql, StringComparison.Ordinal);
+        Assert.Contains("20261128220000_AddHouseholdAiSharing", sql, StringComparison.Ordinal);
+        Assert.Contains("share_ai_config_with_household", sql, StringComparison.Ordinal);
+        Assert.Contains("use_owner_ai_config", sql, StringComparison.Ordinal);
         Assert.Contains("CREATE TABLE calendars", sql, StringComparison.Ordinal);
         Assert.Contains("CREATE TABLE calendar_events", sql, StringComparison.Ordinal);
         Assert.Contains("CREATE TABLE university_courses", sql, StringComparison.Ordinal);

@@ -78,6 +78,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(p => p.WebSearchProvider).HasColumnName("web_search_provider").HasMaxLength(32);
             entity.Property(p => p.WebSearchUrl).HasColumnName("web_search_url").HasMaxLength(500);
             entity.Property(p => p.WebSearchApiKeyEncrypted).HasColumnName("web_search_api_key_encrypted").HasColumnType("text");
+            entity.Property(p => p.ShareAiConfigWithHousehold).HasColumnName("share_ai_config_with_household").HasDefaultValue(false);
+            entity.Property(p => p.UseOwnerAiConfig).HasColumnName("use_owner_ai_config");
 
             entity.HasOne(p => p.User)
                 .WithOne(u => u.Preferences)
