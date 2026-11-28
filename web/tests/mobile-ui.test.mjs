@@ -366,3 +366,23 @@ test('Review Fix #8: Notes formatting buttons prevent mousedown focus steal so m
   const notesSrc = readWebFile('src/components/NotesPage.tsx');
   assert.match(notesSrc, /notes-fmt-btn[\s\S]{0,200}onMouseDown=\{\(e\)\s*=>\s*e\.preventDefault\(\)\}/);
 });
+
+test('Polish: University course description wraps long URLs and mobile lecture items have generous vertical spacing and line-height', () => {
+  const css = readWebFile('src/styles.css');
+  assert.match(
+    css,
+    /\.uni-detail-description\s*\{[^}]*overflow-wrap:\s*anywhere[^}]*word-break:\s*break-word/s,
+  );
+  assert.match(
+    css,
+    /@media\s*\(max-width:\s*767px\)[\s\S]*?\.uni-item-row\s*\{[^}]*padding:\s*var\(--space-5\)\s+0[^}]*gap:\s*var\(--space-4\)/s,
+  );
+  assert.match(
+    css,
+    /@media\s*\(max-width:\s*767px\)[\s\S]*?\.uni-item-main\s*\{[^}]*gap:\s*var\(--space-3\)/s,
+  );
+  assert.match(
+    css,
+    /@media\s*\(max-width:\s*767px\)[\s\S]*?\.uni-item-theme[\s\S]*?line-height:\s*1\.65/s,
+  );
+});
