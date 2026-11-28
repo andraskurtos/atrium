@@ -221,3 +221,28 @@ test('Task 5: NotesPage and SplitPanes provide non-overflowing mobile toolbar, a
     /@media\s*\(max-width:\s*767px\)[\s\S]*?\.notes-split-pane\s*\{[^}]*position:\s*absolute[^}]*inset:\s*0/s,
   );
 });
+
+test('Task 6: ChatSidebar, CalendarCard, AccountPage, and CSS enforce mobile viewport, collapsible strips, and zero 100vw', () => {
+  const chatSrc = readWebFile('src/components/ChatSidebar.tsx');
+  assert.match(chatSrc, /chat-history-mobile-toggle/);
+  assert.match(chatSrc, /isFullscreen\s*\|\|\s*mobileHistoryOpen/);
+  assert.match(chatSrc, /chat-fullscreen-toggle/);
+
+  const calSrc = readWebFile('src/components/CalendarCard.tsx');
+  assert.match(calSrc, /cal-mobile-toggle/);
+  assert.match(calSrc, /closedby:\s*'any'/);
+
+  const accSrc = readWebFile('src/components/AccountPage.tsx');
+  assert.match(accSrc, /seg-label-mobile/);
+  assert.match(accSrc, /id="pref-week-start"/);
+  assert.match(accSrc, /id="pref-time-format"/);
+
+  const css = readWebFile('src/styles.css');
+  assert.doesNotMatch(css, /width:\s*100vw/);
+  assert.match(css, /\.chat-sidebar-drawer\s*\{[^}]*height:\s*var\(--app-height\)/s);
+  assert.match(
+    css,
+    /@media\s*\(max-width:\s*767px\)[\s\S]*?\.segmented-group\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/s,
+  );
+  assert.match(css, /overflow-wrap:\s*anywhere/);
+});
