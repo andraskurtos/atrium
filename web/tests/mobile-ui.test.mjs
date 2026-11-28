@@ -7,6 +7,7 @@ import {
   computeVisualViewportState,
   isEditableElement,
 } from '../src/lib/mobileViewport.ts';
+import { isPointOutsideRect } from '../src/lib/dialogDismiss.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = resolve(__dirname, '..');
@@ -103,4 +104,49 @@ test('Task 1: styles.css enforces anti-zoom, overscroll containment, and locked 
   );
   assert.match(css, /\.app-view-pane/);
   assert.match(css, /data-keyboard-open='true'/);
+});
+
+test('Task 2: isPointOutsideRect distinguishes inside/edge clicks from backdrop clicks', () => {
+  const rect = { left: 20, right: 320, top: 100, bottom: 500 };
+  // Inside and on exact border edges must NOT count as outside
+  assert.equal(isPointOutsideRect(150, 250, rect), false);
+  assert.equal(isPointOutsideRect(20, 100, rect), false);
+  assert.equal(isPointOutsideRect(320, 500, rect), false);
+  // Outside each side
+  assert.equal(isPointOutsideRect(19, 250, rect), true);
+  assert.equal(isPointOutsideRect(321, 250, rect), true);
+  assert.equal(isPointOutsideRect(150, 99, rect), true);
+  assert.equal(isPointOutsideRect(150, 501, rect), true);
+});
+
+test('Task 2: MobileActionSheet and Quiz modals use native <dialog> with closedby="any" and no manual role="dialog"', () => {
+  const sheetSrc = readWebFile('src/components/MobileActionSheet.tsx');
+  assert.match(sheetSrc, /<dialog\b/);
+  assert.match(sheetSrc, /showModal\(\)/);
+  assert.match(sheetSrc, /closedby:\s*'any'/);
+  assert.doesNotMatch(sheetSrc, /role="dialog"|aria-modal/);
+  assert.match(sheetSrc, /confirmLabel/);
+
+  const genSrc = readWebFile('src/components/QuizGeneratorModal.tsx');
+  assert.match(genSrc, /<dialog\b/);
+  assert.match(genSrc, /showModal\(\)/);
+  assert.match(genSrc, /closedby:\s*'any'/);
+  assert.doesNotMatch(genSrc, /className="modal-backdrop"|role="dialog"|aria-modal/);
+
+  const playerSrc = readWebFile('src/components/QuizPlayerModal.tsx');
+  assert.match(playerSrc, /<dialog\b/);
+  assert.match(playerSrc, /showModal\(\)/);
+  assert.match(playerSrc, /closedby:\s*'any'/);
+  assert.doesNotMatch(playerSrc, /className="modal-backdrop"|role="dialog"|aria-modal/);
+});
+
+test('Task 2: styles.css uses valid Atelier tokens in modals/quizzes with zero undefined fallback vars', () => {
+  const css = readWebFile('src/styles.css');
+  assert.doesNotMatch(css, /--surface-elevated/);
+  assert.doesNotMatch(css, /--surface-card/);
+  assert.doesNotMatch(css, /--surface-soft\b/);
+  assert.doesNotMatch(css, /--text-primary/);
+  assert.doesNotMatch(css, /--border-subtle/);
+  assert.doesNotMatch(css, /#18181b/i);
+  assert.match(css, /\.mobile-action-sheet\[open\]/);
 });
