@@ -3443,13 +3443,129 @@ select {
   border-top: 1px solid var(--border);
 }
 
+.uni-mobile-only,
+.uni-label-mobile {
+  display: none;
+}
+
+.uni-course-notes-list .btn,
+.uni-course-notes-list .notes-artifact-chip {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 @media (max-width: 767px) {
   .topbar-nav-pill {
     display: none;
   }
 
+  .uni-desktop-only,
+  .uni-label-desktop {
+    display: none !important;
+  }
+
+  .uni-mobile-only {
+    display: inline-flex;
+  }
+
+  .uni-label-mobile {
+    display: inline;
+  }
+
+  .uni-mobile-subtabs.uni-mobile-only {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
   .university-page-container {
-    padding-bottom: calc(88px + env(safe-area-inset-bottom));
+    padding-bottom: var(--space-6);
+    gap: var(--space-3);
+  }
+
+  .university-page-container[data-uni-mobile-tab='courses'] .context-rail {
+    display: none;
+  }
+
+  .university-page-container[data-uni-mobile-tab='schedule'] .university-main {
+    display: none;
+  }
+
+  .uni-header-top {
+    justify-content: flex-end;
+  }
+
+  .uni-header-top:has(> button:first-child:not(.uni-desktop-only)) {
+    justify-content: space-between;
+  }
+
+  .uni-filter-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+  }
+
+  .uni-semester-pills {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    max-width: 100%;
+    padding-bottom: 2px;
+  }
+
+  .uni-semester-pills::-webkit-scrollbar {
+    display: none;
+  }
+
+  .uni-filter-pill {
+    flex-shrink: 0;
+    min-height: 36px;
+  }
+
+  .uni-status-select {
+    width: 100%;
+  }
+
+  .uni-course-card-head {
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+
+  .uni-course-chevron {
+    color: var(--text-faint);
+    flex-shrink: 0;
+  }
+
+  .uni-detail-header-card .uni-course-card-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .uni-detail-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .uni-course-notes-panel.is-empty-mobile {
+    display: none;
+  }
+
+  .uni-activity-header {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+  }
+
+  .uni-activity-header > div:first-child {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .uni-activity-actions {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
   }
 
   .uni-form-grid-2,
@@ -3460,16 +3576,47 @@ select {
 
   .uni-item-controls {
     width: 100%;
-    align-items: flex-start;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
   }
 
   .uni-attendance-segment {
     width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .uni-seg-btn {
+    min-width: 0;
+    padding: 6px 4px;
+    min-height: 40px;
+    font-size: 0.75rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .uni-item-mobile-bar.uni-mobile-only {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    width: 100%;
+  }
+
+  .uni-item-mobile-primary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .uni-agenda-course-name {
+    max-width: none;
     flex: 1;
-    min-height: 36px;
+    min-width: 0;
   }
 }
 

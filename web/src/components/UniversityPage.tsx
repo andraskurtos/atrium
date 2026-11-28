@@ -58,7 +58,16 @@ import type {
   UniversityQuizSummary,
   UserCalendar,
 } from '../types/atrium';
-import { ArrowLeftIcon, ChatIcon, CloseIcon, GraduationCapIcon, PlusIcon } from './Icons';
+import {
+  ArrowLeftIcon,
+  ChatIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  GraduationCapIcon,
+  MoreHorizontalIcon,
+  PlusIcon,
+} from './Icons';
+import { MobileActionSheet, type ActionSheetItem } from './MobileActionSheet';
 import { QuizGeneratorModal } from './QuizGeneratorModal';
 import { QuizPlayerModal } from './QuizPlayerModal';
 import { TimeInput } from './TimeInput';
@@ -539,6 +548,20 @@ export function UniversityPage({
   };
   const [semesterFilter, setSemesterFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('active');
+  const [mobileSubTab, setMobileSubTab] = useState<'courses' | 'schedule'>(
+    'courses',
+  );
+  const [mobileSheet, setMobileSheet] = useState<
+    | { kind: 'course'; course: UniversityCourse }
+    | { kind: 'activity'; course: UniversityCourse; activity: UniversityCourseActivity }
+    | {
+        kind: 'item';
+        course: UniversityCourse;
+        activity: UniversityCourseActivity;
+        item: UniversityActivityItem;
+      }
+    | null
+  >(null);
   const [pendingDeleteCourseId, setPendingDeleteCourseId] = useState<
     string | null
   >(null);
@@ -1196,14 +1219,305 @@ export function UniversityPage({
   const actSupportsAttendance =
     getActivityDescriptor(actType).supportsAttendance;
 
+  const mobileSheetSpec: {
+    title: string;
+    subtitle?: string;
+    actions: ActionSheetItem[];
+  } | null = (() => {
+    if (!mobileSheet) return null;
+
+    if (mobileSheet.kind === 'course') {
+      const course = mobileSheet.course;
+      const cJobKey = `course:${course.id}`;
+      const cJob = quizJobs[cJobKey];
+      const actions: ActionSheetItem[] = [];
+
+      if (onGenerateQuiz) {
+        if (cJob?.status === 'generating') {
+          actions.push({
+            id: 'course-quiz-progress',
+            label: 'View quiz progress',
+            description: cJob.statusText ?? 'Generating quiz in background',
+            tone: 'primary',
+            onSelect: () => onOpenQuizThread?.(cJobKey),
+          });
+        } else {
+          actions.push({
+            id: 'course-quiz',
+            label: 'Generate course quiz',
+            description: isAiConfigured
+              ? 'Comprehensive quiz across this course'
+              : 'Configure AI Assistant in Account first',
+            tone: 'primary',
+            disabled: !isAiConfigured,
+            onSelect: () =>
+              setQuizGenTarget({
+                course,
+                activity: null,
+                item: null,
+                label: course.code
+                  ? `${course.code} · ${course.name}`
+                  : course.name,
+                scopeKind: 'course',
+              }),
+          });
+        }
+      }
+
+      if (onOpenLinkedNote) {
+        actions.push({
+          id: 'course-note',
+          label: 'New course note',
+          onSelect: () =>
+            onOpenLinkedNote({
+              kind: 'new_course_note',
+              universityCourseId: course.id,
+            }),
+        });
+      }
+
+      actions.push(
+        {
+          id: 'course-upload',
+          label:
+            uploadingTargetId === course.id ? 'Uploading…' : 'Upload file',
+          disabled: uploadingTargetId === course.id,
+          onSelect: () => courseArtifactInputRef.current?.click(),
+        },
+        {
+          id: 'course-edit',
+          label: 'Edit course',
+          onSelect: () => openEditCourse(course),
+        },
+        {
+          id: 'course-delete',
+          label: 'Delete course',
+          tone: 'danger',
+          confirmLabel: 'Confirm delete course',
+          disabled: Boolean(busyActionIds[course.id]),
+          onSelect: () => {
+            if (busyActionIds[course.id]) return;
+            setBusyActionIds((prev) => ({ ...prev, [course.id]: true }));
+            void onDeleteCourse(course.id)
+              .then(() => setSelectedCourseId(null))
+              .catch(() => undefined)
+              .finally(() => {
+                setBusyActionIds((prev) => {
+                  const next = { ...prev };
+                  delete next[course.id];
+                  return next;
+                });
+              });
+          },
+        },
+      );
+
+      return {
+        title: course.name,
+        subtitle: [course.code, course.semester].filter(Boolean).join(' · ') || undefined,
+        actions,
+      };
+    }
+
+    if (mobileSheet.kind === 'activity') {
+      const { activity } = mobileSheet;
+      const descriptor = getActivityDescriptor(activity.activityType);
+      const displayTitle = getActivityDisplayTitle(activity);
+      const actions: ActionSheetItem[] = [];
+
+      if (descriptor.supportsAttendance) {
+        actions.push({
+          id: 'act-series',
+          label: 'Generate weekly series',
+          description: 'Create recurring scheduled sessions',
+          tone: 'primary',
+          onSelect: () => openGenerateSeries(activity),
+        });
+      }
+
+      actions.push(
+        {
+          id: 'act-edit',
+          label: 'Edit activity',
+          onSelect: () => openEditActivity(activity),
+        },
+        {
+          id: 'act-delete',
+          label: 'Remove activity',
+          tone: 'danger',
+          confirmLabel: 'Confirm remove activity',
+          disabled: Boolean(busyActionIds[activity.id]),
+          onSelect: () => {
+            if (busyActionIds[activity.id]) return;
+            setBusyActionIds((prev) => ({ ...prev, [activity.id]: true }));
+            void onDeleteActivity(activity.id)
+              .catch(() => undefined)
+              .finally(() => {
+                setBusyActionIds((prev) => {
+                  const next = { ...prev };
+                  delete next[activity.id];
+                  return next;
+                });
+              });
+          },
+        },
+      );
+
+      return {
+        title: displayTitle,
+        subtitle: activity.defaultLocation ?? descriptor.label,
+        actions,
+      };
+    }
+
+    const { course, activity, item } = mobileSheet;
+    const qJob = quizJobs[item.id];
+    const sgJob = studyGuideJobs[item.id];
+    const actions: ActionSheetItem[] = [];
+
+    if (onGenerateQuiz) {
+      if (qJob?.status === 'generating') {
+        actions.push({
+          id: 'item-quiz-progress',
+          label: 'View quiz progress',
+          description: qJob.statusText ?? 'Generating quiz in background',
+          tone: 'primary',
+          onSelect: () => onOpenQuizThread?.(item.id),
+        });
+      } else {
+        actions.push({
+          id: 'item-quiz',
+          label: 'Generate quiz',
+          description: isAiConfigured
+            ? 'Create a playable quiz for this session'
+            : 'Configure AI Assistant in Account first',
+          tone: 'primary',
+          disabled: !isAiConfigured,
+          onSelect: () =>
+            setQuizGenTarget({
+              course,
+              activity,
+              item,
+              label: `${course.code || course.name} · ${item.title}`,
+              scopeKind: 'lecture',
+            }),
+        });
+      }
+    }
+
+    if (onGenerateStudyGuide) {
+      if (sgJob?.status === 'generating') {
+        actions.push({
+          id: 'item-sg-progress',
+          label: 'View study guide progress',
+          description: sgJob.statusText ?? 'Generating study guide in background',
+          tone: 'primary',
+          onSelect: () => onOpenStudyGuideThread?.(item.id),
+        });
+      } else {
+        if (sgJob?.status === 'done' && sgJob.threadId) {
+          actions.push({
+            id: 'item-sg-followup',
+            label: 'Follow up on study guide',
+            tone: 'primary',
+            onSelect: () => onOpenStudyGuideThread?.(item.id),
+          });
+        }
+        actions.push({
+          id: 'item-sg',
+          label: 'Generate study guide',
+          description: isAiConfigured
+            ? 'Draft a structured Markdown study guide'
+            : 'Configure AI Assistant in Account first',
+          disabled: !isAiConfigured,
+          onSelect: () => onGenerateStudyGuide(course, activity, item),
+        });
+      }
+    }
+
+    actions.push(
+      {
+        id: 'item-upload',
+        label: uploadingTargetId === item.id ? 'Uploading…' : 'Upload file',
+        disabled: uploadingTargetId === item.id,
+        onSelect: () => {
+          pendingItemUploadIdRef.current = item.id;
+          itemArtifactInputRef.current?.click();
+        },
+      },
+      {
+        id: 'item-edit',
+        label: 'Edit session',
+        disabled: Boolean(busyActionIds[item.id]),
+        onSelect: () => openEditItem(activity, item),
+      },
+      {
+        id: 'item-delete',
+        label: 'Delete session',
+        tone: 'danger',
+        confirmLabel: 'Confirm delete session',
+        disabled: Boolean(busyActionIds[item.id]),
+        onSelect: () => {
+          if (busyActionIds[item.id]) return;
+          setBusyActionIds((prev) => ({ ...prev, [item.id]: true }));
+          void onDeleteItem(item.id)
+            .catch(() => undefined)
+            .finally(() => {
+              setBusyActionIds((prev) => {
+                const next = { ...prev };
+                delete next[item.id];
+                return next;
+              });
+            });
+        },
+      },
+    );
+
+    return {
+      title: item.title,
+      subtitle: `${course.code || course.name} · ${getActivityDisplayTitle(activity)}`,
+      actions,
+    };
+  })();
+
   return (
-    <div className="dashboard-container university-page-container">
+    <div
+      className="dashboard-container university-page-container"
+      data-uni-mobile-tab={mobileSubTab}
+    >
+      <div
+        className="segmented-group uni-mobile-subtabs uni-mobile-only"
+        role="tablist"
+        aria-label="University sections"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobileSubTab === 'courses'}
+          className={`segmented-btn ${mobileSubTab === 'courses' ? 'is-active' : ''}`}
+          onClick={() => setMobileSubTab('courses')}
+        >
+          Courses
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobileSubTab === 'schedule'}
+          className={`segmented-btn ${mobileSubTab === 'schedule' ? 'is-active' : ''}`}
+          onClick={() => setMobileSubTab('schedule')}
+        >
+          Schedule
+        </button>
+      </div>
+
       <main className="focus-stream university-main">
         <header className="stream-header uni-page-header">
           <div className="uni-header-top">
             <button
               type="button"
-              className="btn btn-ghost btn-compact"
+              className={`btn btn-ghost btn-compact ${
+                selectedCourse ? '' : 'uni-desktop-only'
+              }`}
               onClick={
                 selectedCourse
                   ? () => setSelectedCourseId(null)
@@ -1385,7 +1699,7 @@ export function UniversityPage({
 
                     <button
                       type="button"
-                      className="btn btn-secondary btn-compact"
+                      className="btn btn-secondary btn-compact uni-desktop-only"
                       onClick={(e) => {
                         e.stopPropagation();
                         setSelectedCourseId(course.id);
@@ -1393,6 +1707,7 @@ export function UniversityPage({
                     >
                       Open
                     </button>
+                    <ChevronRightIcon className="uni-mobile-only uni-course-chevron" />
                   </div>
 
                   {course.description && (
@@ -1484,18 +1799,30 @@ export function UniversityPage({
                       onClick={() => onAskAboutCourse(selectedCourse)}
                     >
                       <ChatIcon />
-                      <span>Ask about this course</span>
+                      <span className="uni-label-desktop">Ask about this course</span>
+                      <span className="uni-label-mobile">Ask AI</span>
                     </button>
                   )}
                   <button
                     type="button"
-                    className="btn btn-secondary btn-compact"
+                    className="btn btn-secondary btn-icon uni-mobile-only"
+                    aria-label="More course actions"
+                    title="More course actions"
+                    onClick={() =>
+                      setMobileSheet({ kind: 'course', course: selectedCourse })
+                    }
+                  >
+                    <MoreHorizontalIcon />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-compact uni-desktop-only"
                     onClick={() => openEditCourse(selectedCourse)}
                   >
                     Edit course
                   </button>
                   {pendingDeleteCourseId === selectedCourse.id ? (
-                    <div className="uni-inline-confirm">
+                    <div className="uni-inline-confirm uni-desktop-only">
                       <button
                         type="button"
                         className="btn btn-danger btn-compact"
@@ -1537,7 +1864,7 @@ export function UniversityPage({
                   ) : (
                     <button
                       type="button"
-                      className="btn btn-ghost btn-compact uni-danger-text"
+                      className="btn btn-ghost btn-compact uni-danger-text uni-desktop-only"
                       onClick={() =>
                         setPendingDeleteCourseId(selectedCourse.id)
                       }
@@ -1554,7 +1881,15 @@ export function UniversityPage({
                 </p>
               )}
 
-              <div className="uni-course-notes-panel">
+              <div
+                className={`uni-course-notes-panel ${
+                  courseNotes.length === 0 &&
+                  courseArtifacts.length === 0 &&
+                  courseWideQuizzes.length === 0
+                    ? 'is-empty-mobile'
+                    : ''
+                }`}
+              >
                 <input
                   ref={courseArtifactInputRef}
                   type="file"
@@ -1571,7 +1906,7 @@ export function UniversityPage({
                   <span className="meta-text">
                     <strong>Course Notes &amp; Artifacts</strong>
                   </span>
-                  <div className="uni-detail-actions">
+                  <div className="uni-detail-actions uni-desktop-only">
                     {onGenerateQuiz && (() => {
                       const cJobKey = `course:${selectedCourse.id}`;
                       const cJob = quizJobs[cJobKey];
@@ -1796,10 +2131,25 @@ export function UniversityPage({
                               <PlusIcon />
                               <span>Add item</span>
                             </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-icon uni-mobile-only"
+                              aria-label={`More actions for ${displayTitle}`}
+                              title="More activity actions"
+                              onClick={() =>
+                                setMobileSheet({
+                                  kind: 'activity',
+                                  course: selectedCourse,
+                                  activity,
+                                })
+                              }
+                            >
+                              <MoreHorizontalIcon />
+                            </button>
                             {descriptor.supportsAttendance && (
                               <button
                                 type="button"
-                                className="btn btn-secondary btn-compact"
+                                className="btn btn-secondary btn-compact uni-desktop-only"
                                 onClick={() => openGenerateSeries(activity)}
                               >
                                 Weekly series
@@ -1807,13 +2157,13 @@ export function UniversityPage({
                             )}
                             <button
                               type="button"
-                              className="btn btn-ghost btn-compact"
+                              className="btn btn-ghost btn-compact uni-desktop-only"
                               onClick={() => openEditActivity(activity)}
                             >
                               Edit
                             </button>
                             {pendingDeleteActivityId === activity.id ? (
-                              <div className="uni-inline-confirm">
+                              <div className="uni-inline-confirm uni-desktop-only">
                                 <button
                                   type="button"
                                   className="btn btn-danger btn-compact"
@@ -1856,7 +2206,7 @@ export function UniversityPage({
                             ) : (
                               <button
                                 type="button"
-                                className="btn btn-ghost btn-compact uni-danger-text"
+                                className="btn btn-ghost btn-compact uni-danger-text uni-desktop-only"
                                 onClick={() =>
                                   setPendingDeleteActivityId(activity.id)
                                 }
@@ -2066,7 +2416,78 @@ export function UniversityPage({
                                       ))}
                                     </div>
 
-                                    <div className="uni-item-row-actions">
+                                    <div className="uni-item-mobile-bar uni-mobile-only">
+                                      <div className="uni-item-mobile-primary">
+                                        {onOpenLinkedNote && (
+                                          <button
+                                            type="button"
+                                            className={`btn btn-compact ${
+                                              item.linkedNoteId
+                                                ? 'btn-secondary'
+                                                : 'btn-ghost'
+                                            }`}
+                                            onClick={() =>
+                                              onOpenLinkedNote({
+                                                kind: 'university_item',
+                                                universityActivityItemId: item.id,
+                                              })
+                                            }
+                                          >
+                                            {item.linkedNoteId ? 'Note' : '+ Note'}
+                                          </button>
+                                        )}
+                                        {quizJobs[item.id]?.status === 'generating' && (
+                                          <button
+                                            type="button"
+                                            className="btn btn-secondary btn-compact"
+                                            onClick={() =>
+                                              onOpenQuizThread?.(item.id)
+                                            }
+                                          >
+                                            <span
+                                              className="status-dot"
+                                              data-state="checking"
+                                              aria-hidden="true"
+                                            />
+                                            <span>Quiz…</span>
+                                          </button>
+                                        )}
+                                        {studyGuideJobs[item.id]?.status === 'generating' && (
+                                          <button
+                                            type="button"
+                                            className="btn btn-secondary btn-compact"
+                                            onClick={() =>
+                                              onOpenStudyGuideThread?.(item.id)
+                                            }
+                                          >
+                                            <span
+                                              className="status-dot"
+                                              data-state="checking"
+                                              aria-hidden="true"
+                                            />
+                                            <span>Guide…</span>
+                                          </button>
+                                        )}
+                                      </div>
+                                      <button
+                                        type="button"
+                                        className="btn btn-ghost btn-icon"
+                                        aria-label={`More actions for ${item.title}`}
+                                        title="More actions"
+                                        onClick={() =>
+                                          setMobileSheet({
+                                            kind: 'item',
+                                            course: selectedCourse,
+                                            activity,
+                                            item,
+                                          })
+                                        }
+                                      >
+                                        <MoreHorizontalIcon />
+                                      </button>
+                                    </div>
+
+                                    <div className="uni-item-row-actions uni-desktop-only">
                                       {onGenerateQuiz && (() => {
                                         const qJob = quizJobs[item.id];
                                         if (qJob?.status === 'generating') {
@@ -2300,7 +2721,10 @@ export function UniversityPage({
           weekStartsOn={weekStartsOn}
           timeFormat={timeFormat}
           onSelectDate={onSelectDate}
-          onSelectCourse={(courseId) => setSelectedCourseId(courseId)}
+          onSelectCourse={(courseId) => {
+            setSelectedCourseId(courseId);
+            setMobileSubTab('courses');
+          }}
           onToggleDashboardVisibility={onToggleCalendarVisibility}
           onExportIcs={onExportIcs}
           onQuickAttendance={onUpdateItemAttendance}
@@ -3067,6 +3491,14 @@ export function UniversityPage({
         onClose={() => setActiveQuiz(null)}
         onRecordAttempt={handleRecordQuizAttempt}
         onDelete={handleDeleteQuiz}
+      />
+
+      <MobileActionSheet
+        isOpen={Boolean(mobileSheetSpec)}
+        title={mobileSheetSpec?.title ?? ''}
+        subtitle={mobileSheetSpec?.subtitle}
+        actions={mobileSheetSpec?.actions ?? []}
+        onClose={() => setMobileSheet(null)}
       />
     </div>
   );

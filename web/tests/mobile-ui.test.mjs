@@ -178,3 +178,23 @@ test('Task 3: App shell wires useVisualViewport, persistent MobileTabBar across 
   const dailyNoteSrc = readWebFile('src/components/DailyNoteCard.tsx');
   assert.match(dailyNoteSrc, /daily-note-open-btn/);
 });
+
+test('Task 4: UniversityPage provides mobile Courses/Schedule sub-tabs and MobileActionSheet for course, activity, and item actions', () => {
+  const uniSrc = readWebFile('src/components/UniversityPage.tsx');
+  assert.match(uniSrc, /data-uni-mobile-tab=/);
+  assert.match(uniSrc, /uni-mobile-subtabs/);
+  assert.match(uniSrc, /<MobileActionSheet/);
+  assert.match(uniSrc, /uni-item-mobile-bar/);
+  assert.match(uniSrc, /confirmLabel:/);
+
+  const css = readWebFile('src/styles.css');
+  assert.match(
+    css,
+    /\.university-page-container\[data-uni-mobile-tab='courses'\]\s+\.context-rail/,
+  );
+  assert.match(
+    css,
+    /\.university-page-container\[data-uni-mobile-tab='schedule'\]\s+\.university-main/,
+  );
+  assert.match(css, /\.uni-course-notes-list\s+\.btn[^}]*max-width:\s*100%/s);
+});
