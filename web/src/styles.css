@@ -1,5 +1,9 @@
 /* Atrium Stylesheet — Warm Tactile Swiss ("Atelier") */
 
+:root {
+  --app-height: 100dvh;
+}
+
 *,
 *::before,
 *::after {
@@ -13,12 +17,63 @@ body,
   margin: 0;
 }
 
+html,
+body,
+button,
+a,
+input,
+select,
+textarea,
+[role='button'] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
   background-color: var(--bg);
   color: var(--text);
   font-family: var(--font-body);
   font-size: 0.875rem;
   line-height: 1.5;
+  overscroll-behavior-x: none;
+}
+
+.topbar,
+.mobile-tabbar,
+.btn,
+.mode-chip,
+.uni-filter-pill,
+.uni-seg-btn,
+.segmented-btn,
+.calendar-day,
+.mobile-sheet-item {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Native <dialog> scroll containment (prevents background scroll under modals) */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Dense math & code horizontal scroll guardrails */
+.katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 2px;
+}
+
+.notes-reading-prose pre,
+.chat-markdown-body pre {
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 img {
@@ -1708,7 +1763,63 @@ select {
 
 /* Mobile / Standalone PWA: < 768px */
 @media (max-width: 767px) {
+  html,
+  body,
+  #root {
+    height: var(--app-height);
+    max-height: var(--app-height);
+    width: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .app-shell {
+    height: var(--app-height);
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .app-view-pane {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: clip;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .app-view-pane.is-fixed-pane {
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .app-shell[data-keyboard-open='true'] .mobile-tabbar {
+    display: none;
+  }
+
+  /* Prevent iOS Safari focus auto-zoom across all form controls */
+  input:not([type='checkbox']):not([type='radio']),
+  select,
+  textarea,
+  .input,
+  .input-control,
+  .command-input,
+  .uni-status-select,
+  .uni-filter-select,
+  .notes-title-input,
+  .notes-tag-add-input,
+  .notes-split-select,
+  .cm-content {
+    font-size: 16px;
+  }
+
   .welcome-shell {
+    height: var(--app-height);
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: clip;
+    overscroll-behavior: none;
     padding: var(--space-4) var(--space-4) var(--space-6);
     padding-top: max(var(--space-4), env(safe-area-inset-top));
     padding-bottom: max(var(--space-6), env(safe-area-inset-bottom));
