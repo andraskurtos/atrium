@@ -1,6 +1,7 @@
 import { getInitials } from '../data/mockData';
 import type { AppView, ThemePreference, UserProfile } from '../types/atrium';
 import {
+  ArrowLeftIcon,
   ChatIcon,
   GraduationCapIcon,
   MoonIcon,
@@ -14,6 +15,9 @@ interface TopBarProps {
   activeView: AppView;
   profile: UserProfile;
   theme: ThemePreference;
+  mobileTitle?: string;
+  showMobileBack?: boolean;
+  onMobileBack?: () => void;
   isChatOpen?: boolean;
   onToggleChat?: () => void;
   onCycleTheme: () => void;
@@ -26,6 +30,9 @@ export function TopBar({
   activeView,
   profile,
   theme,
+  mobileTitle,
+  showMobileBack = false,
+  onMobileBack,
   isChatOpen = false,
   onToggleChat,
   onCycleTheme,
@@ -47,11 +54,23 @@ export function TopBar({
         : activeView === 'notes'
           ? 'Notes'
           : 'Today';
+  const resolvedMobileTitle = mobileTitle ?? breadcrumbLabel;
 
   return (
     <header className="topbar">
       <div className="topbar-inner">
         <div className="topbar-left">
+          {showMobileBack && onMobileBack && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon topbar-mobile-back"
+              onClick={onMobileBack}
+              aria-label="Back to Today"
+              title="Back to Today"
+            >
+              <ArrowLeftIcon />
+            </button>
+          )}
           <button
             id="topbar-brand-btn"
             type="button"
@@ -72,6 +91,7 @@ export function TopBar({
             /
           </span>
           <span className="breadcrumb-current">{breadcrumbLabel}</span>
+          <span className="topbar-mobile-title">{resolvedMobileTitle}</span>
         </div>
 
         <nav className="topbar-actions" aria-label="Global actions">

@@ -42,6 +42,7 @@ import {
   listAttachments,
   uploadAttachment,
 } from '../lib/attachmentsClient';
+import { attachClosedByFallback } from '../lib/dialogDismiss';
 import type {
   AttachmentSummary,
   CalendarEvent,
@@ -200,6 +201,8 @@ export function CalendarCard({
 
   // Calendar creation form state
   const [showNewCalendarForm, setShowNewCalendarForm] = useState(false);
+  const [mobileChipsOpen, setMobileChipsOpen] = useState(false);
+  const [mobileManagerOpen, setMobileManagerOpen] = useState(false);
   const [pendingDeleteCalendarId, setPendingDeleteCalendarId] = useState<string | null>(null);
   const [calName, setCalName] = useState('');
   const [calDescription, setCalDescription] = useState('');
@@ -215,6 +218,8 @@ export function CalendarCard({
   const icsInputRef = useRef<HTMLInputElement | null>(null);
 
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const onToggleExpandedRef = useRef(onToggleExpanded);
+  onToggleExpandedRef.current = onToggleExpanded;
 
   const defaultCalendarId = useMemo(
     () => calendars.find((c) => c.isDefault)?.id ?? calendars[0]?.id ?? '',
@@ -239,6 +244,14 @@ export function CalendarCard({
     } else if (!isExpandedOpen && dialog.open) {
       dialog.close();
     }
+  }, [isExpandedOpen]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || !isExpandedOpen) return;
+    return attachClosedByFallback(dialog, () =>
+      onToggleExpandedRef.current(false),
+    );
   }, [isExpandedOpen]);
 
   useEffect(() => {
@@ -1182,8 +1195,23 @@ export function CalendarCard({
           </div>
         </div>
 
-        {/* Multi-calendar visibility chips */}
-        <div className="calendar-chip-bar" aria-label="Calendars">
+        {/* Multi-calendar visibility chips (collapsible on mobile) */}
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs cal-mobile-toggle"
+          aria-expanded={mobileChipsOpen}
+          onClick={() => setMobileChipsOpen((prev) => !prev)}
+        >
+          <span>
+            Calendars ({calendars.filter((c) => c.isVisible).length}/{calendars.length})
+          </span>
+          <span aria-hidden="true">{mobileChipsOpen ? '▴' : '▾'}</span>
+        </button>
+
+        <div
+          className={`calendar-chip-bar ${mobileChipsOpen ? 'is-mobile-open' : ''}`}
+          aria-label="Calendars"
+        >
           {calendars.map((cal) => (
             <button
               key={cal.id}
@@ -1338,14 +1366,13 @@ export function CalendarCard({
         ref={dialogRef}
         className="atrium-dialog calendar-dialog"
         aria-labelledby="calendar-modal-title"
+        {...({ closedby: 'any' } as Record<string, string>)}
         onCancel={(e) => {
           e.preventDefault();
           onToggleExpanded(false);
         }}
-        onClick={(e) => {
-          if (e.target === dialogRef.current) {
-            onToggleExpanded(false);
-          }
+        onClose={() => {
+          if (isExpandedOpen) onToggleExpanded(false);
         }}
       >
         <div className="dialog-header">
@@ -1406,8 +1433,26 @@ export function CalendarCard({
           </div>
         </div>
 
-        {/* Multi-calendar manager & ICS import toolbar */}
-        <div className="calendar-manager-strip card-soft">
+        {/* Multi-calendar manager & ICS import toolbar (collapsible on mobile) */}
+        <button
+          type="button"
+          className="btn btn-secondary btn-xs cal-mobile-toggle cal-mobile-manager-toggle"
+          aria-expanded={mobileManagerOpen || showNewCalendarForm || showImportPanel}
+          onClick={() => setMobileManagerOpen((prev) => !prev)}
+        >
+          <span>Manage calendars ({calendars.length})</span>
+          <span aria-hidden="true">
+            {mobileManagerOpen || showNewCalendarForm || showImportPanel ? '▴' : '▾'}
+          </span>
+        </button>
+
+        <div
+          className={`calendar-manager-strip card-soft ${
+            mobileManagerOpen || showNewCalendarForm || showImportPanel
+              ? 'is-mobile-open'
+              : ''
+          }`}
+        >
           <div className="calendar-manager-header">
             <span className="kicker">YOUR CALENDARS ({calendars.length})</span>
             <button

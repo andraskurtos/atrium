@@ -5,6 +5,7 @@ import {
   parseDateKey,
   toDateKey,
 } from '../data/mockData';
+import { attachClosedByFallback } from '../lib/dialogDismiss';
 import {
   flattenScheduledUniversityItems,
   formatScheduledTimeLabel,
@@ -135,6 +136,12 @@ export function UniversityCalendarCard({
     } else if (!isExpanded && dialog.open) {
       dialog.close();
     }
+  }, [isExpanded]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || !isExpanded) return;
+    return attachClosedByFallback(dialog, () => setIsExpanded(false));
   }, [isExpanded]);
 
   useEffect(() => {
@@ -467,6 +474,11 @@ export function UniversityCalendarCard({
       <dialog
         ref={dialogRef}
         className="atrium-dialog calendar-dialog"
+        {...({ closedby: 'any' } as Record<string, string>)}
+        onCancel={(e) => {
+          e.preventDefault();
+          setIsExpanded(false);
+        }}
         onClose={() => setIsExpanded(false)}
         aria-labelledby="uni-calendar-modal-title"
       >

@@ -8,7 +8,7 @@ import {
 } from './Icons';
 
 interface MobileTabBarProps {
-  activeTab: MobileTab;
+  activeTab: MobileTab | null;
   isChatOpen?: boolean;
   onSelectTab: (tab: MobileTab) => void;
   onToggleChat?: () => void;
@@ -20,10 +20,15 @@ export function MobileTabBar({
   onSelectTab,
   onToggleChat,
 }: MobileTabBarProps) {
-  const tabs: { id: MobileTab; label: string; icon: typeof StreamIcon }[] = [
+  const tabs: {
+    id: MobileTab;
+    label: string;
+    ariaLabel?: string;
+    icon: typeof StreamIcon;
+  }[] = [
     { id: 'stream', label: 'Day', icon: StreamIcon },
     { id: 'calendar', label: 'Calendar', icon: CalendarIcon },
-    { id: 'university', label: 'University', icon: GraduationCapIcon },
+    { id: 'university', label: 'Uni', ariaLabel: 'University', icon: GraduationCapIcon },
     { id: 'notes', label: 'Notes', icon: NoteIcon },
   ];
 
@@ -38,6 +43,7 @@ export function MobileTabBar({
             id={`mobile-tab-${tab.id}`}
             type="button"
             className={`mobile-tab-btn ${isActive ? 'is-active' : ''}`}
+            aria-label={tab.ariaLabel ?? tab.label}
             aria-current={isActive ? 'page' : undefined}
             onClick={() => onSelectTab(tab.id)}
           >
@@ -53,13 +59,14 @@ export function MobileTabBar({
           id="mobile-tab-assistant"
           type="button"
           className={`mobile-tab-btn ${isChatOpen ? 'is-active' : ''}`}
+          aria-label="AI Assistant"
           aria-pressed={isChatOpen}
           onClick={onToggleChat}
         >
           <span className="mobile-tab-icon-wrap">
             <ChatIcon />
           </span>
-          <span className="mobile-tab-label">Assistant</span>
+          <span className="mobile-tab-label">AI</span>
         </button>
       )}
     </nav>

@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
+import { attachClosedByFallback } from '../lib/dialogDismiss';
 import { normalizeBlockMathFences } from '../lib/markdownUtils';
 import type { QuizQuestion, UniversityQuizDetail } from '../types/atrium';
 import { CloseIcon } from './Icons';
@@ -37,6 +38,9 @@ export function QuizPlayerModal({
   onRecordAttempt,
   onDelete,
 }: QuizPlayerModalProps) {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const [mode, setMode] = useState<QuizPlayMode>('study');
   const [questionOrder, setQuestionOrder] = useState<number[]>([]);
   const [currentIdx, setCurrentIdx] = useState(0);
@@ -44,6 +48,24 @@ export function QuizPlayerModal({
   const [finished, setFinished] = useState(false);
   const [savingScore, setSavingScore] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const isOpen = Boolean(quiz || loading);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (isOpen && !dialog.open) {
+      dialog.showModal();
+    } else if (!isOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || !isOpen) return;
+    return attachClosedByFallback(dialog, () => onCloseRef.current());
+  }, [isOpen]);
 
   useEffect(() => {
     if (!quiz) return;
@@ -61,8 +83,6 @@ export function QuizPlayerModal({
         .filter((i) => i >= 0 && i < quiz.questions.length)
         .map((i) => ({ origIndex: i, q: quiz.questions[i] }));
     }, [quiz, questionOrder]);
-
-  if (!quiz && !loading) return null;
 
   const total = orderedQuestions.length;
   const currentEntry = orderedQuestions[currentIdx] ?? null;
@@ -116,23 +136,26 @@ export function QuizPlayerModal({
     mode === 'study' && currentSelected !== undefined && currentEntry !== null;
 
   return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialogRef}
+      className="atrium-dialog quiz-player-modal"
       aria-labelledby="quiz-player-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+      {...({ closedby: 'any' } as Record<string, string>)}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClose={() => {
+        if (isOpen) onClose();
       }}
     >
-      <div className="modal-card quiz-player-modal">
-        {loading || !quiz ? (
-          <div className="quiz-player-loading">
-            <p className="meta-text">Loading quiz…</p>
-          </div>
-        ) : (
-          <>
-            <div className="modal-header quiz-player-header">
+      {!isOpen ? null : loading || !quiz ? (
+        <div className="quiz-player-loading">
+          <p className="meta-text">Loading quiz…</p>
+        </div>
+      ) : (
+        <>
+          <div className="dialog-header quiz-player-header">
               <div>
                 <h2 id="quiz-player-title" className="card-title">
                   {quiz.title}
@@ -419,8 +442,7 @@ export function QuizPlayerModal({
             ) : null}
           </>
         )}
-      </div>
-    </div>
+    </dialog>
   );
 }
 

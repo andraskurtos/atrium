@@ -189,13 +189,8 @@ export function DailyNoteCard({
     );
   };
 
-  const handleCardDoubleClick = (e: MouseEvent<HTMLElement>) => {
+  const openFullNote = () => {
     if (!onOpenInNotes || loading || Boolean(loadError)) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest('.daily-note-content, button')) {
-      return;
-    }
-
     clearTimer();
     if (dirtyRef.current) {
       const pendingDate = dateKeyRef.current;
@@ -209,6 +204,14 @@ export function DailyNoteCard({
     }
 
     onOpenInNotes(dateKeyRef.current);
+  };
+
+  const handleCardDoubleClick = (e: MouseEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('.daily-note-content, button')) {
+      return;
+    }
+    openFullNote();
   };
 
   const isDisabled = loading || Boolean(loadError);
@@ -259,6 +262,16 @@ export function DailyNoteCard({
               onClick={onRetryLoad}
             >
               Retry load
+            </button>
+          )}
+          {onOpenInNotes && !loading && !loadError && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-xs daily-note-open-btn"
+              onClick={openFullNote}
+              title="Open full Markdown note"
+            >
+              Open →
             </button>
           )}
         </div>

@@ -164,10 +164,10 @@ export function ChatSidebar({
   }, [isOpen, isConfigured, scope.courseId, activeThreadId]);
 
   useEffect(() => {
-    if (!isFullscreen) {
+    if (!isOpen) {
       setMobileHistoryOpen(false);
     }
-  }, [isFullscreen]);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -313,16 +313,14 @@ export function ChatSidebar({
         )}
         <header className="chat-sidebar-header">
           <div className="chat-sidebar-title-group">
-            {isFullscreen && (
-              <button
-                type="button"
-                className="btn btn-ghost btn-xs chat-history-mobile-toggle"
-                onClick={() => setMobileHistoryOpen((prev) => !prev)}
-                aria-expanded={mobileHistoryOpen}
-              >
-                History ({threads.length})
-              </button>
-            )}
+            <button
+              type="button"
+              className="btn btn-ghost btn-xs chat-history-mobile-toggle"
+              onClick={() => setMobileHistoryOpen((prev) => !prev)}
+              aria-expanded={mobileHistoryOpen}
+            >
+              History ({threads.length})
+            </button>
             <ChatIcon />
             <div className="chat-sidebar-title-text">
               <h2 className="chat-sidebar-title">Assistant</h2>
@@ -348,7 +346,7 @@ export function ChatSidebar({
             )}
             <button
               type="button"
-              className="btn btn-ghost btn-xs"
+              className="btn btn-ghost btn-xs chat-fullscreen-toggle"
               onClick={onToggleFullscreen}
               aria-pressed={isFullscreen}
               title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen with history'}
@@ -368,7 +366,7 @@ export function ChatSidebar({
         </header>
 
         <div className={`chat-body-layout ${isFullscreen ? 'is-fullscreen' : ''}`}>
-          {isFullscreen && (
+          {(isFullscreen || mobileHistoryOpen) && (
             <nav
               className={`chat-history-rail ${mobileHistoryOpen ? 'is-mobile-open' : ''}`}
               aria-label="Saved chat history"

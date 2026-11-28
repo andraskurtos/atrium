@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { attachClosedByFallback } from '../lib/dialogDismiss';
 import type { ThemePreference } from '../types/atrium';
 import { CloseIcon, SearchIcon } from './Icons';
 
@@ -25,6 +26,8 @@ export function CommandPalette({
   const [query, setQuery] = useState('');
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -37,6 +40,12 @@ export function CommandPalette({
     } else if (!isOpen && dialog.open) {
       dialog.close();
     }
+  }, [isOpen]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || !isOpen) return;
+    return attachClosedByFallback(dialog, () => onCloseRef.current());
   }, [isOpen]);
 
   const filtered = useMemo(() => {
@@ -55,14 +64,13 @@ export function CommandPalette({
       ref={dialogRef}
       className="atrium-dialog command-dialog"
       aria-label="Command palette"
+      {...({ closedby: 'any' } as Record<string, string>)}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
       }}
-      onClick={(e) => {
-        if (e.target === dialogRef.current) {
-          onClose();
-        }
+      onClose={() => {
+        if (isOpen) onClose();
       }}
     >
       <div className="command-search-row">

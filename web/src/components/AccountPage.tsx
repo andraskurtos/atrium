@@ -1127,9 +1127,9 @@ export function AccountPage({
               >
                 {(
                   [
-                    { id: 'system', label: 'System' },
-                    { id: 'light', label: 'Light · Warm Linen' },
-                    { id: 'dark', label: 'Dark · Warm Obsidian' },
+                    { id: 'system', label: 'System', shortLabel: 'System' },
+                    { id: 'light', label: 'Light · Warm Linen', shortLabel: 'Light' },
+                    { id: 'dark', label: 'Dark · Warm Obsidian', shortLabel: 'Dark' },
                   ] as const
                 ).map((option) => (
                   <button
@@ -1147,7 +1147,8 @@ export function AccountPage({
                       onAnnounce(`Theme set to ${option.label}`);
                     }}
                   >
-                    {option.label}
+                    <span className="seg-label-desktop">{option.label}</span>
+                    <span className="seg-label-mobile">{option.shortLabel}</span>
                   </button>
                 ))}
               </div>
