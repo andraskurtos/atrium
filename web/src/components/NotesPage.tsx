@@ -352,6 +352,12 @@ export function NotesPage({
     [clearSaveTimer, persistNote],
   );
 
+  const closeMobileSidebar = useCallback(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setSidebarOpen(false);
+    }
+  }, []);
+
   const openNote = useCallback(
     async (noteId: string) => {
       if (selectedNoteIdRef.current && selectedNoteIdRef.current !== noteId) {
@@ -361,9 +367,7 @@ export function NotesPage({
       const seq = ++loadSeqRef.current;
       setSelectedNoteId(noteId);
       setConfirmDeleteNote(false);
-      if (typeof window !== 'undefined' && window.innerWidth < 768) {
-        setSidebarOpen(false);
-      }
+      closeMobileSidebar();
       setConflictNote(null);
       conflictRef.current = false;
       setSaveState('idle');
@@ -916,6 +920,7 @@ export function NotesPage({
       if (modeRef.current === 'reading') {
         switchMode('live');
       }
+      closeMobileSidebar();
       onAnnounce(`Created note "${created.title}"`);
     } catch (err) {
       onAnnounce(err instanceof Error ? err.message : 'Could not create note');
@@ -946,6 +951,7 @@ export function NotesPage({
       if (modeRef.current === 'reading') {
         switchMode('live');
       }
+      closeMobileSidebar();
       onAnnounce(`Created note "${created.title}"`);
     } catch (err) {
       onAnnounce(err instanceof Error ? err.message : 'Could not create lecture note');
@@ -1336,11 +1342,13 @@ export function NotesPage({
 
   const handleViewPdf = (artifact: AttachmentSummary) => {
     setSplitPane({ kind: 'pdf', attachment: artifact });
+    closeMobileSidebar();
   };
 
   const handleOpenNoteSplit = (noteId: string) => {
     if (noteId === selectedNoteIdRef.current) return;
     setSplitPane({ kind: 'note', noteId });
+    closeMobileSidebar();
   };
 
   const handleSplitOpenInEditor = async (noteId: string) => {
@@ -1431,114 +1439,129 @@ export function NotesPage({
       ]
     : [];
 
-  const renderFormatButtons = () => (
-    <>
-      <button
-        type="button"
-        className="btn btn-ghost btn-xs notes-fmt-btn"
-        title="Heading 1"
-        onClick={() => editorRef.current?.runCommand(setHeading(1))}
-      >
-        H1
-      </button>
-      <button
-        type="button"
-        className="btn btn-ghost btn-xs notes-fmt-btn"
-        title="Heading 2"
-        onClick={() => editorRef.current?.runCommand(setHeading(2))}
-      >
-        H2
-      </button>
-      <button
-        type="button"
-        className="btn btn-ghost btn-xs notes-fmt-btn"
-        title="Heading 3"
-        onClick={() => editorRef.current?.runCommand(setHeading(3))}
-      >
-        H3
-      </button>
-      <span className="notes-toolbar-sep" aria-hidden="true" />
-      <button
-        type="button"
-        className="btn btn-ghost btn-xs notes-fmt-btn"
-        title="Bold (Cmd/Ctrl+B)"
-        onClick={() => editorRef.current?.runCommand(toggleBold)}
-      >
-        <strong>B</strong>
-      </button>
-      <button
-        type="button"
-        className="btn btn-ghost btn-xs notes-fmt-btn"
-        title="Italic (Cmd/Ctrl+I)"
-        onClick={() => editorRef.current?.runCommand(toggleItalic)}
-      >
-        <em>I</em>
-      </button>
-      <button
-        type="button"
-        className="btn btn-ghost btn-xs notes-fmt-btn"
-        title="Blockquote"
-        onClick={() => editorRef.current?.runCommand(toggleBlockquote)}
-      >
-        Quote
-      </button>
-      <button
-        type="button"
-        className="btn btn-ghost btn-xs notes-fmt-btn"
-        title="Insert callout (> [!note])"
-        onClick={() => editorRef.current?.runCommand(insertCallout)}
-      >
-        Callout
-      </button>
-      <button
-        type="button"
-        className="btn btn-ghost btn-xs notes-fmt-btn"
-        title="Insert code block (```lang)"
-        onClick={() => editorRef.current?.runCommand(insertCodeBlock)}
-      >
-        Code
-      </button>
-      <button
-        type="button"
-        className="btn btn-ghost btn-xs notes-fmt-btn"
-        title="Insert LaTeX math ($...$ or $$...$$)"
-        onClick={() => editorRef.current?.runCommand(insertMathBlock)}
-      >
-        Math
-      </button>
-      <span className="notes-toolbar-sep" aria-hidden="true" />
-      <button
-        type="button"
-        className="btn btn-ghost btn-xs notes-fmt-btn"
-        title="Insert link (Cmd/Ctrl+Shift+K)"
-        onClick={() => editorRef.current?.runCommand(insertLink)}
-      >
-        Link
-      </button>
-      <button
-        type="button"
-        className="btn btn-ghost btn-xs notes-fmt-btn"
-        title="Upload & insert image (Shift+Click for image URL)"
-        onClick={(e) => {
-          if (e.shiftKey) {
-            editorRef.current?.runCommand(insertImage);
-          } else {
-            inlineImageInputRef.current?.click();
-          }
-        }}
-      >
-        Image
-      </button>
-      <button
-        type="button"
-        className="btn btn-ghost btn-xs notes-fmt-btn"
-        title="Horizontal rule"
-        onClick={() => editorRef.current?.runCommand(insertHorizontalRule)}
-      >
-        HR
-      </button>
-    </>
-  );
+  const renderFormatButtons = () => {
+    const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault();
+    return (
+      <>
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs notes-fmt-btn"
+          title="Heading 1"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => editorRef.current?.runCommand(setHeading(1))}
+        >
+          H1
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs notes-fmt-btn"
+          title="Heading 2"
+          onMouseDown={keepFocus}
+          onClick={() => editorRef.current?.runCommand(setHeading(2))}
+        >
+          H2
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs notes-fmt-btn"
+          title="Heading 3"
+          onMouseDown={keepFocus}
+          onClick={() => editorRef.current?.runCommand(setHeading(3))}
+        >
+          H3
+        </button>
+        <span className="notes-toolbar-sep" aria-hidden="true" />
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs notes-fmt-btn"
+          title="Bold (Cmd/Ctrl+B)"
+          onMouseDown={keepFocus}
+          onClick={() => editorRef.current?.runCommand(toggleBold)}
+        >
+          <strong>B</strong>
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs notes-fmt-btn"
+          title="Italic (Cmd/Ctrl+I)"
+          onMouseDown={keepFocus}
+          onClick={() => editorRef.current?.runCommand(toggleItalic)}
+        >
+          <em>I</em>
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs notes-fmt-btn"
+          title="Blockquote"
+          onMouseDown={keepFocus}
+          onClick={() => editorRef.current?.runCommand(toggleBlockquote)}
+        >
+          Quote
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs notes-fmt-btn"
+          title="Insert callout (> [!note])"
+          onMouseDown={keepFocus}
+          onClick={() => editorRef.current?.runCommand(insertCallout)}
+        >
+          Callout
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs notes-fmt-btn"
+          title="Insert code block (```lang)"
+          onMouseDown={keepFocus}
+          onClick={() => editorRef.current?.runCommand(insertCodeBlock)}
+        >
+          Code
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs notes-fmt-btn"
+          title="Insert LaTeX math ($...$ or $$...$$)"
+          onMouseDown={keepFocus}
+          onClick={() => editorRef.current?.runCommand(insertMathBlock)}
+        >
+          Math
+        </button>
+        <span className="notes-toolbar-sep" aria-hidden="true" />
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs notes-fmt-btn"
+          title="Insert link (Cmd/Ctrl+Shift+K)"
+          onMouseDown={keepFocus}
+          onClick={() => editorRef.current?.runCommand(insertLink)}
+        >
+          Link
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs notes-fmt-btn"
+          title="Upload & insert image (Shift+Click for image URL)"
+          onMouseDown={keepFocus}
+          onClick={(e) => {
+            if (e.shiftKey) {
+              editorRef.current?.runCommand(insertImage);
+            } else {
+              inlineImageInputRef.current?.click();
+            }
+          }}
+        >
+          Image
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs notes-fmt-btn"
+          title="Horizontal rule"
+          onMouseDown={keepFocus}
+          onClick={() => editorRef.current?.runCommand(insertHorizontalRule)}
+        >
+          HR
+        </button>
+      </>
+    );
+  };
 
   return (
     <main className="notes-page-shell" aria-label="Markdown Notes">

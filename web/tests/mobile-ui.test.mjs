@@ -246,3 +246,123 @@ test('Task 6: ChatSidebar, CalendarCard, AccountPage, and CSS enforce mobile vie
   );
   assert.match(css, /overflow-wrap:\s*anywhere/);
 });
+
+test('Review Fix #1: trailing mobile @media ensures all select/input overrides stay 16px after component rules', () => {
+  const css = readWebFile('src/styles.css');
+  const lastSelectDecl = Math.max(
+    css.indexOf('.uni-status-select {'),
+    css.indexOf('.uni-filter-select {'),
+    css.indexOf('.notes-folder-select {'),
+    css.indexOf('.chat-model-picker {'),
+  );
+  const trailingBlockIdx = css.indexOf('/* Final Mobile Anti-Zoom Cascade Guard');
+  assert.ok(
+    trailingBlockIdx > lastSelectDecl,
+    'Trailing mobile 16px guard must appear after all component select declarations',
+  );
+  const trailingSlice = css.slice(trailingBlockIdx);
+  assert.match(trailingSlice, /\.uni-status-select/);
+  assert.match(trailingSlice, /\.uni-filter-select/);
+  assert.match(trailingSlice, /\.notes-folder-select/);
+  assert.match(trailingSlice, /\.chat-model-picker/);
+  assert.match(trailingSlice, /font-size:\s*16px/);
+});
+
+test('Review Fix #2: NotesPage closes mobile sidebar drawer on note creation and PDF/reference opens', () => {
+  const notesSrc = readWebFile('src/components/NotesPage.tsx');
+  assert.match(
+    notesSrc,
+    /handleCreateNote[\s\S]{0,900}closeMobileSidebar\(\)/,
+  );
+  assert.match(
+    notesSrc,
+    /handleCreateUniversityItemNote[\s\S]{0,950}closeMobileSidebar\(\)/,
+  );
+  assert.match(
+    notesSrc,
+    /handleViewPdf[\s\S]{0,300}closeMobileSidebar\(\)/,
+  );
+  assert.match(
+    notesSrc,
+    /handleOpenNoteSplit[\s\S]{0,300}closeMobileSidebar\(\)/,
+  );
+});
+
+test('Review Fix #3: 360px Calendar dialog header, University schedule filters, and Notes toolbar/find-bar prevent clipping and overflow', () => {
+  const css = readWebFile('src/styles.css');
+  assert.match(
+    css,
+    /\.uni-calendar-filters\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s,
+  );
+  assert.match(
+    css,
+    /\.calendar-dialog\s+\.dialog-header\s*\{[^}]*flex-wrap:\s*wrap/s,
+  );
+  assert.match(
+    css,
+    /\.notes-find-row\s*\{[^}]*flex-wrap:\s*wrap/s,
+  );
+  assert.match(
+    css,
+    /\.notes-toolbar-right\s*\{[^}]*min-width:\s*0/s,
+  );
+});
+
+test('Review Fix #4: App closes mobile ChatSidebar when opening a cited note on narrow viewports', () => {
+  const appSrc = readWebFile('src/App.tsx');
+  assert.match(
+    appSrc,
+    /onOpenNote=\{\(noteId\)\s*=>\s*\{[\s\S]{0,220}window\.innerWidth\s*<\s*768[\s\S]{0,80}setIsChatOpen\(false\)/,
+  );
+});
+
+test('Review Fix #5: long titles, quiz chips, session metadata, calendar manager items, and Account URLs wrap or ellipsize safely', () => {
+  const css = readWebFile('src/styles.css');
+  assert.match(
+    css,
+    /\.uni-course-title-block\s*>\s*div\s*\{[^}]*min-width:\s*0[^}]*overflow-wrap:\s*anywhere/s,
+  );
+  assert.match(
+    css,
+    /\.quiz-chip\s*>\s*span:first-child\s*\{[^}]*min-width:\s*0[^}]*text-overflow:\s*ellipsis/s,
+  );
+  assert.match(
+    css,
+    /\.mcp-connect-url[\s\S]{0,160}overflow-wrap:\s*anywhere/s,
+  );
+  assert.match(
+    css,
+    /\.calendar-manager-item\s*\{[^}]*max-width:\s*100%/s,
+  );
+});
+
+test('Review Fix #6: useVisualViewport resets baseline on orientationchange and mobile dialogs use var(--app-height)', () => {
+  const hookSrc = readWebFile('src/hooks/useVisualViewport.ts');
+  assert.match(hookSrc, /orientationchange/);
+  assert.match(hookSrc, /Math\.abs\(window\.innerHeight\s*-\s*currentVisualHeight\)\s*<=\s*20/);
+
+  const css = readWebFile('src/styles.css');
+  assert.match(
+    css,
+    /\.atrium-dialog\s*\{[^}]*max-height:\s*calc\(var\(--app-height\)\s*\*\s*0\.9\)/s,
+  );
+  assert.match(
+    css,
+    /\.mobile-action-sheet\s*\{[^}]*max-height:\s*calc\(var\(--app-height\)\s*\*\s*0\.85\)/s,
+  );
+});
+
+test('Review Fix #7: attachClosedByFallback uses pointerdown + click and ref-stabilized close handler to avoid iOS ghost clicks', () => {
+  const dismissSrc = readWebFile('src/lib/dialogDismiss.ts');
+  assert.match(dismissSrc, /addEventListener\('click'/);
+  assert.doesNotMatch(dismissSrc, /addEventListener\('pointerup'/);
+  assert.match(dismissSrc, /event\.target\s*!==\s*dialog/);
+
+  const sheetSrc = readWebFile('src/components/MobileActionSheet.tsx');
+  assert.match(sheetSrc, /onCloseRef/);
+});
+
+test('Review Fix #8: Notes formatting buttons prevent mousedown focus steal so mobile keyboard stays open', () => {
+  const notesSrc = readWebFile('src/components/NotesPage.tsx');
+  assert.match(notesSrc, /notes-fmt-btn[\s\S]{0,200}onMouseDown=\{\(e\)\s*=>\s*e\.preventDefault\(\)\}/);
+});

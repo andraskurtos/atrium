@@ -25,6 +25,8 @@ export function QuizGeneratorModal({
   onSubmit,
 }: QuizGeneratorModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const [questionCount, setQuestionCount] = useState<number>(
     scopeKind === 'course' ? 15 : 8,
   );
@@ -60,8 +62,8 @@ export function QuizGeneratorModal({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog || !isOpen) return;
-    return attachClosedByFallback(dialog, onClose);
-  }, [isOpen, onClose]);
+    return attachClosedByFallback(dialog, () => onCloseRef.current());
+  }, [isOpen]);
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();

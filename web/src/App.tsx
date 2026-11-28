@@ -2554,6 +2554,9 @@ export function App() {
         }}
         onOpenNote={(noteId) => {
           setIsChatFullscreen(false);
+          if (typeof window !== 'undefined' && window.innerWidth < 768) {
+            setIsChatOpen(false);
+          }
           setPendingNoteTarget({ kind: 'note_id', noteId });
           navigateTo('notes');
         }}

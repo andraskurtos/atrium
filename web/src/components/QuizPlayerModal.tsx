@@ -39,6 +39,8 @@ export function QuizPlayerModal({
   onDelete,
 }: QuizPlayerModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const [mode, setMode] = useState<QuizPlayMode>('study');
   const [questionOrder, setQuestionOrder] = useState<number[]>([]);
   const [currentIdx, setCurrentIdx] = useState(0);
@@ -62,8 +64,8 @@ export function QuizPlayerModal({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog || !isOpen) return;
-    return attachClosedByFallback(dialog, onClose);
-  }, [isOpen, onClose]);
+    return attachClosedByFallback(dialog, () => onCloseRef.current());
+  }, [isOpen]);
 
   useEffect(() => {
     if (!quiz) return;

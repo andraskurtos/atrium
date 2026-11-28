@@ -30,8 +30,11 @@ export function useVisualViewport(): { isKeyboardOpen: boolean } {
       const activeEditable = isEditableElement(active);
       const currentVisualHeight = vv?.height ?? window.innerHeight;
 
-      if (!activeEditable && window.innerHeight > baselineHeight) {
-        baselineHeight = window.innerHeight;
+      if (
+        !activeEditable &&
+        Math.abs(window.innerHeight - currentVisualHeight) <= 20
+      ) {
+        baselineHeight = Math.max(window.innerHeight, currentVisualHeight);
       } else if (!activeEditable && currentVisualHeight > baselineHeight) {
         baselineHeight = currentVisualHeight;
       }
@@ -61,11 +64,13 @@ export function useVisualViewport(): { isKeyboardOpen: boolean } {
     };
 
     const handleOrientationOrResize = () => {
-      if (!isEditableElement(document.activeElement as HTMLElement | null)) {
-        baselineHeight = Math.max(
-          window.innerHeight,
-          window.visualViewport?.height ?? 0,
-        );
+      const currentVisualHeight =
+        window.visualViewport?.height ?? window.innerHeight;
+      if (
+        !isEditableElement(document.activeElement as HTMLElement | null) ||
+        Math.abs(window.innerHeight - currentVisualHeight) <= 20
+      ) {
+        baselineHeight = Math.max(window.innerHeight, currentVisualHeight);
       }
       sync();
     };
@@ -74,6 +79,7 @@ export function useVisualViewport(): { isKeyboardOpen: boolean } {
 
     mq.addEventListener('change', handleOrientationOrResize);
     window.addEventListener('resize', handleOrientationOrResize);
+    window.addEventListener('orientationchange', handleOrientationOrResize);
     window.addEventListener('focusin', sync);
     window.addEventListener('focusout', sync);
     vv?.addEventListener('resize', sync);
@@ -82,6 +88,7 @@ export function useVisualViewport(): { isKeyboardOpen: boolean } {
     return () => {
       mq.removeEventListener('change', handleOrientationOrResize);
       window.removeEventListener('resize', handleOrientationOrResize);
+      window.removeEventListener('orientationchange', handleOrientationOrResize);
       window.removeEventListener('focusin', sync);
       window.removeEventListener('focusout', sync);
       vv?.removeEventListener('resize', sync);

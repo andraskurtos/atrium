@@ -20,8 +20,8 @@ export function isPointOutsideRect(
 
 /**
  * Progressive fallback for browsers (e.g. Safari) without native <dialog closedby="any">.
- * Requires both pointerdown and pointerup outside the dialog's bounding box so text-selection
- * drags or clicks on dialog padding never dismiss the dialog accidentally.
+ * Requires both pointerdown and click outside the dialog's bounding box so text-selection
+ * drags, clicks on dialog padding, and iOS synthetic ghost-clicks never dismiss or leak through.
  */
 export function attachClosedByFallback(
   dialog: HTMLDialogElement,
@@ -45,12 +45,15 @@ export function attachClosedByFallback(
     );
   };
 
-  const handlePointerUp = (event: PointerEvent) => {
+  const handleClick = (event: MouseEvent) => {
     if (!dialog.open || !pressedOutside) {
       pressedOutside = false;
       return;
     }
     pressedOutside = false;
+    if (event.target !== dialog) {
+      return;
+    }
     if (
       isPointOutsideRect(
         event.clientX,
@@ -63,10 +66,10 @@ export function attachClosedByFallback(
   };
 
   dialog.addEventListener('pointerdown', handlePointerDown);
-  dialog.addEventListener('pointerup', handlePointerUp);
+  dialog.addEventListener('click', handleClick);
 
   return () => {
     dialog.removeEventListener('pointerdown', handlePointerDown);
-    dialog.removeEventListener('pointerup', handlePointerUp);
+    dialog.removeEventListener('click', handleClick);
   };
 }

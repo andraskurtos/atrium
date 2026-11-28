@@ -33,7 +33,10 @@ export function MobileActionSheet({
 }: MobileActionSheetProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const onCloseRef = useRef(onClose);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -51,8 +54,8 @@ export function MobileActionSheet({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog || !isOpen) return;
-    return attachClosedByFallback(dialog, onClose);
-  }, [isOpen, onClose]);
+    return attachClosedByFallback(dialog, () => onCloseRef.current());
+  }, [isOpen]);
 
   return (
     <dialog
@@ -172,3 +175,4 @@ export function MobileActionSheet({
     </dialog>
   );
 }
+

@@ -26,6 +26,8 @@ export function CommandPalette({
   const [query, setQuery] = useState('');
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -43,8 +45,8 @@ export function CommandPalette({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog || !isOpen) return;
-    return attachClosedByFallback(dialog, onClose);
-  }, [isOpen, onClose]);
+    return attachClosedByFallback(dialog, () => onCloseRef.current());
+  }, [isOpen]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

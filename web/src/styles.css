@@ -3287,12 +3287,14 @@ select {
 /* Dedicated University Calendar Card */
 .uni-calendar-filters {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   margin-bottom: var(--space-3);
 }
 
 .uni-filter-select {
+  min-width: 0;
+  max-width: 100%;
   padding: 6px 8px;
   font-size: 0.75rem;
 }
@@ -6829,7 +6831,7 @@ select {
     margin: auto 0 0 0;
     width: 100%;
     max-width: 100%;
-    max-height: 85dvh;
+    max-height: calc(var(--app-height) * 0.85);
     border-radius: 16px 16px 0 0;
     border-left: none;
     border-right: none;
@@ -6852,7 +6854,7 @@ select {
     margin: auto 0 0 0;
     width: 100%;
     max-width: 100%;
-    max-height: 90dvh;
+    max-height: calc(var(--app-height) * 0.9);
     border-radius: 16px 16px 0 0;
     border-left: none;
     border-right: none;
@@ -6887,6 +6889,24 @@ select {
   .calendar-dialog[open] {
     height: var(--app-height);
     max-height: var(--app-height);
+    overflow: hidden;
+  }
+
+  .calendar-dialog .dialog-header {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .calendar-dialog .dialog-header-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .calendar-dialog .calendar-modal-layout {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 }
 
@@ -6958,4 +6978,91 @@ select {
   padding-top: 4px;
   border-top: 1px dashed var(--border);
   font-size: 0.72rem;
+}
+
+/* ── Overflow & Long-String Wrapping Safeguards ───────────────────────── */
+
+.uni-course-title-block > div {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.quiz-chip > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quiz-chip > .meta-text {
+  flex-shrink: 0;
+}
+
+.uni-item-main,
+.event-body,
+.mcp-connect-url,
+.ai-provider-header > div:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.calendar-manager-item {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.calendar-manager-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Final Mobile Anti-Zoom Cascade Guard & 360px Layout Constraints */
+@media (max-width: 767px) {
+  input:not([type='checkbox']):not([type='radio']),
+  select,
+  textarea,
+  .input,
+  .input-control,
+  .command-input,
+  .uni-status-select,
+  .uni-filter-select,
+  .notes-title-input,
+  .notes-tag-add-input,
+  .notes-split-select,
+  .notes-folder-select,
+  .notes-find-input,
+  .chat-model-picker,
+  .chat-composer-input,
+  .cm-content {
+    font-size: 16px;
+  }
+
+  .uni-calendar-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .notes-toolbar-right {
+    min-width: 0;
+    gap: 4px;
+  }
+
+  .notes-sidebar-toggle-btn {
+    padding: 4px 6px;
+  }
+
+  .notes-mode-switcher .mode-chip {
+    padding: 4px 6px;
+  }
+
+  .notes-find-row {
+    flex-wrap: wrap;
+  }
+
+  .notes-find-input {
+    min-width: 0;
+    flex: 1 1 140px;
+  }
 }

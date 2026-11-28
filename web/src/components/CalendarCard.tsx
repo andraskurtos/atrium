@@ -218,6 +218,8 @@ export function CalendarCard({
   const icsInputRef = useRef<HTMLInputElement | null>(null);
 
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const onToggleExpandedRef = useRef(onToggleExpanded);
+  onToggleExpandedRef.current = onToggleExpanded;
 
   const defaultCalendarId = useMemo(
     () => calendars.find((c) => c.isDefault)?.id ?? calendars[0]?.id ?? '',
@@ -247,8 +249,10 @@ export function CalendarCard({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog || !isExpandedOpen) return;
-    return attachClosedByFallback(dialog, () => onToggleExpanded(false));
-  }, [isExpandedOpen, onToggleExpanded]);
+    return attachClosedByFallback(dialog, () =>
+      onToggleExpandedRef.current(false),
+    );
+  }, [isExpandedOpen]);
 
   useEffect(() => {
     const parsed = parseDateKey(selectedDateKey);
