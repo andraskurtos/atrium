@@ -33,6 +33,7 @@ import type {
 } from '../types/atrium';
 import { ChatIcon, CloseIcon, PlusIcon } from './Icons';
 import { InlineExplainerFrame } from './InlineExplainerFrame';
+import { StaticSvgFigure } from './StaticSvgFigure';
 
 function ChatImageThumb({ attachment }: { attachment: ChatAttachment }) {
   const [src, setSrc] = useState<string | null>(null);
@@ -581,6 +582,26 @@ export function ChatSidebar({
                                               }
                                             />
                                           );
+                                        }
+                                        if (cls.includes('language-svg')) {
+                                          const rawCode =
+                                            typeof props.children === 'string'
+                                              ? props.children
+                                              : Array.isArray(props.children)
+                                                ? props.children.join('')
+                                                : '';
+                                          if (rawCode.toLowerCase().includes('<svg')) {
+                                            return (
+                                              <StaticSvgFigure
+                                                svg={rawCode}
+                                                isStreaming={
+                                                  streaming &&
+                                                  msg.id ===
+                                                    messages[messages.length - 1]?.id
+                                                }
+                                              />
+                                            );
+                                          }
                                         }
                                       }
                                       return <pre>{children}</pre>;

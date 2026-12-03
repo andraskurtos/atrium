@@ -7373,6 +7373,105 @@ select {
   gap: 0.45rem;
 }
 
+/* ── Static SVG Illustrations (Chat & Notes) ──────────────────────────── */
+
+.svg-figure-card {
+  margin: 0.75rem 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.svg-figure-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0.65rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.svg-figure-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.svg-figure-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.svg-figure-canvas {
+  padding: 0.85rem;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: var(--surface);
+  overflow-x: auto;
+}
+
+.svg-figure-canvas > svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+.svg-figure-modal {
+  max-width: 980px;
+  width: min(980px, 95vw);
+  max-height: 90dvh;
+  padding: 0;
+  overflow: hidden;
+}
+
+.svg-figure-modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.svg-figure-modal-shell {
+  display: flex;
+  flex-direction: column;
+  max-height: 90dvh;
+}
+
+.svg-figure-modal-body {
+  padding: 1.25rem;
+  overflow: auto;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: var(--surface);
+}
+
+.svg-figure-modal-body > svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+.cm-md-svg-widget {
+  margin: 0.6rem 0;
+  padding: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  cursor: pointer;
+}
+
+.cm-md-svg-widget > svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
 /* Final Mobile Anti-Zoom Cascade Guard & 360px Layout Constraints */
 @media (max-width: 767px) {
   input:not([type='checkbox']):not([type='radio']),

@@ -16,6 +16,7 @@ import {
   isInternalAttachmentUrl,
   resolveAttachmentImageUrl,
 } from './attachmentsClient.ts';
+import { StaticSvgFigure } from '../components/StaticSvgFigure';
 import {
   CALLOUT_GLYPHS,
   formatCalloutDefaultTitle,
@@ -53,6 +54,13 @@ function ReadingCodeBlock({ children }: { children?: ReactNode }) {
     /\n$/,
     '',
   );
+
+  if (rawLang === 'svg' && rawCode.toLowerCase().includes('<svg')) {
+    return createElement(StaticSvgFigure, {
+      svg: rawCode,
+      allowSourceToggle: true,
+    });
+  }
 
   let highlightedHtml: string | null = null;
   if (rawLang && hljs.getLanguage(rawLang)) {

@@ -23,6 +23,7 @@ import {
   resolveAttachmentImageUrl,
 } from './attachmentsClient.ts';
 import { findFrontmatterRange } from './frontmatter.ts';
+import { sanitizeSvgMarkup } from './svgSanitizer.ts';
 import {
   CALLOUT_GLYPHS,
   parseCalloutHeaderLine,
@@ -86,6 +87,31 @@ class CodeBlockLangWidget extends WidgetType {
     badge.textContent = this.language || 'code';
     header.appendChild(badge);
     return header;
+  }
+
+  override ignoreEvent(): boolean {
+    return false;
+  }
+}
+
+class SvgBlockWidget extends WidgetType {
+  readonly svgMarkup: string;
+
+  constructor(svgMarkup: string) {
+    super();
+    this.svgMarkup = svgMarkup;
+  }
+
+  override eq(other: SvgBlockWidget): boolean {
+    return other.svgMarkup === this.svgMarkup;
+  }
+
+  override toDOM(): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'cm-md-svg-widget';
+    wrap.setAttribute('aria-label', 'SVG illustration (click to edit)');
+    wrap.innerHTML = this.svgMarkup;
+    return wrap;
   }
 
   override ignoreEvent(): boolean {
@@ -539,6 +565,28 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
         const lang = infoNode
           ? doc.sliceString(infoNode.from, infoNode.to).trim().split(/\s+/)[0] ?? ''
           : '';
+
+        if (
+          lang.toLowerCase() === 'svg' &&
+          lastLine.number > firstLine.number &&
+          !isRangeActive(state, firstLine.from, lastLine.to)
+        ) {
+          const codeBodyFrom = firstLine.to + 1;
+          const codeBodyTo = /^\s*(`{3,}|~{3,})\s*$/.test(lastLine.text)
+            ? Math.max(codeBodyFrom, lastLine.from - 1)
+            : lastLine.to;
+          const rawSvg = doc.sliceString(codeBodyFrom, codeBodyTo);
+          const sanitized = sanitizeSvgMarkup(rawSvg);
+          if (sanitized.valid && sanitized.svg) {
+            decorations.push(
+              Decoration.replace({
+                widget: new SvgBlockWidget(sanitized.svg),
+                block: true,
+              }).range(firstLine.from, lastLine.to),
+            );
+            return;
+          }
+        }
 
         for (let ln = firstLine.number; ln <= lastLine.number; ln += 1) {
           const line = doc.line(ln);

@@ -1814,14 +1814,17 @@ public sealed partial class OpenAiChatService(
         var extraDirectives = modeNotes.Length > 0 ? "\n" + modeNotes.ToString().TrimEnd() : string.Empty;
 
         var explainerGuidance = """
-            INTERACTIVE EXPLAINERS (use sparingly — default to concise plain Markdown):
-            1. Inline Chat Infographic (```explainer fenced block, embedded directly in your reply):
+            VISUALS & INTERACTIVE EXPLAINERS (use sparingly — default to concise plain Markdown):
+            1. Static SVG Illustration (```svg fenced block — works in BOTH chat replies and Markdown notes created/updated via `create_note`/`update_note`):
+               - Use when a clean, lightweight static diagram, schematic, architecture sketch, geometry figure, tree/graph drawing, or conceptual illustration clarifies an answer or enriches a note without needing interactive controls.
+               - Write clean, valid standalone `<svg viewBox="0 0 W H" xmlns="http://www.w3.org/2000/svg">...</svg>` with explicit `viewBox`, crisp typography, and Atrium CSS variables (`var(--text)`, `var(--text-muted)`, `var(--accent)`, `var(--accent-soft)`, `var(--surface)`, `var(--surface-subtle)`, `var(--border)`, `var(--ok)`, `var(--warn)`) so it adapts to light & dark themes. Zero `<script>` tags, zero event handlers, zero external URLs.
+            2. Inline Interactive Explainer (```explainer fenced block, embedded in fullscreen chat):
                - DEFAULT TO NO VISUAL. Most questions should be answered in clean Markdown text.
-               - ONLY emit a ```explainer block when: (a) the user explicitly asks for a visual, diagram, infographic, simulation, or interactive explainer, OR (b) the user asks to explain a concrete system, algorithm, data structure, math/physics/engineering mechanism, state machine, or quantitative relationship where an interactive diagram, graph, plot, or step-by-step state visualizer genuinely clarifies something prose cannot (e.g. Dijkstra's algorithm, Fourier series, sorting, memory layout, supply/demand curves).
+               - ONLY emit a ```explainer block when: (a) the user explicitly asks for an interactive visual/infographic/simulation, OR (b) the user asks to explain a concrete system, algorithm, data structure, math/physics/engineering mechanism, state machine, or quantitative relationship where manipulating parameters or stepping through visual states genuinely clarifies something prose or a static SVG cannot (e.g. Dijkstra's algorithm, Fourier series, sorting, memory layout, supply/demand curves).
                - NEVER emit one for general knowledge, biographies, "why/how" trivia, or conceptual/humanities questions unless explicitly asked.
-               - NEVER build a "tabbed text box" or bullet list disguised as an infographic — if it isn't a real diagram, graph, plot, or interactive simulation, just write Markdown.
-               - Format: self-contained HTML body fragment (optional <style> + semantic HTML + vanilla <script>), compact (~240–480px tall so it fits without scrolling), Atrium CSS vars (--bg, --surface, --surface-subtle, --border, --text, --text-muted, --accent, --accent-soft, --ok, --warn, --danger, --font-display, --font-body, --font-mono), $...$/$$...$$ for math, live theme colors via window.atrium.getCssVar(...) / window.atrium.onThemeChange(...), zero external CDN scripts/fonts.
-            2. Full Saved Interactive Explainer (`create_explainer` tool, when write tools are enabled):
+               - NEVER build a "tabbed text box" or bullet list disguised as an infographic — if it isn't a real diagram, graph, plot, or interactive simulation, just write Markdown (or a static ```svg if a simple diagram helps).
+               - Format: self-contained HTML body fragment (optional <style> + semantic HTML + vanilla <script>), compact (~240–480px tall), Atrium CSS vars, $...$/$$...$$ for math, live theme colors via window.atrium.getCssVar(...) / window.atrium.onThemeChange(...), zero external CDN scripts/fonts.
+            3. Full Saved Interactive Explainer (`create_explainer` tool, when write tools are enabled):
                - ONLY call `create_explainer` when the user explicitly asks to create/save a full interactive explainer page (or during an explainer generation/iteration flow). Research via `web_search`/`fetch_url` and/or notes first as needed. Omit `courseId` and `universityActivityItemId` to save to General Notes, or pass them to attach to a university course/lecture. Use `read_explainer` + `patch_explainer` (or `update_explainer`) when iterating on an existing saved explainer.
             """;
 
