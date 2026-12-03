@@ -1336,6 +1336,343 @@ public sealed partial class KnowledgeWriteService(
         return KnowledgeResult.Ok(QuizEndpoints.ToDetailDto(entity));
     }
 
+    private const int MaxExplainerHtmlLength = 512 * 1024;
+    private const int MaxExplainerRevisions = 10;
+    private const int MaxExplainerPatches = 50;
+
+    public async Task<KnowledgeResult<UniversityExplainerDetailDto>> CreateExplainerAsync(
+        ClaimsPrincipal principal,
+        bool enforceAgentRules,
+        Guid? courseId,
+        Guid? universityActivityItemId,
+        Guid? chatThreadId,
+        string? title,
+        string? description,
+        string? htmlContent,
+        CancellationToken ct)
+    {
+        var userId = principal.GetUserId();
+        if (userId is null) return KnowledgeResult.Unauthorized<UniversityExplainerDetailDto>();
+
+        var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentRules);
+        var isGeneral = !courseId.HasValue && !universityActivityItemId.HasValue;
+        var requiredScope = isGeneral ? "notes:write" : "university:write";
+        if (enforceScopes && !HasScope(principal, requiredScope))
+        {
+            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>($"Missing required scope: {requiredScope}");
+        }
+
+        var trimmedTitle = title?.Trim() ?? string.Empty;
+        if (trimmedTitle.Length is 0 or > 200)
+        {
+            return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>("Explainer title must be 1–200 characters.");
+        }
+
+        var trimmedHtml = htmlContent?.Trim() ?? string.Empty;
+        if (trimmedHtml.Length == 0)
+        {
+            return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>("Explainer html content is required.");
+        }
+
+        if (trimmedHtml.Length > MaxExplainerHtmlLength)
+        {
+            return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>("Explainer html content exceeds maximum size (512 KB).");
+        }
+
+        Guid? resolvedCourseId = null;
+        Guid? resolvedItemId = null;
+
+        if (universityActivityItemId.HasValue)
+        {
+            var item = await db.UniversityActivityItems
+                .AsNoTracking()
+                .FirstOrDefaultAsync(i => i.Id == universityActivityItemId.Value && i.UserId == userId.Value, ct);
+            if (item is null)
+            {
+                return KnowledgeResult.NotFound<UniversityExplainerDetailDto>("University activity item not found.");
+            }
+
+            if (courseId.HasValue && courseId.Value != item.CourseId)
+            {
+                return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>("Activity item does not belong to the specified course.");
+            }
+
+            resolvedCourseId = item.CourseId;
+            resolvedItemId = item.Id;
+        }
+        else if (courseId.HasValue)
+        {
+            var courseExists = await db.UniversityCourses
+                .AsNoTracking()
+                .AnyAsync(c => c.Id == courseId.Value && c.UserId == userId.Value, ct);
+            if (!courseExists)
+            {
+                return KnowledgeResult.NotFound<UniversityExplainerDetailDto>("University course not found.");
+            }
+
+            resolvedCourseId = courseId.Value;
+        }
+
+        Guid? verifiedThreadId = null;
+        if (chatThreadId.HasValue)
+        {
+            var threadExists = await db.ChatThreads
+                .AsNoTracking()
+                .AnyAsync(t => t.Id == chatThreadId.Value && t.UserId == userId.Value, ct);
+            if (threadExists) verifiedThreadId = chatThreadId.Value;
+        }
+
+        var cleanDesc = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+        if (cleanDesc is not null && cleanDesc.Length > 500) cleanDesc = cleanDesc[..500];
+
+        var now = DateTimeOffset.UtcNow;
+        var entity = new UniversityExplainer
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId.Value,
+            CourseId = resolvedCourseId,
+            UniversityActivityItemId = resolvedItemId,
+            ChatThreadId = verifiedThreadId,
+            Title = trimmedTitle,
+            Description = cleanDesc,
+            HtmlContent = trimmedHtml,
+            Version = 1,
+            RevisionsJson = "[]",
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+
+        db.UniversityExplainers.Add(entity);
+        await db.SaveChangesAsync(ct);
+
+        return KnowledgeResult.Ok(ExplainerEndpoints.ToDetailDto(entity));
+    }
+
+    public async Task<KnowledgeResult<UniversityExplainerDetailDto>> GetExplainerAsync(
+        ClaimsPrincipal principal,
+        bool enforceAgentRules,
+        Guid explainerId,
+        CancellationToken ct)
+    {
+        var userId = principal.GetUserId();
+        if (userId is null) return KnowledgeResult.Unauthorized<UniversityExplainerDetailDto>();
+
+        var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentRules);
+        if (enforceScopes && !HasScope(principal, "university:read") && !HasScope(principal, "notes:read"))
+        {
+            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>("Missing required scope: university:read or notes:read");
+        }
+
+        var entity = await db.UniversityExplainers
+            .AsNoTracking()
+            .FirstOrDefaultAsync(e => e.Id == explainerId && e.UserId == userId.Value, ct);
+        if (entity is null)
+        {
+            return KnowledgeResult.NotFound<UniversityExplainerDetailDto>("Interactive explainer not found.");
+        }
+
+        var requiredScope = entity.CourseId.HasValue ? "university:read" : "notes:read";
+        if (enforceScopes && !HasScope(principal, requiredScope))
+        {
+            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>($"Missing required scope: {requiredScope}");
+        }
+
+        return KnowledgeResult.Ok(ExplainerEndpoints.ToDetailDto(entity));
+    }
+
+    public async Task<KnowledgeResult<UniversityExplainerDetailDto>> UpdateExplainerAsync(
+        ClaimsPrincipal principal,
+        bool enforceAgentRules,
+        Guid explainerId,
+        string? title,
+        string? description,
+        string? htmlContent,
+        Guid? chatThreadId,
+        CancellationToken ct)
+    {
+        var userId = principal.GetUserId();
+        if (userId is null) return KnowledgeResult.Unauthorized<UniversityExplainerDetailDto>();
+
+        var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentRules);
+        if (enforceScopes && !HasScope(principal, "university:write") && !HasScope(principal, "notes:write"))
+        {
+            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>("Missing required scope: university:write or notes:write");
+        }
+
+        var entity = await db.UniversityExplainers
+            .FirstOrDefaultAsync(e => e.Id == explainerId && e.UserId == userId.Value, ct);
+        if (entity is null)
+        {
+            return KnowledgeResult.NotFound<UniversityExplainerDetailDto>("Interactive explainer not found.");
+        }
+
+        var requiredScope = entity.CourseId.HasValue ? "university:write" : "notes:write";
+        if (enforceScopes && !HasScope(principal, requiredScope))
+        {
+            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>($"Missing required scope: {requiredScope}");
+        }
+
+        var nextTitle = title is not null ? title.Trim() : entity.Title;
+        if (nextTitle.Length is 0 or > 200)
+        {
+            return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>("Explainer title must be 1–200 characters.");
+        }
+
+        var nextHtml = htmlContent is not null ? htmlContent.Trim() : entity.HtmlContent;
+        if (nextHtml.Length == 0)
+        {
+            return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>("Explainer html content cannot be empty.");
+        }
+
+        if (nextHtml.Length > MaxExplainerHtmlLength)
+        {
+            return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>("Explainer html content exceeds maximum size (512 KB).");
+        }
+
+        var nextDesc = description is not null
+            ? (string.IsNullOrWhiteSpace(description) ? null : description.Trim())
+            : entity.Description;
+        if (nextDesc is not null && nextDesc.Length > 500) nextDesc = nextDesc[..500];
+
+        PushExplainerRevision(entity);
+        entity.Title = nextTitle;
+        entity.Description = nextDesc;
+        entity.HtmlContent = nextHtml;
+        entity.Version += 1;
+        entity.UpdatedAt = DateTimeOffset.UtcNow;
+
+        if (chatThreadId.HasValue && entity.ChatThreadId is null)
+        {
+            var threadExists = await db.ChatThreads
+                .AsNoTracking()
+                .AnyAsync(t => t.Id == chatThreadId.Value && t.UserId == userId.Value, ct);
+            if (threadExists) entity.ChatThreadId = chatThreadId.Value;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return KnowledgeResult.Ok(ExplainerEndpoints.ToDetailDto(entity));
+    }
+
+    public async Task<KnowledgeResult<UniversityExplainerDetailDto>> PatchExplainerAsync(
+        ClaimsPrincipal principal,
+        bool enforceAgentRules,
+        Guid explainerId,
+        IReadOnlyList<ExplainerPatchOperation> patches,
+        string? title,
+        string? description,
+        Guid? chatThreadId,
+        CancellationToken ct)
+    {
+        var userId = principal.GetUserId();
+        if (userId is null) return KnowledgeResult.Unauthorized<UniversityExplainerDetailDto>();
+
+        var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentRules);
+        if (enforceScopes && !HasScope(principal, "university:write") && !HasScope(principal, "notes:write"))
+        {
+            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>("Missing required scope: university:write or notes:write");
+        }
+
+        if (patches is null || patches.Count == 0)
+        {
+            return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>("At least one patch operation is required.");
+        }
+
+        if (patches.Count > MaxExplainerPatches)
+        {
+            return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>($"Too many patch operations (max {MaxExplainerPatches}).");
+        }
+
+        var entity = await db.UniversityExplainers
+            .FirstOrDefaultAsync(e => e.Id == explainerId && e.UserId == userId.Value, ct);
+        if (entity is null)
+        {
+            return KnowledgeResult.NotFound<UniversityExplainerDetailDto>("Interactive explainer not found.");
+        }
+
+        var requiredScope = entity.CourseId.HasValue ? "university:write" : "notes:write";
+        if (enforceScopes && !HasScope(principal, requiredScope))
+        {
+            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>($"Missing required scope: {requiredScope}");
+        }
+
+        var workingHtml = entity.HtmlContent;
+        for (var i = 0; i < patches.Count; i++)
+        {
+            var op = patches[i];
+            if (string.IsNullOrEmpty(op.Find))
+            {
+                return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>($"Patch #{i + 1}: 'find' must be non-empty.");
+            }
+
+            var idx = workingHtml.IndexOf(op.Find, StringComparison.Ordinal);
+            if (idx < 0)
+            {
+                return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>(
+                    $"Patch #{i + 1}: target snippet was not found in the current explainer HTML. Call read_explainer first to inspect the exact text, or use update_explainer for a full rewrite.");
+            }
+
+            var replacement = op.Replace ?? string.Empty;
+            var projectedLength = (long)workingHtml.Length - op.Find.Length + replacement.Length;
+            if (projectedLength > MaxExplainerHtmlLength)
+            {
+                return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>("Patched explainer html exceeds maximum size (512 KB).");
+            }
+
+            workingHtml = string.Concat(workingHtml.AsSpan(0, idx), replacement, workingHtml.AsSpan(idx + op.Find.Length));
+        }
+
+        if (string.IsNullOrWhiteSpace(workingHtml))
+        {
+            return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>("Patched explainer html content cannot be empty.");
+        }
+
+        var nextTitle = title is not null ? title.Trim() : entity.Title;
+        if (nextTitle.Length is 0 or > 200)
+        {
+            return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>("Explainer title must be 1–200 characters.");
+        }
+
+        var nextDesc = description is not null
+            ? (string.IsNullOrWhiteSpace(description) ? null : description.Trim())
+            : entity.Description;
+        if (nextDesc is not null && nextDesc.Length > 500) nextDesc = nextDesc[..500];
+
+        PushExplainerRevision(entity);
+        entity.Title = nextTitle;
+        entity.Description = nextDesc;
+        entity.HtmlContent = workingHtml;
+        entity.Version += 1;
+        entity.UpdatedAt = DateTimeOffset.UtcNow;
+
+        if (chatThreadId.HasValue && entity.ChatThreadId is null)
+        {
+            var threadExists = await db.ChatThreads
+                .AsNoTracking()
+                .AnyAsync(t => t.Id == chatThreadId.Value && t.UserId == userId.Value, ct);
+            if (threadExists) entity.ChatThreadId = chatThreadId.Value;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return KnowledgeResult.Ok(ExplainerEndpoints.ToDetailDto(entity));
+    }
+
+    private static void PushExplainerRevision(UniversityExplainer entity)
+    {
+        var snapshots = ExplainerEndpoints.DeserializeRevisions(entity.RevisionsJson);
+        snapshots.Add(new ExplainerRevisionSnapshot(
+            entity.Version,
+            entity.Title,
+            entity.Description,
+            entity.HtmlContent,
+            entity.UpdatedAt));
+        if (snapshots.Count > MaxExplainerRevisions)
+        {
+            snapshots = snapshots.Skip(snapshots.Count - MaxExplainerRevisions).ToList();
+        }
+
+        entity.RevisionsJson = JsonSerializer.Serialize(snapshots, ExplainerEndpoints.JsonOptions);
+    }
+
     private async Task<ExtractedPdfImageDto> SaveExtractedInlineImageAsync(
         Guid userId,
         Guid noteId,

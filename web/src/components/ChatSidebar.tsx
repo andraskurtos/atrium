@@ -1,5 +1,10 @@
 import {
+  createContext,
+  isValidElement,
+  memo,
+  useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -7,6 +12,7 @@ import {
   type DragEvent,
   type FormEvent,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react';
 import ReactMarkdown from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
@@ -27,8 +33,11 @@ import type {
   ChatMessage,
   ChatScope,
   ChatThreadSummary,
+  ThemePreference,
 } from '../types/atrium';
 import { ChatIcon, CloseIcon, PlusIcon } from './Icons';
+import { InlineExplainerFrame } from './InlineExplainerFrame';
+import { StaticSvgFigure } from './StaticSvgFigure';
 
 function ChatImageThumb({ attachment }: { attachment: ChatAttachment }) {
   const [src, setSrc] = useState<string | null>(null);
@@ -78,6 +87,128 @@ function ChatImageThumb({ attachment }: { attachment: ChatAttachment }) {
   );
 }
 
+const CHAT_REMARK_PLUGINS = [remarkGfm, remarkMath];
+const CHAT_REHYPE_PLUGINS = [rehypeKatex];
+
+interface ChatMarkdownRenderCtx {
+  theme: ThemePreference;
+  isFullscreen: boolean;
+  isStreaming: boolean;
+  onToggleFullscreen: () => void;
+}
+
+const ChatMarkdownContext = createContext<ChatMarkdownRenderCtx>({
+  theme: 'system',
+  isFullscreen: false,
+  isStreaming: false,
+  onToggleFullscreen: () => undefined,
+});
+
+function ChatMarkdownTable({ children }: { children?: ReactNode }) {
+  return (
+    <div className="chat-table-scroll">
+      <table>{children}</table>
+    </div>
+  );
+}
+
+function ChatMarkdownPre({ children }: { children?: ReactNode }) {
+  const { theme, isFullscreen, isStreaming, onToggleFullscreen } =
+    useContext(ChatMarkdownContext);
+
+  if (isValidElement(children)) {
+    const props = children.props as {
+      className?: string;
+      children?: ReactNode;
+    };
+    const classTokens = (props.className ?? '').split(/\s+/);
+    if (
+      classTokens.includes('language-explainer') ||
+      classTokens.includes('language-atrium-explainer')
+    ) {
+      const rawCode =
+        typeof props.children === 'string'
+          ? props.children
+          : Array.isArray(props.children)
+            ? props.children.join('')
+            : '';
+      return (
+        <InlineExplainerFrame
+          html={rawCode}
+          theme={theme}
+          isFullscreen={isFullscreen}
+          isStreaming={isStreaming}
+          onExpandChat={!isFullscreen ? onToggleFullscreen : undefined}
+        />
+      );
+    }
+    if (classTokens.includes('language-svg')) {
+      const rawCode =
+        typeof props.children === 'string'
+          ? props.children
+          : Array.isArray(props.children)
+            ? props.children.join('')
+            : '';
+      if (rawCode.toLowerCase().includes('<svg')) {
+        return <StaticSvgFigure svg={rawCode} isStreaming={isStreaming} />;
+      }
+    }
+  }
+  return <pre>{children}</pre>;
+}
+
+const CHAT_MARKDOWN_COMPONENTS = {
+  table: ChatMarkdownTable,
+  pre: ChatMarkdownPre,
+};
+
+interface ChatMarkdownContentProps {
+  content: string;
+  theme: ThemePreference;
+  isFullscreen: boolean;
+  isStreaming: boolean;
+  onToggleFullscreen: () => void;
+}
+
+const ChatMarkdownContent = memo(function ChatMarkdownContent({
+  content,
+  theme,
+  isFullscreen,
+  isStreaming,
+  onToggleFullscreen,
+}: ChatMarkdownContentProps) {
+  const onToggleRef = useRef(onToggleFullscreen);
+  onToggleRef.current = onToggleFullscreen;
+
+  const normalized = useMemo(() => normalizeBlockMathFences(content), [content]);
+  const ctxValue = useMemo<ChatMarkdownRenderCtx>(
+    () => ({
+      theme,
+      isFullscreen,
+      isStreaming,
+      onToggleFullscreen: () => onToggleRef.current(),
+    }),
+    [theme, isFullscreen, isStreaming],
+  );
+
+  return (
+    <ChatMarkdownContext.Provider value={ctxValue}>
+      <ReactMarkdown
+        remarkPlugins={CHAT_REMARK_PLUGINS}
+        rehypePlugins={CHAT_REHYPE_PLUGINS}
+        components={CHAT_MARKDOWN_COMPONENTS}
+      >
+        {normalized}
+      </ReactMarkdown>
+    </ChatMarkdownContext.Provider>
+  );
+}, (prev, next) =>
+  prev.content === next.content &&
+  prev.theme === next.theme &&
+  prev.isFullscreen === next.isFullscreen &&
+  prev.isStreaming === next.isStreaming,
+);
+
 interface ChatSidebarProps {
   isOpen: boolean;
   isFullscreen: boolean;
@@ -108,6 +239,8 @@ interface ChatSidebarProps {
   onStop: () => void;
   onOpenSettings: () => void;
   onOpenNote: (noteId: string) => void;
+  theme?: ThemePreference;
+  prefillDraft?: { text: string; nonce: number } | null;
 }
 
 export function ChatSidebar({
@@ -140,6 +273,8 @@ export function ChatSidebar({
   onStop,
   onOpenSettings,
   onOpenNote,
+  theme = 'system',
+  prefillDraft = null,
 }: ChatSidebarProps) {
   const [draft, setDraft] = useState('');
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
@@ -147,13 +282,47 @@ export function ChatSidebar({
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+  const isNearBottomRef = useRef(true);
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const handleMessagesScroll = () => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    isNearBottomRef.current = distanceFromBottom < 96;
+  };
+
   useEffect(() => {
-    if (isOpen) {
-      endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    if (prefillDraft && prefillDraft.text) {
+      setDraft(prefillDraft.text);
+      window.setTimeout(() => {
+        const el = inputRef.current;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      }, 40);
+    }
+  }, [prefillDraft]);
+
+  // Re-pin to bottom when opening the chat or switching threads
+  useEffect(() => {
+    if (!isOpen) return;
+    isNearBottomRef.current = true;
+    const el = messagesContainerRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [isOpen, activeThreadId]);
+
+  // Auto-scroll on new messages/status ONLY if the user hasn't scrolled up
+  useEffect(() => {
+    if (!isOpen || !isNearBottomRef.current) return;
+    const el = messagesContainerRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
     }
   }, [isOpen, messages, statusText]);
 
@@ -262,6 +431,7 @@ export function ChatSidebar({
     setDraft('');
     setPendingAttachments([]);
     setUploadError(null);
+    isNearBottomRef.current = true;
     onSend(prompt, atts);
   }
 
@@ -459,7 +629,12 @@ export function ChatSidebar({
               )}
             </div>
 
-            <div className="chat-sidebar-messages" aria-live="polite">
+            <div
+              ref={messagesContainerRef}
+              onScroll={handleMessagesScroll}
+              className="chat-sidebar-messages"
+              aria-live="polite"
+            >
               <div className="chat-messages-inner">
                 {loadingThread ? (
                   <div className="chat-empty-state">
@@ -518,19 +693,16 @@ export function ChatSidebar({
                             )}
                             <div className="chat-markdown-body">
                               {msg.content ? (
-                                <ReactMarkdown
-                                  remarkPlugins={[remarkGfm, remarkMath]}
-                                  rehypePlugins={[rehypeKatex]}
-                                  components={{
-                                    table: ({ children }) => (
-                                      <div className="chat-table-scroll">
-                                        <table>{children}</table>
-                                      </div>
-                                    ),
-                                  }}
-                                >
-                                  {normalizeBlockMathFences(msg.content)}
-                                </ReactMarkdown>
+                                <ChatMarkdownContent
+                                  content={msg.content}
+                                  theme={theme}
+                                  isFullscreen={isFullscreen}
+                                  isStreaming={
+                                    streaming &&
+                                    msg.id === messages[messages.length - 1]?.id
+                                  }
+                                  onToggleFullscreen={onToggleFullscreen}
+                                />
                               ) : (
                                 <span className="meta-text">
                                   {msg.reasoning ? 'Thinking…' : '…'}

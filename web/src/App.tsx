@@ -125,6 +125,7 @@ import type {
   ChatThreadSummary,
   DailyCheckItem,
   DailyNote,
+  ExplainerGenerateOptions,
   HouseholdMember,
   InviteItem,
   MobileTab,
@@ -138,6 +139,7 @@ import type {
   UniversityActivityItem,
   UpdatePreferencesPayload,
   UniversityCourse,
+  UniversityExplainerDetail,
   UserCalendar,
   UserProfile,
 } from './types/atrium';
@@ -718,8 +720,14 @@ export function App() {
   const [chatStatusText, setChatStatusText] = useState<string | null>(null);
   const [notesRefreshKey, setNotesRefreshKey] = useState(0);
   const [quizRefreshKey, setQuizRefreshKey] = useState(0);
+  const [explainerRefreshKey, setExplainerRefreshKey] = useState(0);
   const [studyGuideJobs, setStudyGuideJobs] = useState<Record<string, StudyGuideJob>>({});
   const [quizJobs, setQuizJobs] = useState<Record<string, StudyGuideJob>>({});
+  const [explainerJobs, setExplainerJobs] = useState<Record<string, StudyGuideJob>>({});
+  const [chatPrefillDraft, setChatPrefillDraft] = useState<{
+    text: string;
+    nonce: number;
+  } | null>(null);
   const chatAbortRef = useRef<AbortController | null>(null);
   const activeChatThreadIdRef = useRef<string | null>(null);
   const bgStreamsRef = useRef<
@@ -964,6 +972,7 @@ export function App() {
           onMutation: (mutation) => {
             if (mutation.domain === 'notes') {
               setNotesRefreshKey((k) => k + 1);
+              setExplainerRefreshKey((k) => k + 1);
             } else if (mutation.domain === 'tasks') {
               void loadDayData(selectedDateKey);
             } else if (mutation.domain === 'calendar') {
@@ -972,6 +981,7 @@ export function App() {
               void loadUniversityData();
               void loadCalendarData(calendarViewYearRef.current);
               setQuizRefreshKey((k) => k + 1);
+              setExplainerRefreshKey((k) => k + 1);
             }
           },
           onError: (message) => {
@@ -1389,6 +1399,256 @@ export function App() {
       }
     },
     [handleSelectChatThread, quizJobs],
+  );
+
+  const handleGenerateExplainer = useCallback(
+    async (
+      course: UniversityCourse,
+      activity: UniversityCourseActivity | null,
+      item: UniversityActivityItem | null,
+      options: ExplainerGenerateOptions,
+    ) => {
+      if (!isAiConfigured) {
+        announce('Configure AI Assistant in Account settings first');
+        return;
+      }
+
+      const jobKey = item ? item.id : `course:${course.id}`;
+      const courseLabel = course.code ? `${course.code} · ${course.name}` : course.name;
+      const targetTitle = item
+        ? `${item.title} (${activity?.title || activity?.activityType || 'Lecture'})`
+        : `the entire course "${courseLabel}"`;
+
+      const styleLabelMap: Record<ExplainerGenerateOptions['stylePreset'], string> = {
+        'interactive-deep-dive':
+          'Interactive Deep Dive (narrative intuition + interactive SVG/Canvas visualization + worked examples + quick self-check)',
+        'visual-playground':
+          'Visual Playground & Simulation (hands-on parameter sliders, live interactive SVG/Canvas lab, and concise conceptual callouts)',
+        'step-by-step':
+          'Step-by-Step Walkthrough (interactive stepper with Next/Prev/Play controls tracing the algorithm, proof, or derivation state-by-state)',
+        'exam-concept-map':
+          'Exam Concept Map & Checks (interactive tabbed/filterable concept breakdown, comparison tables, common traps, and quick recall checks)',
+      };
+
+      const prompt = [
+        `Generate an immersive, interactive HTML explainer page for ${targetTitle} in course "${courseLabel}".`,
+        item
+          ? `Target universityActivityItemId: ${item.id} (courseId: ${course.id})`
+          : `Target courseId: ${course.id} (leave universityActivityItemId empty for a course-wide explainer)`,
+        options.conceptFocus
+          ? `Specific concept to focus on: ${options.conceptFocus}`
+          : '',
+        `Style preset: ${styleLabelMap[options.stylePreset]}`,
+        options.customInstructions
+          ? `\nUser's custom content & visualization instructions:\n${options.customInstructions}`
+          : '',
+        '',
+        'Required steps (do not skip):',
+        item
+          ? `1. Read the session's materials first: call list_artifacts(universityActivityItemId="${item.id}"), read_artifact_text on relevant slides/PDFs, and search_knowledge / read_note for any linked notes.`
+          : `1. Read the course's materials first: call get_course(courseId="${course.id}"), list_artifacts(universityCourseId="${course.id}"), and read_artifact_text / read_note / search_knowledge across the lectures.`,
+        '2. Build a polished, self-contained HTML body fragment (optional <style> + semantic HTML + vanilla <script>) designed for Atrium\'s Atelier Shell:',
+        '   - Do NOT include <!doctype>, <html>, <head>, or <body> tags, and NEVER import external CDN scripts/stylesheets/fonts (strict offline CSP).',
+        '   - Use Atrium CSS variables (--bg, --surface, --surface-subtle, --surface-muted, --border, --border-strong, --text, --text-muted, --accent, --accent-soft, --accent-soft-text, --ok, --warn, --danger, --font-display, --font-body, --font-mono) and built-in classes (.card, .card-subtle, .callout, .callout.ok, .callout.warn, .grid-2, .controls, .control-group, .tabs, .pill, button.primary).',
+        '   - For Canvas/SVG visuals, read live theme colors via window.atrium.getCssVar("--accent") etc., and redraw inside window.atrium.onThemeChange(() => draw()) so light/dark toggling updates seamlessly.',
+        '   - Use $...$ and $$...$$ for math formulas (rendered offline to MathML by Atrium).',
+        '   - Make layouts fluid and mobile-friendly (responsive SVG viewBox, resize-aware Canvas, wrapping controls).',
+        '3. Call the `create_explainer` tool with a concise title, short 1-sentence description, and the complete HTML fragment.',
+        '4. Finish with a brief summary of what the explainer covers and what the user can interact with (so they can iterate on it with you in this thread).',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      setExplainerJobs((prev) => ({
+        ...prev,
+        [jobKey]: {
+          threadId: null,
+          status: 'generating',
+          statusText: 'Starting explainer generation…',
+        },
+      }));
+      announce(
+        `Generating interactive explainer for ${item ? item.title : course.name} in background`,
+      );
+      let liveThreadId: string | null = null;
+      const bgAssistantId = `bg_ex_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+      try {
+        await streamChat({
+          messages: [{ role: 'user', content: prompt }],
+          courseId: course.id,
+          modelId: selectedChatModelId,
+          allowWriteTools: true,
+          enableWebSearch: false,
+          onThread: (thread) => {
+            liveThreadId = thread.id;
+            bgStreamsRef.current[thread.id] = {
+              assistantId: bgAssistantId,
+              content: '',
+              reasoning: '',
+              statusText: 'Starting explainer generation…',
+              streaming: true,
+            };
+            setExplainerJobs((prev) => ({
+              ...prev,
+              [jobKey]: {
+                ...(prev[jobKey] ?? { status: 'generating' }),
+                threadId: thread.id,
+              },
+            }));
+            setChatThreads((prev) => {
+              const without = prev.filter((t) => t.id !== thread.id);
+              return [thread, ...without];
+            });
+            syncBgStreamToChat(thread.id);
+          },
+          onStatus: (status) => {
+            setExplainerJobs((prev) => ({
+              ...prev,
+              [jobKey]: {
+                ...(prev[jobKey] ?? { threadId: null, status: 'generating' }),
+                statusText: status,
+              },
+            }));
+            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+              bgStreamsRef.current[liveThreadId].statusText = status;
+              syncBgStreamToChat(liveThreadId);
+            }
+          },
+          onReasoning: (reasoningDelta) => {
+            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+              bgStreamsRef.current[liveThreadId].reasoning += reasoningDelta;
+              syncBgStreamToChat(liveThreadId);
+            }
+          },
+          onDelta: (delta) => {
+            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+              bgStreamsRef.current[liveThreadId].statusText = null;
+              bgStreamsRef.current[liveThreadId].content += delta;
+              syncBgStreamToChat(liveThreadId);
+            }
+          },
+          onMutation: () => {
+            setExplainerRefreshKey((k) => k + 1);
+          },
+          onError: (message) => {
+            setExplainerJobs((prev) => ({
+              ...prev,
+              [jobKey]: {
+                ...(prev[jobKey] ?? { threadId: null }),
+                status: 'error',
+                error: message,
+              },
+            }));
+            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+              bgStreamsRef.current[liveThreadId].streaming = false;
+              bgStreamsRef.current[liveThreadId].statusText = null;
+              bgStreamsRef.current[liveThreadId].error = true;
+              if (!bgStreamsRef.current[liveThreadId].content) {
+                bgStreamsRef.current[liveThreadId].content = message;
+              }
+              syncBgStreamToChat(liveThreadId);
+            }
+            announce(`Explainer generation failed: ${message}`);
+          },
+          onDone: () => {
+            setExplainerJobs((prev) => {
+              const current = prev[jobKey];
+              if (current?.status === 'error') return prev;
+              return {
+                ...prev,
+                [jobKey]: {
+                  ...(current ?? { threadId: null }),
+                  status: 'done',
+                  statusText: null,
+                },
+              };
+            });
+            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+              bgStreamsRef.current[liveThreadId].streaming = false;
+              bgStreamsRef.current[liveThreadId].statusText = null;
+              syncBgStreamToChat(liveThreadId);
+              delete bgStreamsRef.current[liveThreadId];
+            }
+            setExplainerRefreshKey((k) => k + 1);
+            void refreshChatThreads();
+            announce(`Interactive explainer ready for ${item ? item.title : course.name}`);
+          },
+        });
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Explainer generation failed.';
+        if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+          bgStreamsRef.current[liveThreadId].streaming = false;
+          bgStreamsRef.current[liveThreadId].statusText = null;
+          bgStreamsRef.current[liveThreadId].error = true;
+          if (!bgStreamsRef.current[liveThreadId].content) {
+            bgStreamsRef.current[liveThreadId].content = message;
+          }
+          syncBgStreamToChat(liveThreadId);
+          delete bgStreamsRef.current[liveThreadId];
+        }
+        setExplainerJobs((prev) => ({
+          ...prev,
+          [jobKey]: {
+            ...(prev[jobKey] ?? { threadId: null }),
+            status: 'error',
+            error: message,
+          },
+        }));
+        announce(`Explainer generation failed: ${message}`);
+      }
+    },
+    [
+      announce,
+      isAiConfigured,
+      refreshChatThreads,
+      selectedChatModelId,
+      syncBgStreamToChat,
+    ],
+  );
+
+  const handleOpenExplainerThread = useCallback(
+    async (jobKey: string) => {
+      const job = explainerJobs[jobKey];
+      setIsChatOpen(true);
+      if (job?.threadId) {
+        await handleSelectChatThread(job.threadId);
+      }
+    },
+    [explainerJobs, handleSelectChatThread],
+  );
+
+  const handleIterateExplainerInChat = useCallback(
+    async (explainer: UniversityExplainerDetail, errorContext?: string) => {
+      setChatAllowWriteTools(true);
+      setIsChatOpen(true);
+
+      if (explainer.chatThreadId) {
+        await handleSelectChatThread(explainer.chatThreadId);
+      } else {
+        const course = explainer.courseId
+          ? universityCourses.find((c) => c.id === explainer.courseId)
+          : null;
+        if (course) {
+          setChatScope({
+            courseId: course.id,
+            courseLabel: course.code ? `${course.code} · ${course.name}` : course.name,
+          });
+        } else {
+          setChatScope({ courseId: null, courseLabel: null });
+        }
+        setActiveChatThreadId(null);
+        setChatMessages([]);
+      }
+
+      const prefill = errorContext
+        ? `Fix this runtime script error in interactive explainer "${explainer.title}" (explainerId: ${explainer.id}, v${explainer.version}) using read_explainer and patch_explainer:\n${errorContext}`
+        : `Update interactive explainer "${explainer.title}" (explainerId: ${explainer.id}, v${explainer.version}) using read_explainer and patch_explainer: `;
+
+      setChatPrefillDraft({ text: prefill, nonce: Date.now() });
+    },
+    [handleSelectChatThread, universityCourses],
   );
 
   const handleChangePassword = async (
@@ -2175,6 +2435,18 @@ export function App() {
               void handleGenerateQuiz(course, activity, item, opts)
             }
             onOpenQuizThread={(jobKey) => void handleOpenQuizThread(jobKey)}
+            theme={theme}
+            explainerRefreshKey={explainerRefreshKey}
+            explainerJobs={explainerJobs}
+            onGenerateExplainer={(course, activity, item, opts) =>
+              void handleGenerateExplainer(course, activity, item, opts)
+            }
+            onOpenExplainerThread={(jobKey) =>
+              void handleOpenExplainerThread(jobKey)
+            }
+            onIterateExplainerInChat={(explainer, errorContext) =>
+              void handleIterateExplainerInChat(explainer, errorContext)
+            }
             onAnnounce={announce}
           />
         ) : activeView === 'notes' ? (
@@ -2200,6 +2472,11 @@ export function App() {
                 setFocusedUniversityCourseId(courseId);
                 navigateTo('university');
               }}
+              theme={theme}
+              explainerRefreshKey={explainerRefreshKey}
+              onIterateExplainerInChat={(explainer, errorContext) =>
+                void handleIterateExplainerInChat(explainer, errorContext)
+              }
               onAnnounce={announce}
             />
           </Suspense>
@@ -2563,6 +2840,8 @@ export function App() {
           setPendingNoteTarget({ kind: 'note_id', noteId });
           navigateTo('notes');
         }}
+        theme={theme}
+        prefillDraft={chatPrefillDraft}
       />
 
       <CommandPalette

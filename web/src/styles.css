@@ -7169,6 +7169,309 @@ select {
   text-overflow: ellipsis;
 }
 
+/* ── University Interactive Explainers (Chip & Atelier Shell Viewer) ────── */
+
+.explainer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent);
+  background: color-mix(in srgb, var(--ok) 10%, transparent);
+}
+
+.explainer-chip > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explainer-chip > .meta-text {
+  flex-shrink: 0;
+}
+
+.explainer-viewer-modal {
+  max-width: 1120px;
+  width: min(1120px, 96vw);
+  height: min(90dvh, 920px);
+  max-height: 92dvh;
+  padding: 0;
+  overflow: hidden;
+}
+
+.explainer-viewer-modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.explainer-viewer-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.explainer-viewer-header {
+  padding: 0.85rem 1.15rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  flex-shrink: 0;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.explainer-viewer-title-block {
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.explainer-viewer-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.explainer-viewer-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.explainer-revision-select {
+  width: auto;
+  min-width: 110px;
+  padding: 0.28rem 0.5rem;
+  font-size: 0.8rem;
+  height: auto;
+}
+
+.explainer-error-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 1.15rem;
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  color: var(--danger);
+  font-size: 0.84rem;
+  flex-shrink: 0;
+}
+
+.explainer-error-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+}
+
+.explainer-iframe-wrap {
+  flex: 1;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.explainer-iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: var(--bg);
+}
+
+@media (max-width: 767px) {
+  .explainer-viewer-modal {
+    width: 100%;
+    max-width: 100%;
+    height: var(--app-height);
+    max-height: var(--app-height);
+    border-radius: 0;
+  }
+
+  .explainer-viewer-header {
+    padding: 0.75rem 0.85rem;
+  }
+}
+
+/* ── Inline Chat Infographics & Notes General Explainers ───────────────── */
+
+.chat-inline-explainer {
+  margin: 0.65rem 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.chat-inline-explainer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4rem 0.7rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.chat-inline-explainer-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.chat-inline-explainer-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-shrink: 0;
+}
+
+.chat-inline-explainer-iframe {
+  width: 100%;
+  border: 0;
+  display: block;
+  background: var(--surface);
+}
+
+.chat-inline-explainer-collapsed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.65rem 0.8rem;
+  background: color-mix(in srgb, var(--ok) 8%, var(--surface));
+  flex-wrap: wrap;
+}
+
+.chat-inline-explainer-collapsed-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+  flex: 1 1 140px;
+}
+
+.chat-inline-explainer-placeholder {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.65rem 0;
+  padding: 0.75rem 0.9rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 0.84rem;
+}
+
+.notes-explainer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+/* ── Static SVG Illustrations (Chat & Notes) ──────────────────────────── */
+
+.svg-figure-card {
+  margin: 0.75rem 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.svg-figure-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0.65rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.svg-figure-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.svg-figure-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.svg-figure-canvas {
+  padding: 0.85rem;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: var(--surface);
+  overflow-x: auto;
+}
+
+.svg-figure-canvas > svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+.svg-figure-modal {
+  max-width: 980px;
+  width: min(980px, 95vw);
+  max-height: 90dvh;
+  padding: 0;
+  overflow: hidden;
+}
+
+.svg-figure-modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.svg-figure-modal-shell {
+  display: flex;
+  flex-direction: column;
+  max-height: 90dvh;
+}
+
+.svg-figure-modal-body {
+  padding: 1.25rem;
+  overflow: auto;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: var(--surface);
+}
+
+.svg-figure-modal-body > svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+.cm-md-svg-widget {
+  margin: 0.6rem 0;
+  padding: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  cursor: pointer;
+}
+
+.cm-md-svg-widget > svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
 /* Final Mobile Anti-Zoom Cascade Guard & 360px Layout Constraints */
 @media (max-width: 767px) {
   input:not([type='checkbox']):not([type='radio']),
@@ -7179,6 +7482,7 @@ select {
   .command-input,
   .uni-status-select,
   .uni-filter-select,
+  .explainer-revision-select,
   .notes-title-input,
   .notes-tag-add-input,
   .notes-split-select,
@@ -7216,3 +7520,4 @@ select {
     flex: 1 1 140px;
   }
 }
+

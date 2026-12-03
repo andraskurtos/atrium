@@ -16,6 +16,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<UniversityCourseActivity> UniversityCourseActivities => Set<UniversityCourseActivity>();
     public DbSet<UniversityActivityItem> UniversityActivityItems => Set<UniversityActivityItem>();
     public DbSet<UniversityQuiz> UniversityQuizzes => Set<UniversityQuiz>();
+    public DbSet<UniversityExplainer> UniversityExplainers => Set<UniversityExplainer>();
     public DbSet<DailyCheckItem> DailyCheckItems => Set<DailyCheckItem>();
     public DbSet<DailyNote> DailyNotes => Set<DailyNote>();
     public DbSet<NoteFolder> NoteFolders => Set<NoteFolder>();
@@ -795,6 +796,47 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasOne(q => q.ActivityItem)
                 .WithMany()
                 .HasForeignKey(q => q.UniversityActivityItemId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<UniversityExplainer>(entity =>
+        {
+            entity.ToTable("university_explainers");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.UserId).HasColumnName("user_id");
+            entity.Property(e => e.CourseId).HasColumnName("course_id");
+            entity.Property(e => e.UniversityActivityItemId).HasColumnName("university_activity_item_id");
+            entity.Property(e => e.ChatThreadId).HasColumnName("chat_thread_id");
+            entity.Property(e => e.Title).HasColumnName("title").HasMaxLength(200).IsRequired();
+            entity.Property(e => e.Description).HasColumnName("description").HasMaxLength(500);
+            entity.Property(e => e.HtmlContent).HasColumnName("html_content").HasColumnType("text").IsRequired();
+            entity.Property(e => e.Version).HasColumnName("version").HasDefaultValue(1);
+            entity.Property(e => e.RevisionsJson).HasColumnName("revisions_json").HasColumnType("text").HasDefaultValue("[]").IsRequired();
+            entity.Property(e => e.CreatedAt).HasColumnName("created_at");
+            entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
+
+            entity.HasIndex(e => new { e.UserId, e.CourseId, e.UniversityActivityItemId })
+                .HasDatabaseName("ix_university_explainers_user_course_item");
+
+            entity.HasOne(e => e.User)
+                .WithMany()
+                .HasForeignKey(e => e.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.Course)
+                .WithMany()
+                .HasForeignKey(e => e.CourseId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.ActivityItem)
+                .WithMany()
+                .HasForeignKey(e => e.UniversityActivityItemId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(e => e.ChatThread)
+                .WithMany()
+                .HasForeignKey(e => e.ChatThreadId)
                 .OnDelete(DeleteBehavior.SetNull);
         });
 

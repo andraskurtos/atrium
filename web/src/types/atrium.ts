@@ -460,6 +460,40 @@ export interface QuizGenerateOptions {
   customInstructions: string;
 }
 
+export interface UniversityExplainerRevision {
+  version: number;
+  title: string;
+  description: string | null;
+  savedAt: string;
+}
+
+export interface UniversityExplainerSummary {
+  id: string;
+  courseId: string | null;
+  universityActivityItemId: string | null;
+  chatThreadId: string | null;
+  title: string;
+  description: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UniversityExplainerDetail extends UniversityExplainerSummary {
+  htmlContent: string;
+  revisions: UniversityExplainerRevision[];
+}
+
+export interface ExplainerGenerateOptions {
+  conceptFocus: string;
+  stylePreset:
+    | 'interactive-deep-dive'
+    | 'visual-playground'
+    | 'step-by-step'
+    | 'exam-concept-map';
+  customInstructions: string;
+}
+
 export interface AgentToken {
   id: string;
   name: string;
