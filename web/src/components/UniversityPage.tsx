@@ -36,6 +36,12 @@ import {
   type UpdateCourseInput,
 } from '../lib/universityClient';
 import {
+  deleteUniversityExplainer,
+  getUniversityExplainer,
+  listCourseExplainers,
+  restoreUniversityExplainerRevision,
+} from '../lib/explainerClient';
+import {
   deleteUniversityQuiz,
   getUniversityQuiz,
   listCourseQuizzes,
@@ -44,16 +50,20 @@ import {
 import type {
   AttachmentSummary,
   AttendanceSummary,
+  ExplainerGenerateOptions,
   NoteSummary,
   PendingNoteTarget,
   QuizGenerateOptions,
   StudyGuideJob,
+  ThemePreference,
   UniversityActivityItem,
   UniversityActivityType,
   UniversityAttendanceStatus,
   UniversityCourse,
   UniversityCourseActivity,
   UniversityCourseStatus,
+  UniversityExplainerDetail,
+  UniversityExplainerSummary,
   UniversityQuizDetail,
   UniversityQuizSummary,
   UserCalendar,
@@ -67,6 +77,8 @@ import {
   MoreHorizontalIcon,
   PlusIcon,
 } from './Icons';
+import { ExplainerGeneratorModal } from './ExplainerGeneratorModal';
+import { ExplainerViewerModal } from './ExplainerViewerModal';
 import { MobileActionSheet, type ActionSheetItem } from './MobileActionSheet';
 import { QuizGeneratorModal } from './QuizGeneratorModal';
 import { QuizPlayerModal } from './QuizPlayerModal';
@@ -139,6 +151,20 @@ interface UniversityPageProps {
     options: QuizGenerateOptions,
   ) => void;
   onOpenQuizThread?: (jobKey: string) => void;
+  theme?: ThemePreference;
+  explainerRefreshKey?: number;
+  explainerJobs?: Record<string, StudyGuideJob>;
+  onGenerateExplainer?: (
+    course: UniversityCourse,
+    activity: UniversityCourseActivity | null,
+    item: UniversityActivityItem | null,
+    options: ExplainerGenerateOptions,
+  ) => void;
+  onOpenExplainerThread?: (jobKey: string) => void;
+  onIterateExplainerInChat?: (
+    explainer: UniversityExplainerDetail,
+    errorContext?: string,
+  ) => void;
   onAnnounce?: (message: string) => void;
 }
 
@@ -400,6 +426,12 @@ export function UniversityPage({
   quizJobs = {},
   onGenerateQuiz,
   onOpenQuizThread,
+  theme = 'system',
+  explainerRefreshKey = 0,
+  explainerJobs = {},
+  onGenerateExplainer,
+  onOpenExplainerThread,
+  onIterateExplainerInChat,
   onAnnounce,
 }: UniversityPageProps) {
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(
@@ -585,6 +617,19 @@ export function UniversityPage({
     null,
   );
   const [loadingQuiz, setLoadingQuiz] = useState(false);
+  const [courseExplainers, setCourseExplainers] = useState<
+    UniversityExplainerSummary[]
+  >([]);
+  const [explainerGenTarget, setExplainerGenTarget] = useState<{
+    course: UniversityCourse;
+    activity: UniversityCourseActivity | null;
+    item: UniversityActivityItem | null;
+    label: string;
+    scopeKind: 'lecture' | 'course';
+  } | null>(null);
+  const [activeExplainer, setActiveExplainer] =
+    useState<UniversityExplainerDetail | null>(null);
+  const [loadingExplainer, setLoadingExplainer] = useState(false);
   const [busyActionIds, setBusyActionIds] = useState<Record<string, boolean>>(
     {},
   );
@@ -735,6 +780,105 @@ export function UniversityPage({
     setCourseQuizzes((prev) => prev.filter((q) => q.id !== quizId));
     setActiveQuiz(null);
     onAnnounce?.('Quiz deleted');
+  };
+
+  useEffect(() => {
+    if (!selectedCourseId) {
+      setCourseExplainers([]);
+      return;
+    }
+    let active = true;
+    void listCourseExplainers(selectedCourseId)
+      .then((list) => {
+        if (active) setCourseExplainers(list);
+      })
+      .catch(() => {
+        if (active) setCourseExplainers([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedCourseId, explainerRefreshKey]);
+
+  // If the currently viewed explainer was updated in chat, reload it live
+  useEffect(() => {
+    if (!activeExplainer || explainerRefreshKey === 0) return;
+    let active = true;
+    void getUniversityExplainer(activeExplainer.id)
+      .then((detail) => {
+        if (active) setActiveExplainer(detail);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [explainerRefreshKey]);
+
+  const courseWideExplainers = useMemo(
+    () => courseExplainers.filter((e) => !e.universityActivityItemId),
+    [courseExplainers],
+  );
+
+  const itemExplainersMap = useMemo(() => {
+    const map: Record<string, UniversityExplainerSummary[]> = {};
+    for (const e of courseExplainers) {
+      if (!e.universityActivityItemId) continue;
+      if (!map[e.universityActivityItemId]) map[e.universityActivityItemId] = [];
+      map[e.universityActivityItemId].push(e);
+    }
+    return map;
+  }, [courseExplainers]);
+
+  const handleOpenExplainer = async (explainerId: string) => {
+    setLoadingExplainer(true);
+    try {
+      const detail = await getUniversityExplainer(explainerId);
+      setActiveExplainer(detail);
+    } catch (err) {
+      onAnnounce?.(
+        err instanceof Error ? err.message : 'Could not load explainer',
+      );
+    } finally {
+      setLoadingExplainer(false);
+    }
+  };
+
+  const handleRestoreExplainerRevision = async (
+    explainerId: string,
+    version: number,
+  ) => {
+    try {
+      const updated = await restoreUniversityExplainerRevision(
+        explainerId,
+        version,
+      );
+      setActiveExplainer(updated);
+      setCourseExplainers((prev) =>
+        prev.map((e) =>
+          e.id === updated.id
+            ? {
+                ...e,
+                title: updated.title,
+                description: updated.description,
+                version: updated.version,
+                updatedAt: updated.updatedAt,
+              }
+            : e,
+        ),
+      );
+      onAnnounce?.(`Restored v${version} as v${updated.version}`);
+    } catch (err) {
+      onAnnounce?.(
+        err instanceof Error ? err.message : 'Could not restore revision',
+      );
+    }
+  };
+
+  const handleDeleteExplainer = async (explainerId: string) => {
+    await deleteUniversityExplainer(explainerId);
+    setCourseExplainers((prev) => prev.filter((e) => e.id !== explainerId));
+    setActiveExplainer(null);
+    onAnnounce?.('Explainer deleted');
   };
 
   useEffect(() => {
@@ -1264,6 +1408,39 @@ export function UniversityPage({
         }
       }
 
+      if (onGenerateExplainer) {
+        const eJob = explainerJobs[cJobKey];
+        if (eJob?.status === 'generating') {
+          actions.push({
+            id: 'course-explainer-progress',
+            label: 'View explainer progress',
+            description: eJob.statusText ?? 'Generating explainer in background',
+            tone: 'primary',
+            onSelect: () => onOpenExplainerThread?.(cJobKey),
+          });
+        } else {
+          actions.push({
+            id: 'course-explainer',
+            label: 'Generate course explainer',
+            description: isAiConfigured
+              ? 'Interactive visual explainer for this course'
+              : 'Configure AI Assistant in Account first',
+            tone: 'primary',
+            disabled: !isAiConfigured,
+            onSelect: () =>
+              setExplainerGenTarget({
+                course,
+                activity: null,
+                item: null,
+                label: course.code
+                  ? `${course.code} · ${course.name}`
+                  : course.name,
+                scopeKind: 'course',
+              }),
+          });
+        }
+      }
+
       if (onOpenLinkedNote) {
         actions.push({
           id: 'course-note',
@@ -1395,6 +1572,37 @@ export function UniversityPage({
           disabled: !isAiConfigured,
           onSelect: () =>
             setQuizGenTarget({
+              course,
+              activity,
+              item,
+              label: `${course.code || course.name} · ${item.title}`,
+              scopeKind: 'lecture',
+            }),
+        });
+      }
+    }
+
+    if (onGenerateExplainer) {
+      const eJob = explainerJobs[item.id];
+      if (eJob?.status === 'generating') {
+        actions.push({
+          id: 'item-explainer-progress',
+          label: 'View explainer progress',
+          description: eJob.statusText ?? 'Generating explainer in background',
+          tone: 'primary',
+          onSelect: () => onOpenExplainerThread?.(item.id),
+        });
+      } else {
+        actions.push({
+          id: 'item-explainer',
+          label: 'Generate explainer',
+          description: isAiConfigured
+            ? 'Create an interactive visual explainer for this session'
+            : 'Configure AI Assistant in Account first',
+          tone: 'primary',
+          disabled: !isAiConfigured,
+          onSelect: () =>
+            setExplainerGenTarget({
               course,
               activity,
               item,
@@ -1952,6 +2160,55 @@ export function UniversityPage({
                         </button>
                       );
                     })()}
+                    {onGenerateExplainer && (() => {
+                      const cJobKey = `course:${selectedCourse.id}`;
+                      const eJob = explainerJobs[cJobKey];
+                      if (eJob?.status === 'generating') {
+                        return (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-xs"
+                            onClick={() => onOpenExplainerThread?.(cJobKey)}
+                            title={
+                              eJob.statusText ||
+                              'Generating course explainer in background'
+                            }
+                          >
+                            <span
+                              className="status-dot"
+                              data-state="checking"
+                              aria-hidden="true"
+                            />
+                            <span>Explainer progress</span>
+                          </button>
+                        );
+                      }
+                      return (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-xs"
+                          disabled={!isAiConfigured}
+                          onClick={() =>
+                            setExplainerGenTarget({
+                              course: selectedCourse,
+                              activity: null,
+                              item: null,
+                              label: selectedCourse.code
+                                ? `${selectedCourse.code} · ${selectedCourse.name}`
+                                : selectedCourse.name,
+                              scopeKind: 'course',
+                            })
+                          }
+                          title={
+                            isAiConfigured
+                              ? 'Generate an interactive visual explainer across this course'
+                              : 'Configure AI Assistant in Account settings first'
+                          }
+                        >
+                          ✨ Course explainer
+                        </button>
+                      );
+                    })()}
                     {onOpenLinkedNote && (
                       <button
                         type="button"
@@ -1981,8 +2238,26 @@ export function UniversityPage({
 
                 {(courseNotes.length > 0 ||
                   courseArtifacts.length > 0 ||
-                  courseWideQuizzes.length > 0) && (
+                  courseWideQuizzes.length > 0 ||
+                  courseWideExplainers.length > 0) && (
                   <div className="uni-course-notes-list">
+                    {courseWideExplainers.map((explainer) => (
+                      <button
+                        key={explainer.id}
+                        type="button"
+                        className="btn btn-ghost btn-xs explainer-chip"
+                        onClick={() => void handleOpenExplainer(explainer.id)}
+                        title={
+                          explainer.description ??
+                          `Open interactive explainer (v${explainer.version})`
+                        }
+                      >
+                        <span>✨ {explainer.title}</span>
+                        <span className="meta-text mono-num">
+                          v{explainer.version}
+                        </span>
+                      </button>
+                    ))}
                     {courseWideQuizzes.map((quiz) => (
                       <button
                         key={quiz.id}
@@ -2286,8 +2561,32 @@ export function UniversityPage({
 
                                     {((itemNotesMap[item.id]?.length ?? 0) > 0 ||
                                       (itemArtifactsMap[item.id]?.length ?? 0) > 0 ||
-                                      (itemQuizzesMap[item.id]?.length ?? 0) > 0) && (
+                                      (itemQuizzesMap[item.id]?.length ?? 0) > 0 ||
+                                      (itemExplainersMap[item.id]?.length ?? 0) > 0) && (
                                       <div className="uni-course-notes-list">
+                                        {(itemExplainersMap[item.id] ?? []).map(
+                                          (explainer) => (
+                                            <button
+                                              key={explainer.id}
+                                              type="button"
+                                              className="btn btn-ghost btn-xs explainer-chip"
+                                              onClick={() =>
+                                                void handleOpenExplainer(
+                                                  explainer.id,
+                                                )
+                                              }
+                                              title={
+                                                explainer.description ??
+                                                `Open interactive explainer (v${explainer.version})`
+                                              }
+                                            >
+                                              <span>✨ {explainer.title}</span>
+                                              <span className="meta-text mono-num">
+                                                v{explainer.version}
+                                              </span>
+                                            </button>
+                                          ),
+                                        )}
                                         {(itemQuizzesMap[item.id] ?? []).map(
                                           (quiz) => (
                                             <button
@@ -2452,6 +2751,22 @@ export function UniversityPage({
                                             <span>Quiz…</span>
                                           </button>
                                         )}
+                                        {explainerJobs[item.id]?.status === 'generating' && (
+                                          <button
+                                            type="button"
+                                            className="btn btn-secondary btn-compact"
+                                            onClick={() =>
+                                              onOpenExplainerThread?.(item.id)
+                                            }
+                                          >
+                                            <span
+                                              className="status-dot"
+                                              data-state="checking"
+                                              aria-hidden="true"
+                                            />
+                                            <span>Explainer…</span>
+                                          </button>
+                                        )}
                                         {studyGuideJobs[item.id]?.status === 'generating' && (
                                           <button
                                             type="button"
@@ -2533,6 +2848,54 @@ export function UniversityPage({
                                             }
                                           >
                                             📝 Quiz
+                                          </button>
+                                        );
+                                      })()}
+                                      {onGenerateExplainer && (() => {
+                                        const eJob = explainerJobs[item.id];
+                                        if (eJob?.status === 'generating') {
+                                          return (
+                                            <button
+                                              type="button"
+                                              className="btn btn-secondary btn-compact"
+                                              onClick={() =>
+                                                onOpenExplainerThread?.(item.id)
+                                              }
+                                              title={
+                                                eJob.statusText ||
+                                                'Generating interactive explainer in background'
+                                              }
+                                            >
+                                              <span
+                                                className="status-dot"
+                                                data-state="checking"
+                                                aria-hidden="true"
+                                              />
+                                              <span>Explainer progress</span>
+                                            </button>
+                                          );
+                                        }
+                                        return (
+                                          <button
+                                            type="button"
+                                            className="btn btn-ghost btn-compact"
+                                            disabled={!isAiConfigured}
+                                            onClick={() =>
+                                              setExplainerGenTarget({
+                                                course: selectedCourse,
+                                                activity,
+                                                item,
+                                                label: `${selectedCourse.code || selectedCourse.name} · ${item.title}`,
+                                                scopeKind: 'lecture',
+                                              })
+                                            }
+                                            title={
+                                              isAiConfigured
+                                                ? 'Customize and generate an interactive visual explainer for this session'
+                                                : 'Configure AI Assistant in Account settings first'
+                                            }
+                                          >
+                                            ✨ Explainer
                                           </button>
                                         );
                                       })()}
@@ -3491,6 +3854,35 @@ export function UniversityPage({
         onClose={() => setActiveQuiz(null)}
         onRecordAttempt={handleRecordQuizAttempt}
         onDelete={handleDeleteQuiz}
+      />
+
+      <ExplainerGeneratorModal
+        isOpen={Boolean(explainerGenTarget)}
+        targetLabel={explainerGenTarget?.label ?? ''}
+        scopeKind={explainerGenTarget?.scopeKind ?? 'lecture'}
+        onClose={() => setExplainerGenTarget(null)}
+        onSubmit={(opts) => {
+          if (!explainerGenTarget || !onGenerateExplainer) return;
+          onGenerateExplainer(
+            explainerGenTarget.course,
+            explainerGenTarget.activity,
+            explainerGenTarget.item,
+            opts,
+          );
+        }}
+      />
+
+      <ExplainerViewerModal
+        explainer={activeExplainer}
+        loading={loadingExplainer}
+        theme={theme}
+        onClose={() => setActiveExplainer(null)}
+        onIterateInChat={(explainer, errorContext) => {
+          setActiveExplainer(null);
+          onIterateExplainerInChat?.(explainer, errorContext);
+        }}
+        onRestoreRevision={handleRestoreExplainerRevision}
+        onDelete={handleDeleteExplainer}
       />
 
       <MobileActionSheet

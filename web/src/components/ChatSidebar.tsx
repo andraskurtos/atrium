@@ -108,6 +108,7 @@ interface ChatSidebarProps {
   onStop: () => void;
   onOpenSettings: () => void;
   onOpenNote: (noteId: string) => void;
+  prefillDraft?: { text: string; nonce: number } | null;
 }
 
 export function ChatSidebar({
@@ -140,6 +141,7 @@ export function ChatSidebar({
   onStop,
   onOpenSettings,
   onOpenNote,
+  prefillDraft = null,
 }: ChatSidebarProps) {
   const [draft, setDraft] = useState('');
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
@@ -150,6 +152,18 @@ export function ChatSidebar({
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (prefillDraft && prefillDraft.text) {
+      setDraft(prefillDraft.text);
+      window.setTimeout(() => {
+        const el = inputRef.current;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      }, 40);
+    }
+  }, [prefillDraft]);
 
   useEffect(() => {
     if (isOpen) {

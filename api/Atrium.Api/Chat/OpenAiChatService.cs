@@ -696,6 +696,9 @@ public sealed partial class OpenAiChatService(
         "create_activity_item",
         "create_activity_items",
         "create_quiz",
+        "create_explainer",
+        "update_explainer",
+        "patch_explainer",
     };
 
     private async Task<string> ExecuteToolAsync(
@@ -751,6 +754,10 @@ public sealed partial class OpenAiChatService(
                         "create_activity_item" => await RunCreateActivityItemAsync(principal, userId, root, lockedCourseId, writeEventAsync, ct),
                         "create_activity_items" => await RunCreateActivityItemsBatchAsync(principal, userId, root, lockedCourseId, writeEventAsync, ct),
                         "create_quiz" => await RunCreateQuizAsync(principal, userId, root, lockedCourseId, writeEventAsync, ct),
+                        "create_explainer" => await RunCreateExplainerAsync(principal, userId, threadId, root, lockedCourseId, writeEventAsync, ct),
+                        "read_explainer" => await RunReadExplainerAsync(principal, userId, root, lockedCourseId, ct),
+                        "update_explainer" => await RunUpdateExplainerAsync(principal, userId, threadId, root, lockedCourseId, writeEventAsync, ct),
+                        "patch_explainer" => await RunPatchExplainerAsync(principal, userId, threadId, root, lockedCourseId, writeEventAsync, ct),
                         "web_search" => await webToolsService.WebSearchAsync(userId, GetOptionalString(root, "query") ?? string.Empty, GetOptionalInt(root, "maxResults", 5), ct),
                         "fetch_url" => await webToolsService.FetchUrlAsync(GetOptionalString(root, "url") ?? string.Empty, GetOptionalInt(root, "maxChars", 16_000), ct),
                         "query_chat_ics" => await RunQueryChatIcsAsync(userId, threadId, userTimezone, root, ct),
@@ -798,6 +805,10 @@ public sealed partial class OpenAiChatService(
                     "create_activity_item" => await RunCreateActivityItemAsync(principal, userId, root, null, writeEventAsync, ct),
                     "create_activity_items" => await RunCreateActivityItemsBatchAsync(principal, userId, root, null, writeEventAsync, ct),
                     "create_quiz" => await RunCreateQuizAsync(principal, userId, root, null, writeEventAsync, ct),
+                    "create_explainer" => await RunCreateExplainerAsync(principal, userId, threadId, root, null, writeEventAsync, ct),
+                    "read_explainer" => await RunReadExplainerAsync(principal, userId, root, null, ct),
+                    "update_explainer" => await RunUpdateExplainerAsync(principal, userId, threadId, root, null, writeEventAsync, ct),
+                    "patch_explainer" => await RunPatchExplainerAsync(principal, userId, threadId, root, null, writeEventAsync, ct),
                     "web_search" => await webToolsService.WebSearchAsync(userId, GetOptionalString(root, "query") ?? string.Empty, GetOptionalInt(root, "maxResults", 5), ct),
                     "fetch_url" => await webToolsService.FetchUrlAsync(GetOptionalString(root, "url") ?? string.Empty, GetOptionalInt(root, "maxChars", 16_000), ct),
                     "query_chat_ics" => await RunQueryChatIcsAsync(userId, threadId, userTimezone, root, ct),
@@ -1256,6 +1267,226 @@ public sealed partial class OpenAiChatService(
                 id = result.Value.Id,
                 title = result.Value.Title,
             });
+        }
+
+        return SerializeResult(result);
+    }
+
+    private async Task<string> RunCreateExplainerAsync(
+        ClaimsPrincipal principal,
+        Guid userId,
+        Guid? threadId,
+        JsonElement root,
+        Guid? lockedCourseId,
+        Func<object, Task> writeEventAsync,
+        CancellationToken ct)
+    {
+        var courseId = lockedCourseId ?? GetOptionalGuid(root, "courseId");
+        var itemId = GetOptionalGuid(root, "universityActivityItemId");
+
+        if (lockedCourseId.HasValue && itemId.HasValue)
+        {
+            var belongs = await db.UniversityActivityItems.AnyAsync(
+                i => i.Id == itemId.Value && i.UserId == userId && i.CourseId == lockedCourseId.Value,
+                ct);
+            if (!belongs)
+            {
+                return JsonSerializer.Serialize(new { error = "Access denied: activity item does not belong to the selected course." }, JsonOptions);
+            }
+        }
+
+        var result = await writeService.CreateExplainerAsync(
+            principal,
+            false,
+            courseId,
+            itemId,
+            threadId,
+            GetOptionalString(root, "title"),
+            GetOptionalString(root, "description"),
+            GetOptionalString(root, "html"),
+            ct);
+
+        if (result.IsSuccess && result.Value is not null)
+        {
+            await writeEventAsync(new
+            {
+                type = "mutation",
+                domain = "university",
+                id = result.Value.Id,
+                title = result.Value.Title,
+            });
+
+            return JsonSerializer.Serialize(new
+            {
+                id = result.Value.Id,
+                courseId = result.Value.CourseId,
+                universityActivityItemId = result.Value.UniversityActivityItemId,
+                title = result.Value.Title,
+                description = result.Value.Description,
+                version = result.Value.Version,
+                htmlLength = result.Value.HtmlContent.Length,
+            }, JsonOptions);
+        }
+
+        return SerializeResult(result);
+    }
+
+    private async Task<string> RunReadExplainerAsync(
+        ClaimsPrincipal principal,
+        Guid userId,
+        JsonElement root,
+        Guid? lockedCourseId,
+        CancellationToken ct)
+    {
+        var explainerId = GetOptionalGuid(root, "explainerId");
+        if (!explainerId.HasValue)
+        {
+            return JsonSerializer.Serialize(new { error = "explainerId is required." }, JsonOptions);
+        }
+
+        if (lockedCourseId.HasValue)
+        {
+            var belongs = await db.UniversityExplainers.AnyAsync(
+                e => e.Id == explainerId.Value && e.UserId == userId && e.CourseId == lockedCourseId.Value,
+                ct);
+            if (!belongs)
+            {
+                return JsonSerializer.Serialize(new { error = "Access denied: explainer does not belong to the selected course." }, JsonOptions);
+            }
+        }
+
+        var result = await writeService.GetExplainerAsync(principal, false, explainerId.Value, ct);
+        return SerializeResult(result);
+    }
+
+    private async Task<string> RunUpdateExplainerAsync(
+        ClaimsPrincipal principal,
+        Guid userId,
+        Guid? threadId,
+        JsonElement root,
+        Guid? lockedCourseId,
+        Func<object, Task> writeEventAsync,
+        CancellationToken ct)
+    {
+        var explainerId = GetOptionalGuid(root, "explainerId");
+        if (!explainerId.HasValue)
+        {
+            return JsonSerializer.Serialize(new { error = "explainerId is required." }, JsonOptions);
+        }
+
+        if (lockedCourseId.HasValue)
+        {
+            var belongs = await db.UniversityExplainers.AnyAsync(
+                e => e.Id == explainerId.Value && e.UserId == userId && e.CourseId == lockedCourseId.Value,
+                ct);
+            if (!belongs)
+            {
+                return JsonSerializer.Serialize(new { error = "Access denied: explainer does not belong to the selected course." }, JsonOptions);
+            }
+        }
+
+        var result = await writeService.UpdateExplainerAsync(
+            principal,
+            false,
+            explainerId.Value,
+            GetOptionalString(root, "title"),
+            GetOptionalString(root, "description"),
+            GetOptionalString(root, "html"),
+            threadId,
+            ct);
+
+        if (result.IsSuccess && result.Value is not null)
+        {
+            await writeEventAsync(new
+            {
+                type = "mutation",
+                domain = "university",
+                id = result.Value.Id,
+                title = result.Value.Title,
+            });
+
+            return JsonSerializer.Serialize(new
+            {
+                id = result.Value.Id,
+                title = result.Value.Title,
+                description = result.Value.Description,
+                version = result.Value.Version,
+                htmlLength = result.Value.HtmlContent.Length,
+            }, JsonOptions);
+        }
+
+        return SerializeResult(result);
+    }
+
+    private async Task<string> RunPatchExplainerAsync(
+        ClaimsPrincipal principal,
+        Guid userId,
+        Guid? threadId,
+        JsonElement root,
+        Guid? lockedCourseId,
+        Func<object, Task> writeEventAsync,
+        CancellationToken ct)
+    {
+        var explainerId = GetOptionalGuid(root, "explainerId");
+        if (!explainerId.HasValue)
+        {
+            return JsonSerializer.Serialize(new { error = "explainerId is required." }, JsonOptions);
+        }
+
+        if (lockedCourseId.HasValue)
+        {
+            var belongs = await db.UniversityExplainers.AnyAsync(
+                e => e.Id == explainerId.Value && e.UserId == userId && e.CourseId == lockedCourseId.Value,
+                ct);
+            if (!belongs)
+            {
+                return JsonSerializer.Serialize(new { error = "Access denied: explainer does not belong to the selected course." }, JsonOptions);
+            }
+        }
+
+        if (!root.TryGetProperty("patches", out var patchesEl) || patchesEl.ValueKind != JsonValueKind.Array)
+        {
+            return JsonSerializer.Serialize(new { error = "patches array is required." }, JsonOptions);
+        }
+
+        var patches = new List<University.ExplainerPatchOperation>();
+        foreach (var pEl in patchesEl.EnumerateArray())
+        {
+            if (pEl.ValueKind != JsonValueKind.Object) continue;
+            var find = GetOptionalString(pEl, "find") ?? string.Empty;
+            var replace = GetOptionalString(pEl, "replace") ?? string.Empty;
+            patches.Add(new University.ExplainerPatchOperation(find, replace));
+        }
+
+        var result = await writeService.PatchExplainerAsync(
+            principal,
+            false,
+            explainerId.Value,
+            patches,
+            GetOptionalString(root, "title"),
+            GetOptionalString(root, "description"),
+            threadId,
+            ct);
+
+        if (result.IsSuccess && result.Value is not null)
+        {
+            await writeEventAsync(new
+            {
+                type = "mutation",
+                domain = "university",
+                id = result.Value.Id,
+                title = result.Value.Title,
+            });
+
+            return JsonSerializer.Serialize(new
+            {
+                id = result.Value.Id,
+                title = result.Value.Title,
+                description = result.Value.Description,
+                version = result.Value.Version,
+                htmlLength = result.Value.HtmlContent.Length,
+                appliedPatches = patches.Count,
+            }, JsonOptions);
         }
 
         return SerializeResult(result);
@@ -1876,6 +2107,65 @@ public sealed partial class OpenAiChatService(
             ["title", "questions"]));
 
         arr.Add(BuildTool(
+            "create_explainer",
+            "Create a standalone interactive HTML explainer page for a university lecture/activity item or course. Rendered inside Atrium's Atelier Shell (which already injects Atrium CSS tokens --bg/--surface/--surface-subtle/--border/--text/--text-muted/--accent/--accent-soft/--ok/--warn/--danger/--font-display/--font-body/--font-mono, base card/button/slider/callout classes, live light/dark theme sync, and offline KaTeX for $...$/$$...$$ math). Provide only the body HTML fragment with optional <style> and <script> (vanilla JS/SVG/Canvas only, zero external CDN URLs).",
+            new JsonObject
+            {
+                ["title"] = new JsonObject { ["type"] = "string", ["description"] = "Concise explainer title (e.g. 'Dijkstra Shortest-Path Visualizer')." },
+                ["description"] = new JsonObject { ["type"] = "string", ["description"] = "Short 1-sentence summary of what the explainer teaches and lets the user interact with." },
+                ["courseId"] = new JsonObject { ["type"] = "string", ["description"] = "University course GUID (optional when course-scoped or when universityActivityItemId is provided)." },
+                ["universityActivityItemId"] = new JsonObject { ["type"] = "string", ["description"] = "University lecture/activity item GUID (omit for a course-wide explainer)." },
+                ["html"] = new JsonObject { ["type"] = "string", ["description"] = "Self-contained HTML body fragment (may include <style> and <script>). Vanilla JS/SVG/Canvas only, no external scripts/CDNs, mobile-responsive." },
+            },
+            ["title", "html"]));
+
+        arr.Add(BuildTool(
+            "read_explainer",
+            "Read the current HTML and metadata of an existing interactive explainer by its GUID before patching or iterating on it.",
+            new JsonObject
+            {
+                ["explainerId"] = new JsonObject { ["type"] = "string", ["description"] = "Interactive explainer GUID." },
+            },
+            ["explainerId"]));
+
+        arr.Add(BuildTool(
+            "patch_explainer",
+            "Apply targeted search-and-replace patches to an existing interactive explainer's HTML (preferred for fast iterative tweaks and bug fixes; automatically saves a revision snapshot).",
+            new JsonObject
+            {
+                ["explainerId"] = new JsonObject { ["type"] = "string", ["description"] = "Interactive explainer GUID." },
+                ["title"] = new JsonObject { ["type"] = "string", ["description"] = "Optional updated title." },
+                ["description"] = new JsonObject { ["type"] = "string", ["description"] = "Optional updated description." },
+                ["patches"] = new JsonObject
+                {
+                    ["type"] = "array",
+                    ["items"] = new JsonObject
+                    {
+                        ["type"] = "object",
+                        ["properties"] = new JsonObject
+                        {
+                            ["find"] = new JsonObject { ["type"] = "string", ["description"] = "Exact substring in the current explainer HTML to replace." },
+                            ["replace"] = new JsonObject { ["type"] = "string", ["description"] = "Replacement string." },
+                        },
+                        ["required"] = new JsonArray("find", "replace"),
+                    },
+                },
+            },
+            ["explainerId", "patches"]));
+
+        arr.Add(BuildTool(
+            "update_explainer",
+            "Replace an existing interactive explainer's full HTML (and/or title/description) for major redesigns. Automatically saves the previous version as a revision snapshot.",
+            new JsonObject
+            {
+                ["explainerId"] = new JsonObject { ["type"] = "string", ["description"] = "Interactive explainer GUID." },
+                ["title"] = new JsonObject { ["type"] = "string", ["description"] = "Optional updated title." },
+                ["description"] = new JsonObject { ["type"] = "string", ["description"] = "Optional updated description." },
+                ["html"] = new JsonObject { ["type"] = "string", ["description"] = "Full replacement HTML body fragment." },
+            },
+            ["explainerId", "html"]));
+
+        arr.Add(BuildTool(
             "web_search",
             "Search the web for current information, references, or documentation.",
             new JsonObject
@@ -1997,6 +2287,10 @@ public sealed partial class OpenAiChatService(
         "create_activity_item" => "Adding lecture/item…",
         "create_activity_items" => "Batch-creating course items…",
         "create_quiz" => "Saving playable quiz…",
+        "create_explainer" => "Building interactive explainer…",
+        "read_explainer" => "Reading interactive explainer…",
+        "patch_explainer" => "Patching interactive explainer…",
+        "update_explainer" => "Updating interactive explainer…",
         "web_search" => "Searching the web…",
         "fetch_url" => "Reading web page…",
         "query_chat_ics" => "Inspecting attached calendar…",
