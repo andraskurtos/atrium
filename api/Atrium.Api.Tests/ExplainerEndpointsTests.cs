@@ -34,6 +34,21 @@ public sealed class ExplainerEndpointsTests
         ],
         "test"));
 
+    private static ClaimsPrincipal BuildAgentPrincipal(Guid userId, params string[] scopes)
+    {
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, userId.ToString()),
+            new(AuthConstants.AuthTypeClaim, AuthConstants.PatAuthType),
+        };
+        foreach (var scope in scopes)
+        {
+            claims.Add(new Claim(AuthConstants.ScopeClaim, scope));
+        }
+
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, "pat-test"));
+    }
+
     [Fact]
     public async Task Explainers_AllowMultiplePerItem_PatchUpdateRestoreAndDelete()
     {
@@ -233,5 +248,187 @@ public sealed class ExplainerEndpointsTests
 
         var deleteRes = await client.DeleteAsync($"/api/university/explainers/{generalId}");
         Assert.Equal(HttpStatusCode.NoContent, deleteRes.StatusCode);
+    }
+
+    [Fact]
+    public async Task Explainers_EnforceAgentScopes_ForUniversityAndGeneralExplainers()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        var session = await SetupOwnerAsync(client);
+
+        using var scope = factory.Services.CreateScope();
+        var writeService = scope.ServiceProvider.GetRequiredService<KnowledgeWriteService>();
+        var human = BuildHumanPrincipal(session.User.Id);
+        var notesAgent = BuildAgentPrincipal(session.User.Id, "notes:read", "notes:write");
+        var uniAgent = BuildAgentPrincipal(session.User.Id, "university:read", "university:write");
+
+        var courseRes = await writeService.CreateCourseAsync(
+            human, false, "Linear Algebra", "MATH101", "2026/27 Fall",
+            null, null, null, null, CancellationToken.None);
+        Assert.True(courseRes.IsSuccess, courseRes.Error);
+
+        var uniExplainer = await writeService.CreateExplainerAsync(
+            uniAgent, true, courseRes.Value!.Id, null, null,
+            "Eigenvalues", null, "<div>Eigen v1</div>", CancellationToken.None);
+        Assert.True(uniExplainer.IsSuccess, uniExplainer.Error);
+
+        var generalExplainer = await writeService.CreateExplainerAsync(
+            notesAgent, true, null, null, null,
+            "SQL Indexes", null, "<div>B-Tree v1</div>", CancellationToken.None);
+        Assert.True(generalExplainer.IsSuccess, generalExplainer.Error);
+
+        // notesAgent can read/patch/update general explainer, but is forbidden from university explainer
+        var notesReadGeneral = await writeService.GetExplainerAsync(notesAgent, true, generalExplainer.Value!.Id, CancellationToken.None);
+        Assert.True(notesReadGeneral.IsSuccess, notesReadGeneral.Error);
+
+        var notesPatchGeneral = await writeService.PatchExplainerAsync(
+            notesAgent, true, generalExplainer.Value.Id,
+            [new ExplainerPatchOperation("B-Tree v1", "B-Tree v2")],
+            null, null, null, CancellationToken.None);
+        Assert.True(notesPatchGeneral.IsSuccess, notesPatchGeneral.Error);
+
+        var notesReadUni = await writeService.GetExplainerAsync(notesAgent, true, uniExplainer.Value!.Id, CancellationToken.None);
+        Assert.Equal(403, notesReadUni.StatusCode);
+
+        var notesPatchUni = await writeService.PatchExplainerAsync(
+            notesAgent, true, uniExplainer.Value.Id,
+            [new ExplainerPatchOperation("Eigen v1", "hacked")],
+            null, null, null, CancellationToken.None);
+        Assert.Equal(403, notesPatchUni.StatusCode);
+
+        var notesUpdateUni = await writeService.UpdateExplainerAsync(
+            notesAgent, true, uniExplainer.Value.Id, null, null, "<div>hacked</div>", null, CancellationToken.None);
+        Assert.Equal(403, notesUpdateUni.StatusCode);
+
+        // uniAgent can read/patch university explainer, but is forbidden from general explainer
+        var uniReadUni = await writeService.GetExplainerAsync(uniAgent, true, uniExplainer.Value.Id, CancellationToken.None);
+        Assert.True(uniReadUni.IsSuccess, uniReadUni.Error);
+
+        var uniReadGeneral = await writeService.GetExplainerAsync(uniAgent, true, generalExplainer.Value.Id, CancellationToken.None);
+        Assert.Equal(403, uniReadGeneral.StatusCode);
+
+        var uniPatchGeneral = await writeService.PatchExplainerAsync(
+            uniAgent, true, generalExplainer.Value.Id,
+            [new ExplainerPatchOperation("B-Tree v2", "hacked")],
+            null, null, null, CancellationToken.None);
+        Assert.Equal(403, uniPatchGeneral.StatusCode);
+
+        var uniUpdateGeneral = await writeService.UpdateExplainerAsync(
+            uniAgent, true, generalExplainer.Value.Id, null, null, "<div>hacked</div>", null, CancellationToken.None);
+        Assert.Equal(403, uniUpdateGeneral.StatusCode);
+    }
+
+    [Fact]
+    public async Task Explainers_EnforceCrossUserIsolation_OnEndpointsAndService()
+    {
+        using var factory = new TestAppFactory();
+        using var ownerClient = factory.CreateClient();
+        var ownerSession = await SetupOwnerAsync(ownerClient);
+
+        // Invite and register a second user
+        var inviteRes = await ownerClient.PostAsJsonAsync(
+            "/api/account/invites",
+            new CreateInviteRequest("Partner", 7));
+        Assert.Equal(HttpStatusCode.Created, inviteRes.StatusCode);
+        var invite = await inviteRes.Content.ReadFromJsonAsync<CreateInviteResponse>();
+        Assert.NotNull(invite);
+
+        using var memberClient = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
+        {
+            HandleCookies = false,
+        });
+        var regRes = await memberClient.PostAsJsonAsync(
+            "/api/auth/register",
+            new RegisterWithInviteRequest(invite.Code, "maya", "maya@atrium.local", "Maya", OwnerPassword));
+        Assert.Equal(HttpStatusCode.OK, regRes.StatusCode);
+        var memberSession = await regRes.Content.ReadFromJsonAsync<AuthSessionResponse>();
+        Assert.NotNull(memberSession);
+        memberClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", memberSession.AccessToken);
+
+        Guid courseId;
+        Guid uniExplainerId;
+        Guid generalExplainerId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var writeService = scope.ServiceProvider.GetRequiredService<KnowledgeWriteService>();
+            var ownerPrincipal = BuildHumanPrincipal(ownerSession.User.Id);
+            var memberPrincipal = BuildHumanPrincipal(memberSession.User.Id);
+
+            var courseRes = await writeService.CreateCourseAsync(
+                ownerPrincipal, false, "Compilers", "CS401", "2026/27 Fall",
+                null, null, null, null, CancellationToken.None);
+            Assert.True(courseRes.IsSuccess, courseRes.Error);
+            courseId = courseRes.Value!.Id;
+
+            var uniEx = await writeService.CreateExplainerAsync(
+                ownerPrincipal, false, courseId, null, null,
+                "LR(1) Parsing", null, "<div>v1</div>", CancellationToken.None);
+            Assert.True(uniEx.IsSuccess, uniEx.Error);
+            uniExplainerId = uniEx.Value!.Id;
+
+            // Create v2 so v1 is in revision history
+            var uniExV2 = await writeService.UpdateExplainerAsync(
+                ownerPrincipal, false, uniExplainerId, null, null, "<div>v2</div>", null, CancellationToken.None);
+            Assert.True(uniExV2.IsSuccess, uniExV2.Error);
+
+            var genEx = await writeService.CreateExplainerAsync(
+                ownerPrincipal, false, null, null, null,
+                "Raft Consensus", null, "<div>Raft</div>", CancellationToken.None);
+            Assert.True(genEx.IsSuccess, genEx.Error);
+            generalExplainerId = genEx.Value!.Id;
+
+            // Member cannot read, patch, or update Owner's explainers via KnowledgeWriteService
+            Assert.Equal(404, (await writeService.GetExplainerAsync(memberPrincipal, false, uniExplainerId, CancellationToken.None)).StatusCode);
+            Assert.Equal(404, (await writeService.PatchExplainerAsync(memberPrincipal, false, uniExplainerId, [new ExplainerPatchOperation("v2", "x")], null, null, null, CancellationToken.None)).StatusCode);
+            Assert.Equal(404, (await writeService.UpdateExplainerAsync(memberPrincipal, false, generalExplainerId, null, null, "<div>x</div>", null, CancellationToken.None)).StatusCode);
+        }
+
+        // Member cannot access Owner's explainers via HTTP endpoints
+        Assert.Equal(HttpStatusCode.NotFound, (await memberClient.GetAsync($"/api/university/courses/{courseId}/explainers")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await memberClient.GetAsync($"/api/university/explainers/{uniExplainerId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await memberClient.PostAsJsonAsync($"/api/university/explainers/{uniExplainerId}/restore", new RestoreExplainerRevisionRequest(1))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await memberClient.DeleteAsync($"/api/university/explainers/{uniExplainerId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await memberClient.DeleteAsync($"/api/university/explainers/{generalExplainerId}")).StatusCode);
+
+        var memberGeneral = await memberClient.GetFromJsonAsync<List<UniversityExplainerSummaryDto>>("/api/explainers/general");
+        Assert.NotNull(memberGeneral);
+        Assert.Empty(memberGeneral);
+    }
+
+    [Fact]
+    public async Task PatchExplainer_RejectsEmptyResultHtml_AndExcessivePatchCount()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        var session = await SetupOwnerAsync(client);
+
+        using var scope = factory.Services.CreateScope();
+        var writeService = scope.ServiceProvider.GetRequiredService<KnowledgeWriteService>();
+        var principal = BuildHumanPrincipal(session.User.Id);
+
+        var created = await writeService.CreateExplainerAsync(
+            principal, false, null, null, null,
+            "Test Explainer", null, "<div>hello</div>", CancellationToken.None);
+        Assert.True(created.IsSuccess, created.Error);
+
+        // Replacing entire content with whitespace must fail cleanly
+        var emptyPatch = await writeService.PatchExplainerAsync(
+            principal, false, created.Value!.Id,
+            [new ExplainerPatchOperation("<div>hello</div>", "   \n  ")],
+            null, null, null, CancellationToken.None);
+        Assert.False(emptyPatch.IsSuccess);
+        Assert.Equal(400, emptyPatch.StatusCode);
+
+        // Excessive patch count (>50) must be rejected
+        var tooManyPatches = Enumerable.Range(0, 51)
+            .Select(_ => new ExplainerPatchOperation("hello", "hello"))
+            .ToList();
+        var batchRes = await writeService.PatchExplainerAsync(
+            principal, false, created.Value.Id,
+            tooManyPatches,
+            null, null, null, CancellationToken.None);
+        Assert.False(batchRes.IsSuccess);
+        Assert.Equal(400, batchRes.StatusCode);
     }
 }

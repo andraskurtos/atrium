@@ -174,6 +174,9 @@ export function NotesPage({
   const [activeExplainer, setActiveExplainer] =
     useState<UniversityExplainerDetail | null>(null);
   const [loadingExplainer, setLoadingExplainer] = useState(false);
+  const explainerRequestIdRef = useRef(0);
+  const activeExplainerIdRef = useRef<string | null>(null);
+  activeExplainerIdRef.current = activeExplainer?.id ?? null;
 
   useEffect(() => {
     let active = true;
@@ -190,11 +193,14 @@ export function NotesPage({
   }, [explainerRefreshKey]);
 
   useEffect(() => {
-    if (!activeExplainer || explainerRefreshKey === 0) return;
+    const currentId = activeExplainerIdRef.current;
+    if (!currentId || explainerRefreshKey === 0) return;
     let active = true;
-    void getUniversityExplainer(activeExplainer.id)
+    void getUniversityExplainer(currentId)
       .then((detail) => {
-        if (active) setActiveExplainer(detail);
+        if (active && activeExplainerIdRef.current === currentId) {
+          setActiveExplainer(detail);
+        }
       })
       .catch(() => undefined);
     return () => {
@@ -202,17 +208,28 @@ export function NotesPage({
     };
   }, [explainerRefreshKey]);
 
+  const handleCloseExplainer = () => {
+    explainerRequestIdRef.current += 1;
+    setLoadingExplainer(false);
+    setActiveExplainer(null);
+  };
+
   const handleOpenExplainer = async (explainerId: string) => {
+    const reqId = ++explainerRequestIdRef.current;
     setLoadingExplainer(true);
     try {
       const detail = await getUniversityExplainer(explainerId);
+      if (explainerRequestIdRef.current !== reqId) return;
       setActiveExplainer(detail);
     } catch (err) {
+      if (explainerRequestIdRef.current !== reqId) return;
       onAnnounce(
         err instanceof Error ? err.message : 'Could not load explainer',
       );
     } finally {
-      setLoadingExplainer(false);
+      if (explainerRequestIdRef.current === reqId) {
+        setLoadingExplainer(false);
+      }
     }
   };
 
@@ -225,7 +242,9 @@ export function NotesPage({
         explainerId,
         version,
       );
-      setActiveExplainer(updated);
+      if (activeExplainerIdRef.current === updated.id) {
+        setActiveExplainer(updated);
+      }
       setGeneralExplainers((prev) =>
         prev.map((e) =>
           e.id === updated.id
@@ -248,10 +267,16 @@ export function NotesPage({
   };
 
   const handleDeleteExplainer = async (explainerId: string) => {
-    await deleteUniversityExplainer(explainerId);
-    setGeneralExplainers((prev) => prev.filter((e) => e.id !== explainerId));
-    setActiveExplainer(null);
-    onAnnounce('Explainer deleted');
+    try {
+      await deleteUniversityExplainer(explainerId);
+      setGeneralExplainers((prev) => prev.filter((e) => e.id !== explainerId));
+      handleCloseExplainer();
+      onAnnounce('Explainer deleted');
+    } catch (err) {
+      onAnnounce(
+        err instanceof Error ? err.message : 'Could not delete explainer',
+      );
+    }
   };
   const [universityTree, setUniversityTree] = useState<
     UniversitySemesterNotesTree[]
@@ -2315,9 +2340,9 @@ export function NotesPage({
         explainer={activeExplainer}
         loading={loadingExplainer}
         theme={theme}
-        onClose={() => setActiveExplainer(null)}
+        onClose={handleCloseExplainer}
         onIterateInChat={(explainer, errorContext) => {
-          setActiveExplainer(null);
+          handleCloseExplainer();
           onIterateExplainerInChat?.(explainer, errorContext);
         }}
         onRestoreRevision={handleRestoreExplainerRevision}

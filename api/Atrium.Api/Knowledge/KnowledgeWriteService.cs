@@ -1338,6 +1338,7 @@ public sealed partial class KnowledgeWriteService(
 
     private const int MaxExplainerHtmlLength = 512 * 1024;
     private const int MaxExplainerRevisions = 10;
+    private const int MaxExplainerPatches = 50;
 
     public async Task<KnowledgeResult<UniversityExplainerDetailDto>> CreateExplainerAsync(
         ClaimsPrincipal principal,
@@ -1457,9 +1458,9 @@ public sealed partial class KnowledgeWriteService(
         if (userId is null) return KnowledgeResult.Unauthorized<UniversityExplainerDetailDto>();
 
         var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentRules);
-        if (enforceScopes && !HasScope(principal, "university:read"))
+        if (enforceScopes && !HasScope(principal, "university:read") && !HasScope(principal, "notes:read"))
         {
-            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>("Missing required scope: university:read");
+            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>("Missing required scope: university:read or notes:read");
         }
 
         var entity = await db.UniversityExplainers
@@ -1468,6 +1469,12 @@ public sealed partial class KnowledgeWriteService(
         if (entity is null)
         {
             return KnowledgeResult.NotFound<UniversityExplainerDetailDto>("Interactive explainer not found.");
+        }
+
+        var requiredScope = entity.CourseId.HasValue ? "university:read" : "notes:read";
+        if (enforceScopes && !HasScope(principal, requiredScope))
+        {
+            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>($"Missing required scope: {requiredScope}");
         }
 
         return KnowledgeResult.Ok(ExplainerEndpoints.ToDetailDto(entity));
@@ -1487,9 +1494,9 @@ public sealed partial class KnowledgeWriteService(
         if (userId is null) return KnowledgeResult.Unauthorized<UniversityExplainerDetailDto>();
 
         var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentRules);
-        if (enforceScopes && !HasScope(principal, "university:write"))
+        if (enforceScopes && !HasScope(principal, "university:write") && !HasScope(principal, "notes:write"))
         {
-            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>("Missing required scope: university:write");
+            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>("Missing required scope: university:write or notes:write");
         }
 
         var entity = await db.UniversityExplainers
@@ -1497,6 +1504,12 @@ public sealed partial class KnowledgeWriteService(
         if (entity is null)
         {
             return KnowledgeResult.NotFound<UniversityExplainerDetailDto>("Interactive explainer not found.");
+        }
+
+        var requiredScope = entity.CourseId.HasValue ? "university:write" : "notes:write";
+        if (enforceScopes && !HasScope(principal, requiredScope))
+        {
+            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>($"Missing required scope: {requiredScope}");
         }
 
         var nextTitle = title is not null ? title.Trim() : entity.Title;
@@ -1554,9 +1567,9 @@ public sealed partial class KnowledgeWriteService(
         if (userId is null) return KnowledgeResult.Unauthorized<UniversityExplainerDetailDto>();
 
         var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentRules);
-        if (enforceScopes && !HasScope(principal, "university:write"))
+        if (enforceScopes && !HasScope(principal, "university:write") && !HasScope(principal, "notes:write"))
         {
-            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>("Missing required scope: university:write");
+            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>("Missing required scope: university:write or notes:write");
         }
 
         if (patches is null || patches.Count == 0)
@@ -1564,11 +1577,22 @@ public sealed partial class KnowledgeWriteService(
             return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>("At least one patch operation is required.");
         }
 
+        if (patches.Count > MaxExplainerPatches)
+        {
+            return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>($"Too many patch operations (max {MaxExplainerPatches}).");
+        }
+
         var entity = await db.UniversityExplainers
             .FirstOrDefaultAsync(e => e.Id == explainerId && e.UserId == userId.Value, ct);
         if (entity is null)
         {
             return KnowledgeResult.NotFound<UniversityExplainerDetailDto>("Interactive explainer not found.");
+        }
+
+        var requiredScope = entity.CourseId.HasValue ? "university:write" : "notes:write";
+        if (enforceScopes && !HasScope(principal, requiredScope))
+        {
+            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>($"Missing required scope: {requiredScope}");
         }
 
         var workingHtml = entity.HtmlContent;
@@ -1587,12 +1611,19 @@ public sealed partial class KnowledgeWriteService(
                     $"Patch #{i + 1}: target snippet was not found in the current explainer HTML. Call read_explainer first to inspect the exact text, or use update_explainer for a full rewrite.");
             }
 
-            workingHtml = string.Concat(workingHtml.AsSpan(0, idx), op.Replace ?? string.Empty, workingHtml.AsSpan(idx + op.Find.Length));
+            var replacement = op.Replace ?? string.Empty;
+            var projectedLength = (long)workingHtml.Length - op.Find.Length + replacement.Length;
+            if (projectedLength > MaxExplainerHtmlLength)
+            {
+                return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>("Patched explainer html exceeds maximum size (512 KB).");
+            }
+
+            workingHtml = string.Concat(workingHtml.AsSpan(0, idx), replacement, workingHtml.AsSpan(idx + op.Find.Length));
         }
 
-        if (workingHtml.Length > MaxExplainerHtmlLength)
+        if (string.IsNullOrWhiteSpace(workingHtml))
         {
-            return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>("Patched explainer html exceeds maximum size (512 KB).");
+            return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>("Patched explainer html content cannot be empty.");
         }
 
         var nextTitle = title is not null ? title.Trim() : entity.Title;

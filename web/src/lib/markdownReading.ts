@@ -16,7 +16,7 @@ import {
   isInternalAttachmentUrl,
   resolveAttachmentImageUrl,
 } from './attachmentsClient.ts';
-import { StaticSvgFigure } from '../components/StaticSvgFigure';
+import { StaticSvgFigure } from './staticSvgFigure.ts';
 import {
   CALLOUT_GLYPHS,
   formatCalloutDefaultTitle,

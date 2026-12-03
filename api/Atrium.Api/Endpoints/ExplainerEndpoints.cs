@@ -40,9 +40,18 @@ public static class ExplainerEndpoints
             var explainers = (await db.UniversityExplainers
                 .AsNoTracking()
                 .Where(e => e.UserId == userId.Value && e.CourseId == courseId)
+                .Select(e => new UniversityExplainerSummaryDto(
+                    e.Id,
+                    e.CourseId,
+                    e.UniversityActivityItemId,
+                    e.ChatThreadId,
+                    e.Title,
+                    e.Description,
+                    e.Version,
+                    e.CreatedAt,
+                    e.UpdatedAt))
                 .ToListAsync(ct))
                 .OrderByDescending(e => e.UpdatedAt)
-                .Select(ToSummaryDto)
                 .ToList();
 
             return Results.Ok(explainers);
@@ -59,9 +68,18 @@ public static class ExplainerEndpoints
             var explainers = (await db.UniversityExplainers
                 .AsNoTracking()
                 .Where(e => e.UserId == userId.Value && e.CourseId == null)
+                .Select(e => new UniversityExplainerSummaryDto(
+                    e.Id,
+                    e.CourseId,
+                    e.UniversityActivityItemId,
+                    e.ChatThreadId,
+                    e.Title,
+                    e.Description,
+                    e.Version,
+                    e.CreatedAt,
+                    e.UpdatedAt))
                 .ToListAsync(ct))
                 .OrderByDescending(e => e.UpdatedAt)
-                .Select(ToSummaryDto)
                 .ToList();
 
             return Results.Ok(explainers);

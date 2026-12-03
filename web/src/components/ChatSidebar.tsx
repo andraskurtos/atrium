@@ -1,6 +1,8 @@
 import {
+  createContext,
   isValidElement,
   memo,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -88,6 +90,78 @@ function ChatImageThumb({ attachment }: { attachment: ChatAttachment }) {
 const CHAT_REMARK_PLUGINS = [remarkGfm, remarkMath];
 const CHAT_REHYPE_PLUGINS = [rehypeKatex];
 
+interface ChatMarkdownRenderCtx {
+  theme: ThemePreference;
+  isFullscreen: boolean;
+  isStreaming: boolean;
+  onToggleFullscreen: () => void;
+}
+
+const ChatMarkdownContext = createContext<ChatMarkdownRenderCtx>({
+  theme: 'system',
+  isFullscreen: false,
+  isStreaming: false,
+  onToggleFullscreen: () => undefined,
+});
+
+function ChatMarkdownTable({ children }: { children?: ReactNode }) {
+  return (
+    <div className="chat-table-scroll">
+      <table>{children}</table>
+    </div>
+  );
+}
+
+function ChatMarkdownPre({ children }: { children?: ReactNode }) {
+  const { theme, isFullscreen, isStreaming, onToggleFullscreen } =
+    useContext(ChatMarkdownContext);
+
+  if (isValidElement(children)) {
+    const props = children.props as {
+      className?: string;
+      children?: ReactNode;
+    };
+    const classTokens = (props.className ?? '').split(/\s+/);
+    if (
+      classTokens.includes('language-explainer') ||
+      classTokens.includes('language-atrium-explainer')
+    ) {
+      const rawCode =
+        typeof props.children === 'string'
+          ? props.children
+          : Array.isArray(props.children)
+            ? props.children.join('')
+            : '';
+      return (
+        <InlineExplainerFrame
+          html={rawCode}
+          theme={theme}
+          isFullscreen={isFullscreen}
+          isStreaming={isStreaming}
+          onExpandChat={!isFullscreen ? onToggleFullscreen : undefined}
+        />
+      );
+    }
+    if (classTokens.includes('language-svg')) {
+      const rawCode =
+        typeof props.children === 'string'
+          ? props.children
+          : Array.isArray(props.children)
+            ? props.children.join('')
+            : '';
+      if (rawCode.toLowerCase().includes('<svg')) {
+        return <StaticSvgFigure svg={rawCode} isStreaming={isStreaming} />;
+      }
+    }
+  }
+  return <pre>{children}</pre>;
+}
+
+const CHAT_MARKDOWN_COMPONENTS = {
+  table: ChatMarkdownTable,
+  pre: ChatMarkdownPre,
+};
+
 interface ChatMarkdownContentProps {
   content: string;
   theme: ThemePreference;
@@ -107,71 +181,26 @@ const ChatMarkdownContent = memo(function ChatMarkdownContent({
   onToggleRef.current = onToggleFullscreen;
 
   const normalized = useMemo(() => normalizeBlockMathFences(content), [content]);
-
-  const components = useMemo(
+  const ctxValue = useMemo<ChatMarkdownRenderCtx>(
     () => ({
-      table: ({ children }: { children?: ReactNode }) => (
-        <div className="chat-table-scroll">
-          <table>{children}</table>
-        </div>
-      ),
-      pre: ({ children }: { children?: ReactNode }) => {
-        if (isValidElement(children)) {
-          const props = children.props as {
-            className?: string;
-            children?: ReactNode;
-          };
-          const cls = props.className ?? '';
-          if (
-            cls.includes('language-explainer') ||
-            cls.includes('language-atrium-explainer')
-          ) {
-            const rawCode =
-              typeof props.children === 'string'
-                ? props.children
-                : Array.isArray(props.children)
-                  ? props.children.join('')
-                  : '';
-            return (
-              <InlineExplainerFrame
-                html={rawCode}
-                theme={theme}
-                isFullscreen={isFullscreen}
-                isStreaming={isStreaming}
-                onExpandChat={
-                  !isFullscreen ? () => onToggleRef.current() : undefined
-                }
-              />
-            );
-          }
-          if (cls.includes('language-svg')) {
-            const rawCode =
-              typeof props.children === 'string'
-                ? props.children
-                : Array.isArray(props.children)
-                  ? props.children.join('')
-                  : '';
-            if (rawCode.toLowerCase().includes('<svg')) {
-              return (
-                <StaticSvgFigure svg={rawCode} isStreaming={isStreaming} />
-              );
-            }
-          }
-        }
-        return <pre>{children}</pre>;
-      },
+      theme,
+      isFullscreen,
+      isStreaming,
+      onToggleFullscreen: () => onToggleRef.current(),
     }),
     [theme, isFullscreen, isStreaming],
   );
 
   return (
-    <ReactMarkdown
-      remarkPlugins={CHAT_REMARK_PLUGINS}
-      rehypePlugins={CHAT_REHYPE_PLUGINS}
-      components={components}
-    >
-      {normalized}
-    </ReactMarkdown>
+    <ChatMarkdownContext.Provider value={ctxValue}>
+      <ReactMarkdown
+        remarkPlugins={CHAT_REMARK_PLUGINS}
+        rehypePlugins={CHAT_REHYPE_PLUGINS}
+        components={CHAT_MARKDOWN_COMPONENTS}
+      >
+        {normalized}
+      </ReactMarkdown>
+    </ChatMarkdownContext.Provider>
   );
 }, (prev, next) =>
   prev.content === next.content &&

@@ -576,7 +576,9 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
             ? Math.max(codeBodyFrom, lastLine.from - 1)
             : lastLine.to;
           const rawSvg = doc.sliceString(codeBodyFrom, codeBodyTo);
-          const sanitized = sanitizeSvgMarkup(rawSvg);
+          const sanitized = sanitizeSvgMarkup(rawSvg, {
+            idPrefix: `cm_${firstLine.from}_`,
+          });
           if (sanitized.valid && sanitized.svg) {
             decorations.push(
               Decoration.replace({

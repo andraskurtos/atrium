@@ -38,6 +38,7 @@ export function ExplainerViewerModal({
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [restoringVersion, setRestoringVersion] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const isOpen = Boolean(explainer || loading);
 
@@ -61,6 +62,7 @@ export function ExplainerViewerModal({
   useEffect(() => {
     setRuntimeError(null);
     setConfirmDelete(false);
+    setDeleting(false);
   }, [explainer?.id, explainer?.version, resetNonce]);
 
   // Build srcdoc only when explainer HTML or resetNonce changes;
@@ -88,12 +90,16 @@ export function ExplainerViewerModal({
       const data = ev.data as
         | { type?: string; message?: string; line?: number | null }
         | null;
-      if (data?.type === 'atrium:explainer-error' && data.message) {
+      if (data?.type === 'atrium:explainer-error' && typeof data.message === 'string' && data.message) {
+        const truncated =
+          data.message.length > 500
+            ? `${data.message.slice(0, 500)}…`
+            : data.message;
         const suffix =
           typeof data.line === 'number' && data.line > 0
             ? ` (line ${data.line})`
             : '';
-        setRuntimeError(`${data.message}${suffix}`);
+        setRuntimeError(`${truncated}${suffix}`);
       }
     };
     window.addEventListener('message', handleMessage);
@@ -109,6 +115,16 @@ export function ExplainerViewerModal({
       await onRestoreRevision(explainer.id, targetVersion);
     } finally {
       setRestoringVersion(false);
+    }
+  }
+
+  async function handleConfirmDelete() {
+    if (!explainer || deleting) return;
+    setDeleting(true);
+    try {
+      await onDelete(explainer.id);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -187,9 +203,10 @@ export function ExplainerViewerModal({
                 <button
                   type="button"
                   className="btn btn-danger btn-xs"
-                  onClick={() => void onDelete(explainer.id)}
+                  disabled={deleting}
+                  onClick={() => void handleConfirmDelete()}
                 >
-                  Confirm delete
+                  {deleting ? 'Deleting…' : 'Confirm delete'}
                 </button>
               ) : (
                 <button
