@@ -13,7 +13,7 @@ interface InlineExplainerFrameProps {
 }
 
 const MIN_INLINE_HEIGHT = 160;
-const MAX_INLINE_HEIGHT = 540;
+const MAX_INLINE_HEIGHT = 640;
 
 export function InlineExplainerFrame({
   html,
