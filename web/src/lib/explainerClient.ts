@@ -13,6 +13,14 @@ export async function listCourseExplainers(
   );
 }
 
+export async function listGeneralExplainers(): Promise<
+  UniversityExplainerSummary[]
+> {
+  return apiFetch<UniversityExplainerSummary[]>('/api/explainers/general', {
+    method: 'GET',
+  });
+}
+
 export async function getUniversityExplainer(
   explainerId: string,
 ): Promise<UniversityExplainerDetail> {

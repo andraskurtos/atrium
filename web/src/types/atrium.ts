@@ -469,7 +469,7 @@ export interface UniversityExplainerRevision {
 
 export interface UniversityExplainerSummary {
   id: string;
-  courseId: string;
+  courseId: string | null;
   universityActivityItemId: string | null;
   chatThreadId: string | null;
   title: string;

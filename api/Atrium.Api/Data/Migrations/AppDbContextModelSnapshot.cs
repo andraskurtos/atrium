@@ -763,7 +763,7 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
         {
             b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid").HasColumnName("id");
             b.Property<Guid?>("ChatThreadId").HasColumnType("uuid").HasColumnName("chat_thread_id");
-            b.Property<Guid>("CourseId").HasColumnType("uuid").HasColumnName("course_id");
+            b.Property<Guid?>("CourseId").HasColumnType("uuid").HasColumnName("course_id");
             b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone").HasColumnName("created_at");
             b.Property<string>("Description").HasMaxLength(500).HasColumnType("character varying(500)").HasColumnName("description");
             b.Property<string>("HtmlContent").IsRequired().HasColumnType("text").HasColumnName("html_content");
@@ -878,8 +878,7 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.HasOne("Atrium.Api.Data.Entities.UniversityCourse", "Course")
                 .WithMany()
                 .HasForeignKey("CourseId")
-                .OnDelete(DeleteBehavior.Cascade)
-                .IsRequired();
+                .OnDelete(DeleteBehavior.Cascade);
             b.HasOne("Atrium.Api.Data.Entities.UniversityActivityItem", "ActivityItem")
                 .WithMany()
                 .HasForeignKey("UniversityActivityItemId")

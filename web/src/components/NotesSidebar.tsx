@@ -18,6 +18,7 @@ import type {
   NoteFolder,
   NoteSummary,
   NoteTagCount,
+  UniversityExplainerSummary,
   UniversitySemesterNotesTree,
 } from '../types/atrium';
 import {
@@ -59,6 +60,7 @@ interface NotesSidebarProps {
   isOpen: boolean;
   folders: NoteFolder[];
   notes: NoteSummary[];
+  generalExplainers?: UniversityExplainerSummary[];
   university: UniversitySemesterNotesTree[];
   events: EventNotesGroup[];
   daily: NoteSummary[];
@@ -74,6 +76,7 @@ interface NotesSidebarProps {
   onSearchModeChange: (mode: NoteSearchMode) => void;
   onChangeSelectedTags: (tags: string[]) => void;
   onSelectNote: (noteId: string) => void;
+  onOpenExplainer?: (explainerId: string) => void;
   onSelectSearchResult: (noteId: string) => void;
   onCreateUniversityItemNote: (itemId: string) => Promise<void>;
   onViewPdf: (artifact: AttachmentSummary) => void;
@@ -95,6 +98,7 @@ export function NotesSidebar({
   isOpen,
   folders,
   notes,
+  generalExplainers = [],
   university,
   events,
   daily,
@@ -110,6 +114,7 @@ export function NotesSidebar({
   onSearchModeChange,
   onChangeSelectedTags,
   onSelectNote,
+  onOpenExplainer,
   onSelectSearchResult,
   onCreateUniversityItemNote,
   onViewPdf,
@@ -1042,6 +1047,57 @@ export function NotesSidebar({
                   </div>
                 )}
               </section>
+
+              {/* General Interactive Explainers Section */}
+              {generalExplainers.length > 0 && onOpenExplainer && (
+                <section className="notes-sidebar-section">
+                  <button
+                    type="button"
+                    className="notes-sidebar-section-header"
+                    onClick={() => toggleExpand('section:explainers', true)}
+                    aria-expanded={isNodeExpanded('section:explainers', true)}
+                  >
+                    <ChevronRightIcon
+                      className={`notes-tree-chevron ${
+                        isNodeExpanded('section:explainers', true)
+                          ? 'is-expanded'
+                          : ''
+                      }`}
+                    />
+                    <span>Interactive Explainers</span>
+                    <span className="meta-text mono-num">
+                      {generalExplainers.length}
+                    </span>
+                  </button>
+
+                  {isNodeExpanded('section:explainers', true) && (
+                    <div className="notes-tree-list">
+                      {generalExplainers.map((explainer) => (
+                        <button
+                          key={explainer.id}
+                          type="button"
+                          className="notes-tree-note-btn notes-explainer-row"
+                          onClick={() => {
+                            onOpenExplainer(explainer.id);
+                            onCloseMobile();
+                          }}
+                          title={
+                            explainer.description ??
+                            `Open interactive explainer (v${explainer.version})`
+                          }
+                        >
+                          <span className="notes-tree-note-title">
+                            ✨ {explainer.title}
+                          </span>
+                          <span className="meta-text mono-num">
+                            v{explainer.version}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
 
               {/* University Section */}
               {showUni && (

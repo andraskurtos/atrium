@@ -17,7 +17,7 @@ public sealed class AddUniversityExplainers : Migration
             {
                 id = table.Column<Guid>(type: "uuid", nullable: false),
                 user_id = table.Column<Guid>(type: "uuid", nullable: false),
-                course_id = table.Column<Guid>(type: "uuid", nullable: false),
+                course_id = table.Column<Guid>(type: "uuid", nullable: true),
                 university_activity_item_id = table.Column<Guid>(type: "uuid", nullable: true),
                 chat_thread_id = table.Column<Guid>(type: "uuid", nullable: true),
                 title = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),

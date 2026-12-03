@@ -48,6 +48,25 @@ public static class ExplainerEndpoints
             return Results.Ok(explainers);
         });
 
+        app.MapGet("/api/explainers/general", async (
+            ClaimsPrincipal principal,
+            AppDbContext db,
+            CancellationToken ct) =>
+        {
+            var userId = principal.GetUserId();
+            if (userId is null) return Results.Unauthorized();
+
+            var explainers = (await db.UniversityExplainers
+                .AsNoTracking()
+                .Where(e => e.UserId == userId.Value && e.CourseId == null)
+                .ToListAsync(ct))
+                .OrderByDescending(e => e.UpdatedAt)
+                .Select(ToSummaryDto)
+                .ToList();
+
+            return Results.Ok(explainers);
+        }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
+
         group.MapGet("/explainers/{id:guid}", async (
             Guid id,
             ClaimsPrincipal principal,

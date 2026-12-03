@@ -972,6 +972,7 @@ export function App() {
           onMutation: (mutation) => {
             if (mutation.domain === 'notes') {
               setNotesRefreshKey((k) => k + 1);
+              setExplainerRefreshKey((k) => k + 1);
             } else if (mutation.domain === 'tasks') {
               void loadDayData(selectedDateKey);
             } else if (mutation.domain === 'calendar') {
@@ -1626,12 +1627,16 @@ export function App() {
       if (explainer.chatThreadId) {
         await handleSelectChatThread(explainer.chatThreadId);
       } else {
-        const course = universityCourses.find((c) => c.id === explainer.courseId);
+        const course = explainer.courseId
+          ? universityCourses.find((c) => c.id === explainer.courseId)
+          : null;
         if (course) {
           setChatScope({
             courseId: course.id,
             courseLabel: course.code ? `${course.code} · ${course.name}` : course.name,
           });
+        } else {
+          setChatScope({ courseId: null, courseLabel: null });
         }
         setActiveChatThreadId(null);
         setChatMessages([]);
@@ -2467,6 +2472,11 @@ export function App() {
                 setFocusedUniversityCourseId(courseId);
                 navigateTo('university');
               }}
+              theme={theme}
+              explainerRefreshKey={explainerRefreshKey}
+              onIterateExplainerInChat={(explainer, errorContext) =>
+                void handleIterateExplainerInChat(explainer, errorContext)
+              }
               onAnnounce={announce}
             />
           </Suspense>
@@ -2830,6 +2840,7 @@ export function App() {
           setPendingNoteTarget({ kind: 'note_id', noteId });
           navigateTo('notes');
         }}
+        theme={theme}
         prefillDraft={chatPrefillDraft}
       />
 

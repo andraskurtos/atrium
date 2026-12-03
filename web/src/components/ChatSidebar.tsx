@@ -1,4 +1,5 @@
 import {
+  isValidElement,
   useEffect,
   useRef,
   useState,
@@ -7,6 +8,7 @@ import {
   type DragEvent,
   type FormEvent,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react';
 import ReactMarkdown from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
@@ -27,8 +29,10 @@ import type {
   ChatMessage,
   ChatScope,
   ChatThreadSummary,
+  ThemePreference,
 } from '../types/atrium';
 import { ChatIcon, CloseIcon, PlusIcon } from './Icons';
+import { InlineExplainerFrame } from './InlineExplainerFrame';
 
 function ChatImageThumb({ attachment }: { attachment: ChatAttachment }) {
   const [src, setSrc] = useState<string | null>(null);
@@ -108,6 +112,7 @@ interface ChatSidebarProps {
   onStop: () => void;
   onOpenSettings: () => void;
   onOpenNote: (noteId: string) => void;
+  theme?: ThemePreference;
   prefillDraft?: { text: string; nonce: number } | null;
 }
 
@@ -141,6 +146,7 @@ export function ChatSidebar({
   onStop,
   onOpenSettings,
   onOpenNote,
+  theme = 'system',
   prefillDraft = null,
 }: ChatSidebarProps) {
   const [draft, setDraft] = useState('');
@@ -541,6 +547,44 @@ export function ChatSidebar({
                                         <table>{children}</table>
                                       </div>
                                     ),
+                                    pre: ({ children }) => {
+                                      if (isValidElement(children)) {
+                                        const props = children.props as {
+                                          className?: string;
+                                          children?: ReactNode;
+                                        };
+                                        const cls = props.className ?? '';
+                                        if (
+                                          cls.includes('language-explainer') ||
+                                          cls.includes('language-atrium-explainer')
+                                        ) {
+                                          const rawCode =
+                                            typeof props.children === 'string'
+                                              ? props.children
+                                              : Array.isArray(props.children)
+                                                ? props.children.join('')
+                                                : '';
+                                          return (
+                                            <InlineExplainerFrame
+                                              html={rawCode}
+                                              theme={theme}
+                                              isFullscreen={isFullscreen}
+                                              isStreaming={
+                                                streaming &&
+                                                msg.id ===
+                                                  messages[messages.length - 1]?.id
+                                              }
+                                              onExpandChat={
+                                                !isFullscreen
+                                                  ? onToggleFullscreen
+                                                  : undefined
+                                              }
+                                            />
+                                          );
+                                        }
+                                      }
+                                      return <pre>{children}</pre>;
+                                    },
                                   }}
                                 >
                                   {normalizeBlockMathFences(msg.content)}

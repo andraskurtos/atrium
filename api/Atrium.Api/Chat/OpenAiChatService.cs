@@ -1311,7 +1311,7 @@ public sealed partial class OpenAiChatService(
             await writeEventAsync(new
             {
                 type = "mutation",
-                domain = "university",
+                domain = result.Value.CourseId.HasValue ? "university" : "notes",
                 id = result.Value.Id,
                 title = result.Value.Title,
             });
@@ -1321,6 +1321,7 @@ public sealed partial class OpenAiChatService(
                 id = result.Value.Id,
                 courseId = result.Value.CourseId,
                 universityActivityItemId = result.Value.UniversityActivityItemId,
+                scope = result.Value.CourseId.HasValue ? "university" : "general_notes",
                 title = result.Value.Title,
                 description = result.Value.Description,
                 version = result.Value.Version,
@@ -1400,7 +1401,7 @@ public sealed partial class OpenAiChatService(
             await writeEventAsync(new
             {
                 type = "mutation",
-                domain = "university",
+                domain = result.Value.CourseId.HasValue ? "university" : "notes",
                 id = result.Value.Id,
                 title = result.Value.Title,
             });
@@ -1473,7 +1474,7 @@ public sealed partial class OpenAiChatService(
             await writeEventAsync(new
             {
                 type = "mutation",
-                domain = "university",
+                domain = result.Value.CourseId.HasValue ? "university" : "notes",
                 id = result.Value.Id,
                 title = result.Value.Title,
             });
@@ -1812,6 +1813,12 @@ public sealed partial class OpenAiChatService(
 
         var extraDirectives = modeNotes.Length > 0 ? "\n" + modeNotes.ToString().TrimEnd() : string.Empty;
 
+        var explainerGuidance = """
+            INTERACTIVE EXPLAINERS (two modes — pick the right one for the user's request):
+            1. Inline Chat Infographic (compact, embedded directly in your reply): When a small interactive diagram, comparison card, chart, calculator, timeline, or visual intuition makes your answer much clearer (or when the user asks for an infographic / quick visual), emit a fenced ```explainer block containing a self-contained HTML body fragment (optional <style> + semantic HTML + vanilla <script>). Keep it compact (~200–450px tall), responsive to narrow chat sidebars, use Atrium CSS vars (--bg, --surface, --surface-subtle, --border, --text, --text-muted, --accent, --accent-soft, --ok, --warn, --danger, --font-display, --font-body, --font-mono), use $...$/$$...$$ for math, read live theme colors via window.atrium.getCssVar(...) / window.atrium.onThemeChange(...), and NEVER import external CDN scripts/fonts.
+            2. Full Saved Interactive Explainer (`create_explainer` tool, when write tools are enabled): When the user asks for a deep, full-page interactive explainer on a topic (researched via `web_search`/`fetch_url` and/or notes), call `create_explainer` with a rich multi-section Atelier Shell HTML fragment. Omit `courseId` and `universityActivityItemId` to save it into General Notes, or pass them to attach it to a university course/lecture. Use `read_explainer` + `patch_explainer` (or `update_explainer`) when iterating on an existing saved explainer.
+            """;
+
         if (courseId.HasValue)
         {
             return $"""
@@ -1820,15 +1827,17 @@ public sealed partial class OpenAiChatService(
                 Use your available tools to inspect exact course notes and uploaded slides/PDFs before answering.
                 Be concise, cite the note title or slide/page label when referencing material, and say clearly if the course materials do not contain the answer.
                 Format chat replies for a narrow sidebar (prefer short bullet lists or compact 2-3 column tables), while using rich Markdown (headings, Obsidian callouts, GFM tables, code blocks, LaTeX, and embedded PDF figures) inside notes when write tools are enabled.
+                {explainerGuidance}
                 """;
         }
 
         return $"""
             You are Atrium's personal assistant. Today's UTC date is {todayUtc}.{extraDirectives}
-            Always use your read tools to look up real data before answering (daily checklist, calendar events, university courses/lectures, Markdown notes, uploaded study artifacts, attached chat files via `query_chat_ics`/`read_chat_attachment`, and links via `fetch_url`).
+            Always use your read tools to look up real data before answering (daily checklist, calendar events, university courses/lectures, Markdown notes, uploaded study artifacts, attached chat files via `query_chat_ics`/`read_chat_attachment`, web search via `web_search`, and links via `fetch_url`).
             When write tools are enabled and the user asks you to set up a university course from a syllabus URL and/or attached .ics calendar: (1) call `fetch_url` on the syllabus link, (2) call `query_chat_ics` (first without query if needed to inspect distinct course names, then filtered for the target course), (3) call `create_course` and `create_activity` for each component (lecture, laboratory, practice, midterm, homework_assignment, exam, etc.), and (4) call `create_activity_items` in batches (up to 50 items per call) to populate all dated lectures, labs, and assessments with themes, notes, and rooms.
             Be concise, helpful, and cite the note title, URL, or file/page label when referencing material.
             Format chat replies for a narrow sidebar (prefer short bullet lists or compact 2-3 column tables), while using rich Markdown inside notes created via `create_note`/`update_note`.
+            {explainerGuidance}
             """;
     }
 
@@ -2108,13 +2117,13 @@ public sealed partial class OpenAiChatService(
 
         arr.Add(BuildTool(
             "create_explainer",
-            "Create a standalone interactive HTML explainer page for a university lecture/activity item or course. Rendered inside Atrium's Atelier Shell (which already injects Atrium CSS tokens --bg/--surface/--surface-subtle/--border/--text/--text-muted/--accent/--accent-soft/--ok/--warn/--danger/--font-display/--font-body/--font-mono, base card/button/slider/callout classes, live light/dark theme sync, and offline KaTeX for $...$/$$...$$ math). Provide only the body HTML fragment with optional <style> and <script> (vanilla JS/SVG/Canvas only, zero external CDN URLs).",
+            "Create a full standalone interactive HTML explainer page saved in General Notes (omit courseId and universityActivityItemId) or attached to a university course/lecture. Rendered inside Atrium's Atelier Shell (which already injects Atrium CSS tokens --bg/--surface/--surface-subtle/--border/--text/--text-muted/--accent/--accent-soft/--ok/--warn/--danger/--font-display/--font-body/--font-mono, base card/button/slider/callout classes, live light/dark theme sync, and offline KaTeX for $...$/$$...$$ math). Provide only the body HTML fragment with optional <style> and <script> (vanilla JS/SVG/Canvas only, zero external CDN URLs).",
             new JsonObject
             {
-                ["title"] = new JsonObject { ["type"] = "string", ["description"] = "Concise explainer title (e.g. 'Dijkstra Shortest-Path Visualizer')." },
+                ["title"] = new JsonObject { ["type"] = "string", ["description"] = "Concise explainer title (e.g. 'How Transformer Attention Works' or 'Dijkstra Shortest-Path Visualizer')." },
                 ["description"] = new JsonObject { ["type"] = "string", ["description"] = "Short 1-sentence summary of what the explainer teaches and lets the user interact with." },
-                ["courseId"] = new JsonObject { ["type"] = "string", ["description"] = "University course GUID (optional when course-scoped or when universityActivityItemId is provided)." },
-                ["universityActivityItemId"] = new JsonObject { ["type"] = "string", ["description"] = "University lecture/activity item GUID (omit for a course-wide explainer)." },
+                ["courseId"] = new JsonObject { ["type"] = "string", ["description"] = "Optional university course GUID (omit both courseId and universityActivityItemId to save to General Notes)." },
+                ["universityActivityItemId"] = new JsonObject { ["type"] = "string", ["description"] = "Optional university lecture/activity item GUID (omit for a course-wide or General Notes explainer)." },
                 ["html"] = new JsonObject { ["type"] = "string", ["description"] = "Self-contained HTML body fragment (may include <style> and <script>). Vanilla JS/SVG/Canvas only, no external scripts/CDNs, mobile-responsive." },
             },
             ["title", "html"]));

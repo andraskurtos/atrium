@@ -1354,9 +1354,11 @@ public sealed partial class KnowledgeWriteService(
         if (userId is null) return KnowledgeResult.Unauthorized<UniversityExplainerDetailDto>();
 
         var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentRules);
-        if (enforceScopes && !HasScope(principal, "university:write"))
+        var isGeneral = !courseId.HasValue && !universityActivityItemId.HasValue;
+        var requiredScope = isGeneral ? "notes:write" : "university:write";
+        if (enforceScopes && !HasScope(principal, requiredScope))
         {
-            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>("Missing required scope: university:write");
+            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>($"Missing required scope: {requiredScope}");
         }
 
         var trimmedTitle = title?.Trim() ?? string.Empty;
@@ -1376,7 +1378,7 @@ public sealed partial class KnowledgeWriteService(
             return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>("Explainer html content exceeds maximum size (512 KB).");
         }
 
-        Guid resolvedCourseId;
+        Guid? resolvedCourseId = null;
         Guid? resolvedItemId = null;
 
         if (universityActivityItemId.HasValue)
@@ -1408,10 +1410,6 @@ public sealed partial class KnowledgeWriteService(
             }
 
             resolvedCourseId = courseId.Value;
-        }
-        else
-        {
-            return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>("Either courseId or universityActivityItemId is required.");
         }
 
         Guid? verifiedThreadId = null;

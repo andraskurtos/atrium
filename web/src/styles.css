@@ -7295,6 +7295,84 @@ select {
   }
 }
 
+/* ── Inline Chat Infographics & Notes General Explainers ───────────────── */
+
+.chat-inline-explainer {
+  margin: 0.65rem 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.chat-inline-explainer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4rem 0.7rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.chat-inline-explainer-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.chat-inline-explainer-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-shrink: 0;
+}
+
+.chat-inline-explainer-iframe {
+  width: 100%;
+  border: 0;
+  display: block;
+  background: var(--surface);
+}
+
+.chat-inline-explainer-collapsed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.65rem 0.8rem;
+  background: color-mix(in srgb, var(--ok) 8%, var(--surface));
+  flex-wrap: wrap;
+}
+
+.chat-inline-explainer-collapsed-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+  flex: 1 1 140px;
+}
+
+.chat-inline-explainer-placeholder {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.65rem 0;
+  padding: 0.75rem 0.9rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 0.84rem;
+}
+
+.notes-explainer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
 /* Final Mobile Anti-Zoom Cascade Guard & 360px Layout Constraints */
 @media (max-width: 767px) {
   input:not([type='checkbox']):not([type='radio']),

@@ -193,4 +193,45 @@ public sealed class ExplainerEndpointsTests
         var afterDelete = await client.GetAsync($"/api/university/explainers/{explainer2Id}");
         Assert.Equal(HttpStatusCode.NotFound, afterDelete.StatusCode);
     }
+
+    [Fact]
+    public async Task GeneralExplainers_CanBeCreatedWithoutCourse_ListedAndDeleted()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        var session = await SetupOwnerAsync(client);
+
+        Guid generalId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var writeService = scope.ServiceProvider.GetRequiredService<KnowledgeWriteService>();
+            var principal = BuildHumanPrincipal(session.User.Id);
+
+            var created = await writeService.CreateExplainerAsync(
+                principal,
+                false,
+                courseId: null,
+                universityActivityItemId: null,
+                chatThreadId: null,
+                "How Transformer Attention Works",
+                "Interactive Q/K/V matrix explorer.",
+                "<div class=\"card\"><h1>Attention</h1></div>",
+                CancellationToken.None);
+
+            Assert.True(created.IsSuccess, created.Error);
+            Assert.Null(created.Value!.CourseId);
+            Assert.Null(created.Value.UniversityActivityItemId);
+            generalId = created.Value.Id;
+        }
+
+        var generalList = await client.GetFromJsonAsync<List<UniversityExplainerSummaryDto>>(
+            "/api/explainers/general");
+        Assert.NotNull(generalList);
+        Assert.Single(generalList);
+        Assert.Equal(generalId, generalList[0].Id);
+        Assert.Null(generalList[0].CourseId);
+
+        var deleteRes = await client.DeleteAsync($"/api/university/explainers/{generalId}");
+        Assert.Equal(HttpStatusCode.NoContent, deleteRes.StatusCode);
+    }
 }

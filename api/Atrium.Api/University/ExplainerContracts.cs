@@ -15,7 +15,7 @@ public sealed record UniversityExplainerRevisionDto(
 
 public sealed record UniversityExplainerSummaryDto(
     Guid Id,
-    Guid CourseId,
+    Guid? CourseId,
     Guid? UniversityActivityItemId,
     Guid? ChatThreadId,
     string Title,
@@ -26,7 +26,7 @@ public sealed record UniversityExplainerSummaryDto(
 
 public sealed record UniversityExplainerDetailDto(
     Guid Id,
-    Guid CourseId,
+    Guid? CourseId,
     Guid? UniversityActivityItemId,
     Guid? ChatThreadId,
     string Title,

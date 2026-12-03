@@ -247,7 +247,39 @@ const SHELL_BRIDGE_SCRIPT = `
     var reason = ev.reason;
     reportError(reason && reason.message ? reason.message : String(reason || 'Unhandled promise rejection'), null);
   });
+
+  function postHeight() {
+    try {
+      var root = document.querySelector('.explainer-root');
+      var h = root
+        ? Math.ceil(root.getBoundingClientRect().height + 24)
+        : Math.ceil(document.documentElement.scrollHeight);
+      if (h > 0) {
+        window.parent.postMessage({ type: 'atrium:explainer-height', height: h }, '*');
+      }
+    } catch (_) {}
+  }
+
+  window.addEventListener('load', function () {
+    postHeight();
+    setTimeout(postHeight, 120);
+    if (typeof ResizeObserver !== 'undefined') {
+      var ro = new ResizeObserver(function () { postHeight(); });
+      ro.observe(document.body);
+    }
+  });
 })();
+`;
+
+const COMPACT_SHELL_CSS = `
+html { font-size: 14px; line-height: 1.5; }
+body { padding: 0.75rem 0.85rem 0.9rem; background: var(--surface); }
+.explainer-root { max-width: 100%; }
+h1 { font-size: 1.2rem; margin: 0 0 0.45rem; }
+h2 { font-size: 1.02rem; margin: 0.9rem 0 0.4rem; }
+h3 { font-size: 0.94rem; margin: 0.7rem 0 0.3rem; }
+.card { padding: 0.75rem 0.85rem; margin: 0.55rem 0; box-shadow: none; }
+.card-subtle, .callout { padding: 0.65rem 0.8rem; margin: 0.55rem 0; }
 `;
 
 /**
@@ -339,10 +371,14 @@ function normalizeFragment(rawHtml: string): string {
 export function buildExplainerSrcDoc(
   rawHtml: string,
   theme: ThemePreference,
+  options?: { compact?: boolean },
 ): string {
   const fragment = renderMathInHtmlFragment(normalizeFragment(rawHtml));
   const themeAttr =
     theme === 'light' || theme === 'dark' ? ` data-theme="${theme}"` : '';
+  const compactStyle = options?.compact
+    ? `\n<style>${COMPACT_SHELL_CSS}</style>`
+    : '';
 
   return `<!doctype html>
 <html lang="en"${themeAttr}>
@@ -351,7 +387,7 @@ export function buildExplainerSrcDoc(
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:;" />
 <style>${tokensCss}</style>
-<style>${ATELIER_SHELL_CSS}</style>
+<style>${ATELIER_SHELL_CSS}</style>${compactStyle}
 <script>${SHELL_BRIDGE_SCRIPT}</script>
 </head>
 <body>

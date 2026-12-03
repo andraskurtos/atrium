@@ -48,6 +48,12 @@ import {
   normalizeBlockMathFences,
 } from '../lib/markdownUtils';
 import {
+  deleteUniversityExplainer,
+  getUniversityExplainer,
+  listGeneralExplainers,
+  restoreUniversityExplainerRevision,
+} from '../lib/explainerClient';
+import {
   createNote,
   createNoteFolder,
   deleteNote,
@@ -69,8 +75,12 @@ import type {
   NoteSummary,
   NoteTagCount,
   PendingNoteTarget,
+  ThemePreference,
+  UniversityExplainerDetail,
+  UniversityExplainerSummary,
   UniversitySemesterNotesTree,
 } from '../types/atrium';
+import { ExplainerViewerModal } from './ExplainerViewerModal';
 import { MenuIcon, MoreHorizontalIcon } from './Icons';
 import {
   MarkdownEditor,
@@ -98,6 +108,12 @@ interface NotesPageProps {
   initialTarget?: PendingNoteTarget | null;
   onConsumeInitialTarget?: () => void;
   onJumpToUniversityCourse?: (courseId: string) => void;
+  theme?: ThemePreference;
+  explainerRefreshKey?: number;
+  onIterateExplainerInChat?: (
+    explainer: UniversityExplainerDetail,
+    errorContext?: string,
+  ) => void;
   onAnnounce: (message: string) => void;
 }
 
@@ -144,11 +160,99 @@ export function NotesPage({
   initialTarget = null,
   onConsumeInitialTarget,
   onJumpToUniversityCourse,
+  theme = 'system',
+  explainerRefreshKey = 0,
+  onIterateExplainerInChat,
   onAnnounce,
 }: NotesPageProps) {
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(readInitialSidebarOpen);
   const [folders, setFolders] = useState<NoteFolder[]>([]);
   const [notes, setNotes] = useState<NoteSummary[]>([]);
+  const [generalExplainers, setGeneralExplainers] = useState<
+    UniversityExplainerSummary[]
+  >([]);
+  const [activeExplainer, setActiveExplainer] =
+    useState<UniversityExplainerDetail | null>(null);
+  const [loadingExplainer, setLoadingExplainer] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void listGeneralExplainers()
+      .then((list) => {
+        if (active) setGeneralExplainers(list);
+      })
+      .catch(() => {
+        if (active) setGeneralExplainers([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [explainerRefreshKey]);
+
+  useEffect(() => {
+    if (!activeExplainer || explainerRefreshKey === 0) return;
+    let active = true;
+    void getUniversityExplainer(activeExplainer.id)
+      .then((detail) => {
+        if (active) setActiveExplainer(detail);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [explainerRefreshKey]);
+
+  const handleOpenExplainer = async (explainerId: string) => {
+    setLoadingExplainer(true);
+    try {
+      const detail = await getUniversityExplainer(explainerId);
+      setActiveExplainer(detail);
+    } catch (err) {
+      onAnnounce(
+        err instanceof Error ? err.message : 'Could not load explainer',
+      );
+    } finally {
+      setLoadingExplainer(false);
+    }
+  };
+
+  const handleRestoreExplainerRevision = async (
+    explainerId: string,
+    version: number,
+  ) => {
+    try {
+      const updated = await restoreUniversityExplainerRevision(
+        explainerId,
+        version,
+      );
+      setActiveExplainer(updated);
+      setGeneralExplainers((prev) =>
+        prev.map((e) =>
+          e.id === updated.id
+            ? {
+                ...e,
+                title: updated.title,
+                description: updated.description,
+                version: updated.version,
+                updatedAt: updated.updatedAt,
+              }
+            : e,
+        ),
+      );
+      onAnnounce(`Restored v${version} as v${updated.version}`);
+    } catch (err) {
+      onAnnounce(
+        err instanceof Error ? err.message : 'Could not restore revision',
+      );
+    }
+  };
+
+  const handleDeleteExplainer = async (explainerId: string) => {
+    await deleteUniversityExplainer(explainerId);
+    setGeneralExplainers((prev) => prev.filter((e) => e.id !== explainerId));
+    setActiveExplainer(null);
+    onAnnounce('Explainer deleted');
+  };
   const [universityTree, setUniversityTree] = useState<
     UniversitySemesterNotesTree[]
   >([]);
@@ -1752,6 +1856,7 @@ export function NotesPage({
           isOpen={sidebarOpen}
           folders={folders}
           notes={notes}
+          generalExplainers={generalExplainers}
           university={universityTree}
           events={eventsTree}
           daily={dailyNotes}
@@ -1769,6 +1874,7 @@ export function NotesPage({
           onSearchModeChange={setSearchMode}
           onChangeSelectedTags={setSelectedTags}
           onSelectNote={(id) => void openNote(id)}
+          onOpenExplainer={(id) => void handleOpenExplainer(id)}
           onSelectSearchResult={handleSelectSearchResult}
           onCreateUniversityItemNote={handleCreateUniversityItemNote}
           onViewPdf={handleViewPdf}
@@ -2204,6 +2310,19 @@ export function NotesPage({
           )}
         </MobileActionSheet>
       )}
+
+      <ExplainerViewerModal
+        explainer={activeExplainer}
+        loading={loadingExplainer}
+        theme={theme}
+        onClose={() => setActiveExplainer(null)}
+        onIterateInChat={(explainer, errorContext) => {
+          setActiveExplainer(null);
+          onIterateExplainerInChat?.(explainer, errorContext);
+        }}
+        onRestoreRevision={handleRestoreExplainerRevision}
+        onDelete={handleDeleteExplainer}
+      />
     </main>
   );
 }
