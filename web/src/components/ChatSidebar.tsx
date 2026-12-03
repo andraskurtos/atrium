@@ -1,6 +1,8 @@
 import {
   isValidElement,
+  memo,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -83,6 +85,101 @@ function ChatImageThumb({ attachment }: { attachment: ChatAttachment }) {
   );
 }
 
+const CHAT_REMARK_PLUGINS = [remarkGfm, remarkMath];
+const CHAT_REHYPE_PLUGINS = [rehypeKatex];
+
+interface ChatMarkdownContentProps {
+  content: string;
+  theme: ThemePreference;
+  isFullscreen: boolean;
+  isStreaming: boolean;
+  onToggleFullscreen: () => void;
+}
+
+const ChatMarkdownContent = memo(function ChatMarkdownContent({
+  content,
+  theme,
+  isFullscreen,
+  isStreaming,
+  onToggleFullscreen,
+}: ChatMarkdownContentProps) {
+  const onToggleRef = useRef(onToggleFullscreen);
+  onToggleRef.current = onToggleFullscreen;
+
+  const normalized = useMemo(() => normalizeBlockMathFences(content), [content]);
+
+  const components = useMemo(
+    () => ({
+      table: ({ children }: { children?: ReactNode }) => (
+        <div className="chat-table-scroll">
+          <table>{children}</table>
+        </div>
+      ),
+      pre: ({ children }: { children?: ReactNode }) => {
+        if (isValidElement(children)) {
+          const props = children.props as {
+            className?: string;
+            children?: ReactNode;
+          };
+          const cls = props.className ?? '';
+          if (
+            cls.includes('language-explainer') ||
+            cls.includes('language-atrium-explainer')
+          ) {
+            const rawCode =
+              typeof props.children === 'string'
+                ? props.children
+                : Array.isArray(props.children)
+                  ? props.children.join('')
+                  : '';
+            return (
+              <InlineExplainerFrame
+                html={rawCode}
+                theme={theme}
+                isFullscreen={isFullscreen}
+                isStreaming={isStreaming}
+                onExpandChat={
+                  !isFullscreen ? () => onToggleRef.current() : undefined
+                }
+              />
+            );
+          }
+          if (cls.includes('language-svg')) {
+            const rawCode =
+              typeof props.children === 'string'
+                ? props.children
+                : Array.isArray(props.children)
+                  ? props.children.join('')
+                  : '';
+            if (rawCode.toLowerCase().includes('<svg')) {
+              return (
+                <StaticSvgFigure svg={rawCode} isStreaming={isStreaming} />
+              );
+            }
+          }
+        }
+        return <pre>{children}</pre>;
+      },
+    }),
+    [theme, isFullscreen, isStreaming],
+  );
+
+  return (
+    <ReactMarkdown
+      remarkPlugins={CHAT_REMARK_PLUGINS}
+      rehypePlugins={CHAT_REHYPE_PLUGINS}
+      components={components}
+    >
+      {normalized}
+    </ReactMarkdown>
+  );
+}, (prev, next) =>
+  prev.content === next.content &&
+  prev.theme === next.theme &&
+  prev.isFullscreen === next.isFullscreen &&
+  prev.isStreaming === next.isStreaming,
+);
+
 interface ChatSidebarProps {
   isOpen: boolean;
   isFullscreen: boolean;
@@ -156,9 +253,18 @@ export function ChatSidebar({
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+  const isNearBottomRef = useRef(true);
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleMessagesScroll = () => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    isNearBottomRef.current = distanceFromBottom < 96;
+  };
 
   useEffect(() => {
     if (prefillDraft && prefillDraft.text) {
@@ -172,9 +278,22 @@ export function ChatSidebar({
     }
   }, [prefillDraft]);
 
+  // Re-pin to bottom when opening the chat or switching threads
   useEffect(() => {
-    if (isOpen) {
-      endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    if (!isOpen) return;
+    isNearBottomRef.current = true;
+    const el = messagesContainerRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [isOpen, activeThreadId]);
+
+  // Auto-scroll on new messages/status ONLY if the user hasn't scrolled up
+  useEffect(() => {
+    if (!isOpen || !isNearBottomRef.current) return;
+    const el = messagesContainerRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
     }
   }, [isOpen, messages, statusText]);
 
@@ -283,6 +402,7 @@ export function ChatSidebar({
     setDraft('');
     setPendingAttachments([]);
     setUploadError(null);
+    isNearBottomRef.current = true;
     onSend(prompt, atts);
   }
 
@@ -480,7 +600,12 @@ export function ChatSidebar({
               )}
             </div>
 
-            <div className="chat-sidebar-messages" aria-live="polite">
+            <div
+              ref={messagesContainerRef}
+              onScroll={handleMessagesScroll}
+              className="chat-sidebar-messages"
+              aria-live="polite"
+            >
               <div className="chat-messages-inner">
                 {loadingThread ? (
                   <div className="chat-empty-state">
@@ -539,77 +664,16 @@ export function ChatSidebar({
                             )}
                             <div className="chat-markdown-body">
                               {msg.content ? (
-                                <ReactMarkdown
-                                  remarkPlugins={[remarkGfm, remarkMath]}
-                                  rehypePlugins={[rehypeKatex]}
-                                  components={{
-                                    table: ({ children }) => (
-                                      <div className="chat-table-scroll">
-                                        <table>{children}</table>
-                                      </div>
-                                    ),
-                                    pre: ({ children }) => {
-                                      if (isValidElement(children)) {
-                                        const props = children.props as {
-                                          className?: string;
-                                          children?: ReactNode;
-                                        };
-                                        const cls = props.className ?? '';
-                                        if (
-                                          cls.includes('language-explainer') ||
-                                          cls.includes('language-atrium-explainer')
-                                        ) {
-                                          const rawCode =
-                                            typeof props.children === 'string'
-                                              ? props.children
-                                              : Array.isArray(props.children)
-                                                ? props.children.join('')
-                                                : '';
-                                          return (
-                                            <InlineExplainerFrame
-                                              html={rawCode}
-                                              theme={theme}
-                                              isFullscreen={isFullscreen}
-                                              isStreaming={
-                                                streaming &&
-                                                msg.id ===
-                                                  messages[messages.length - 1]?.id
-                                              }
-                                              onExpandChat={
-                                                !isFullscreen
-                                                  ? onToggleFullscreen
-                                                  : undefined
-                                              }
-                                            />
-                                          );
-                                        }
-                                        if (cls.includes('language-svg')) {
-                                          const rawCode =
-                                            typeof props.children === 'string'
-                                              ? props.children
-                                              : Array.isArray(props.children)
-                                                ? props.children.join('')
-                                                : '';
-                                          if (rawCode.toLowerCase().includes('<svg')) {
-                                            return (
-                                              <StaticSvgFigure
-                                                svg={rawCode}
-                                                isStreaming={
-                                                  streaming &&
-                                                  msg.id ===
-                                                    messages[messages.length - 1]?.id
-                                                }
-                                              />
-                                            );
-                                          }
-                                        }
-                                      }
-                                      return <pre>{children}</pre>;
-                                    },
-                                  }}
-                                >
-                                  {normalizeBlockMathFences(msg.content)}
-                                </ReactMarkdown>
+                                <ChatMarkdownContent
+                                  content={msg.content}
+                                  theme={theme}
+                                  isFullscreen={isFullscreen}
+                                  isStreaming={
+                                    streaming &&
+                                    msg.id === messages[messages.length - 1]?.id
+                                  }
+                                  onToggleFullscreen={onToggleFullscreen}
+                                />
                               ) : (
                                 <span className="meta-text">
                                   {msg.reasoning ? 'Thinking…' : '…'}
