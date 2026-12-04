@@ -13,6 +13,9 @@ public sealed class UniversityCourse
     public string Color { get; set; } = "#3b6ea5";
     public string Status { get; set; } = "active";
     public string? MetadataJson { get; set; }
+    public string? FinalGradeEquation { get; set; }
+    public string? GradeScaleJson { get; set; }
+    public string? TargetGradeLabel { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 

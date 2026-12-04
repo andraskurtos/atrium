@@ -21,7 +21,10 @@ import {
 } from '../lib/calendarClient';
 import { getNotesTree } from '../lib/notesClient';
 import {
+  defaultRequiredForSignature,
   formatAttendanceCompact,
+  formatGradeNumber,
+  formatItemGradeLabel,
   formatScheduledTimeLabel,
   getActivityDescriptor,
   getActivityDisplayTitle,
@@ -33,7 +36,9 @@ import {
   type GenerateSeriesInput,
   type UpdateActivityInput,
   type UpdateActivityItemInput,
+  type UpdateCourseGradingInput,
   type UpdateCourseInput,
+  type UpdateItemGradeInput,
 } from '../lib/universityClient';
 import {
   deleteUniversityExplainer,
@@ -86,10 +91,13 @@ import {
   MoreHorizontalIcon,
   PlusIcon,
 } from './Icons';
+import { CourseGradingCard } from './CourseGradingCard';
+import { CourseGradingModal } from './CourseGradingModal';
 import { ExplainerGeneratorModal } from './ExplainerGeneratorModal';
 import { ExplainerViewerModal } from './ExplainerViewerModal';
 import { FlashcardGeneratorModal } from './FlashcardGeneratorModal';
 import { FlashcardPlayerModal } from './FlashcardPlayerModal';
+import { ItemGradeModal } from './ItemGradeModal';
 import { MobileActionSheet, type ActionSheetItem } from './MobileActionSheet';
 import { QuizGeneratorModal } from './QuizGeneratorModal';
 import { QuizPlayerModal } from './QuizPlayerModal';
@@ -113,6 +121,10 @@ interface UniversityPageProps {
     courseId: string,
     input: UpdateCourseInput,
   ) => Promise<UniversityCourse>;
+  onUpdateCourseGrading: (
+    courseId: string,
+    input: UpdateCourseGradingInput,
+  ) => Promise<void>;
   onDeleteCourse: (courseId: string) => Promise<void>;
   onCreateActivity: (
     courseId: string,
@@ -130,6 +142,10 @@ interface UniversityPageProps {
   onUpdateItem: (
     itemId: string,
     input: UpdateActivityItemInput,
+  ) => Promise<void>;
+  onUpdateItemGrade: (
+    itemId: string,
+    input: UpdateItemGradeInput,
   ) => Promise<void>;
   onUpdateItemAttendance: (
     itemId: string,
@@ -424,12 +440,14 @@ export function UniversityPage({
   onSelectDate,
   onCreateCourse,
   onUpdateCourse,
+  onUpdateCourseGrading,
   onDeleteCourse,
   onCreateActivity,
   onUpdateActivity,
   onDeleteActivity,
   onCreateItem,
   onUpdateItem,
+  onUpdateItemGrade,
   onUpdateItemAttendance,
   onDeleteItem,
   onGenerateSeries,
@@ -680,6 +698,13 @@ export function UniversityPage({
   const [courseError, setCourseError] = useState<string | null>(null);
   const [courseSaving, setCourseSaving] = useState(false);
 
+  // Grading modals state
+  const [gradingModalOpen, setGradingModalOpen] = useState(false);
+  const [gradingItemTarget, setGradingItemTarget] = useState<{
+    item: UniversityActivityItem;
+    activity: UniversityCourseActivity;
+  } | null>(null);
+
   // Activity modal state
   const [activityModalOpen, setActivityModalOpen] = useState(false);
   const [editingActivity, setEditingActivity] =
@@ -691,6 +716,8 @@ export function UniversityPage({
   const [actMinCount, setActMinCount] = useState('');
   const [actMinPercent, setActMinPercent] = useState('');
   const [actPlannedTotal, setActPlannedTotal] = useState('');
+  const [actRequiredForSignature, setActRequiredForSignature] = useState(true);
+  const [actDefaultPassingGrade, setActDefaultPassingGrade] = useState('');
   const [actError, setActError] = useState<string | null>(null);
   const [actSaving, setActSaving] = useState(false);
 
@@ -707,6 +734,12 @@ export function UniversityPage({
   const [itemSequence, setItemSequence] = useState('');
   const [itemStatus, setItemStatus] =
     useState<UniversityAttendanceStatus>('pending');
+  const [itemGradeMode, setItemGradeMode] = useState<'percent' | 'score'>('percent');
+  const [itemGradePercent, setItemGradePercent] = useState('');
+  const [itemGradeScore, setItemGradeScore] = useState('');
+  const [itemGradeMaxScore, setItemGradeMaxScore] = useState('');
+  const [itemPassingGrade, setItemPassingGrade] = useState('');
+  const [itemSignatureOverride, setItemSignatureOverride] = useState<'inherit' | 'yes' | 'no'>('inherit');
   const [itemHasSchedule, setItemHasSchedule] = useState(false);
   const [itemIsAllDay, setItemIsAllDay] = useState(false);
   const [itemStartDate, setItemStartDate] = useState(selectedDateKey);
@@ -1191,6 +1224,8 @@ export function UniversityPage({
     setActMinCount('');
     setActMinPercent('');
     setActPlannedTotal('');
+    setActRequiredForSignature(defaultRequiredForSignature('lecture'));
+    setActDefaultPassingGrade('');
     setActError(null);
     setActivityModalOpen(true);
   };
@@ -1216,6 +1251,16 @@ export function UniversityPage({
         ? String(activity.plannedTotalCount)
         : '',
     );
+    setActRequiredForSignature(
+      activity.requiredForSignature ??
+        defaultRequiredForSignature(activity.activityType),
+    );
+    setActDefaultPassingGrade(
+      activity.defaultPassingGradePercent !== undefined &&
+        activity.defaultPassingGradePercent !== null
+        ? String(activity.defaultPassingGradePercent)
+        : '',
+    );
     setActError(null);
     setActivityModalOpen(true);
   };
@@ -1229,6 +1274,7 @@ export function UniversityPage({
     let minCount: number | null = null;
     let minPercent: number | null = null;
     let plannedTotal: number | null = null;
+    let defaultPassing: number | null = null;
 
     if (descriptor.supportsAttendance) {
       if (actMinCount.trim()) {
@@ -1257,6 +1303,15 @@ export function UniversityPage({
       }
     }
 
+    if (actDefaultPassingGrade.trim()) {
+      const parsed = Number(actDefaultPassingGrade.trim());
+      if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
+        setActError('Default passing grade must be 0–100%.');
+        return;
+      }
+      defaultPassing = parsed;
+    }
+
     setActSaving(true);
     try {
       if (editingActivity) {
@@ -1267,6 +1322,8 @@ export function UniversityPage({
           minAttendanceCount: minCount,
           minAttendancePercent: minPercent,
           plannedTotalCount: plannedTotal,
+          requiredForSignature: actRequiredForSignature,
+          defaultPassingGradePercent: defaultPassing,
         });
       } else {
         await onCreateActivity(selectedCourse.id, {
@@ -1277,6 +1334,8 @@ export function UniversityPage({
           minAttendanceCount: minCount,
           minAttendancePercent: minPercent,
           plannedTotalCount: plannedTotal,
+          requiredForSignature: actRequiredForSignature,
+          defaultPassingGradePercent: defaultPassing,
         });
       }
       setActivityModalOpen(false);
@@ -1304,6 +1363,12 @@ export function UniversityPage({
     setItemNotes('');
     setItemSequence(String(nextSeq));
     setItemStatus('pending');
+    setItemGradeMode('percent');
+    setItemGradePercent('');
+    setItemGradeScore('');
+    setItemGradeMaxScore('');
+    setItemPassingGrade('');
+    setItemSignatureOverride('inherit');
     setItemHasSchedule(false);
     setItemIsAllDay(false);
     setItemStartDate(selectedDateKey);
@@ -1329,6 +1394,38 @@ export function UniversityPage({
       item.sequenceNumber !== null ? String(item.sequenceNumber) : '',
     );
     setItemStatus(item.attendanceStatus);
+    if (
+      item.gradeScore !== undefined &&
+      item.gradeScore !== null &&
+      item.gradeMaxScore !== undefined &&
+      item.gradeMaxScore !== null
+    ) {
+      setItemGradeMode('score');
+      setItemGradeScore(String(item.gradeScore));
+      setItemGradeMaxScore(String(item.gradeMaxScore));
+      setItemGradePercent('');
+    } else {
+      setItemGradeMode('percent');
+      setItemGradePercent(
+        item.gradePercent !== undefined && item.gradePercent !== null
+          ? String(item.gradePercent)
+          : '',
+      );
+      setItemGradeScore('');
+      setItemGradeMaxScore('');
+    }
+    setItemPassingGrade(
+      item.passingGradePercent !== undefined && item.passingGradePercent !== null
+        ? String(item.passingGradePercent)
+        : '',
+    );
+    setItemSignatureOverride(
+      item.requiredForSignature === true
+        ? 'yes'
+        : item.requiredForSignature === false
+          ? 'no'
+          : 'inherit',
+    );
     setItemHasSchedule(form.hasSchedule);
     setItemIsAllDay(form.isAllDay);
     setItemStartDate(form.startDate);
@@ -1360,6 +1457,53 @@ export function UniversityPage({
       }
       seqNum = parsed;
     }
+
+    let gradePercentVal: number | null = null;
+    let gradeScoreVal: number | null = null;
+    let gradeMaxScoreVal: number | null = null;
+    if (itemGradeMode === 'percent') {
+      if (itemGradePercent.trim()) {
+        const parsed = Number(itemGradePercent.trim());
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1000) {
+          setItemError('Grade percentage must be 0–1000.');
+          return;
+        }
+        gradePercentVal = parsed;
+      }
+    } else if (itemGradeScore.trim() || itemGradeMaxScore.trim()) {
+      const s = Number(itemGradeScore.trim());
+      const m = Number(itemGradeMaxScore.trim());
+      if (
+        !itemGradeScore.trim() ||
+        !itemGradeMaxScore.trim() ||
+        !Number.isFinite(s) ||
+        !Number.isFinite(m) ||
+        s < 0 ||
+        s > 999999.99 ||
+        m <= 0 ||
+        m > 999999.99
+      ) {
+        setItemError('Enter valid score (0–999999.99) and max score (> 0, ≤ 999999.99).');
+        return;
+      }
+      gradeScoreVal = s;
+      gradeMaxScoreVal = m;
+    }
+
+    let passingGradeVal: number | null = null;
+    if (itemPassingGrade.trim()) {
+      const parsed = Number(itemPassingGrade.trim());
+      if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
+        setItemError('Passing grade must be 0–100%.');
+        return;
+      }
+      passingGradeVal = parsed;
+    }
+
+    const requiredForSigVal =
+      itemSignatureOverride === 'inherit'
+        ? null
+        : itemSignatureOverride === 'yes';
 
     let schedule: CreateActivityItemInput['schedule'] = null;
     if (itemHasSchedule) {
@@ -1404,6 +1548,11 @@ export function UniversityPage({
           attendanceStatus: itemStatus,
           schedule,
           removeCalendarEvent: !itemHasSchedule && !!editingItem.calendarEventId,
+          gradePercent: gradePercentVal,
+          gradeScore: gradeScoreVal,
+          gradeMaxScore: gradeMaxScoreVal,
+          passingGradePercent: passingGradeVal,
+          requiredForSignature: requiredForSigVal,
         });
       } else {
         await onCreateItem(itemTargetActivity.id, {
@@ -1413,6 +1562,11 @@ export function UniversityPage({
           sequenceNumber: seqNum,
           attendanceStatus: itemStatus,
           schedule,
+          gradePercent: gradePercentVal,
+          gradeScore: gradeScoreVal,
+          gradeMaxScore: gradeMaxScoreVal,
+          passingGradePercent: passingGradeVal,
+          requiredForSignature: requiredForSigVal,
         });
       }
       setItemModalOpen(false);
@@ -2108,6 +2262,50 @@ export function UniversityPage({
                               {course.status}
                             </span>
                           )}
+                          {course.gradeSummary?.currentGrade && (
+                            <span
+                              className={`uni-status-pill mono-num ${
+                                course.gradeSummary.currentGrade.isPassing
+                                  ? 'is-ok'
+                                  : 'is-danger'
+                              }`}
+                            >
+                              Grade {course.gradeSummary.currentGrade.label}
+                              {course.gradeSummary.currentPercent !== null
+                                ? ` · ${formatGradeNumber(course.gradeSummary.currentPercent)}%`
+                                : ''}
+                            </span>
+                          )}
+                          {course.gradeSummary?.signature &&
+                            course.gradeSummary.signature.status !==
+                              'not_configured' && (
+                              <span
+                                className={`uni-status-pill ${
+                                  course.gradeSummary.signature.status ===
+                                  'earned'
+                                    ? 'is-ok'
+                                    : course.gradeSummary.signature.status ===
+                                        'failed'
+                                      ? 'is-danger'
+                                      : course.gradeSummary.signature.status ===
+                                          'at_risk'
+                                        ? 'is-warn'
+                                        : ''
+                                }`}
+                              >
+                                Sig:{' '}
+                                {course.gradeSummary.signature.status ===
+                                'earned'
+                                  ? 'Earned'
+                                  : course.gradeSummary.signature.status ===
+                                      'failed'
+                                    ? 'Failed'
+                                    : course.gradeSummary.signature.status ===
+                                        'at_risk'
+                                      ? 'At risk'
+                                      : `${course.gradeSummary.signature.passedCount}/${course.gradeSummary.signature.totalCount}`}
+                              </span>
+                            )}
                         </div>
                         <h2 className="card-title uni-course-name">
                           {course.name}
@@ -2602,6 +2800,12 @@ export function UniversityPage({
               </div>
             </section>
 
+            <CourseGradingCard
+              course={selectedCourse}
+              onConfigureGrading={() => setGradingModalOpen(true)}
+              onQuickUpdateTarget={onUpdateCourseGrading}
+            />
+
             <section className="uni-activities-section">
               <div className="uni-section-toolbar">
                 <div>
@@ -2824,6 +3028,31 @@ export function UniversityPage({
                                           {item.location}
                                         </span>
                                       )}
+                                      {(() => {
+                                        const gradeLabel = formatItemGradeLabel(item);
+                                        if (!gradeLabel) return null;
+                                        const passing =
+                                          item.effectivePassingGradePercent ?? 40;
+                                        return (
+                                          <button
+                                            type="button"
+                                            className={`uni-status-pill mono-num uni-item-grade-pill ${
+                                              item.gradePassed === false
+                                                ? 'is-danger'
+                                                : 'is-ok'
+                                            }`}
+                                            title={`Passing grade: ${formatGradeNumber(passing)}% — click to edit grade`}
+                                            onClick={() =>
+                                              setGradingItemTarget({
+                                                item,
+                                                activity,
+                                              })
+                                            }
+                                          >
+                                            {gradeLabel}
+                                          </button>
+                                        );
+                                      })()}
                                     </div>
 
                                     {item.theme && (
@@ -3023,6 +3252,26 @@ export function UniversityPage({
 
                                     <div className="uni-item-mobile-bar uni-mobile-only">
                                       <div className="uni-item-mobile-primary">
+                                        <button
+                                          type="button"
+                                          className={`btn btn-compact ${
+                                            item.effectiveGradePercent !== null &&
+                                            item.effectiveGradePercent !== undefined
+                                              ? 'btn-secondary'
+                                              : 'btn-ghost'
+                                          }`}
+                                          onClick={() =>
+                                            setGradingItemTarget({
+                                              item,
+                                              activity,
+                                            })
+                                          }
+                                        >
+                                          {item.effectiveGradePercent !== null &&
+                                          item.effectiveGradePercent !== undefined
+                                            ? `${formatGradeNumber(item.effectiveGradePercent)}%`
+                                            : 'Grade'}
+                                        </button>
                                         {onOpenLinkedNote && (
                                           <button
                                             type="button"
@@ -3109,6 +3358,26 @@ export function UniversityPage({
                                     </div>
 
                                     <div className="uni-item-row-actions uni-desktop-only">
+                                      <button
+                                        type="button"
+                                        className={`btn btn-compact ${
+                                          item.effectiveGradePercent !== null &&
+                                          item.effectiveGradePercent !== undefined
+                                            ? 'btn-secondary'
+                                            : 'btn-ghost'
+                                        }`}
+                                        onClick={() =>
+                                          setGradingItemTarget({
+                                            item,
+                                            activity,
+                                          })
+                                        }
+                                      >
+                                        {item.effectiveGradePercent !== null &&
+                                        item.effectiveGradePercent !== undefined
+                                          ? 'Edit grade'
+                                          : 'Grade'}
+                                      </button>
                                       {onGenerateQuiz && (() => {
                                         const qJob = quizJobs[item.id];
                                         if (qJob?.status === 'generating') {
@@ -3651,9 +3920,13 @@ export function UniversityPage({
               className="input-control"
               value={actType}
               disabled={editingActivity !== null}
-              onChange={(e) =>
-                setActType(e.target.value as UniversityActivityType)
-              }
+              onChange={(e) => {
+                const nextType = e.target.value as UniversityActivityType;
+                setActType(nextType);
+                if (!editingActivity) {
+                  setActRequiredForSignature(defaultRequiredForSignature(nextType));
+                }
+              }}
             >
               {UNIVERSITY_ACTIVITY_TYPES.map((t) => (
                 <option key={t.type} value={t.type}>
@@ -3751,6 +4024,33 @@ export function UniversityPage({
               </div>
             </fieldset>
           )}
+
+          <fieldset className="uni-fieldset">
+            <legend className="kicker">Signature &amp; Passing Grade</legend>
+            <label className="uni-checkbox-label">
+              <input
+                type="checkbox"
+                checked={actRequiredForSignature}
+                onChange={(e) => setActRequiredForSignature(e.target.checked)}
+              />
+              <span>Required for signature (all except Exam by default)</span>
+            </label>
+            <label className="field-group">
+              <span className="field-label">
+                Default passing grade % (optional, defaults to 40%)
+              </span>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="any"
+                className="input-control mono-num"
+                value={actDefaultPassingGrade}
+                onChange={(e) => setActDefaultPassingGrade(e.target.value)}
+                placeholder="40"
+              />
+            </label>
+          </fieldset>
 
           {actError && (
             <p className="form-error" role="alert">
@@ -3883,6 +4183,122 @@ export function UniversityPage({
               />
             </label>
           </div>
+
+          <fieldset className="uni-fieldset">
+            <legend className="kicker">Grade &amp; Signature (Optional)</legend>
+            <div
+              className="uni-grade-mode-toggle"
+              role="group"
+              aria-label="Item grade input mode"
+            >
+              <button
+                type="button"
+                className={`uni-seg-btn ${itemGradeMode === 'percent' ? 'is-active' : ''}`}
+                aria-pressed={itemGradeMode === 'percent'}
+                onClick={() => setItemGradeMode('percent')}
+              >
+                Percentage (%)
+              </button>
+              <button
+                type="button"
+                className={`uni-seg-btn ${itemGradeMode === 'score' ? 'is-active' : ''}`}
+                aria-pressed={itemGradeMode === 'score'}
+                onClick={() => setItemGradeMode('score')}
+              >
+                Score / Max
+              </button>
+            </div>
+
+            {itemGradeMode === 'percent' ? (
+              <label className="field-group">
+                <span className="field-label">Grade (%)</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="1000"
+                  step="any"
+                  className="input-control mono-num"
+                  value={itemGradePercent}
+                  onChange={(e) => setItemGradePercent(e.target.value)}
+                  placeholder="e.g. 75"
+                />
+              </label>
+            ) : (
+              <div className="uni-form-grid-2">
+                <label className="field-group">
+                  <span className="field-label">Score</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="999999.99"
+                    step="any"
+                    className="input-control mono-num"
+                    value={itemGradeScore}
+                    onChange={(e) => setItemGradeScore(e.target.value)}
+                    placeholder="e.g. 18"
+                  />
+                </label>
+                <label className="field-group">
+                  <span className="field-label">Max score</span>
+                  <input
+                    type="number"
+                    min="0.01"
+                    max="999999.99"
+                    step="any"
+                    className="input-control mono-num"
+                    value={itemGradeMaxScore}
+                    onChange={(e) => setItemGradeMaxScore(e.target.value)}
+                    placeholder="e.g. 25"
+                  />
+                </label>
+              </div>
+            )}
+
+            <div className="uni-form-grid-2">
+              <label className="field-group">
+                <span className="field-label">
+                  Passing grade % (default{' '}
+                  {itemTargetActivity?.defaultPassingGradePercent ?? 40}%)
+                </span>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="any"
+                  className="input-control mono-num"
+                  value={itemPassingGrade}
+                  onChange={(e) => setItemPassingGrade(e.target.value)}
+                  placeholder={String(
+                    itemTargetActivity?.defaultPassingGradePercent ?? 40,
+                  )}
+                />
+              </label>
+
+              <label className="field-group">
+                <span className="field-label">Required for signature</span>
+                <select
+                  className="input-control"
+                  value={itemSignatureOverride}
+                  onChange={(e) =>
+                    setItemSignatureOverride(
+                      e.target.value as 'inherit' | 'yes' | 'no',
+                    )
+                  }
+                >
+                  <option value="inherit">
+                    Default (
+                    {(itemTargetActivity?.requiredForSignature ??
+                      itemTargetActivity?.activityType !== 'exam')
+                      ? 'Required'
+                      : 'Not required'}
+                    )
+                  </option>
+                  <option value="yes">Required</option>
+                  <option value="no">Not required</option>
+                </select>
+              </label>
+            </div>
+          </fieldset>
 
           <fieldset className="uni-fieldset">
             <label className="uni-checkbox-label">
@@ -4261,6 +4677,21 @@ export function UniversityPage({
         }}
         onRestoreRevision={handleRestoreExplainerRevision}
         onDelete={handleDeleteExplainer}
+      />
+
+      <CourseGradingModal
+        open={gradingModalOpen}
+        course={selectedCourse}
+        onClose={() => setGradingModalOpen(false)}
+        onSave={onUpdateCourseGrading}
+      />
+
+      <ItemGradeModal
+        open={Boolean(gradingItemTarget)}
+        item={gradingItemTarget?.item ?? null}
+        activity={gradingItemTarget?.activity ?? null}
+        onClose={() => setGradingItemTarget(null)}
+        onSave={onUpdateItemGrade}
       />
 
       <MobileActionSheet
