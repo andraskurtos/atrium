@@ -106,8 +106,21 @@ export function FlashcardPlayerModal({
     return attachClosedByFallback(dialog, () => onCloseRef.current());
   }, [isOpen]);
 
+  const lastDeckIdRef = useRef<string | null>(null);
+  const flyOutTimerRef = useRef<number | null>(null);
+
+  const clearFlyOutTimer = useCallback(() => {
+    if (flyOutTimerRef.current !== null) {
+      window.clearTimeout(flyOutTimerRef.current);
+      flyOutTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearFlyOutTimer, [clearFlyOutTimer]);
+
   const startRound = useCallback(
     (indices: number[], nextRound: number, resetFirstPass: boolean) => {
+      clearFlyOutTimer();
       setQueue(indices);
       setCurrentPos(0);
       setRoundNumber(nextRound);
@@ -126,11 +139,17 @@ export function FlashcardPlayerModal({
         setFirstPassRecorded(false);
       }
     },
-    [],
+    [clearFlyOutTimer],
   );
 
   useEffect(() => {
-    if (!deck) return;
+    if (!deck) {
+      lastDeckIdRef.current = null;
+      clearFlyOutTimer();
+      return;
+    }
+    if (lastDeckIdRef.current === deck.id) return;
+    lastDeckIdRef.current = deck.id;
     startRound(
       deck.cards.map((_, idx) => idx),
       1,
@@ -138,7 +157,7 @@ export function FlashcardPlayerModal({
     );
     setSwapSides(false);
     setConfirmDelete(false);
-  }, [deck, startRound]);
+  }, [deck, startRound, clearFlyOutTimer]);
 
   const currentCardIndex =
     !roundFinished && currentPos < queue.length ? queue[currentPos] : null;
@@ -152,6 +171,7 @@ export function FlashcardPlayerModal({
       setFlyOutDir(outcome === 'pass' ? 'right' : 'left');
       setIsDragging(false);
 
+      const deckId = deck.id;
       const nextPassed =
         outcome === 'pass'
           ? [...passedInRound, currentCardIndex]
@@ -163,7 +183,13 @@ export function FlashcardPlayerModal({
       const nextPos = currentPos + 1;
       const isLast = nextPos >= queue.length;
 
-      window.setTimeout(() => {
+      clearFlyOutTimer();
+      flyOutTimerRef.current = window.setTimeout(() => {
+        flyOutTimerRef.current = null;
+        if (lastDeckIdRef.current !== deckId) {
+          animatingRef.current = false;
+          return;
+        }
         setPassedInRound(nextPassed);
         setMissedInRound(nextMissed);
         setHistory((prev) => [...prev, { cardIndex: currentCardIndex, outcome }]);
@@ -179,9 +205,13 @@ export function FlashcardPlayerModal({
           if (roundNumber === 1 && !firstPassRecorded) {
             setFirstPassRecorded(true);
             setSavingAttempt(true);
-            void onRecordAttempt(deck.id, nextPassed.length).finally(() => {
-              setSavingAttempt(false);
-            });
+            void Promise.resolve(onRecordAttempt(deckId, nextPassed.length))
+              .catch(() => {
+                // Error announced by parent handler
+              })
+              .finally(() => {
+                setSavingAttempt(false);
+              });
           }
         } else {
           setCurrentPos(nextPos);
@@ -198,11 +228,12 @@ export function FlashcardPlayerModal({
       roundNumber,
       firstPassRecorded,
       onRecordAttempt,
+      clearFlyOutTimer,
     ],
   );
 
   const handleUndo = useCallback(() => {
-    if (history.length === 0 || animatingRef.current) return;
+    if (history.length === 0 || animatingRef.current || roundFinished) return;
     const last = history[history.length - 1];
     setHistory((prev) => prev.slice(0, -1));
     if (last.outcome === 'pass') {
@@ -210,15 +241,10 @@ export function FlashcardPlayerModal({
     } else {
       setMissedInRound((prev) => prev.slice(0, -1));
     }
-    if (roundFinished) {
-      setRoundFinished(false);
-      setCurrentPos(Math.max(0, queue.length - 1));
-    } else {
-      setCurrentPos((p) => Math.max(0, p - 1));
-    }
+    setCurrentPos((p) => Math.max(0, p - 1));
     setFlipped(false);
     setShowHint(false);
-  }, [history, roundFinished, queue.length]);
+  }, [history, roundFinished]);
 
   // Keyboard shortcuts while playing
   useEffect(() => {
@@ -229,7 +255,8 @@ export function FlashcardPlayerModal({
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT')
+          target.tagName === 'SELECT' ||
+          Boolean(target.closest('button, a, [role="button"]')))
       ) {
         return;
       }
@@ -242,7 +269,11 @@ export function FlashcardPlayerModal({
       } else if (e.key === 'ArrowLeft' || e.key === '1') {
         e.preventDefault();
         commitOutcome('miss');
-      } else if ((e.key === 'h' || e.key === 'H') && currentCard?.hint) {
+      } else if (
+        (e.key === 'h' || e.key === 'H') &&
+        currentCard?.hint &&
+        !swapSides
+      ) {
         e.preventDefault();
         setShowHint((v) => !v);
       } else if ((e.key === 'z' || e.key === 'Z') && (e.metaKey || e.ctrlKey)) {
@@ -252,10 +283,11 @@ export function FlashcardPlayerModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, deck, roundFinished, commitOutcome, currentCard, handleUndo]);
+  }, [isOpen, deck, roundFinished, commitOutcome, currentCard, swapSides, handleUndo]);
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (animatingRef.current || roundFinished) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('button, a')) return;
     pointerStartRef.current = {
@@ -283,6 +315,18 @@ export function FlashcardPlayerModal({
     setDragY(dy * 0.25);
   };
 
+  const handlePointerCancel = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const start = pointerStartRef.current;
+    if (!start || start.id !== e.pointerId) return;
+    pointerStartRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    setIsDragging(false);
+    setDragX(0);
+    setDragY(0);
+  };
+
   const handlePointerEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
     const start = pointerStartRef.current;
     if (!start || start.id !== e.pointerId) return;
@@ -292,11 +336,12 @@ export function FlashcardPlayerModal({
     }
     setIsDragging(false);
 
-    if (dragX >= SWIPE_THRESHOLD_PX) {
+    const dx = e.clientX - start.x;
+    if (dx >= SWIPE_THRESHOLD_PX) {
       commitOutcome('pass');
       return;
     }
-    if (dragX <= -SWIPE_THRESHOLD_PX) {
+    if (dx <= -SWIPE_THRESHOLD_PX) {
       commitOutcome('miss');
       return;
     }
@@ -440,7 +485,7 @@ export function FlashcardPlayerModal({
                 <span className="uni-status-pill is-danger mono-num">
                   ↺ {missedInRound.length}
                 </span>
-                {history.length > 0 && (
+                {history.length > 0 && !roundFinished && (
                   <button
                     type="button"
                     className="btn btn-ghost btn-xs"
@@ -465,7 +510,11 @@ export function FlashcardPlayerModal({
               </div>
             </div>
 
-            {roundFinished ? (
+            {deck.cards.length === 0 ? (
+              <div className="flashcard-summary-panel card-soft">
+                <p className="meta-text">This flashcard deck has no cards.</p>
+              </div>
+            ) : roundFinished ? (
               <div className="flashcard-summary-panel card-soft">
                 <p className="kicker">
                   {missedInRound.length === 0
@@ -546,7 +595,7 @@ export function FlashcardPlayerModal({
                     onPointerDown={handlePointerDown}
                     onPointerMove={handlePointerMove}
                     onPointerUp={handlePointerEnd}
-                    onPointerCancel={handlePointerEnd}
+                    onPointerCancel={handlePointerCancel}
                   >
                     {/* Directional Swipe Stamps */}
                     {swipeRatio > 0.15 && (
@@ -572,7 +621,11 @@ export function FlashcardPlayerModal({
                       className={`flashcard-3d ${flipped ? 'is-flipped' : ''}`}
                     >
                       {/* Front Face */}
-                      <div className="flashcard-face flashcard-face-front">
+                      <div
+                        className="flashcard-face flashcard-face-front"
+                        aria-hidden={flipped}
+                        inert={flipped}
+                      >
                         <div className="flashcard-face-top">
                           <span className="kicker">
                             {swapSides ? 'Definition / Answer' : 'Concept / Term'}
@@ -614,7 +667,11 @@ export function FlashcardPlayerModal({
                       </div>
 
                       {/* Back Face */}
-                      <div className="flashcard-face flashcard-face-back">
+                      <div
+                        className="flashcard-face flashcard-face-back"
+                        aria-hidden={!flipped}
+                        inert={!flipped}
+                      >
                         <div className="flashcard-face-top">
                           <span className="kicker">
                             {swapSides ? 'Concept / Term' : 'Answer / Definition'}
@@ -672,7 +729,7 @@ export function FlashcardPlayerModal({
                 <p className="meta-text flashcard-shortcuts-hint">
                   Swipe left / right · Keyboard: <code>Space</code> flip ·{' '}
                   <code>←</code> repeat · <code>→</code> got it
-                  {currentCard.hint ? (
+                  {currentCard.hint && !swapSides ? (
                     <>
                       {' '}
                       · <code>H</code> hint

@@ -119,8 +119,49 @@ public sealed class FlashcardTests
         Assert.Equal(2, a2.BestMasteredCount);
         Assert.Equal(2, a2.LastMasteredCount);
 
+        // Lower subsequent score updates LastMasteredCount while preserving BestMasteredCount
+        var a3 = await (await client.PostAsJsonAsync($"/api/university/flashcards/{detail.Id}/attempt", new RecordFlashcardAttemptRequest(1)))
+            .Content.ReadFromJsonAsync<UniversityFlashcardDeckSummaryDto>();
+        Assert.NotNull(a3);
+        Assert.Equal(3, a3.AttemptCount);
+        Assert.Equal(2, a3.BestMasteredCount);
+        Assert.Equal(1, a3.LastMasteredCount);
+
         var badAttempt = await client.PostAsJsonAsync($"/api/university/flashcards/{detail.Id}/attempt", new RecordFlashcardAttemptRequest(5));
         Assert.Equal(HttpStatusCode.BadRequest, badAttempt.StatusCode);
+
+        var negAttempt = await client.PostAsJsonAsync($"/api/university/flashcards/{detail.Id}/attempt", new RecordFlashcardAttemptRequest(-1));
+        Assert.Equal(HttpStatusCode.BadRequest, negAttempt.StatusCode);
+
+        // Cross-user isolation: another user gets 404 on list, detail, attempt, and delete
+        var inviteRes = await client.PostAsJsonAsync("/api/account/invites", new CreateInviteRequest("Partner", 7));
+        Assert.Equal(HttpStatusCode.Created, inviteRes.StatusCode);
+        var invite = await inviteRes.Content.ReadFromJsonAsync<CreateInviteResponse>();
+        Assert.NotNull(invite);
+
+        using var otherClient = baseFactory.CreateClient();
+        var regRes = await otherClient.PostAsJsonAsync(
+            "/api/auth/register",
+            new RegisterWithInviteRequest(invite.Code, "partner", "partner@atrium.local", "Partner", "Atrium-Partner-Pass-2026!"));
+        Assert.Equal(HttpStatusCode.OK, regRes.StatusCode);
+        var otherSession = await regRes.Content.ReadFromJsonAsync<AuthSessionResponse>();
+        Assert.NotNull(otherSession);
+        otherClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", otherSession.AccessToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await otherClient.GetAsync($"/api/university/courses/{course.Id}/flashcards")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await otherClient.GetAsync($"/api/university/flashcards/{detail.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await otherClient.PostAsJsonAsync($"/api/university/flashcards/{detail.Id}/attempt", new RecordFlashcardAttemptRequest(1))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await otherClient.DeleteAsync($"/api/university/flashcards/{detail.Id}")).StatusCode);
+
+        // Agent PAT cannot access human-only flashcard REST endpoints
+        var patRes = await client.PostAsJsonAsync("/api/account/tokens", new CreateAgentTokenRequest("Read Agent", ["university:read"]));
+        Assert.Equal(HttpStatusCode.Created, patRes.StatusCode);
+        var pat = await patRes.Content.ReadFromJsonAsync<CreateAgentTokenResponse>();
+        Assert.NotNull(pat);
+
+        using var agentClient = baseFactory.CreateClient();
+        agentClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pat.Secret);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await agentClient.GetAsync($"/api/university/flashcards/{detail.Id}")).StatusCode);
 
         var del = await client.DeleteAsync($"/api/university/flashcards/{detail.Id}");
         Assert.Equal(HttpStatusCode.NoContent, del.StatusCode);

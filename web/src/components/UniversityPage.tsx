@@ -875,20 +875,36 @@ export function UniversityPage({
     deckId: string,
     masteredCount: number,
   ) => {
-    const updated = await recordFlashcardAttempt(deckId, masteredCount);
-    setCourseFlashcards((prev) =>
-      prev.map((d) => (d.id === updated.id ? updated : d)),
-    );
-    setActiveFlashcardDeck((prev) =>
-      prev && prev.id === updated.id ? { ...prev, ...updated } : prev,
-    );
+    try {
+      const updated = await recordFlashcardAttempt(deckId, masteredCount);
+      setCourseFlashcards((prev) =>
+        prev.map((d) => (d.id === updated.id ? updated : d)),
+      );
+      setActiveFlashcardDeck((prev) =>
+        prev && prev.id === updated.id ? { ...prev, ...updated } : prev,
+      );
+    } catch (err) {
+      onAnnounce?.(
+        err instanceof Error
+          ? `Could not save flashcard attempt: ${err.message}`
+          : 'Could not save flashcard attempt',
+      );
+    }
   };
 
   const handleDeleteFlashcardDeck = async (deckId: string) => {
-    await deleteUniversityFlashcardDeck(deckId);
-    setCourseFlashcards((prev) => prev.filter((d) => d.id !== deckId));
-    setActiveFlashcardDeck(null);
-    onAnnounce?.('Flashcard deck deleted');
+    try {
+      await deleteUniversityFlashcardDeck(deckId);
+      setCourseFlashcards((prev) => prev.filter((d) => d.id !== deckId));
+      setActiveFlashcardDeck(null);
+      onAnnounce?.('Flashcard deck deleted');
+    } catch (err) {
+      onAnnounce?.(
+        err instanceof Error
+          ? `Could not delete flashcard deck: ${err.message}`
+          : 'Could not delete flashcard deck',
+      );
+    }
   };
 
   useEffect(() => {

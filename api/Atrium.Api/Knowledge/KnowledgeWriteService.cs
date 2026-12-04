@@ -1407,24 +1407,39 @@ public sealed partial class KnowledgeWriteService(
         for (var i = 0; i < cards.Count; i++)
         {
             var c = cards[i];
+            if (c is null)
+            {
+                return KnowledgeResult.BadRequest<UniversityFlashcardDeckDetailDto>($"Card #{i + 1}: card entry cannot be null.");
+            }
+
             var front = (c.Front ?? string.Empty).Trim();
             if (string.IsNullOrEmpty(front))
             {
                 return KnowledgeResult.BadRequest<UniversityFlashcardDeckDetailDto>($"Card #{i + 1}: front is required.");
             }
+            if (front.Length > 2000) front = front[..2000];
 
             var back = (c.Back ?? string.Empty).Trim();
             if (string.IsNullOrEmpty(back))
             {
                 return KnowledgeResult.BadRequest<UniversityFlashcardDeckDetailDto>($"Card #{i + 1}: back is required.");
             }
+            if (back.Length > 4000) back = back[..4000];
 
             var hint = string.IsNullOrWhiteSpace(c.Hint) ? null : c.Hint.Trim();
+            if (hint is not null && hint.Length > 500) hint = hint[..500];
             var category = string.IsNullOrWhiteSpace(c.Category) ? null : c.Category.Trim();
             if (category is not null && category.Length > 48) category = category[..48];
             var sourceRef = string.IsNullOrWhiteSpace(c.SourceReference) ? null : c.SourceReference.Trim();
+            if (sourceRef is not null && sourceRef.Length > 200) sourceRef = sourceRef[..200];
 
             normalizedCards.Add(new FlashcardItemDto(front, back, hint, category, sourceRef));
+        }
+
+        var cardsJson = JsonSerializer.Serialize(normalizedCards, QuizJsonOptions);
+        if (System.Text.Encoding.UTF8.GetByteCount(cardsJson) > 262_144)
+        {
+            return KnowledgeResult.BadRequest<UniversityFlashcardDeckDetailDto>("Flashcard deck payload exceeds the 256 KB limit.");
         }
 
         var cleanDesc = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
@@ -1439,7 +1454,7 @@ public sealed partial class KnowledgeWriteService(
             UniversityActivityItemId = resolvedItemId,
             Title = trimmedTitle,
             Description = cleanDesc,
-            CardsJson = JsonSerializer.Serialize(normalizedCards, QuizJsonOptions),
+            CardsJson = cardsJson,
             CardCount = normalizedCards.Count,
             AttemptCount = 0,
             CreatedAt = now,
