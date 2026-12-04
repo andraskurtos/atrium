@@ -55,7 +55,7 @@ export function parseNoteCitationUrl(rawUrl: string): ParsedNoteCitation | null 
   if (host === 'pdf' || host === 'artifact') {
     const pageRaw = parsed.searchParams.get('page')?.trim() ?? '';
     let page: number | null = null;
-    if (pageRaw) {
+    if (/^\d+$/.test(pageRaw)) {
       const n = Number.parseInt(pageRaw, 10);
       if (Number.isFinite(n) && n >= 1 && n <= 100_000) {
         page = n;
@@ -71,9 +71,16 @@ export function parseNoteCitationUrl(rawUrl: string): ParsedNoteCitation | null 
   }
 
   if (host === 'note') {
+    let hashSection = parsed.hash.replace(/^#/, '').trim();
+    if (hashSection) {
+      try {
+        hashSection = decodeURIComponent(hashSection).trim();
+      } catch {
+        // Keep raw hash if malformed percent-encoding
+      }
+    }
     const sectionRaw =
-      parsed.searchParams.get('section')?.trim() ||
-      parsed.hash.replace(/^#/, '').trim();
+      parsed.searchParams.get('section')?.trim() || hashSection;
     const section = sectionRaw ? sectionRaw.slice(0, 200) : null;
     return {
       kind: 'note',

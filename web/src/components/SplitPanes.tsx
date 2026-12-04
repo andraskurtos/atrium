@@ -10,6 +10,7 @@ import {
   createReadingMarkdownComponents,
   readingRehypePlugins,
   readingRemarkPlugins,
+  readingUrlTransform,
 } from '../lib/markdownReading';
 import { normalizeBlockMathFences } from '../lib/markdownUtils';
 import type { ParsedNoteCitation } from '../lib/noteCitations';
@@ -203,16 +204,24 @@ export function NoteReadPane({
   const [note, setNote] = useState<NoteDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const articleRef = useRef<HTMLElement | null>(null);
+  const loadedNoteIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setError(null);
+    if (loadedNoteIdRef.current !== noteId) {
+      setNote(null);
+    }
     void getNote(noteId)
       .then((detail) => {
-        if (!cancelled) setNote(detail);
+        if (!cancelled) {
+          loadedNoteIdRef.current = noteId;
+          setNote(detail);
+        }
       })
       .catch((err: unknown) => {
         if (!cancelled) {
+          loadedNoteIdRef.current = null;
           setNote(null);
           setError(err instanceof Error ? err.message : 'Could not load note.');
         }
@@ -231,7 +240,7 @@ export function NoteReadPane({
   // Jump to and highlight the referenced section or quoted excerpt
   useEffect(() => {
     const container = articleRef.current;
-    if (!container || !note) return;
+    if (!container || !note || note.id !== noteId) return;
 
     // Clear previous highlights
     container
@@ -243,39 +252,81 @@ export function NoteReadPane({
     const normQuote = highlightQuote ? normalizeMatchText(highlightQuote) : '';
     const normSection = targetSection ? normalizeMatchText(targetSection) : '';
 
+    const headings = Array.from(
+      container.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6'),
+    );
+    const sectionHeading = normSection
+      ? headings.find((el) =>
+          normalizeMatchText(el.textContent ?? '').includes(normSection),
+        ) ?? null
+      : null;
+
+    const findBestQuoteMatch = (candidates: HTMLElement[]): HTMLElement | null => {
+      const matches = candidates.filter((el) =>
+        normalizeMatchText(el.textContent ?? '').includes(normQuote),
+      );
+      if (matches.length === 0) return null;
+      // Prefer deepest/leaf-most matching element (avoid highlighting outer blockquote/li when an inner p/li matches)
+      const leaf = matches.find(
+        (candidate) =>
+          !matches.some((other) => other !== candidate && candidate.contains(other)),
+      );
+      return leaf ?? matches[0];
+    };
+
     let matchedEl: HTMLElement | null = null;
 
-    // 1. Prefer matching the exact quoted text inside a paragraph / list item / blockquote / table cell
     if (normQuote) {
-      const blocks = Array.from(
+      const allBlocks = Array.from(
         container.querySelectorAll<HTMLElement>(
-          'p, li, blockquote, td, th, h1, h2, h3, h4, h5, h6',
+          'p, td, th, pre, h1, h2, h3, h4, h5, h6, li, blockquote',
         ),
       );
-      matchedEl =
-        blocks.find((el) =>
-          normalizeMatchText(el.textContent ?? '').includes(normQuote),
-        ) ?? null;
+
+      // 1a. If targetSection heading was found, search blocks within that section first
+      if (sectionHeading) {
+        const headingLevel = Number.parseInt(sectionHeading.tagName.slice(1), 10) || 6;
+        const sectionIdx = headings.indexOf(sectionHeading);
+        const nextHeading =
+          headings
+            .slice(sectionIdx + 1)
+            .find((h) => (Number.parseInt(h.tagName.slice(1), 10) || 6) <= headingLevel) ??
+          null;
+
+        const sectionBlocks = allBlocks.filter((el) => {
+          const afterStart = Boolean(
+            sectionHeading.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING,
+          );
+          if (!afterStart) return false;
+          if (!nextHeading) return true;
+          return Boolean(
+            el.compareDocumentPosition(nextHeading) & Node.DOCUMENT_POSITION_FOLLOWING,
+          );
+        });
+        matchedEl = findBestQuoteMatch(sectionBlocks);
+      }
+
+      // 1b. Fall back to searching the full note
+      if (!matchedEl) {
+        matchedEl = findBestQuoteMatch(allBlocks);
+      }
     }
 
-    // 2. Fallback (or primary if no quote): match heading by targetSection
-    if (!matchedEl && normSection) {
-      const headings = Array.from(
-        container.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6'),
-      );
-      matchedEl =
-        headings.find((el) =>
-          normalizeMatchText(el.textContent ?? '').includes(normSection),
-        ) ?? null;
+    // 2. Fallback (or primary if no quote): highlight matched section heading
+    if (!matchedEl && sectionHeading) {
+      matchedEl = sectionHeading;
     }
 
-    if (matchedEl) {
-      matchedEl.classList.add('note-citation-target-highlight');
-      requestAnimationFrame(() => {
-        matchedEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      });
-    }
-  }, [note, targetSection, highlightQuote, jumpKey]);
+    if (!matchedEl) return;
+
+    matchedEl.classList.add('note-citation-target-highlight');
+    const rafId = requestAnimationFrame(() => {
+      matchedEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    return () => {
+      cancelAnimationFrame(rafId);
+    };
+  }, [note, noteId, targetSection, highlightQuote, jumpKey]);
 
   return (
     <PaneChrome
@@ -318,6 +369,7 @@ export function NoteReadPane({
             remarkPlugins={readingRemarkPlugins}
             rehypePlugins={readingRehypePlugins}
             components={components}
+            urlTransform={readingUrlTransform}
           >
             {normalizeBlockMathFences(body)}
           </ReactMarkdown>

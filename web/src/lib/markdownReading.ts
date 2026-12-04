@@ -376,9 +376,19 @@ export function renderReadingBlockquote(children: ReactNode) {
   return createElement('blockquote', null, children);
 }
 
+export function readingUrlTransform(url: string): string {
+  const citation = parseNoteCitationUrl(url);
+  if (citation) {
+    return citation.rawUrl;
+  }
+  const safe = sanitizeMarkdownUrl(url, 'link');
+  return safe ?? '';
+}
+
 export function createReadingMarkdownComponents(options?: {
   onOpenCitation?: (citation: ParsedNoteCitation) => void;
 }): Components {
+  let citationCounter = 0;
   return {
     p: ReadingParagraph,
     pre({ children }) {
@@ -398,6 +408,7 @@ export function createReadingMarkdownComponents(options?: {
       const citation = href ? parseNoteCitationUrl(href) : null;
       if (citation) {
         const meta = formatCitationHoverMeta(citation);
+        const tooltipId = `note-cit-tip-${citation.id.slice(0, 8)}-${++citationCounter}`;
         return createElement(
           'span',
           { className: 'note-citation-wrap' },
@@ -406,8 +417,7 @@ export function createReadingMarkdownComponents(options?: {
             {
               type: 'button',
               className: `note-citation-pill is-${citation.kind}`,
-              title: meta.tooltip,
-              'aria-label': meta.tooltip,
+              'aria-describedby': tooltipId,
               onClick: (e: ReactMouseEvent<HTMLButtonElement>) => {
                 e.preventDefault();
                 options?.onOpenCitation?.(citation);
@@ -429,7 +439,7 @@ export function createReadingMarkdownComponents(options?: {
           ),
           createElement(
             'span',
-            { className: 'note-citation-popover', role: 'tooltip' },
+            { id: tooltipId, className: 'note-citation-popover', role: 'tooltip' },
             createElement(
               'span',
               { className: 'note-citation-popover-head' },

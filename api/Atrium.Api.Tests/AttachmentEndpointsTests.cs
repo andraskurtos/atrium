@@ -299,5 +299,24 @@ public sealed class AttachmentEndpointsTests
 
         var otherRes = await memberClient.GetAsync($"/api/attachments/{uploaded.Id}/meta");
         Assert.Equal(HttpStatusCode.NotFound, otherRes.StatusCode);
+
+        // Agent PAT cannot call human-only /meta endpoint
+        var patRes = await ownerClient.PostAsJsonAsync(
+            "/api/account/tokens",
+            new CreateAgentTokenRequest("Read Agent", ["notes:read", "university:read"]));
+        Assert.Equal(HttpStatusCode.Created, patRes.StatusCode);
+        var pat = await patRes.Content.ReadFromJsonAsync<CreateAgentTokenResponse>();
+        Assert.NotNull(pat);
+
+        using var agentClient = factory.CreateClient();
+        agentClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pat.Secret);
+        var agentMetaRes = await agentClient.GetAsync($"/api/attachments/{uploaded.Id}/meta");
+        Assert.Equal(HttpStatusCode.Unauthorized, agentMetaRes.StatusCode);
+
+        // Deleted attachment returns 404 on /meta
+        var delRes = await ownerClient.DeleteAsync(uploaded.Url);
+        Assert.Equal(HttpStatusCode.NoContent, delRes.StatusCode);
+        var deletedMetaRes = await ownerClient.GetAsync($"/api/attachments/{uploaded.Id}/meta");
+        Assert.Equal(HttpStatusCode.NotFound, deletedMetaRes.StatusCode);
     }
 }

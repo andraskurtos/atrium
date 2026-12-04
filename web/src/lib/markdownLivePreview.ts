@@ -540,6 +540,7 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
         }
 
         if (openBracketEnd !== -1 && closeBracketStart > openBracketEnd) {
+          const active = isRangeActive(state, from, to);
           const citation = safeUrl ? parseNoteCitationUrl(safeUrl) : null;
           const citationMeta = citation
             ? formatCitationHoverMeta(citation)
@@ -555,8 +556,11 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
                 ? {
                     'data-href': safeUrl!,
                     'data-citation': 'true',
+                    'data-citation-active': active ? 'true' : 'false',
                     'data-citation-badge': citationMeta.locationBadge ?? '',
-                    title: citationMeta.tooltip,
+                    title: active
+                      ? `${citationMeta.tooltip} (Cmd/Ctrl+Click while editing)`
+                      : citationMeta.tooltip,
                   }
                 : safeUrl
                   ? {
@@ -567,7 +571,7 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
             }).range(openBracketEnd, closeBracketStart),
           );
 
-          if (!isRangeActive(state, from, to)) {
+          if (!active) {
             pushReplace(from, openBracketEnd);
             pushReplace(closeBracketStart, to);
           }
@@ -924,29 +928,42 @@ const livePreviewField = StateField.define<DecorationSet>({
 });
 
 const linkClickHandler = EditorView.domEventHandlers({
+  click(event, view) {
+    const target = event.target as HTMLElement | null;
+    const linkEl = target?.closest('.cm-md-citation') as HTMLElement | null;
+    const href = linkEl?.getAttribute('data-href');
+    if (!href) return false;
+
+    const citation = parseNoteCitationUrl(href);
+    if (!citation) return false;
+
+    if (event.button !== 0 || event.shiftKey) return false;
+    // Allow drag-selection over citations without hijacking the click
+    if (!view.state.selection.main.empty) return false;
+
+    const isActive = linkEl?.getAttribute('data-citation-active') === 'true';
+    if (isActive && !(event.metaKey || event.ctrlKey)) {
+      return false;
+    }
+
+    event.preventDefault();
+    linkEl?.dispatchEvent(
+      new CustomEvent('atrium:open-citation', {
+        detail: citation,
+        bubbles: true,
+      }),
+    );
+    return true;
+  },
   mousedown(event) {
+    if (!(event.metaKey || event.ctrlKey)) return false;
+
     const target = event.target as HTMLElement | null;
     const linkEl = target?.closest('.cm-md-link') as HTMLElement | null;
     const href = linkEl?.getAttribute('data-href');
     if (!href) return false;
 
-    const citation = parseNoteCitationUrl(href);
-    if (citation) {
-      // Allow plain click or Cmd/Ctrl+Click on citation pills (unless user is selecting text)
-      if (event.button === 0 && !event.shiftKey) {
-        event.preventDefault();
-        linkEl?.dispatchEvent(
-          new CustomEvent('atrium:open-citation', {
-            detail: citation,
-            bubbles: true,
-          }),
-        );
-        return true;
-      }
-      return false;
-    }
-
-    if (!(event.metaKey || event.ctrlKey)) return false;
+    if (parseNoteCitationUrl(href)) return false;
 
     const safeHref = sanitizeMarkdownUrl(href, 'link');
     if (!safeHref) return false;
