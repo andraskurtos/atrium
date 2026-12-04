@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import {
   downloadAttachment,
@@ -7,14 +7,20 @@ import {
 } from '../lib/attachmentsClient';
 import { stripFrontmatterForReading } from '../lib/frontmatter';
 import {
-  readingMarkdownComponents,
+  createReadingMarkdownComponents,
   readingRehypePlugins,
   readingRemarkPlugins,
+  readingUrlTransform,
 } from '../lib/markdownReading';
 import { normalizeBlockMathFences } from '../lib/markdownUtils';
+import {
+  extractNoteCitations,
+  type ParsedNoteCitation,
+} from '../lib/noteCitations';
 import { getNote } from '../lib/notesClient';
 import type { AttachmentSummary, NoteDetail } from '../types/atrium';
 import { ArrowLeftIcon } from './Icons';
+import { NoteSourcesFooter } from './NoteSourcesFooter';
 
 interface PaneChromeProps {
   title: string;
@@ -80,10 +86,16 @@ function PaneChrome({
 
 export function PdfViewerPane({
   attachment,
+  initialPage = null,
+  highlightQuote = null,
+  jumpKey = 0,
   onSwap,
   onClose,
 }: {
   attachment: AttachmentSummary;
+  initialPage?: number | null;
+  highlightQuote?: string | null;
+  jumpKey?: number;
   onSwap: () => void;
   onClose: () => void;
 }) {
@@ -104,10 +116,26 @@ export function PdfViewerPane({
     };
   }, [attachment.url]);
 
+  const frameSrc = useMemo(() => {
+    if (!blobUrl) return null;
+    if (initialPage !== null && initialPage >= 1) {
+      return `${blobUrl}#page=${initialPage}`;
+    }
+    return blobUrl;
+  }, [blobUrl, initialPage]);
+
+  const subtitle = [
+    'PDF',
+    initialPage !== null ? `Page ${initialPage}` : null,
+    formatFileSize(attachment.sizeBytes),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
     <PaneChrome
       title={attachment.fileName}
-      subtitle={`PDF · ${formatFileSize(attachment.sizeBytes)}`}
+      subtitle={subtitle}
       onSwap={onSwap}
       onClose={onClose}
       actions={
@@ -122,16 +150,29 @@ export function PdfViewerPane({
         </button>
       }
     >
+      {(initialPage !== null || highlightQuote) && (
+        <div className="notes-split-citation-banner" role="status">
+          {initialPage !== null && (
+            <span className="pill-accent mono-num">Page {initialPage}</span>
+          )}
+          {highlightQuote && (
+            <span className="notes-split-citation-quote">
+              “{highlightQuote}”
+            </span>
+          )}
+        </div>
+      )}
       {failed ? (
         <p className="meta-text empty-state">
           Could not load this PDF. Try downloading it instead.
         </p>
-      ) : !blobUrl ? (
+      ) : !frameSrc ? (
         <p className="meta-text empty-state">Loading PDF…</p>
       ) : (
         <iframe
+          key={`${attachment.id}-${initialPage ?? 0}-${jumpKey}`}
           className="notes-split-pdf-frame"
-          src={blobUrl}
+          src={frameSrc}
           title={attachment.fileName}
         />
       )}
@@ -139,31 +180,52 @@ export function PdfViewerPane({
   );
 }
 
+function normalizeMatchText(input: string): string {
+  return input.toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
 export function NoteReadPane({
   noteId,
   refreshKey,
+  targetSection = null,
+  highlightQuote = null,
+  jumpKey = 0,
+  onOpenCitation,
   onOpenInEditor,
   onSwap,
   onClose,
 }: {
   noteId: string;
   refreshKey: number;
+  targetSection?: string | null;
+  highlightQuote?: string | null;
+  jumpKey?: number;
+  onOpenCitation?: (citation: ParsedNoteCitation) => void;
   onOpenInEditor: (noteId: string) => void;
   onSwap: () => void;
   onClose: () => void;
 }) {
   const [note, setNote] = useState<NoteDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const articleRef = useRef<HTMLElement | null>(null);
+  const loadedNoteIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setError(null);
+    if (loadedNoteIdRef.current !== noteId) {
+      setNote(null);
+    }
     void getNote(noteId)
       .then((detail) => {
-        if (!cancelled) setNote(detail);
+        if (!cancelled) {
+          loadedNoteIdRef.current = noteId;
+          setNote(detail);
+        }
       })
       .catch((err: unknown) => {
         if (!cancelled) {
+          loadedNoteIdRef.current = null;
           setNote(null);
           setError(err instanceof Error ? err.message : 'Could not load note.');
         }
@@ -174,6 +236,106 @@ export function NoteReadPane({
   }, [noteId, refreshKey]);
 
   const body = note ? stripFrontmatterForReading(note.content) : '';
+  const citationIndex = useMemo(() => extractNoteCitations(body), [body]);
+  const components = useMemo(
+    () =>
+      createReadingMarkdownComponents({
+        onOpenCitation,
+        citationIndex,
+      }),
+    [onOpenCitation, citationIndex],
+  );
+
+  // Jump to and highlight the referenced section or quoted excerpt
+  useEffect(() => {
+    const container = articleRef.current;
+    if (!container || !note || note.id !== noteId) return;
+
+    // Clear previous highlights
+    container
+      .querySelectorAll('.note-citation-target-highlight')
+      .forEach((el) => el.classList.remove('note-citation-target-highlight'));
+
+    if (!targetSection && !highlightQuote) return;
+
+    const normQuote = highlightQuote ? normalizeMatchText(highlightQuote) : '';
+    const normSection = targetSection ? normalizeMatchText(targetSection) : '';
+
+    const headings = Array.from(
+      container.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6'),
+    );
+    const sectionHeading = normSection
+      ? headings.find((el) =>
+          normalizeMatchText(el.textContent ?? '').includes(normSection),
+        ) ?? null
+      : null;
+
+    const findBestQuoteMatch = (candidates: HTMLElement[]): HTMLElement | null => {
+      const matches = candidates.filter((el) =>
+        normalizeMatchText(el.textContent ?? '').includes(normQuote),
+      );
+      if (matches.length === 0) return null;
+      // Prefer deepest/leaf-most matching element (avoid highlighting outer blockquote/li when an inner p/li matches)
+      const leaf = matches.find(
+        (candidate) =>
+          !matches.some((other) => other !== candidate && candidate.contains(other)),
+      );
+      return leaf ?? matches[0];
+    };
+
+    let matchedEl: HTMLElement | null = null;
+
+    if (normQuote) {
+      const allBlocks = Array.from(
+        container.querySelectorAll<HTMLElement>(
+          'p, td, th, pre, h1, h2, h3, h4, h5, h6, li, blockquote',
+        ),
+      );
+
+      // 1a. If targetSection heading was found, search blocks within that section first
+      if (sectionHeading) {
+        const headingLevel = Number.parseInt(sectionHeading.tagName.slice(1), 10) || 6;
+        const sectionIdx = headings.indexOf(sectionHeading);
+        const nextHeading =
+          headings
+            .slice(sectionIdx + 1)
+            .find((h) => (Number.parseInt(h.tagName.slice(1), 10) || 6) <= headingLevel) ??
+          null;
+
+        const sectionBlocks = allBlocks.filter((el) => {
+          const afterStart = Boolean(
+            sectionHeading.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING,
+          );
+          if (!afterStart) return false;
+          if (!nextHeading) return true;
+          return Boolean(
+            el.compareDocumentPosition(nextHeading) & Node.DOCUMENT_POSITION_FOLLOWING,
+          );
+        });
+        matchedEl = findBestQuoteMatch(sectionBlocks);
+      }
+
+      // 1b. Fall back to searching the full note
+      if (!matchedEl) {
+        matchedEl = findBestQuoteMatch(allBlocks);
+      }
+    }
+
+    // 2. Fallback (or primary if no quote): highlight matched section heading
+    if (!matchedEl && sectionHeading) {
+      matchedEl = sectionHeading;
+    }
+
+    if (!matchedEl) return;
+
+    matchedEl.classList.add('note-citation-target-highlight');
+    const rafId = requestAnimationFrame(() => {
+      matchedEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    return () => {
+      cancelAnimationFrame(rafId);
+    };
+  }, [note, noteId, targetSection, highlightQuote, jumpKey]);
 
   return (
     <PaneChrome
@@ -192,6 +354,18 @@ export function NoteReadPane({
         </button>
       }
     >
+      {(targetSection || highlightQuote) && (
+        <div className="notes-split-citation-banner" role="status">
+          {targetSection && (
+            <span className="pill-accent">§ {targetSection}</span>
+          )}
+          {highlightQuote && (
+            <span className="notes-split-citation-quote">
+              “{highlightQuote}”
+            </span>
+          )}
+        </div>
+      )}
       {error ? (
         <p className="meta-text empty-state">{error}</p>
       ) : !note ? (
@@ -199,17 +373,27 @@ export function NoteReadPane({
       ) : body.trim().length === 0 ? (
         <p className="meta-text empty-state">This note is empty.</p>
       ) : (
-        <article className="notes-reading-prose">
+        <article ref={articleRef} className="notes-reading-prose">
           <ReactMarkdown
             remarkPlugins={readingRemarkPlugins}
             rehypePlugins={readingRehypePlugins}
-            components={readingMarkdownComponents}
+            components={components}
+            urlTransform={readingUrlTransform}
           >
             {normalizeBlockMathFences(body)}
           </ReactMarkdown>
+          <NoteSourcesFooter
+            citations={citationIndex.items}
+            onOpenCitation={(citation) => {
+              if (citation.kind === 'web') {
+                window.open(citation.url, '_blank', 'noopener,noreferrer');
+                return;
+              }
+              onOpenCitation?.(citation);
+            }}
+          />
         </article>
       )}
     </PaneChrome>
   );
 }
-

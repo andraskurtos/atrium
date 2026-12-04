@@ -12,6 +12,7 @@ import {
   deleteAttachment,
   downloadAttachment,
   formatFileSize,
+  getAttachmentMeta,
   isPdfAttachment,
   listAttachments,
   uploadAttachment,
@@ -37,9 +38,10 @@ import {
   toggleItalic,
 } from '../lib/markdownCommands';
 import {
-  readingMarkdownComponents,
+  createReadingMarkdownComponents,
   readingRehypePlugins,
   readingRemarkPlugins,
+  readingUrlTransform,
 } from '../lib/markdownReading';
 import {
   countWordsAndChars,
@@ -47,6 +49,10 @@ import {
   loadNotesDraft,
   normalizeBlockMathFences,
 } from '../lib/markdownUtils';
+import {
+  extractNoteCitations,
+  type ParsedNoteCitation,
+} from '../lib/noteCitations';
 import {
   deleteUniversityExplainer,
   getUniversityExplainer,
@@ -89,11 +95,24 @@ import {
 import { MobileActionSheet, type ActionSheetItem } from './MobileActionSheet';
 import { NotePropertiesBar } from './NotePropertiesBar';
 import { NotesSidebar } from './NotesSidebar';
+import { NoteSourcesFooter } from './NoteSourcesFooter';
 import { NoteReadPane, PdfViewerPane } from './SplitPanes';
 
 type SplitPaneState =
-  | { kind: 'note'; noteId: string }
-  | { kind: 'pdf'; attachment: AttachmentSummary }
+  | {
+      kind: 'note';
+      noteId: string;
+      section?: string | null;
+      quote?: string | null;
+      jumpKey?: number;
+    }
+  | {
+      kind: 'pdf';
+      attachment: AttachmentSummary;
+      page?: number | null;
+      quote?: string | null;
+      jumpKey?: number;
+    }
   | null;
 
 export type NotesViewMode = 'live' | 'reading' | 'source';
@@ -1460,7 +1479,10 @@ export function NotesPage({
     };
   }, [dailyNotes, eventsTree, noteArtifacts, notes, universityTree]);
 
+  const citationReqIdRef = useRef(0);
+
   const handleSplitSelect = (value: string) => {
+    citationReqIdRef.current += 1;
     if (value.startsWith('note:')) {
       setSplitPane({ kind: 'note', noteId: value.slice(5) });
     } else if (value.startsWith('pdf:')) {
@@ -1470,17 +1492,116 @@ export function NotesPage({
   };
 
   const handleViewPdf = (artifact: AttachmentSummary) => {
+    citationReqIdRef.current += 1;
     setSplitPane({ kind: 'pdf', attachment: artifact });
     closeMobileSidebar();
   };
 
   const handleOpenNoteSplit = (noteId: string) => {
     if (noteId === selectedNoteIdRef.current) return;
+    citationReqIdRef.current += 1;
     setSplitPane({ kind: 'note', noteId });
     closeMobileSidebar();
   };
 
+  const handleOpenCitation = useCallback(
+    async (citation: ParsedNoteCitation) => {
+      if (citation.kind === 'web') {
+        window.open(citation.url, '_blank', 'noopener,noreferrer');
+        return;
+      }
+
+      const reqId = ++citationReqIdRef.current;
+
+      if (citation.kind === 'note') {
+        setSplitPane({
+          kind: 'note',
+          noteId: citation.id,
+          section: citation.section,
+          quote: citation.quote,
+          jumpKey: Date.now(),
+        });
+        closeMobileSidebar();
+        return;
+      }
+
+      const cached =
+        splitOptions.pdfs.find((p) => p.att.id === citation.id)?.att ??
+        noteArtifacts.find((a) => a.id === citation.id);
+      if (cached) {
+        if (!isPdfAttachment(cached)) {
+          onAnnounce(`Cited attachment "${cached.fileName}" is not a PDF`);
+          return;
+        }
+        setSplitPane({
+          kind: 'pdf',
+          attachment: cached,
+          page: citation.page,
+          quote: citation.quote,
+          jumpKey: Date.now(),
+        });
+        closeMobileSidebar();
+        return;
+      }
+
+      try {
+        const fetched = await getAttachmentMeta(citation.id);
+        if (citationReqIdRef.current !== reqId) return;
+        if (!isPdfAttachment(fetched)) {
+          onAnnounce(`Cited attachment "${fetched.fileName}" is not a PDF`);
+          return;
+        }
+        setSplitPane({
+          kind: 'pdf',
+          attachment: fetched,
+          page: citation.page,
+          quote: citation.quote,
+          jumpKey: Date.now(),
+        });
+        closeMobileSidebar();
+      } catch (err) {
+        if (citationReqIdRef.current !== reqId) return;
+        onAnnounce(
+          err instanceof Error
+            ? `Could not open cited PDF: ${err.message}`
+            : 'Could not open cited PDF',
+        );
+      }
+    },
+    [closeMobileSidebar, noteArtifacts, onAnnounce, splitOptions.pdfs],
+  );
+
+  useEffect(() => {
+    const onOpenCitationEvent = (event: Event) => {
+      const custom = event as CustomEvent<ParsedNoteCitation>;
+      if (!custom.detail) return;
+      void handleOpenCitation(custom.detail);
+    };
+    window.addEventListener('atrium:open-citation', onOpenCitationEvent);
+    return () => {
+      window.removeEventListener('atrium:open-citation', onOpenCitationEvent);
+    };
+  }, [handleOpenCitation]);
+
+  const readingBody = useMemo(
+    () => stripFrontmatterForReading(draftContent),
+    [draftContent],
+  );
+  const readingCitationIndex = useMemo(
+    () => extractNoteCitations(readingBody),
+    [readingBody],
+  );
+  const readingComponents = useMemo(
+    () =>
+      createReadingMarkdownComponents({
+        onOpenCitation: (citation) => void handleOpenCitation(citation),
+        citationIndex: readingCitationIndex,
+      }),
+    [handleOpenCitation, readingCitationIndex],
+  );
+
   const handleSplitOpenInEditor = async (noteId: string) => {
+    citationReqIdRef.current += 1;
     const previous = selectedNoteIdRef.current;
     await openNote(noteId);
     setSplitPane(previous && previous !== noteId ? { kind: 'note', noteId: previous } : null);
@@ -1489,12 +1610,18 @@ export function NotesPage({
   const toggleSplitSide = () =>
     setSplitSide((prev) => (prev === 'right' ? 'left' : 'right'));
 
-  const closeSplit = () => setSplitPane(null);
+  const closeSplit = () => {
+    citationReqIdRef.current += 1;
+    setSplitPane(null);
+  };
 
   const splitPaneNode = splitPane ? (
     splitPane.kind === 'pdf' ? (
       <PdfViewerPane
         attachment={splitPane.attachment}
+        initialPage={splitPane.page}
+        highlightQuote={splitPane.quote}
+        jumpKey={splitPane.jumpKey}
         onSwap={toggleSplitSide}
         onClose={closeSplit}
       />
@@ -1502,6 +1629,10 @@ export function NotesPage({
       <NoteReadPane
         noteId={splitPane.noteId}
         refreshKey={notes.length + (activeNote?.version ?? 0)}
+        targetSection={splitPane.section}
+        highlightQuote={splitPane.quote}
+        jumpKey={splitPane.jumpKey}
+        onOpenCitation={(citation) => void handleOpenCitation(citation)}
         onOpenInEditor={(id) => void handleSplitOpenInEditor(id)}
         onSwap={toggleSplitSide}
         onClose={closeSplit}
@@ -1509,10 +1640,6 @@ export function NotesPage({
     )
   ) : null;
 
-  const readingBody = useMemo(
-    () => stripFrontmatterForReading(draftContent),
-    [draftContent],
-  );
   const stats = useMemo(() => countWordsAndChars(readingBody), [readingBody]);
 
   const mobileNoteActions: ActionSheetItem[] = activeNote
@@ -2238,7 +2365,8 @@ export function NotesPage({
                       <ReactMarkdown
                         remarkPlugins={readingRemarkPlugins}
                         rehypePlugins={readingRehypePlugins}
-                        components={readingMarkdownComponents}
+                        components={readingComponents}
+                        urlTransform={readingUrlTransform}
                       >
                         {normalizeBlockMathFences(readingBody)}
                       </ReactMarkdown>
@@ -2264,6 +2392,13 @@ export function NotesPage({
                     onChange={handleContentChange}
                   />
                 </div>
+
+                {mode !== 'source' && (
+                  <NoteSourcesFooter
+                    citations={readingCitationIndex.items}
+                    onOpenCitation={(citation) => void handleOpenCitation(citation)}
+                  />
+                )}
               </>
             )}
           </div>

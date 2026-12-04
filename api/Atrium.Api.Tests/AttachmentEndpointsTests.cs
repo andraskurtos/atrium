@@ -263,4 +263,60 @@ public sealed class AttachmentEndpointsTests
         Assert.Equal(HttpStatusCode.NoContent, delRes.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await ownerClient.GetAsync(noteAtt.Url)).StatusCode);
     }
+
+    [Fact]
+    public async Task GetAttachmentMeta_ReturnsOwnerMetadata_AndHidesFromOtherUsers()
+    {
+        using var factory = new TestAppFactory();
+        using var ownerClient = factory.CreateClient();
+        using var memberClient = factory.CreateClient();
+        await SetupOwnerAsync(ownerClient);
+        await CreateInvitedMemberAsync(ownerClient, memberClient);
+
+        var course = await (await ownerClient.PostAsJsonAsync(
+            "/api/university/courses",
+            new CreateCourseRequest("Operating Systems", "CS320", "2026 Fall", null, null, null, "#c25438", null)))
+            .Content.ReadFromJsonAsync<UniversityCourseDto>();
+        Assert.NotNull(course);
+
+        using var uploadForm = BuildUploadForm(
+            "%PDF-1.4\nLecture 4 slides\n"u8.ToArray(),
+            "lecture-04.pdf",
+            "application/pdf",
+            AttachmentKinds.Artifact,
+            courseId: course.Id);
+        var uploaded = await (await ownerClient.PostAsync("/api/attachments", uploadForm))
+            .Content.ReadFromJsonAsync<AttachmentDto>();
+        Assert.NotNull(uploaded);
+
+        var metaRes = await ownerClient.GetAsync($"/api/attachments/{uploaded.Id}/meta");
+        Assert.Equal(HttpStatusCode.OK, metaRes.StatusCode);
+        var meta = await metaRes.Content.ReadFromJsonAsync<AttachmentDto>();
+        Assert.NotNull(meta);
+        Assert.Equal(uploaded.Id, meta.Id);
+        Assert.Equal("lecture-04.pdf", meta.FileName);
+        Assert.Equal("application/pdf", meta.ContentType);
+
+        var otherRes = await memberClient.GetAsync($"/api/attachments/{uploaded.Id}/meta");
+        Assert.Equal(HttpStatusCode.NotFound, otherRes.StatusCode);
+
+        // Agent PAT cannot call human-only /meta endpoint
+        var patRes = await ownerClient.PostAsJsonAsync(
+            "/api/account/tokens",
+            new CreateAgentTokenRequest("Read Agent", ["notes:read", "university:read"]));
+        Assert.Equal(HttpStatusCode.Created, patRes.StatusCode);
+        var pat = await patRes.Content.ReadFromJsonAsync<CreateAgentTokenResponse>();
+        Assert.NotNull(pat);
+
+        using var agentClient = factory.CreateClient();
+        agentClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pat.Secret);
+        var agentMetaRes = await agentClient.GetAsync($"/api/attachments/{uploaded.Id}/meta");
+        Assert.Equal(HttpStatusCode.Unauthorized, agentMetaRes.StatusCode);
+
+        // Deleted attachment returns 404 on /meta
+        var delRes = await ownerClient.DeleteAsync(uploaded.Url);
+        Assert.Equal(HttpStatusCode.NoContent, delRes.StatusCode);
+        var deletedMetaRes = await ownerClient.GetAsync($"/api/attachments/{uploaded.Id}/meta");
+        Assert.Equal(HttpStatusCode.NotFound, deletedMetaRes.StatusCode);
+    }
 }

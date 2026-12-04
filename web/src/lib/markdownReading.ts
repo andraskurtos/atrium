@@ -4,6 +4,7 @@ import {
   isValidElement,
   useEffect,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
 import hljs from 'highlight.js/lib/common';
@@ -23,6 +24,13 @@ import {
   resolveCalloutTone,
   sanitizeMarkdownUrl,
 } from './markdownUtils.ts';
+import {
+  formatCitationHoverMeta,
+  getCitationKey,
+  parseNoteCitationUrl,
+  type NoteCitationIndex,
+  type ParsedNoteCitation,
+} from './noteCitations.ts';
 
 export const readingRemarkPlugins = [remarkGfm, remarkMath];
 export const readingRehypePlugins = [rehypeKatex];
@@ -370,50 +378,147 @@ export function renderReadingBlockquote(children: ReactNode) {
   return createElement('blockquote', null, children);
 }
 
-export const readingMarkdownComponents: Components = {
-  p: ReadingParagraph,
-  pre({ children }) {
-    return createElement(ReadingCodeBlock, null, children);
-  },
-  blockquote({ children }) {
-    return renderReadingBlockquote(children);
-  },
-  table({ children }) {
-    return createElement(
-      'div',
-      { className: 'chat-table-scroll notes-reading-table-wrap' },
-      createElement('table', null, children),
-    );
-  },
-  a({ href, children }) {
-    const safeHref = href ? sanitizeMarkdownUrl(href, 'link') : null;
-    if (!safeHref) {
+export function readingUrlTransform(url: string): string {
+  const citation = parseNoteCitationUrl(url);
+  if (citation) {
+    return citation.rawUrl;
+  }
+  const safe = sanitizeMarkdownUrl(url, 'link');
+  return safe ?? '';
+}
+
+export function createReadingMarkdownComponents(options?: {
+  onOpenCitation?: (citation: ParsedNoteCitation) => void;
+  citationIndex?: NoteCitationIndex;
+}): Components {
+  let citationCounter = 0;
+  const fallbackNums = new Map<string, number>();
+
+  return {
+    p: ReadingParagraph,
+    pre({ children }) {
+      return createElement(ReadingCodeBlock, null, children);
+    },
+    blockquote({ children }) {
+      return renderReadingBlockquote(children);
+    },
+    table({ children }) {
       return createElement(
-        'span',
+        'div',
+        { className: 'chat-table-scroll notes-reading-table-wrap' },
+        createElement('table', null, children),
+      );
+    },
+    a({ href, children }) {
+      const citation = href ? parseNoteCitationUrl(href) : null;
+      if (citation) {
+        const meta = formatCitationHoverMeta(citation);
+        const key = getCitationKey(citation);
+        let num = options?.citationIndex?.byKey.get(key)?.index;
+        if (num === undefined) {
+          num = fallbackNums.get(key);
+          if (num === undefined) {
+            num = fallbackNums.size + 1;
+            fallbackNums.set(key, num);
+          }
+        }
+        const tooltipId = `note-cit-tip-${num}-${++citationCounter}`;
+        const labelText = extractCodeText(children).trim();
+
+        const triggerEl =
+          citation.kind === 'web'
+            ? createElement(
+                'a',
+                {
+                  href: citation.url,
+                  target: '_blank',
+                  rel: 'noopener noreferrer',
+                  className: 'note-citation-sup is-web mono-num',
+                  'aria-describedby': tooltipId,
+                },
+                String(num),
+              )
+            : createElement(
+                'button',
+                {
+                  type: 'button',
+                  className: `note-citation-sup is-${citation.kind} mono-num`,
+                  'aria-describedby': tooltipId,
+                  onClick: (e: ReactMouseEvent<HTMLButtonElement>) => {
+                    e.preventDefault();
+                    options?.onOpenCitation?.(citation);
+                  },
+                },
+                String(num),
+              );
+
+        return createElement(
+          'sup',
+          { className: 'note-citation-wrap' },
+          triggerEl,
+          createElement(
+            'span',
+            { id: tooltipId, className: 'note-citation-popover', role: 'tooltip' },
+            createElement(
+              'span',
+              { className: 'note-citation-popover-head' },
+              createElement('strong', null, meta.headerLabel),
+              createElement(
+                'span',
+                { className: 'note-citation-popover-action' },
+                meta.actionLabel,
+              ),
+            ),
+            labelText
+              ? createElement(
+                  'span',
+                  { className: 'note-citation-popover-label' },
+                  labelText,
+                )
+              : null,
+            meta.quote
+              ? createElement(
+                  'span',
+                  { className: 'note-citation-popover-quote' },
+                  `“${meta.quote}”`,
+                )
+              : null,
+          ),
+        );
+      }
+
+      const safeHref = href ? sanitizeMarkdownUrl(href, 'link') : null;
+      if (!safeHref) {
+        return createElement(
+          'span',
+          {
+            className: 'cm-md-link-invalid',
+            title: 'Blocked unsafe or invalid URL',
+          },
+          children,
+        );
+      }
+      return createElement(
+        'a',
         {
-          className: 'cm-md-link-invalid',
-          title: 'Blocked unsafe or invalid URL',
+          href: safeHref,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          className: 'notes-reading-link',
         },
         children,
       );
-    }
-    return createElement(
-      'a',
-      {
-        href: safeHref,
-        target: '_blank',
-        rel: 'noopener noreferrer',
-        className: 'notes-reading-link',
-      },
-      children,
-    );
-  },
-  img({ src, alt }) {
-    return createElement(SafeReadingImage, {
-      key: src ?? '',
-      src,
-      alt,
-      standalone: false,
-    });
-  },
-};
+    },
+    img({ src, alt }) {
+      return createElement(SafeReadingImage, {
+        key: src ?? '',
+        src,
+        alt,
+        standalone: false,
+      });
+    },
+  };
+}
+
+export const readingMarkdownComponents: Components =
+  createReadingMarkdownComponents();

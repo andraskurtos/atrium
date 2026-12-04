@@ -111,6 +111,8 @@ Write naturally with **bold text**, *italic emphasis*, and ***bold italic*** com
 - Toggle Reading mode: Cmd/Ctrl + E
 `;
 
+import { parseNoteCitationUrl } from './noteCitations.ts';
+
 const INTERNAL_ATTACHMENT_IMAGE_RE =
   /^\/api\/attachments\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -126,6 +128,13 @@ export function sanitizeMarkdownUrl(
 
   if (kind === 'image' && INTERNAL_ATTACHMENT_IMAGE_RE.test(trimmed)) {
     return trimmed;
+  }
+
+  if (kind === 'link') {
+    const citation = parseNoteCitationUrl(trimmed);
+    if (citation) {
+      return citation.rawUrl;
+    }
   }
 
   try {

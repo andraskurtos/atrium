@@ -30,6 +30,102 @@ import {
   sanitizeMarkdownUrl,
   type CalloutTone,
 } from './markdownUtils.ts';
+import {
+  formatCitationHoverMeta,
+  getCitationKey,
+  parseNoteCitationUrl,
+  type ParsedNoteCitation,
+} from './noteCitations.ts';
+
+class CitationSupWidget extends WidgetType {
+  readonly index: number;
+  readonly label: string;
+  readonly citation: ParsedNoteCitation;
+
+  constructor(index: number, label: string, citation: ParsedNoteCitation) {
+    super();
+    this.index = index;
+    this.label = label;
+    this.citation = citation;
+  }
+
+  eq(other: CitationSupWidget): boolean {
+    return (
+      other.index === this.index &&
+      other.label === this.label &&
+      other.citation.rawUrl === this.citation.rawUrl
+    );
+  }
+
+  toDOM(): HTMLElement {
+    const meta = formatCitationHoverMeta(this.citation);
+    const sup = document.createElement('sup');
+    sup.className = 'note-citation-wrap cm-md-citation-wrap';
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = `note-citation-sup is-${this.citation.kind} mono-num cm-md-citation`;
+    trigger.textContent = String(this.index);
+    trigger.setAttribute('data-href', this.citation.rawUrl);
+    trigger.setAttribute('data-citation', 'true');
+    trigger.setAttribute('data-citation-active', 'false');
+    trigger.setAttribute(
+      'aria-label',
+      `Citation ${this.index}: ${meta.headerLabel}`,
+    );
+    trigger.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (this.citation.kind === 'web') {
+        window.open(this.citation.url, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      trigger.dispatchEvent(
+        new CustomEvent('atrium:open-citation', {
+          detail: this.citation,
+          bubbles: true,
+        }),
+      );
+    });
+    sup.appendChild(trigger);
+
+    const popover = document.createElement('span');
+    popover.className = 'note-citation-popover';
+    popover.setAttribute('role', 'tooltip');
+
+    const head = document.createElement('span');
+    head.className = 'note-citation-popover-head';
+    const strong = document.createElement('strong');
+    strong.textContent = meta.headerLabel;
+    const action = document.createElement('span');
+    action.className = 'note-citation-popover-action';
+    action.textContent = meta.actionLabel;
+    head.appendChild(strong);
+    head.appendChild(action);
+    popover.appendChild(head);
+
+    if (this.label) {
+      const labelEl = document.createElement('span');
+      labelEl.className = 'note-citation-popover-label';
+      labelEl.textContent = this.label;
+      popover.appendChild(labelEl);
+    }
+
+    if (meta.quote) {
+      const quoteEl = document.createElement('span');
+      quoteEl.className = 'note-citation-popover-quote';
+      quoteEl.textContent = `“${meta.quote}”`;
+      popover.appendChild(quoteEl);
+    }
+
+    sup.appendChild(popover);
+    return sup;
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
 
 class CalloutHeaderWidget extends WidgetType {
   readonly tone: CalloutTone;
@@ -264,6 +360,7 @@ function isRangeActive(state: EditorState, from: number, to: number): boolean {
 
 function buildLivePreviewDecorations(state: EditorState): DecorationSet {
   const decorations: Range<Decoration>[] = [];
+  const citationNumbers = new Map<string, number>();
   const doc = state.doc;
   const hiddenRanges: Array<{ from: number; to: number }> = [];
 
@@ -536,6 +633,44 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
         }
 
         if (openBracketEnd !== -1 && closeBracketStart > openBracketEnd) {
+          const active = isRangeActive(state, from, to);
+          const citation = safeUrl ? parseNoteCitationUrl(safeUrl) : null;
+
+          if (citation) {
+            const key = getCitationKey(citation);
+            let num = citationNumbers.get(key);
+            if (num === undefined) {
+              num = citationNumbers.size + 1;
+              citationNumbers.set(key, num);
+            }
+            const labelText = doc
+              .sliceString(openBracketEnd, closeBracketStart)
+              .trim();
+
+            if (!active) {
+              decorations.push(
+                Decoration.replace({
+                  widget: new CitationSupWidget(num, labelText, citation),
+                }).range(from, to),
+              );
+              return;
+            }
+
+            const citationMeta = formatCitationHoverMeta(citation);
+            decorations.push(
+              Decoration.mark({
+                class: `cm-md-link cm-md-citation is-${citation.kind}`,
+                attributes: {
+                  'data-href': safeUrl!,
+                  'data-citation': 'true',
+                  'data-citation-active': 'true',
+                  title: `${citationMeta.tooltip} (Cmd/Ctrl+Click while editing)`,
+                },
+              }).range(openBracketEnd, closeBracketStart),
+            );
+            return;
+          }
+
           decorations.push(
             Decoration.mark({
               class: safeUrl ? 'cm-md-link' : 'cm-md-link-invalid',
@@ -548,7 +683,7 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
             }).range(openBracketEnd, closeBracketStart),
           );
 
-          if (!isRangeActive(state, from, to)) {
+          if (!active) {
             pushReplace(from, openBracketEnd);
             pushReplace(closeBracketStart, to);
           }
@@ -905,12 +1040,42 @@ const livePreviewField = StateField.define<DecorationSet>({
 });
 
 const linkClickHandler = EditorView.domEventHandlers({
+  click(event, view) {
+    const target = event.target as HTMLElement | null;
+    const linkEl = target?.closest('.cm-md-citation') as HTMLElement | null;
+    const href = linkEl?.getAttribute('data-href');
+    if (!href) return false;
+
+    const citation = parseNoteCitationUrl(href);
+    if (!citation) return false;
+
+    if (event.button !== 0 || event.shiftKey) return false;
+    // Allow drag-selection over citations without hijacking the click
+    if (!view.state.selection.main.empty) return false;
+
+    const isActive = linkEl?.getAttribute('data-citation-active') === 'true';
+    if (isActive && !(event.metaKey || event.ctrlKey)) {
+      return false;
+    }
+
+    event.preventDefault();
+    linkEl?.dispatchEvent(
+      new CustomEvent('atrium:open-citation', {
+        detail: citation,
+        bubbles: true,
+      }),
+    );
+    return true;
+  },
   mousedown(event) {
     if (!(event.metaKey || event.ctrlKey)) return false;
+
     const target = event.target as HTMLElement | null;
     const linkEl = target?.closest('.cm-md-link') as HTMLElement | null;
     const href = linkEl?.getAttribute('data-href');
     if (!href) return false;
+
+    if (parseNoteCitationUrl(href)) return false;
 
     const safeHref = sanitizeMarkdownUrl(href, 'link');
     if (!safeHref) return false;

@@ -283,6 +283,23 @@ public static class AttachmentEndpoints
         .DisableAntiforgery()
         .RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
 
+        group.MapGet("/{id:guid}/meta", async (
+            Guid id,
+            ClaimsPrincipal principal,
+            AppDbContext db,
+            CancellationToken ct) =>
+        {
+            var userId = principal.GetUserId();
+            if (userId is null) return Results.Unauthorized();
+
+            var entity = await db.Attachments
+                .AsNoTracking()
+                .FirstOrDefaultAsync(a => a.Id == id && a.UserId == userId.Value && a.DeletedAt == null, ct);
+            if (entity is null) return Results.NotFound();
+
+            return Results.Ok(ToDto(entity));
+        }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
+
         group.MapGet("/", async (
             Guid? noteId,
             Guid? universityCourseId,
