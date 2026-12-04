@@ -460,6 +460,40 @@ export interface QuizGenerateOptions {
   customInstructions: string;
 }
 
+export interface FlashcardItem {
+  front: string;
+  back: string;
+  hint?: string | null;
+  category?: string | null;
+  sourceReference?: string | null;
+}
+
+export interface UniversityFlashcardDeckSummary {
+  id: string;
+  courseId: string;
+  universityActivityItemId: string | null;
+  title: string;
+  description: string | null;
+  cardCount: number;
+  attemptCount: number;
+  lastMasteredCount: number | null;
+  bestMasteredCount: number | null;
+  lastPlayedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UniversityFlashcardDeckDetail
+  extends UniversityFlashcardDeckSummary {
+  cards: FlashcardItem[];
+}
+
+export interface FlashcardGenerateOptions {
+  cardCount: number;
+  focus: 'balanced' | 'glossary' | 'formulas' | 'exam_cram';
+  customInstructions: string;
+}
+
 export interface UniversityExplainerRevision {
   version: number;
   title: string;

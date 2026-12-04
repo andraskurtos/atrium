@@ -1336,6 +1336,122 @@ public sealed partial class KnowledgeWriteService(
         return KnowledgeResult.Ok(QuizEndpoints.ToDetailDto(entity));
     }
 
+    public async Task<KnowledgeResult<UniversityFlashcardDeckDetailDto>> CreateFlashcardDeckAsync(
+        ClaimsPrincipal principal,
+        bool enforceAgentRules,
+        Guid? courseId,
+        Guid? universityActivityItemId,
+        string? title,
+        string? description,
+        IReadOnlyList<FlashcardItemDto>? cards,
+        CancellationToken ct)
+    {
+        var userId = principal.GetUserId();
+        if (userId is null) return KnowledgeResult.Unauthorized<UniversityFlashcardDeckDetailDto>();
+
+        if (enforceAgentRules && !HasScope(principal, "university:write"))
+        {
+            return KnowledgeResult.Forbidden<UniversityFlashcardDeckDetailDto>("Missing required scope: university:write");
+        }
+
+        var trimmedTitle = (title ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(trimmedTitle) || trimmedTitle.Length > 200)
+        {
+            return KnowledgeResult.BadRequest<UniversityFlashcardDeckDetailDto>("Flashcard deck title must be 1–200 characters.");
+        }
+
+        if (cards is null || cards.Count == 0 || cards.Count > 100)
+        {
+            return KnowledgeResult.BadRequest<UniversityFlashcardDeckDetailDto>("Flashcard deck must contain between 1 and 100 cards.");
+        }
+
+        Guid resolvedCourseId;
+        Guid? resolvedItemId = null;
+
+        if (universityActivityItemId.HasValue)
+        {
+            var item = await db.UniversityActivityItems
+                .AsNoTracking()
+                .FirstOrDefaultAsync(i => i.Id == universityActivityItemId.Value && i.UserId == userId.Value, ct);
+            if (item is null)
+            {
+                return KnowledgeResult.NotFound<UniversityFlashcardDeckDetailDto>("University activity item not found.");
+            }
+
+            if (courseId.HasValue && courseId.Value != item.CourseId)
+            {
+                return KnowledgeResult.BadRequest<UniversityFlashcardDeckDetailDto>("Activity item does not belong to the specified course.");
+            }
+
+            resolvedCourseId = item.CourseId;
+            resolvedItemId = item.Id;
+        }
+        else if (courseId.HasValue)
+        {
+            var exists = await db.UniversityCourses
+                .AsNoTracking()
+                .AnyAsync(c => c.Id == courseId.Value && c.UserId == userId.Value, ct);
+            if (!exists)
+            {
+                return KnowledgeResult.NotFound<UniversityFlashcardDeckDetailDto>("University course not found.");
+            }
+
+            resolvedCourseId = courseId.Value;
+        }
+        else
+        {
+            return KnowledgeResult.BadRequest<UniversityFlashcardDeckDetailDto>("Either courseId or universityActivityItemId is required.");
+        }
+
+        var normalizedCards = new List<FlashcardItemDto>(cards.Count);
+        for (var i = 0; i < cards.Count; i++)
+        {
+            var c = cards[i];
+            var front = (c.Front ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(front))
+            {
+                return KnowledgeResult.BadRequest<UniversityFlashcardDeckDetailDto>($"Card #{i + 1}: front is required.");
+            }
+
+            var back = (c.Back ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(back))
+            {
+                return KnowledgeResult.BadRequest<UniversityFlashcardDeckDetailDto>($"Card #{i + 1}: back is required.");
+            }
+
+            var hint = string.IsNullOrWhiteSpace(c.Hint) ? null : c.Hint.Trim();
+            var category = string.IsNullOrWhiteSpace(c.Category) ? null : c.Category.Trim();
+            if (category is not null && category.Length > 48) category = category[..48];
+            var sourceRef = string.IsNullOrWhiteSpace(c.SourceReference) ? null : c.SourceReference.Trim();
+
+            normalizedCards.Add(new FlashcardItemDto(front, back, hint, category, sourceRef));
+        }
+
+        var cleanDesc = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+        if (cleanDesc is not null && cleanDesc.Length > 500) cleanDesc = cleanDesc[..500];
+
+        var now = DateTimeOffset.UtcNow;
+        var entity = new UniversityFlashcardDeck
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId.Value,
+            CourseId = resolvedCourseId,
+            UniversityActivityItemId = resolvedItemId,
+            Title = trimmedTitle,
+            Description = cleanDesc,
+            CardsJson = JsonSerializer.Serialize(normalizedCards, QuizJsonOptions),
+            CardCount = normalizedCards.Count,
+            AttemptCount = 0,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+
+        db.UniversityFlashcardDecks.Add(entity);
+        await db.SaveChangesAsync(ct);
+
+        return KnowledgeResult.Ok(FlashcardEndpoints.ToDetailDto(entity));
+    }
+
     private const int MaxExplainerHtmlLength = 512 * 1024;
     private const int MaxExplainerRevisions = 10;
     private const int MaxExplainerPatches = 50;

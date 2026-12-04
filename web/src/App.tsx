@@ -126,6 +126,7 @@ import type {
   DailyCheckItem,
   DailyNote,
   ExplainerGenerateOptions,
+  FlashcardGenerateOptions,
   HouseholdMember,
   InviteItem,
   MobileTab,
@@ -720,9 +721,11 @@ export function App() {
   const [chatStatusText, setChatStatusText] = useState<string | null>(null);
   const [notesRefreshKey, setNotesRefreshKey] = useState(0);
   const [quizRefreshKey, setQuizRefreshKey] = useState(0);
+  const [flashcardRefreshKey, setFlashcardRefreshKey] = useState(0);
   const [explainerRefreshKey, setExplainerRefreshKey] = useState(0);
   const [studyGuideJobs, setStudyGuideJobs] = useState<Record<string, StudyGuideJob>>({});
   const [quizJobs, setQuizJobs] = useState<Record<string, StudyGuideJob>>({});
+  const [flashcardJobs, setFlashcardJobs] = useState<Record<string, StudyGuideJob>>({});
   const [explainerJobs, setExplainerJobs] = useState<Record<string, StudyGuideJob>>({});
   const [chatPrefillDraft, setChatPrefillDraft] = useState<{
     text: string;
@@ -981,6 +984,7 @@ export function App() {
               void loadUniversityData();
               void loadCalendarData(calendarViewYearRef.current);
               setQuizRefreshKey((k) => k + 1);
+              setFlashcardRefreshKey((k) => k + 1);
               setExplainerRefreshKey((k) => k + 1);
             }
           },
@@ -1399,6 +1403,204 @@ export function App() {
       }
     },
     [handleSelectChatThread, quizJobs],
+  );
+
+  const handleGenerateFlashcards = useCallback(
+    async (
+      course: UniversityCourse,
+      activity: UniversityCourseActivity | null,
+      item: UniversityActivityItem | null,
+      options: FlashcardGenerateOptions,
+    ) => {
+      if (!isAiConfigured) {
+        announce('Configure AI Assistant in Account settings first');
+        return;
+      }
+
+      const jobKey = item ? item.id : `course:${course.id}`;
+      const courseLabel = course.code
+        ? `${course.code} · ${course.name}`
+        : course.name;
+      const targetTitle = item
+        ? `${item.title} (${activity?.title || activity?.activityType || 'Lecture'})`
+        : `the entire course "${courseLabel}"`;
+
+      const focusDescription =
+        options.focus === 'glossary'
+          ? 'glossary terms, key vocabulary, and crisp definitions'
+          : options.focus === 'formulas'
+            ? 'formulas, theorems, equations, and proof ideas'
+            : options.focus === 'exam_cram'
+              ? 'high-yield exam-cram concepts, common pitfalls, and rapid recall Q&A'
+              : 'balanced mix of key concepts, glossary definitions, formulas, and comparisons';
+
+      const prompt = [
+        `Generate a playable flashcard deck for ${targetTitle} in course "${courseLabel}".`,
+        item
+          ? `Target universityActivityItemId: ${item.id} (courseId: ${course.id})`
+          : `Target courseId: ${course.id} (leave universityActivityItemId empty for a whole-course deck)`,
+        `Requested card count: ${options.cardCount}`,
+        `Requested focus: ${focusDescription}`,
+        options.customInstructions
+          ? `\nUser's custom content & focus instructions:\n${options.customInstructions}`
+          : '',
+        '',
+        'Required steps (do not skip):',
+        item
+          ? `1. Read the lecture's materials first: call list_artifacts(universityActivityItemId="${item.id}"), read_artifact_text on relevant slides/PDFs, and search_knowledge / read_note for any linked notes.`
+          : `1. Read the course's materials first: call get_course(courseId="${course.id}"), list_artifacts(universityCourseId="${course.id}"), and read_artifact_text / read_note / search_knowledge across the lectures.`,
+        '2. Call the `create_flashcards` tool with a concise title, short description, and the exact requested number of well-crafted flashcards.',
+        '3. Every card MUST have: `front` (concise term, concept, question, or formula name; supports Markdown and LaTeX $...$), `back` (clear, accurate definition, explanation, or formula; supports Markdown and LaTeX $...$), optional `hint` (brief memory cue without spoiling the answer), optional `category` (e.g. Glossary, Concept, Formula, Theorem, Comparison, Example), and optional `sourceReference` (slide/page or note title).',
+        '4. Finish with a brief confirmation of the flashcard deck title and card count.',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      setFlashcardJobs((prev) => ({
+        ...prev,
+        [jobKey]: {
+          threadId: null,
+          status: 'generating',
+          statusText: 'Starting flashcard generation…',
+        },
+      }));
+      announce(
+        `Generating flashcards for ${item ? item.title : course.name} in background`,
+      );
+      let liveThreadId: string | null = null;
+      const bgAssistantId = `bg_fc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+      try {
+        await streamChat({
+          messages: [{ role: 'user', content: prompt }],
+          courseId: course.id,
+          modelId: selectedChatModelId,
+          allowWriteTools: true,
+          enableWebSearch: false,
+          onThread: (thread) => {
+            liveThreadId = thread.id;
+            bgStreamsRef.current[thread.id] = {
+              assistantId: bgAssistantId,
+              content: '',
+              reasoning: '',
+              statusText: 'Starting flashcard generation…',
+              streaming: true,
+            };
+            setFlashcardJobs((prev) => ({
+              ...prev,
+              [jobKey]: {
+                ...(prev[jobKey] ?? { status: 'generating' }),
+                threadId: thread.id,
+              },
+            }));
+            setChatThreads((prev) => {
+              const without = prev.filter((t) => t.id !== thread.id);
+              return [thread, ...without];
+            });
+            syncBgStreamToChat(thread.id);
+          },
+          onStatus: (status) => {
+            setFlashcardJobs((prev) => ({
+              ...prev,
+              [jobKey]: {
+                ...(prev[jobKey] ?? { threadId: null, status: 'generating' }),
+                statusText: status,
+              },
+            }));
+            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+              bgStreamsRef.current[liveThreadId].statusText = status;
+              syncBgStreamToChat(liveThreadId);
+            }
+          },
+          onReasoning: (reasoningDelta) => {
+            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+              bgStreamsRef.current[liveThreadId].reasoning += reasoningDelta;
+              syncBgStreamToChat(liveThreadId);
+            }
+          },
+          onDelta: (delta) => {
+            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+              bgStreamsRef.current[liveThreadId].statusText = null;
+              bgStreamsRef.current[liveThreadId].content += delta;
+              syncBgStreamToChat(liveThreadId);
+            }
+          },
+          onMutation: () => {
+            setFlashcardRefreshKey((k) => k + 1);
+          },
+          onDone: () => {
+            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+              bgStreamsRef.current[liveThreadId].statusText = null;
+              bgStreamsRef.current[liveThreadId].streaming = false;
+              syncBgStreamToChat(liveThreadId);
+              delete bgStreamsRef.current[liveThreadId];
+            }
+            setFlashcardJobs((prev) => {
+              const next = { ...prev };
+              delete next[jobKey];
+              return next;
+            });
+            setFlashcardRefreshKey((k) => k + 1);
+            void refreshChatThreads();
+            announce(`Flashcards ready for ${item ? item.title : course.name}`);
+          },
+          onError: (message) => {
+            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+              bgStreamsRef.current[liveThreadId].statusText = null;
+              bgStreamsRef.current[liveThreadId].streaming = false;
+              bgStreamsRef.current[liveThreadId].error = true;
+              bgStreamsRef.current[liveThreadId].content =
+                bgStreamsRef.current[liveThreadId].content ||
+                `Flashcard generation error: ${message}`;
+              syncBgStreamToChat(liveThreadId);
+              delete bgStreamsRef.current[liveThreadId];
+            }
+            setFlashcardJobs((prev) => ({
+              ...prev,
+              [jobKey]: {
+                ...(prev[jobKey] ?? { threadId: null }),
+                status: 'error',
+                error: message,
+              },
+            }));
+            announce(`Flashcard generation failed: ${message}`);
+          },
+        });
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Flashcard generation failed';
+        if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+          delete bgStreamsRef.current[liveThreadId];
+        }
+        setFlashcardJobs((prev) => ({
+          ...prev,
+          [jobKey]: {
+            ...(prev[jobKey] ?? { threadId: null }),
+            status: 'error',
+            error: message,
+          },
+        }));
+        announce(`Flashcard generation failed: ${message}`);
+      }
+    },
+    [
+      announce,
+      isAiConfigured,
+      refreshChatThreads,
+      selectedChatModelId,
+      syncBgStreamToChat,
+    ],
+  );
+
+  const handleOpenFlashcardThread = useCallback(
+    async (jobKey: string) => {
+      const job = flashcardJobs[jobKey];
+      setIsChatOpen(true);
+      if (job?.threadId) {
+        await handleSelectChatThread(job.threadId);
+      }
+    },
+    [handleSelectChatThread, flashcardJobs],
   );
 
   const handleGenerateExplainer = useCallback(
@@ -2435,6 +2637,14 @@ export function App() {
               void handleGenerateQuiz(course, activity, item, opts)
             }
             onOpenQuizThread={(jobKey) => void handleOpenQuizThread(jobKey)}
+            flashcardRefreshKey={flashcardRefreshKey}
+            flashcardJobs={flashcardJobs}
+            onGenerateFlashcards={(course, activity, item, opts) =>
+              void handleGenerateFlashcards(course, activity, item, opts)
+            }
+            onOpenFlashcardThread={(jobKey) =>
+              void handleOpenFlashcardThread(jobKey)
+            }
             theme={theme}
             explainerRefreshKey={explainerRefreshKey}
             explainerJobs={explainerJobs}

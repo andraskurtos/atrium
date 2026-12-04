@@ -696,6 +696,7 @@ public sealed partial class OpenAiChatService(
         "create_activity_item",
         "create_activity_items",
         "create_quiz",
+        "create_flashcards",
         "create_explainer",
         "update_explainer",
         "patch_explainer",
@@ -754,6 +755,7 @@ public sealed partial class OpenAiChatService(
                         "create_activity_item" => await RunCreateActivityItemAsync(principal, userId, root, lockedCourseId, writeEventAsync, ct),
                         "create_activity_items" => await RunCreateActivityItemsBatchAsync(principal, userId, root, lockedCourseId, writeEventAsync, ct),
                         "create_quiz" => await RunCreateQuizAsync(principal, userId, root, lockedCourseId, writeEventAsync, ct),
+                        "create_flashcards" => await RunCreateFlashcardsAsync(principal, userId, root, lockedCourseId, writeEventAsync, ct),
                         "create_explainer" => await RunCreateExplainerAsync(principal, userId, threadId, root, lockedCourseId, writeEventAsync, ct),
                         "read_explainer" => await RunReadExplainerAsync(principal, userId, root, lockedCourseId, ct),
                         "update_explainer" => await RunUpdateExplainerAsync(principal, userId, threadId, root, lockedCourseId, writeEventAsync, ct),
@@ -805,6 +807,7 @@ public sealed partial class OpenAiChatService(
                     "create_activity_item" => await RunCreateActivityItemAsync(principal, userId, root, null, writeEventAsync, ct),
                     "create_activity_items" => await RunCreateActivityItemsBatchAsync(principal, userId, root, null, writeEventAsync, ct),
                     "create_quiz" => await RunCreateQuizAsync(principal, userId, root, null, writeEventAsync, ct),
+                    "create_flashcards" => await RunCreateFlashcardsAsync(principal, userId, root, null, writeEventAsync, ct),
                     "create_explainer" => await RunCreateExplainerAsync(principal, userId, threadId, root, null, writeEventAsync, ct),
                     "read_explainer" => await RunReadExplainerAsync(principal, userId, root, null, ct),
                     "update_explainer" => await RunUpdateExplainerAsync(principal, userId, threadId, root, null, writeEventAsync, ct),
@@ -1256,6 +1259,69 @@ public sealed partial class OpenAiChatService(
             GetOptionalString(root, "title"),
             GetOptionalString(root, "description"),
             questions,
+            ct);
+
+        if (result.IsSuccess && result.Value is not null)
+        {
+            await writeEventAsync(new
+            {
+                type = "mutation",
+                domain = "university",
+                id = result.Value.Id,
+                title = result.Value.Title,
+            });
+        }
+
+        return SerializeResult(result);
+    }
+
+    private async Task<string> RunCreateFlashcardsAsync(
+        ClaimsPrincipal principal,
+        Guid userId,
+        JsonElement root,
+        Guid? lockedCourseId,
+        Func<object, Task> writeEventAsync,
+        CancellationToken ct)
+    {
+        var courseId = lockedCourseId ?? GetOptionalGuid(root, "courseId");
+        var itemId = GetOptionalGuid(root, "universityActivityItemId");
+
+        if (lockedCourseId.HasValue && itemId.HasValue)
+        {
+            var belongs = await db.UniversityActivityItems.AnyAsync(
+                i => i.Id == itemId.Value && i.UserId == userId && i.CourseId == lockedCourseId.Value,
+                ct);
+            if (!belongs)
+            {
+                return JsonSerializer.Serialize(new { error = "Access denied: activity item does not belong to the selected course." }, JsonOptions);
+            }
+        }
+
+        if (!root.TryGetProperty("cards", out var cardsEl) || cardsEl.ValueKind != JsonValueKind.Array)
+        {
+            return JsonSerializer.Serialize(new { error = "cards array is required." }, JsonOptions);
+        }
+
+        var cards = new List<University.FlashcardItemDto>();
+        foreach (var cEl in cardsEl.EnumerateArray())
+        {
+            if (cEl.ValueKind != JsonValueKind.Object) continue;
+            cards.Add(new University.FlashcardItemDto(
+                GetOptionalString(cEl, "front") ?? string.Empty,
+                GetOptionalString(cEl, "back") ?? string.Empty,
+                GetOptionalString(cEl, "hint"),
+                GetOptionalString(cEl, "category"),
+                GetOptionalString(cEl, "sourceReference")));
+        }
+
+        var result = await writeService.CreateFlashcardDeckAsync(
+            principal,
+            false,
+            courseId,
+            itemId,
+            GetOptionalString(root, "title"),
+            GetOptionalString(root, "description"),
+            cards,
             ct);
 
         if (result.IsSuccess && result.Value is not null)
@@ -2125,6 +2191,35 @@ public sealed partial class OpenAiChatService(
             ["title", "questions"]));
 
         arr.Add(BuildTool(
+            "create_flashcards",
+            "Create a playable flashcard deck of key concepts, glossary terms, definitions, formulas, and theorems for a university lecture/activity item or an entire course.",
+            new JsonObject
+            {
+                ["title"] = new JsonObject { ["type"] = "string", ["description"] = "Concise flashcard deck title." },
+                ["description"] = new JsonObject { ["type"] = "string", ["description"] = "Short summary of deck scope/focus." },
+                ["courseId"] = new JsonObject { ["type"] = "string", ["description"] = "University course GUID (optional when course-scoped or when universityActivityItemId is provided)." },
+                ["universityActivityItemId"] = new JsonObject { ["type"] = "string", ["description"] = "University lecture/item GUID (omit for a whole-course deck)." },
+                ["cards"] = new JsonObject
+                {
+                    ["type"] = "array",
+                    ["items"] = new JsonObject
+                    {
+                        ["type"] = "object",
+                        ["properties"] = new JsonObject
+                        {
+                            ["front"] = new JsonObject { ["type"] = "string", ["description"] = "Front of the card: concise term, concept, question, or formula name (supports Markdown and LaTeX $...$)." },
+                            ["back"] = new JsonObject { ["type"] = "string", ["description"] = "Back of the card: clear, accurate definition, explanation, formula, or key takeaway (supports Markdown and LaTeX $...$)." },
+                            ["hint"] = new JsonObject { ["type"] = "string", ["description"] = "Optional short memory cue or hint without giving away the full answer." },
+                            ["category"] = new JsonObject { ["type"] = "string", ["description"] = "Optional short category tag: Glossary, Concept, Formula, Theorem, Comparison, or Example." },
+                            ["sourceReference"] = new JsonObject { ["type"] = "string", ["description"] = "Optional slide/page or note title reference." },
+                        },
+                        ["required"] = new JsonArray("front", "back"),
+                    },
+                },
+            },
+            ["title", "cards"]));
+
+        arr.Add(BuildTool(
             "create_explainer",
             "Create a full standalone interactive HTML explainer page saved in General Notes (omit courseId and universityActivityItemId) or attached to a university course/lecture. Rendered inside Atrium's Atelier Shell (which already injects Atrium CSS tokens --bg/--surface/--surface-subtle/--border/--text/--text-muted/--accent/--accent-soft/--ok/--warn/--danger/--font-display/--font-body/--font-mono, base card/button/slider/callout classes, live light/dark theme sync, and offline KaTeX for $...$/$$...$$ math). Provide only the body HTML fragment with optional <style> and <script> (vanilla JS/SVG/Canvas only, zero external CDN URLs).",
             new JsonObject
@@ -2305,6 +2400,7 @@ public sealed partial class OpenAiChatService(
         "create_activity_item" => "Adding lecture/item…",
         "create_activity_items" => "Batch-creating course items…",
         "create_quiz" => "Saving playable quiz…",
+        "create_flashcards" => "Saving flashcard deck…",
         "create_explainer" => "Building interactive explainer…",
         "read_explainer" => "Reading interactive explainer…",
         "patch_explainer" => "Patching interactive explainer…",
