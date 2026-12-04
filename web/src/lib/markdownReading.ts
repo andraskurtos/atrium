@@ -4,6 +4,7 @@ import {
   isValidElement,
   useEffect,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
 import hljs from 'highlight.js/lib/common';
@@ -23,6 +24,11 @@ import {
   resolveCalloutTone,
   sanitizeMarkdownUrl,
 } from './markdownUtils.ts';
+import {
+  formatCitationHoverMeta,
+  parseNoteCitationUrl,
+  type ParsedNoteCitation,
+} from './noteCitations.ts';
 
 export const readingRemarkPlugins = [remarkGfm, remarkMath];
 export const readingRehypePlugins = [rehypeKatex];
@@ -370,50 +376,123 @@ export function renderReadingBlockquote(children: ReactNode) {
   return createElement('blockquote', null, children);
 }
 
-export const readingMarkdownComponents: Components = {
-  p: ReadingParagraph,
-  pre({ children }) {
-    return createElement(ReadingCodeBlock, null, children);
-  },
-  blockquote({ children }) {
-    return renderReadingBlockquote(children);
-  },
-  table({ children }) {
-    return createElement(
-      'div',
-      { className: 'chat-table-scroll notes-reading-table-wrap' },
-      createElement('table', null, children),
-    );
-  },
-  a({ href, children }) {
-    const safeHref = href ? sanitizeMarkdownUrl(href, 'link') : null;
-    if (!safeHref) {
+export function createReadingMarkdownComponents(options?: {
+  onOpenCitation?: (citation: ParsedNoteCitation) => void;
+}): Components {
+  return {
+    p: ReadingParagraph,
+    pre({ children }) {
+      return createElement(ReadingCodeBlock, null, children);
+    },
+    blockquote({ children }) {
+      return renderReadingBlockquote(children);
+    },
+    table({ children }) {
       return createElement(
-        'span',
+        'div',
+        { className: 'chat-table-scroll notes-reading-table-wrap' },
+        createElement('table', null, children),
+      );
+    },
+    a({ href, children }) {
+      const citation = href ? parseNoteCitationUrl(href) : null;
+      if (citation) {
+        const meta = formatCitationHoverMeta(citation);
+        return createElement(
+          'span',
+          { className: 'note-citation-wrap' },
+          createElement(
+            'button',
+            {
+              type: 'button',
+              className: `note-citation-pill is-${citation.kind}`,
+              title: meta.tooltip,
+              'aria-label': meta.tooltip,
+              onClick: (e: ReactMouseEvent<HTMLButtonElement>) => {
+                e.preventDefault();
+                options?.onOpenCitation?.(citation);
+              },
+            },
+            createElement(
+              'span',
+              { className: 'note-citation-icon', 'aria-hidden': 'true' },
+              citation.kind === 'pdf' ? '📄' : '📝',
+            ),
+            createElement('span', { className: 'note-citation-text' }, children),
+            meta.locationBadge
+              ? createElement(
+                  'span',
+                  { className: 'note-citation-page-chip mono-num' },
+                  meta.locationBadge,
+                )
+              : null,
+          ),
+          createElement(
+            'span',
+            { className: 'note-citation-popover', role: 'tooltip' },
+            createElement(
+              'span',
+              { className: 'note-citation-popover-head' },
+              createElement(
+                'strong',
+                null,
+                citation.kind === 'pdf'
+                  ? citation.page !== null
+                    ? `PDF · Page ${citation.page}`
+                    : 'PDF Source'
+                  : citation.section
+                    ? `Note · § ${citation.section}`
+                    : 'Referenced Note',
+              ),
+              createElement(
+                'span',
+                { className: 'note-citation-popover-action' },
+                'Open in split view →',
+              ),
+            ),
+            meta.quote
+              ? createElement(
+                  'span',
+                  { className: 'note-citation-popover-quote' },
+                  `“${meta.quote}”`,
+                )
+              : null,
+          ),
+        );
+      }
+
+      const safeHref = href ? sanitizeMarkdownUrl(href, 'link') : null;
+      if (!safeHref) {
+        return createElement(
+          'span',
+          {
+            className: 'cm-md-link-invalid',
+            title: 'Blocked unsafe or invalid URL',
+          },
+          children,
+        );
+      }
+      return createElement(
+        'a',
         {
-          className: 'cm-md-link-invalid',
-          title: 'Blocked unsafe or invalid URL',
+          href: safeHref,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          className: 'notes-reading-link',
         },
         children,
       );
-    }
-    return createElement(
-      'a',
-      {
-        href: safeHref,
-        target: '_blank',
-        rel: 'noopener noreferrer',
-        className: 'notes-reading-link',
-      },
-      children,
-    );
-  },
-  img({ src, alt }) {
-    return createElement(SafeReadingImage, {
-      key: src ?? '',
-      src,
-      alt,
-      standalone: false,
-    });
-  },
-};
+    },
+    img({ src, alt }) {
+      return createElement(SafeReadingImage, {
+        key: src ?? '',
+        src,
+        alt,
+        standalone: false,
+      });
+    },
+  };
+}
+
+export const readingMarkdownComponents: Components =
+  createReadingMarkdownComponents();

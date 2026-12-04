@@ -99,6 +99,14 @@ export async function listAttachments(
   return (await res.json()) as AttachmentSummary[];
 }
 
+export async function getAttachmentMeta(id: string): Promise<AttachmentSummary> {
+  const res = await authenticatedRawFetch(`/api/attachments/${id}/meta`);
+  if (!res.ok) {
+    throw new ApiError(res.status, 'Could not load attachment metadata.');
+  }
+  return (await res.json()) as AttachmentSummary;
+}
+
 export async function deleteAttachment(id: string): Promise<void> {
   const res = await authenticatedRawFetch(`/api/attachments/${id}`, {
     method: 'DELETE',

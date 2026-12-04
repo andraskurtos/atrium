@@ -30,6 +30,10 @@ import {
   sanitizeMarkdownUrl,
   type CalloutTone,
 } from './markdownUtils.ts';
+import {
+  formatCitationHoverMeta,
+  parseNoteCitationUrl,
+} from './noteCitations.ts';
 
 class CalloutHeaderWidget extends WidgetType {
   readonly tone: CalloutTone;
@@ -536,15 +540,30 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
         }
 
         if (openBracketEnd !== -1 && closeBracketStart > openBracketEnd) {
+          const citation = safeUrl ? parseNoteCitationUrl(safeUrl) : null;
+          const citationMeta = citation
+            ? formatCitationHoverMeta(citation)
+            : null;
           decorations.push(
             Decoration.mark({
-              class: safeUrl ? 'cm-md-link' : 'cm-md-link-invalid',
-              attributes: safeUrl
+              class: citation
+                ? `cm-md-link cm-md-citation is-${citation.kind}`
+                : safeUrl
+                  ? 'cm-md-link'
+                  : 'cm-md-link-invalid',
+              attributes: citation && citationMeta
                 ? {
-                    'data-href': safeUrl,
-                    title: 'Cmd/Ctrl+Click to open link',
+                    'data-href': safeUrl!,
+                    'data-citation': 'true',
+                    'data-citation-badge': citationMeta.locationBadge ?? '',
+                    title: citationMeta.tooltip,
                   }
-                : { title: 'Blocked unsafe or invalid URL' },
+                : safeUrl
+                  ? {
+                      'data-href': safeUrl,
+                      title: 'Cmd/Ctrl+Click to open link',
+                    }
+                  : { title: 'Blocked unsafe or invalid URL' },
             }).range(openBracketEnd, closeBracketStart),
           );
 
@@ -906,11 +925,28 @@ const livePreviewField = StateField.define<DecorationSet>({
 
 const linkClickHandler = EditorView.domEventHandlers({
   mousedown(event) {
-    if (!(event.metaKey || event.ctrlKey)) return false;
     const target = event.target as HTMLElement | null;
     const linkEl = target?.closest('.cm-md-link') as HTMLElement | null;
     const href = linkEl?.getAttribute('data-href');
     if (!href) return false;
+
+    const citation = parseNoteCitationUrl(href);
+    if (citation) {
+      // Allow plain click or Cmd/Ctrl+Click on citation pills (unless user is selecting text)
+      if (event.button === 0 && !event.shiftKey) {
+        event.preventDefault();
+        linkEl?.dispatchEvent(
+          new CustomEvent('atrium:open-citation', {
+            detail: citation,
+            bubbles: true,
+          }),
+        );
+        return true;
+      }
+      return false;
+    }
+
+    if (!(event.metaKey || event.ctrlKey)) return false;
 
     const safeHref = sanitizeMarkdownUrl(href, 'link');
     if (!safeHref) return false;

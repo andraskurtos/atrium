@@ -12,6 +12,7 @@ import {
   deleteAttachment,
   downloadAttachment,
   formatFileSize,
+  getAttachmentMeta,
   isPdfAttachment,
   listAttachments,
   uploadAttachment,
@@ -37,7 +38,7 @@ import {
   toggleItalic,
 } from '../lib/markdownCommands';
 import {
-  readingMarkdownComponents,
+  createReadingMarkdownComponents,
   readingRehypePlugins,
   readingRemarkPlugins,
 } from '../lib/markdownReading';
@@ -47,6 +48,7 @@ import {
   loadNotesDraft,
   normalizeBlockMathFences,
 } from '../lib/markdownUtils';
+import type { ParsedNoteCitation } from '../lib/noteCitations';
 import {
   deleteUniversityExplainer,
   getUniversityExplainer,
@@ -92,8 +94,20 @@ import { NotesSidebar } from './NotesSidebar';
 import { NoteReadPane, PdfViewerPane } from './SplitPanes';
 
 type SplitPaneState =
-  | { kind: 'note'; noteId: string }
-  | { kind: 'pdf'; attachment: AttachmentSummary }
+  | {
+      kind: 'note';
+      noteId: string;
+      section?: string | null;
+      quote?: string | null;
+      jumpKey?: number;
+    }
+  | {
+      kind: 'pdf';
+      attachment: AttachmentSummary;
+      page?: number | null;
+      quote?: string | null;
+      jumpKey?: number;
+    }
   | null;
 
 export type NotesViewMode = 'live' | 'reading' | 'source';
@@ -1480,6 +1494,76 @@ export function NotesPage({
     closeMobileSidebar();
   };
 
+  const handleOpenCitation = useCallback(
+    async (citation: ParsedNoteCitation) => {
+      if (citation.kind === 'note') {
+        setSplitPane({
+          kind: 'note',
+          noteId: citation.id,
+          section: citation.section,
+          quote: citation.quote,
+          jumpKey: Date.now(),
+        });
+        closeMobileSidebar();
+        return;
+      }
+
+      const cached =
+        splitOptions.pdfs.find((p) => p.att.id === citation.id)?.att ??
+        noteArtifacts.find((a) => a.id === citation.id);
+      if (cached) {
+        setSplitPane({
+          kind: 'pdf',
+          attachment: cached,
+          page: citation.page,
+          quote: citation.quote,
+          jumpKey: Date.now(),
+        });
+        closeMobileSidebar();
+        return;
+      }
+
+      try {
+        const fetched = await getAttachmentMeta(citation.id);
+        setSplitPane({
+          kind: 'pdf',
+          attachment: fetched,
+          page: citation.page,
+          quote: citation.quote,
+          jumpKey: Date.now(),
+        });
+        closeMobileSidebar();
+      } catch (err) {
+        onAnnounce(
+          err instanceof Error
+            ? `Could not open cited PDF: ${err.message}`
+            : 'Could not open cited PDF',
+        );
+      }
+    },
+    [closeMobileSidebar, noteArtifacts, onAnnounce, splitOptions.pdfs],
+  );
+
+  useEffect(() => {
+    const onOpenCitationEvent = (event: Event) => {
+      const custom = event as CustomEvent<ParsedNoteCitation>;
+      if (!custom.detail) return;
+      void handleOpenCitation(custom.detail);
+    };
+    window.addEventListener('atrium:open-citation', onOpenCitationEvent);
+    return () => {
+      window.removeEventListener('atrium:open-citation', onOpenCitationEvent);
+    };
+  }, [handleOpenCitation]);
+
+  const readingComponents = useMemo(
+    () =>
+      createReadingMarkdownComponents({
+        onOpenCitation: (citation) => void handleOpenCitation(citation),
+      }),
+    [handleOpenCitation],
+  );
+
   const handleSplitOpenInEditor = async (noteId: string) => {
     const previous = selectedNoteIdRef.current;
     await openNote(noteId);
@@ -1495,6 +1579,9 @@ export function NotesPage({
     splitPane.kind === 'pdf' ? (
       <PdfViewerPane
         attachment={splitPane.attachment}
+        initialPage={splitPane.page}
+        highlightQuote={splitPane.quote}
+        jumpKey={splitPane.jumpKey}
         onSwap={toggleSplitSide}
         onClose={closeSplit}
       />
@@ -1502,6 +1589,10 @@ export function NotesPage({
       <NoteReadPane
         noteId={splitPane.noteId}
         refreshKey={notes.length + (activeNote?.version ?? 0)}
+        targetSection={splitPane.section}
+        highlightQuote={splitPane.quote}
+        jumpKey={splitPane.jumpKey}
+        onOpenCitation={(citation) => void handleOpenCitation(citation)}
         onOpenInEditor={(id) => void handleSplitOpenInEditor(id)}
         onSwap={toggleSplitSide}
         onClose={closeSplit}
@@ -2238,7 +2329,7 @@ export function NotesPage({
                       <ReactMarkdown
                         remarkPlugins={readingRemarkPlugins}
                         rehypePlugins={readingRehypePlugins}
-                        components={readingMarkdownComponents}
+                        components={readingComponents}
                       >
                         {normalizeBlockMathFences(readingBody)}
                       </ReactMarkdown>

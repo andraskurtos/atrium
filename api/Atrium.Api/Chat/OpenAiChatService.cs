@@ -1828,6 +1828,15 @@ public sealed partial class OpenAiChatService(
                - ONLY call `create_explainer` when the user explicitly asks to create/save a full interactive explainer page (or during an explainer generation/iteration flow). Research via `web_search`/`fetch_url` and/or notes first as needed. Omit `courseId` and `universityActivityItemId` to save to General Notes, or pass them to attach to a university course/lecture. Use `read_explainer` + `patch_explainer` (or `update_explainer`) when iterating on an existing saved explainer.
             """;
 
+        var noteCitationGuidance = allowWriteTools
+            ? """
+            When creating or updating Markdown notes via `create_note` or `update_note` that reference uploaded PDFs/slides or other notes, record clickable inline citations using Atrium's internal citation URLs:
+            - PDF / slide citation: `[Short Label](atrium://pdf/<attachmentId>?page=<1-based-page>&quote=<url-encoded-3-to-8-word-excerpt>)` — always use the exact `attachmentId` and 1-based page number from `read_artifact_text`'s `pageLabel` (e.g. `Page 12` -> `page=12`), plus a short verbatim `quote` from that page.
+            - Note citation: `[Note Title](atrium://note/<noteId>?section=<url-encoded-heading>&quote=<url-encoded-3-to-8-word-excerpt>)` — always use the exact `noteId` from `read_note` / `search_knowledge`, plus the referenced `section` heading and/or a short verbatim `quote`.
+            These inline citations automatically display page numbers/excerpts on hover and jump to the highlighted section in split-pane view when clicked.
+            """
+            : string.Empty;
+
         if (courseId.HasValue)
         {
             return $"""
@@ -1836,6 +1845,7 @@ public sealed partial class OpenAiChatService(
                 Use your available tools to inspect exact course notes and uploaded slides/PDFs before answering.
                 Be concise, cite the note title or slide/page label when referencing material, and say clearly if the course materials do not contain the answer.
                 Format chat replies for a narrow sidebar (prefer short bullet lists or compact 2-3 column tables), while using rich Markdown (headings, Obsidian callouts, GFM tables, code blocks, LaTeX, and embedded PDF figures) inside notes when write tools are enabled.
+                {noteCitationGuidance}
                 {explainerGuidance}
                 """;
         }
@@ -1846,6 +1856,7 @@ public sealed partial class OpenAiChatService(
             When write tools are enabled and the user asks you to set up a university course from a syllabus URL and/or attached .ics calendar: (1) call `fetch_url` on the syllabus link, (2) call `query_chat_ics` (first without query if needed to inspect distinct course names, then filtered for the target course), (3) call `create_course` and `create_activity` for each component (lecture, laboratory, practice, midterm, homework_assignment, exam, etc.), and (4) call `create_activity_items` in batches (up to 50 items per call) to populate all dated lectures, labs, and assessments with themes, notes, and rooms.
             Be concise, helpful, and cite the note title, URL, or file/page label when referencing material.
             Format chat replies for a narrow sidebar (prefer short bullet lists or compact 2-3 column tables), while using rich Markdown inside notes created via `create_note`/`update_note`.
+            {noteCitationGuidance}
             {explainerGuidance}
             """;
     }
