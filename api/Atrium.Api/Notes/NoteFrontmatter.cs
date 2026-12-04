@@ -169,15 +169,16 @@ public static class NoteFrontmatter
             return string.Empty;
         }
 
-        var source = body;
+        var flattened = FlattenWikilinksForExcerpt(body);
+        var source = flattened;
         var hasLeadingEllipsis = false;
         if (!string.IsNullOrWhiteSpace(highlightTerm))
         {
-            var idx = body.IndexOf(highlightTerm, StringComparison.OrdinalIgnoreCase);
+            var idx = flattened.IndexOf(highlightTerm, StringComparison.OrdinalIgnoreCase);
             if (idx > 48)
             {
                 var start = Math.Max(0, idx - 40);
-                source = body[start..];
+                source = flattened[start..];
                 hasLeadingEllipsis = true;
             }
         }
@@ -238,6 +239,65 @@ public static class NoteFrontmatter
         {
             tags.Add(normalized);
         }
+    }
+
+    private static string FlattenWikilinksForExcerpt(string input)
+    {
+        if (!input.Contains("[[", StringComparison.Ordinal))
+        {
+            return input;
+        }
+
+        var sb = new StringBuilder(input.Length);
+        var i = 0;
+        while (i < input.Length)
+        {
+            if (i + 1 < input.Length
+                && input[i] == '['
+                && input[i + 1] == '['
+                && (i == 0 || (input[i - 1] != '\\' && input[i - 1] != '!')))
+            {
+                var closeIdx = -1;
+                for (var j = i + 2; j + 1 < input.Length; j++)
+                {
+                    var ch = input[j];
+                    if (ch is '\r' or '\n' or '[')
+                    {
+                        break;
+                    }
+
+                    if (ch == ']' && input[j + 1] == ']')
+                    {
+                        closeIdx = j;
+                        break;
+                    }
+                }
+
+                if (closeIdx > i + 2)
+                {
+                    var inner = input.AsSpan(i + 2, closeIdx - (i + 2));
+                    var pipeIdx = inner.IndexOf('|');
+                    if (pipeIdx >= 0)
+                    {
+                        var aliasSpan = inner[(pipeIdx + 1)..].Trim();
+                        var targetSpan = inner[..pipeIdx].TrimEnd('\\').Trim();
+                        sb.Append(aliasSpan.Length > 0 ? aliasSpan : targetSpan);
+                    }
+                    else
+                    {
+                        sb.Append(inner.Trim());
+                    }
+
+                    i = closeIdx + 2;
+                    continue;
+                }
+            }
+
+            sb.Append(input[i]);
+            i++;
+        }
+
+        return sb.ToString();
     }
 
     private static string UnquoteYamlScalar(string value)

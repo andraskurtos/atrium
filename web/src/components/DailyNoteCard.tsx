@@ -7,6 +7,12 @@ import {
   useState,
   type MouseEvent,
 } from 'react';
+import { getNotesTree } from '../lib/notesClient';
+import {
+  buildWikilinkNoteEntries,
+  type OpenWikilinkDetail,
+  type WikilinkNoteEntry,
+} from '../lib/noteWikilinks';
 
 const MarkdownEditor = lazy(() =>
   import('./MarkdownEditor').then((m) => ({ default: m.MarkdownEditor })),
@@ -23,6 +29,7 @@ interface DailyNoteCardProps {
   loadError: string | null;
   onRetryLoad: () => void;
   onOpenInNotes?: (dateKey: string) => void;
+  onOpenWikilink?: (target: string, section: string | null) => void;
   onSaveNote: (
     dateKey: string,
     content: string,
@@ -40,11 +47,16 @@ export function DailyNoteCard({
   loadError,
   onRetryLoad,
   onOpenInNotes,
+  onOpenWikilink,
   onSaveNote,
 }: DailyNoteCardProps) {
   const [draft, setDraft] = useState(initialContent);
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [wikilinkNotes, setWikilinkNotes] = useState<
+    WikilinkNoteEntry[] | undefined
+  >(undefined);
+  const loadedTreeRef = useRef(false);
 
   const dirtyRef = useRef(false);
   const draftRef = useRef(initialContent);
@@ -214,6 +226,49 @@ export function DailyNoteCard({
     openFullNote();
   };
 
+  const handleWikilinkTrigger = useCallback(() => {
+    if (loadedTreeRef.current) return;
+    loadedTreeRef.current = true;
+    void getNotesTree()
+      .then((tree) => {
+        setWikilinkNotes(
+          buildWikilinkNoteEntries({
+            notes: tree.notes,
+            folders: tree.folders,
+            university: tree.university,
+            events: tree.events,
+            daily: tree.daily,
+          }),
+        );
+      })
+      .catch(() => {
+        loadedTreeRef.current = false;
+      });
+  }, []);
+
+  const handleOpenWikilink = useCallback(
+    (detail: OpenWikilinkDetail) => {
+      if (!onOpenWikilink || (!detail.target && !detail.section)) return;
+      if (!detail.target && detail.section) {
+        openFullNote();
+        return;
+      }
+      clearTimer();
+      if (dirtyRef.current) {
+        const pendingDate = dateKeyRef.current;
+        const pendingDraft = draftRef.current;
+        dirtyRef.current = false;
+        void onSaveNoteRef
+          .current(pendingDate, pendingDraft, { background: true })
+          .catch(() => undefined)
+          .finally(() => onOpenWikilink(detail.target, detail.section));
+        return;
+      }
+      onOpenWikilink(detail.target, detail.section);
+    },
+    [clearTimer, onOpenWikilink],
+  );
+
   const isDisabled = loading || Boolean(loadError);
 
   return (
@@ -300,6 +355,9 @@ export function DailyNoteCard({
               key={dateKey}
               value={draft}
               mode="live"
+              wikilinkNotes={wikilinkNotes}
+              onWikilinkTrigger={handleWikilinkTrigger}
+              onOpenWikilink={handleOpenWikilink}
               onChange={handleChange}
             />
           </Suspense>

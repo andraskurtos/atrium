@@ -17,6 +17,10 @@ import {
   extractNoteCitations,
   type ParsedNoteCitation,
 } from '../lib/noteCitations';
+import {
+  type OpenWikilinkDetail,
+  type WikilinkNoteEntry,
+} from '../lib/noteWikilinks';
 import { getNote } from '../lib/notesClient';
 import type { AttachmentSummary, NoteDetail } from '../types/atrium';
 import { ArrowLeftIcon } from './Icons';
@@ -190,7 +194,9 @@ export function NoteReadPane({
   targetSection = null,
   highlightQuote = null,
   jumpKey = 0,
+  wikilinkNotes,
   onOpenCitation,
+  onOpenWikilink,
   onOpenInEditor,
   onSwap,
   onClose,
@@ -200,7 +206,9 @@ export function NoteReadPane({
   targetSection?: string | null;
   highlightQuote?: string | null;
   jumpKey?: number;
+  wikilinkNotes?: readonly WikilinkNoteEntry[];
   onOpenCitation?: (citation: ParsedNoteCitation) => void;
+  onOpenWikilink?: (detail: OpenWikilinkDetail) => void;
   onOpenInEditor: (noteId: string) => void;
   onSwap: () => void;
   onClose: () => void;
@@ -242,8 +250,10 @@ export function NoteReadPane({
       createReadingMarkdownComponents({
         onOpenCitation,
         citationIndex,
+        wikilinkNotes,
+        onOpenWikilink,
       }),
-    [onOpenCitation, citationIndex],
+    [onOpenCitation, citationIndex, wikilinkNotes, onOpenWikilink],
   );
 
   // Jump to and highlight the referenced section or quoted excerpt

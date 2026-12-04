@@ -96,7 +96,8 @@ Write naturally with **bold text**, *italic emphasis*, and ***bold italic*** com
 
 ### Links & Images
 
-- Hold **Cmd/Ctrl + Click** on a link in Live Preview (or click directly in Reading mode): [Explore CommonMark](https://commonmark.org/help/)
+- Link between notes with Obsidian wikilinks like \`[[Note name]]\` or custom display text \`[[note name|display name]]\`
+- Hold **Cmd/Ctrl + Click** on an external link in Live Preview (or click directly in Reading mode): [Explore CommonMark](https://commonmark.org/help/)
 - Standard Markdown image URLs render inline right below or in place of the syntax:
 
 ![Warm sunlit desk notebook](https://images.unsplash.com/photo-1455390582262-044cdead277a?auto=format&fit=crop&w=1000&q=80)
@@ -107,11 +108,16 @@ Write naturally with **bold text**, *italic emphasis*, and ***bold italic*** com
 
 - **Bold:** Cmd/Ctrl + B
 - *Italic:* Cmd/Ctrl + I
-- Insert link: Cmd/Ctrl + Shift + K
+- Link to note (\`[[Note]]\`): Cmd/Ctrl + Alt + K
+- Insert web link: Cmd/Ctrl + Shift + K
 - Toggle Reading mode: Cmd/Ctrl + E
 `;
 
 import { parseNoteCitationUrl } from './noteCitations.ts';
+import {
+  escapeWikilinkPipesInTableLine,
+  parseWikilinkUrl,
+} from './noteWikilinks.ts';
 
 const INTERNAL_ATTACHMENT_IMAGE_RE =
   /^\/api\/attachments\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -134,6 +140,10 @@ export function sanitizeMarkdownUrl(
     const citation = parseNoteCitationUrl(trimmed);
     if (citation) {
       return citation.rawUrl;
+    }
+    const wikilink = parseWikilinkUrl(trimmed);
+    if (wikilink) {
+      return wikilink.rawUrl;
     }
   }
 
@@ -164,7 +174,8 @@ export function countWordsAndChars(markdown: string): {
 
 /**
  * Normalizes triple-dollar block math fences (`$$$`) to standard `$$` fences
- * outside fenced code blocks so remark-math + rehype-katex render both `$$` and `$$$`.
+ * and escapes pipes inside `[[note|display]]` on GFM table lines outside fenced
+ * code blocks so remark-gfm, remark-math, and remarkWikilinks render cleanly.
  */
 export function normalizeBlockMathFences(markdown: string): string {
   const lines = markdown.split('\n');
@@ -202,7 +213,7 @@ export function normalizeBlockMathFences(markdown: string): string {
       }
     }
 
-    return line;
+    return escapeWikilinkPipesInTableLine(line);
   });
 
   return out.join('\n');

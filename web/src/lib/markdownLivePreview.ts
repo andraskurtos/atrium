@@ -4,6 +4,7 @@ import {
   syntaxTree,
 } from '@codemirror/language';
 import {
+  Facet,
   StateField,
   type EditorState,
   type Extension,
@@ -17,7 +18,6 @@ import {
 } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import katex from 'katex';
-import 'katex/dist/katex.min.css';
 import {
   isInternalAttachmentUrl,
   resolveAttachmentImageUrl,
@@ -36,6 +36,21 @@ import {
   parseNoteCitationUrl,
   type ParsedNoteCitation,
 } from './noteCitations.ts';
+import {
+  findWikilinks,
+  parseWikilinkInner,
+  resolveWikilinkTarget,
+  type OpenWikilinkDetail,
+  type WikilinkNoteEntry,
+} from './noteWikilinks.ts';
+
+export const wikilinkNotesFacet = Facet.define<
+  readonly WikilinkNoteEntry[] | undefined,
+  readonly WikilinkNoteEntry[] | undefined
+>({
+  combine: (values) =>
+    values.length > 0 ? values[values.length - 1] : undefined,
+});
 
 class CitationSupWidget extends WidgetType {
   readonly index: number;
@@ -381,11 +396,67 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
     return true;
   };
 
+  const fullText = doc.toString();
+  const wikilinkNotes = state.facet(wikilinkNotesFacet);
+
   // Hide leading YAML frontmatter block in Live Preview when cursor is outside it
-  const fmRange = findFrontmatterRange(doc.toString());
+  const fmRange = findFrontmatterRange(fullText);
   if (fmRange && !isRangeActive(state, fmRange.from, fmRange.to)) {
     pushReplace(fmRange.from, fmRange.bodyStart);
   }
+
+  const codeSkipRanges: Array<{ from: number; to: number }> = [];
+  const wikilinkSkipRanges: Array<{ from: number; to: number }> = [];
+  if (fmRange) {
+    codeSkipRanges.push({ from: fmRange.from, to: fmRange.bodyStart });
+    wikilinkSkipRanges.push({ from: fmRange.from, to: fmRange.bodyStart });
+  }
+  syntaxTree(state).iterate({
+    enter({ name, from, to, node }) {
+      if (
+        name === 'FencedCode' ||
+        name === 'InlineCode' ||
+        name === 'CodeBlock'
+      ) {
+        codeSkipRanges.push({ from, to });
+        wikilinkSkipRanges.push({ from, to });
+      } else if (
+        name === 'HTMLBlock' ||
+        ((name === 'Link' || name === 'Image') && node.getChild('URL'))
+      ) {
+        wikilinkSkipRanges.push({ from, to });
+      }
+    },
+  });
+
+  const overlapsCode = (from: number, to: number): boolean =>
+    codeSkipRanges.some((r) => from < r.to && to > r.from);
+
+  const preMathBlockRe = /(\$\$\$|\$\$)([\s\S]+?)\1/g;
+  let preBm: RegExpExecArray | null;
+  while ((preBm = preMathBlockRe.exec(fullText)) !== null) {
+    const mFrom = preBm.index;
+    const mTo = mFrom + preBm[0].length;
+    if (preBm[2].trim() && !overlapsCode(mFrom, mTo)) {
+      wikilinkSkipRanges.push({ from: mFrom, to: mTo });
+    }
+  }
+  const preInlineMathRe = /(?<!\\)(?<!\$)\$(?!\$)([^$\n]+?)(?<!\\)\$(?!\$)/g;
+  let preIm: RegExpExecArray | null;
+  while ((preIm = preInlineMathRe.exec(fullText)) !== null) {
+    const mFrom = preIm.index;
+    const mTo = mFrom + preIm[0].length;
+    if (preIm[1].trim() && !overlapsCode(mFrom, mTo)) {
+      wikilinkSkipRanges.push({ from: mFrom, to: mTo });
+    }
+  }
+
+  const wikilinks = findWikilinks(fullText, wikilinkSkipRanges);
+  const crossesIntoWikilink = (from: number, to: number): boolean =>
+    wikilinks.some(
+      (w) =>
+        (from >= w.from && from < w.to) || (to > w.from && to <= w.to),
+    );
 
   syntaxTree(state).iterate({
     enter(nodeRef) {
@@ -442,7 +513,7 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 
       // 2. Bold (StrongEmphasis)
       if (name === 'StrongEmphasis') {
-        if (overlapsHidden(from, to)) return;
+        if (overlapsHidden(from, to) || crossesIntoWikilink(from, to)) return;
         decorations.push(
           Decoration.mark({ class: 'cm-md-strong' }).range(from, to),
         );
@@ -460,7 +531,7 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 
       // 3. Italic (Emphasis)
       if (name === 'Emphasis') {
-        if (overlapsHidden(from, to)) return;
+        if (overlapsHidden(from, to) || crossesIntoWikilink(from, to)) return;
         decorations.push(
           Decoration.mark({ class: 'cm-md-em' }).range(from, to),
         );
@@ -755,21 +826,81 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
     },
   });
 
-  // 9. LaTeX math: block ($$$...$$$ or $$...$$) and inline ($...$), skipping code & frontmatter
-  const codeSkipRanges: Array<{ from: number; to: number }> = [];
-  if (fmRange) {
-    codeSkipRanges.push({ from: fmRange.from, to: fmRange.bodyStart });
-  }
-  syntaxTree(state).iterate({
-    enter({ name, from, to }) {
-      if (name === 'FencedCode' || name === 'InlineCode' || name === 'CodeBlock') {
-        codeSkipRanges.push({ from, to });
-      }
-    },
-  });
+  // 8b. Obsidian-style wikilinks: [[Note name]] and [[note name|display name]]
+  for (const wl of wikilinks) {
+    if (isFullyHidden(wl.from, wl.to) || overlapsHidden(wl.from, wl.to)) {
+      continue;
+    }
 
-  const overlapsCode = (from: number, to: number): boolean =>
-    codeSkipRanges.some((r) => from < r.to && to > r.from);
+    const isSameNoteSection = !wl.target && Boolean(wl.section);
+    const resolvedNote =
+      !isSameNoteSection && wikilinkNotes
+        ? resolveWikilinkTarget(wl.target, wikilinkNotes)
+        : null;
+    const isResolved =
+      isSameNoteSection ||
+      wikilinkNotes === undefined ||
+      resolvedNote !== null;
+
+    const baseTooltip = isSameNoteSection
+      ? `Jump to section “${wl.section}”`
+      : isResolved
+        ? `Open note “${resolvedNote?.title ?? wl.target}”${wl.section ? ` › § ${wl.section}` : ''}`
+        : `Create & open note “${wl.target}”`;
+
+    const active = isRangeActive(state, wl.from, wl.to);
+    if (!active) {
+      pushReplace(wl.from, wl.labelFrom);
+      pushReplace(wl.labelTo, wl.to);
+      decorations.push(
+        Decoration.mark({
+          class: `cm-md-wikilink ${isResolved ? 'is-resolved' : 'is-unresolved'}`,
+          attributes: {
+            'data-wikilink': 'true',
+            'data-wikilink-target': wl.target,
+            ...(wl.section ? { 'data-wikilink-section': wl.section } : {}),
+            ...(wl.alias ? { 'data-wikilink-alias': wl.alias } : {}),
+            'data-wikilink-active': 'false',
+            title: `${baseTooltip} (Alt+Click for split view)`,
+          },
+        }).range(wl.labelFrom, wl.labelTo),
+      );
+    } else {
+      decorations.push(
+        Decoration.mark({
+          class: `cm-md-wikilink is-editing ${isResolved ? 'is-resolved' : 'is-unresolved'}`,
+          attributes: {
+            'data-wikilink': 'true',
+            'data-wikilink-target': wl.target,
+            ...(wl.section ? { 'data-wikilink-section': wl.section } : {}),
+            ...(wl.alias ? { 'data-wikilink-alias': wl.alias } : {}),
+            'data-wikilink-active': 'true',
+            title: `${baseTooltip} (Cmd/Ctrl+Click while editing)`,
+          },
+        }).range(wl.from, wl.to),
+      );
+      decorations.push(
+        Decoration.mark({ class: 'cm-md-wikilink-mark' }).range(
+          wl.from,
+          wl.from + 2,
+        ),
+      );
+      if (wl.alias !== null && wl.labelFrom > wl.from + 2) {
+        decorations.push(
+          Decoration.mark({ class: 'cm-md-wikilink-target' }).range(
+            wl.from + 2,
+            wl.labelFrom,
+          ),
+        );
+      }
+      decorations.push(
+        Decoration.mark({ class: 'cm-md-wikilink-mark' }).range(
+          wl.to - 2,
+          wl.to,
+        ),
+      );
+    }
+  }
 
   // 9a. GFM Markdown tables (render as crisp HTML tables when cursor is outside)
   const tableRanges: Array<{ from: number; to: number }> = [];
@@ -783,11 +914,25 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
     }
     const cells: string[] = [];
     let current = '';
+    let inWikilink = false;
     for (let i = 0; i < trimmed.length; i += 1) {
-      if (trimmed[i] === '\\' && trimmed[i + 1] === '|') {
-        current += '|';
+      if (
+        !inWikilink &&
+        trimmed[i] === '[' &&
+        trimmed[i + 1] === '[' &&
+        trimmed.indexOf(']]', i + 2) !== -1
+      ) {
+        inWikilink = true;
+        current += '[[';
         i += 1;
-      } else if (trimmed[i] === '|') {
+      } else if (inWikilink && trimmed[i] === ']' && trimmed[i + 1] === ']') {
+        inWikilink = false;
+        current += ']]';
+        i += 1;
+      } else if (trimmed[i] === '\\' && trimmed[i + 1] === '|') {
+        current += inWikilink ? '\\|' : '|';
+        i += 1;
+      } else if (trimmed[i] === '|' && !inWikilink) {
         cells.push(current.trim());
         current = '';
       } else {
@@ -843,7 +988,12 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
       tableRanges.push({ from: tFrom, to: tTo });
       decorations.push(
         Decoration.replace({
-          widget: new MarkdownTableWidget(headers, alignments, rows),
+          widget: new MarkdownTableWidget(
+            headers,
+            alignments,
+            rows,
+            wikilinkNotes,
+          ),
           block: true,
         }).range(tFrom, tTo),
       );
@@ -855,8 +1005,8 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
   const overlapsTable = (from: number, to: number): boolean =>
     tableRanges.some((r) => from < r.to && to > r.from);
 
+  // 9b. LaTeX math: block ($$$...$$$ or $$...$$) and inline ($...$), skipping code & frontmatter
   const mathBlockRanges: Array<{ from: number; to: number }> = [];
-  const fullText = doc.toString();
 
   // Block math: $$$...$$$ or $$...$$
   const blockMathRe = /(\$\$\$|\$\$)([\s\S]+?)\1/g;
@@ -909,9 +1059,13 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
   return Decoration.set(finalDecorations, true);
 }
 
-function appendFormattedCellContent(container: HTMLElement, raw: string) {
+function appendFormattedCellContent(
+  container: HTMLElement,
+  raw: string,
+  wikilinkNotes?: readonly WikilinkNoteEntry[],
+) {
   const tokenRe =
-    /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\$[^$\n]+\$)/g;
+    /(\[\[[^\[\]\r\n]+?\]\]|\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\$[^$\n]+\$)/g;
   let lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = tokenRe.exec(raw)) !== null) {
@@ -919,7 +1073,62 @@ function appendFormattedCellContent(container: HTMLElement, raw: string) {
       container.appendChild(document.createTextNode(raw.slice(lastIndex, m.index)));
     }
     const tok = m[0];
-    if (tok.startsWith('**') && tok.endsWith('**')) {
+    if (tok.startsWith('[[') && tok.endsWith(']]')) {
+      const parsed = parseWikilinkInner(tok.slice(2, -2), 0);
+      if (parsed) {
+        const isSameNoteSection = !parsed.target && Boolean(parsed.section);
+        const resolvedNote =
+          !isSameNoteSection && wikilinkNotes
+            ? resolveWikilinkTarget(parsed.target, wikilinkNotes)
+            : null;
+        const isResolved =
+          isSameNoteSection ||
+          wikilinkNotes === undefined ||
+          resolvedNote !== null;
+        const linkSpan = document.createElement('span');
+        linkSpan.className = `cm-md-wikilink ${isResolved ? 'is-resolved' : 'is-unresolved'}`;
+        linkSpan.textContent = parsed.displayText;
+        linkSpan.setAttribute('data-wikilink', 'true');
+        linkSpan.setAttribute('data-wikilink-target', parsed.target);
+        if (parsed.section) {
+          linkSpan.setAttribute('data-wikilink-section', parsed.section);
+        }
+        if (parsed.alias) {
+          linkSpan.setAttribute('data-wikilink-alias', parsed.alias);
+        }
+        linkSpan.setAttribute('data-wikilink-active', 'false');
+        linkSpan.title = isSameNoteSection
+          ? `Jump to section “${parsed.section}”`
+          : isResolved
+            ? `Open note “${resolvedNote?.title ?? parsed.target}”`
+            : `Create & open note “${parsed.target}”`;
+        linkSpan.addEventListener('mousedown', (event) => {
+          if (event.button === 0 && !event.shiftKey) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        });
+        linkSpan.addEventListener('click', (event) => {
+          if (event.button !== 0 || event.shiftKey) return;
+          event.preventDefault();
+          event.stopPropagation();
+          linkSpan.dispatchEvent(
+            new CustomEvent<OpenWikilinkDetail>('atrium:open-wikilink', {
+              detail: {
+                target: parsed.target,
+                section: parsed.section,
+                alias: parsed.alias,
+                openInSplit: event.altKey,
+              },
+              bubbles: true,
+            }),
+          );
+        });
+        container.appendChild(linkSpan);
+      } else {
+        container.appendChild(document.createTextNode(tok));
+      }
+    } else if (tok.startsWith('**') && tok.endsWith('**')) {
       const strong = document.createElement('strong');
       strong.textContent = tok.slice(2, -2);
       container.appendChild(strong);
@@ -954,20 +1163,24 @@ class MarkdownTableWidget extends WidgetType {
   readonly headers: string[];
   readonly alignments: Array<'left' | 'center' | 'right'>;
   readonly rows: string[][];
+  readonly wikilinkNotes?: readonly WikilinkNoteEntry[];
 
   constructor(
     headers: string[],
     alignments: Array<'left' | 'center' | 'right'>,
     rows: string[][],
+    wikilinkNotes?: readonly WikilinkNoteEntry[],
   ) {
     super();
     this.headers = headers;
     this.alignments = alignments;
     this.rows = rows;
+    this.wikilinkNotes = wikilinkNotes;
   }
 
   eq(other: MarkdownTableWidget): boolean {
     return (
+      this.wikilinkNotes === other.wikilinkNotes &&
       this.headers.length === other.headers.length &&
       this.rows.length === other.rows.length &&
       this.headers.every((h, i) => h === other.headers[i]) &&
@@ -990,7 +1203,7 @@ class MarkdownTableWidget extends WidgetType {
     this.headers.forEach((h, idx) => {
       const th = document.createElement('th');
       th.style.textAlign = this.alignments[idx] ?? 'left';
-      appendFormattedCellContent(th, h);
+      appendFormattedCellContent(th, h, this.wikilinkNotes);
       headerTr.appendChild(th);
     });
     thead.appendChild(headerTr);
@@ -1003,7 +1216,7 @@ class MarkdownTableWidget extends WidgetType {
         for (let idx = 0; idx < this.headers.length; idx += 1) {
           const td = document.createElement('td');
           td.style.textAlign = this.alignments[idx] ?? 'left';
-          appendFormattedCellContent(td, row[idx] ?? '');
+          appendFormattedCellContent(td, row[idx] ?? '', this.wikilinkNotes);
           tr.appendChild(td);
         }
         tbody.appendChild(tr);
@@ -1028,7 +1241,9 @@ const livePreviewField = StateField.define<DecorationSet>({
     if (
       tr.docChanged ||
       tr.selection ||
-      syntaxTree(tr.startState) !== syntaxTree(tr.state)
+      syntaxTree(tr.startState) !== syntaxTree(tr.state) ||
+      tr.startState.facet(wikilinkNotesFacet) !==
+        tr.state.facet(wikilinkNotesFacet)
     ) {
       return buildLivePreviewDecorations(tr.state);
     }
@@ -1042,6 +1257,37 @@ const livePreviewField = StateField.define<DecorationSet>({
 const linkClickHandler = EditorView.domEventHandlers({
   click(event, view) {
     const target = event.target as HTMLElement | null;
+
+    const wikiEl = target?.closest('[data-wikilink="true"]') as HTMLElement | null;
+    if (wikiEl) {
+      if (event.button !== 0 || event.shiftKey) return false;
+      if (!view.state.selection.main.empty) return false;
+
+      const isActive = wikiEl.getAttribute('data-wikilink-active') === 'true';
+      if (isActive && !(event.metaKey || event.ctrlKey || event.altKey)) {
+        return false;
+      }
+
+      const rawTarget = wikiEl.getAttribute('data-wikilink-target') ?? '';
+      const section = wikiEl.getAttribute('data-wikilink-section');
+      const alias = wikiEl.getAttribute('data-wikilink-alias');
+      if (!rawTarget && !section) return false;
+
+      event.preventDefault();
+      wikiEl.dispatchEvent(
+        new CustomEvent<OpenWikilinkDetail>('atrium:open-wikilink', {
+          detail: {
+            target: rawTarget,
+            section: section || null,
+            alias: alias || null,
+            openInSplit: event.altKey,
+          },
+          bubbles: true,
+        }),
+      );
+      return true;
+    }
+
     const linkEl = target?.closest('.cm-md-citation') as HTMLElement | null;
     const href = linkEl?.getAttribute('data-href');
     if (!href) return false;
@@ -1068,9 +1314,19 @@ const linkClickHandler = EditorView.domEventHandlers({
     return true;
   },
   mousedown(event) {
+    const target = event.target as HTMLElement | null;
+
+    const wikiEl = target?.closest('[data-wikilink="true"]') as HTMLElement | null;
+    if (wikiEl && event.button === 0 && !event.shiftKey) {
+      const isActive = wikiEl.getAttribute('data-wikilink-active') === 'true';
+      if (!isActive || event.metaKey || event.ctrlKey || event.altKey) {
+        event.preventDefault();
+        return true;
+      }
+    }
+
     if (!(event.metaKey || event.ctrlKey)) return false;
 
-    const target = event.target as HTMLElement | null;
     const linkEl = target?.closest('.cm-md-link') as HTMLElement | null;
     const href = linkEl?.getAttribute('data-href');
     if (!href) return false;
