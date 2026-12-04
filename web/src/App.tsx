@@ -2975,6 +2975,10 @@ export function App() {
                     setPendingNoteTarget({ kind: 'daily', dailyDate: dateKey });
                     navigateTo('notes');
                   }}
+                  onOpenWikilink={(target, section) => {
+                    setPendingNoteTarget({ kind: 'wikilink', target, section });
+                    navigateTo('notes');
+                  }}
                   onSaveNote={handleSaveDailyNote}
                 />
               </div>

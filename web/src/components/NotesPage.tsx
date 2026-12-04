@@ -32,6 +32,7 @@ import {
   insertImage,
   insertLink,
   insertMathBlock,
+  insertWikilink,
   setHeading,
   toggleBlockquote,
   toggleBold,
@@ -53,6 +54,14 @@ import {
   extractNoteCitations,
   type ParsedNoteCitation,
 } from '../lib/noteCitations';
+import {
+  buildWikilinkNoteEntries,
+  isIsoDateTarget,
+  resolveNewNoteDestination,
+  resolveWikilinkTarget,
+  type OpenWikilinkDetail,
+  type WikilinkNoteEntry,
+} from '../lib/noteWikilinks';
 import {
   deleteUniversityExplainer,
   getUniversityExplainer,
@@ -555,6 +564,282 @@ export function NotesPage({
     [flushCurrentNote, onAnnounce],
   );
 
+  const switchMode = useCallback(
+    (nextMode: NotesViewMode) => {
+      // Flush before changing modeRef so Source-mode YAML title edits keep their precedence
+      if (dirtyRef.current) {
+        flushCurrentNote(true);
+      }
+      modeRef.current = nextMode;
+      setMode(nextMode);
+      if (nextMode !== 'reading') {
+        setEditorMode(nextMode);
+        requestAnimationFrame(() => editorRef.current?.focus());
+      }
+    },
+    [flushCurrentNote],
+  );
+
+  const readingArticleRef = useRef<HTMLElement | null>(null);
+  const pendingSectionJumpRef = useRef<string | null>(null);
+  const pendingWikilinkCreatesRef = useRef<Set<string>>(new Set());
+
+  const wikilinkNotes = useMemo(() => {
+    const base = buildWikilinkNoteEntries({
+      notes,
+      folders,
+      university: universityTree,
+      events: eventsTree,
+      daily: dailyNotes,
+    });
+    if (!activeNote) return base;
+    const liveTitle = draftTitle.trim() || activeNote.title;
+    return base.map((entry) =>
+      entry.id === activeNote.id ? { ...entry, title: liveTitle } : entry,
+    );
+  }, [activeNote, dailyNotes, draftTitle, eventsTree, folders, notes, universityTree]);
+
+  const wikilinkNotesRef = useRef<WikilinkNoteEntry[]>(wikilinkNotes);
+  const foldersRef = useRef<NoteFolder[]>(folders);
+  wikilinkNotesRef.current = wikilinkNotes;
+  foldersRef.current = folders;
+
+  const jumpToSectionInMainPane = useCallback((section: string) => {
+    const normTarget = section.toLowerCase().replace(/\s+/g, ' ').trim();
+    if (!normTarget) return;
+
+    if (modeRef.current === 'reading') {
+      const container = readingArticleRef.current;
+      if (!container) return;
+      container
+        .querySelectorAll('.note-citation-target-highlight')
+        .forEach((el) => el.classList.remove('note-citation-target-highlight'));
+      const headings = Array.from(
+        container.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6'),
+      );
+      const exact = headings.find(
+        (h) =>
+          (h.textContent ?? '').toLowerCase().replace(/\s+/g, ' ').trim() ===
+          normTarget,
+      );
+      const matched =
+        exact ??
+        headings.find((h) =>
+          (h.textContent ?? '')
+            .toLowerCase()
+            .replace(/\s+/g, ' ')
+            .trim()
+            .includes(normTarget),
+        );
+      if (matched) {
+        matched.classList.add('note-citation-target-highlight');
+        matched.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      return;
+    }
+
+    editorRef.current?.scrollToHeading(section);
+  }, []);
+
+  useEffect(() => {
+    if (noteLoading || !activeNote || !pendingSectionJumpRef.current) return;
+    const section = pendingSectionJumpRef.current;
+    pendingSectionJumpRef.current = null;
+    const rafId = requestAnimationFrame(() => {
+      jumpToSectionInMainPane(section);
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [activeNote, jumpToSectionInMainPane, mode, noteLoading]);
+
+  const handleOpenWikilink = useCallback(
+    async (
+      detail: OpenWikilinkDetail,
+      options?: {
+        fromSplitPane?: boolean;
+        explicitEntries?: readonly WikilinkNoteEntry[];
+        explicitFolders?: readonly NoteFolder[];
+      },
+    ) => {
+      const fromSplit = Boolean(options?.fromSplitPane);
+      const entries = options?.explicitEntries ?? wikilinkNotesRef.current;
+      const currentFolders = options?.explicitFolders ?? foldersRef.current;
+
+      // 1. Same-note #section link (e.g. [[#Overview]] or [[#Overview|Overview]])
+      if (!detail.target && detail.section) {
+        if (fromSplit) {
+          setSplitPane((prev) =>
+            prev && prev.kind === 'note'
+              ? { ...prev, section: detail.section, jumpKey: Date.now() }
+              : prev,
+          );
+          return;
+        }
+        if (detail.openInSplit && activeNoteRef.current) {
+          citationReqIdRef.current += 1;
+          setSplitPane({
+            kind: 'note',
+            noteId: activeNoteRef.current.id,
+            section: detail.section,
+            jumpKey: Date.now(),
+          });
+          closeMobileSidebar();
+          return;
+        }
+        jumpToSectionInMainPane(detail.section);
+        return;
+      }
+
+      if (!detail.target) return;
+
+      // 2. Existing note in vault
+      const resolved = resolveWikilinkTarget(detail.target, entries);
+      if (resolved) {
+        if (detail.openInSplit) {
+          citationReqIdRef.current += 1;
+          setSplitPane({
+            kind: 'note',
+            noteId: resolved.id,
+            section: detail.section,
+            jumpKey: Date.now(),
+          });
+          closeMobileSidebar();
+          return;
+        }
+
+        if (fromSplit) {
+          if (resolved.id === selectedNoteIdRef.current) {
+            if (detail.section) {
+              jumpToSectionInMainPane(detail.section);
+            } else {
+              editorRef.current?.focus();
+            }
+            return;
+          }
+          citationReqIdRef.current += 1;
+          setSplitPane({
+            kind: 'note',
+            noteId: resolved.id,
+            section: detail.section,
+            jumpKey: Date.now(),
+          });
+          return;
+        }
+
+        if (resolved.id === selectedNoteIdRef.current) {
+          if (detail.section) {
+            jumpToSectionInMainPane(detail.section);
+          }
+          closeMobileSidebar();
+          return;
+        }
+
+        pendingSectionJumpRef.current = detail.section;
+        await openNote(resolved.id);
+        return;
+      }
+
+      // 3. Unresolved [[Note name]] — create & open like Obsidian
+      const createKey = detail.target.trim().toLowerCase();
+      if (pendingWikilinkCreatesRef.current.has(createKey)) {
+        return;
+      }
+      pendingWikilinkCreatesRef.current.add(createKey);
+      flushCurrentNote(false);
+      try {
+        if (isIsoDateTarget(detail.target)) {
+          const dailyDetail = await openLinkedNote({
+            kind: 'daily',
+            dailyDate: detail.target.trim(),
+          });
+          latestVersionByNoteRef.current.set(
+            dailyDetail.id,
+            dailyDetail.version,
+          );
+          await refreshTree();
+          if (detail.openInSplit || fromSplit) {
+            citationReqIdRef.current += 1;
+            setSplitPane({
+              kind: 'note',
+              noteId: dailyDetail.id,
+              section: detail.section,
+              jumpKey: Date.now(),
+            });
+            closeMobileSidebar();
+          } else {
+            pendingSectionJumpRef.current = detail.section;
+            await openNote(dailyDetail.id);
+            if (modeRef.current === 'reading') {
+              switchMode('live');
+            }
+          }
+          return;
+        }
+
+        const fallbackFolderId =
+          activeNoteRef.current &&
+          (!activeNoteRef.current.linkKind ||
+            activeNoteRef.current.linkKind === 'general')
+            ? activeNoteRef.current.folderId
+            : null;
+        const { title, folderId } = resolveNewNoteDestination(
+          detail.target,
+          currentFolders,
+          fallbackFolderId,
+        );
+        const created = await createNote({
+          title,
+          folderId,
+          content: '',
+        });
+        latestVersionByNoteRef.current.set(created.id, created.version);
+        await refreshTree();
+
+        if (detail.openInSplit || fromSplit) {
+          citationReqIdRef.current += 1;
+          setSplitPane({ kind: 'note', noteId: created.id });
+          closeMobileSidebar();
+          onAnnounce(`Created note "${created.title}"`);
+          return;
+        }
+
+        selectedNoteIdRef.current = created.id;
+        setSelectedNoteId(created.id);
+        setActiveNote(created);
+        activeNoteRef.current = created;
+        setDraftTitle(created.title);
+        draftTitleRef.current = created.title;
+        setDraftContent(created.content);
+        draftContentRef.current = created.content;
+        dirtyRef.current = false;
+        conflictRef.current = false;
+        setSaveState('idle');
+        setConflictNote(null);
+        if (modeRef.current === 'reading') {
+          switchMode('live');
+        } else {
+          requestAnimationFrame(() => editorRef.current?.focus());
+        }
+        closeMobileSidebar();
+        onAnnounce(`Created note "${created.title}"`);
+      } catch (err) {
+        onAnnounce(
+          err instanceof Error ? err.message : 'Could not create linked note',
+        );
+      } finally {
+        pendingWikilinkCreatesRef.current.delete(createKey);
+      }
+    },
+    [
+      closeMobileSidebar,
+      flushCurrentNote,
+      jumpToSectionInMainPane,
+      onAnnounce,
+      openNote,
+      refreshTree,
+      switchMode,
+    ],
+  );
+
   // Initial vault tree load
   useEffect(() => {
     let active = true;
@@ -582,7 +867,7 @@ export function NotesPage({
     };
   }, [initialTarget, onAnnounce, openNote, refreshTree]);
 
-  // Handle cross-view navigation targets from University or Calendar
+  // Handle cross-view navigation targets from University, Calendar, or Daily Note wikilinks
   useEffect(() => {
     if (!initialTarget) return;
     let cancelled = false;
@@ -590,6 +875,28 @@ export function NotesPage({
       try {
         if (initialTarget.kind === 'note_id') {
           await openNote(initialTarget.noteId);
+        } else if (initialTarget.kind === 'wikilink') {
+          const treeData = await refreshTree();
+          if (cancelled) return;
+          const entries = buildWikilinkNoteEntries({
+            notes: treeData.notes,
+            folders: treeData.folders,
+            university: treeData.university,
+            events: treeData.events,
+            daily: treeData.daily,
+          });
+          await handleOpenWikilink(
+            {
+              target: initialTarget.target,
+              section: initialTarget.section ?? null,
+              alias: null,
+              openInSplit: false,
+            },
+            {
+              explicitEntries: entries,
+              explicitFolders: treeData.folders,
+            },
+          );
         } else if (initialTarget.kind === 'new_course_note') {
           flushCurrentNote(false);
           const created = await createNote({
@@ -651,6 +958,7 @@ export function NotesPage({
     };
   }, [
     flushCurrentNote,
+    handleOpenWikilink,
     initialTarget,
     onAnnounce,
     onConsumeInitialTarget,
@@ -772,22 +1080,6 @@ export function NotesPage({
       return next;
     });
   }, []);
-
-  const switchMode = useCallback(
-    (nextMode: NotesViewMode) => {
-      // Flush before changing modeRef so Source-mode YAML title edits keep their precedence
-      if (dirtyRef.current) {
-        flushCurrentNote(true);
-      }
-      modeRef.current = nextMode;
-      setMode(nextMode);
-      if (nextMode !== 'reading') {
-        setEditorMode(nextMode);
-        requestAnimationFrame(() => editorRef.current?.focus());
-      }
-    },
-    [flushCurrentNote],
-  );
 
   // Keyboard shortcuts: Cmd/Ctrl+E (Reading toggle), Cmd/Ctrl+\ (Sidebar), Cmd/Ctrl+F (Find), Ctrl+H / Cmd+Alt+F (Replace)
   useEffect(() => {
@@ -1596,8 +1888,10 @@ export function NotesPage({
       createReadingMarkdownComponents({
         onOpenCitation: (citation) => void handleOpenCitation(citation),
         citationIndex: readingCitationIndex,
+        wikilinkNotes,
+        onOpenWikilink: (detail) => void handleOpenWikilink(detail),
       }),
-    [handleOpenCitation, readingCitationIndex],
+    [handleOpenCitation, handleOpenWikilink, readingCitationIndex, wikilinkNotes],
   );
 
   const handleSplitOpenInEditor = async (noteId: string) => {
@@ -1632,7 +1926,11 @@ export function NotesPage({
         targetSection={splitPane.section}
         highlightQuote={splitPane.quote}
         jumpKey={splitPane.jumpKey}
+        wikilinkNotes={wikilinkNotes}
         onOpenCitation={(citation) => void handleOpenCitation(citation)}
+        onOpenWikilink={(detail) =>
+          void handleOpenWikilink(detail, { fromSplitPane: true })
+        }
         onOpenInEditor={(id) => void handleSplitOpenInEditor(id)}
         onSwap={toggleSplitSide}
         onClose={closeSplit}
@@ -1785,7 +2083,16 @@ export function NotesPage({
         <button
           type="button"
           className="btn btn-ghost btn-xs notes-fmt-btn"
-          title="Insert link (Cmd/Ctrl+Shift+K)"
+          title="Insert note link [[Note]] (Cmd/Ctrl+Alt+K)"
+          onMouseDown={keepFocus}
+          onClick={() => editorRef.current?.runCommand(insertWikilink)}
+        >
+          [[Note]]
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs notes-fmt-btn"
+          title="Insert web link (Cmd/Ctrl+Shift+K)"
           onMouseDown={keepFocus}
           onClick={() => editorRef.current?.runCommand(insertLink)}
         >
@@ -2353,6 +2660,7 @@ export function NotesPage({
 
                 {mode === 'reading' && (
                   <article
+                    ref={readingArticleRef}
                     className="notes-reading-prose"
                     aria-label="Rendered Markdown note"
                   >
@@ -2389,6 +2697,8 @@ export function NotesPage({
                     activeMatchIndex={findMatchIndex}
                     onMatchCountChange={setFindMatchCount}
                     onUploadInlineImage={handleUploadInlineImage}
+                    wikilinkNotes={wikilinkNotes}
+                    onOpenWikilink={(detail) => void handleOpenWikilink(detail)}
                     onChange={handleContentChange}
                   />
                 </div>

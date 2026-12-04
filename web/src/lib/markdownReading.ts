@@ -8,7 +8,6 @@ import {
   type ReactNode,
 } from 'react';
 import hljs from 'highlight.js/lib/common';
-import 'katex/dist/katex.min.css';
 import type { Components, ExtraProps } from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
@@ -31,8 +30,15 @@ import {
   type NoteCitationIndex,
   type ParsedNoteCitation,
 } from './noteCitations.ts';
+import {
+  parseWikilinkUrl,
+  remarkWikilinks,
+  resolveWikilinkTarget,
+  type OpenWikilinkDetail,
+  type WikilinkNoteEntry,
+} from './noteWikilinks.ts';
 
-export const readingRemarkPlugins = [remarkGfm, remarkMath];
+export const readingRemarkPlugins = [remarkGfm, remarkMath, remarkWikilinks];
 export const readingRehypePlugins = [rehypeKatex];
 
 function extractCodeText(children: ReactNode): string {
@@ -383,6 +389,10 @@ export function readingUrlTransform(url: string): string {
   if (citation) {
     return citation.rawUrl;
   }
+  const wikilink = parseWikilinkUrl(url);
+  if (wikilink) {
+    return wikilink.rawUrl;
+  }
   const safe = sanitizeMarkdownUrl(url, 'link');
   return safe ?? '';
 }
@@ -390,6 +400,8 @@ export function readingUrlTransform(url: string): string {
 export function createReadingMarkdownComponents(options?: {
   onOpenCitation?: (citation: ParsedNoteCitation) => void;
   citationIndex?: NoteCitationIndex;
+  onOpenWikilink?: (detail: OpenWikilinkDetail) => void;
+  wikilinkNotes?: readonly WikilinkNoteEntry[];
 }): Components {
   let citationCounter = 0;
   const fallbackNums = new Map<string, number>();
@@ -410,6 +422,46 @@ export function createReadingMarkdownComponents(options?: {
       );
     },
     a({ href, children }) {
+      const wikilink = href ? parseWikilinkUrl(href) : null;
+      if (wikilink) {
+        const isSameNoteSection =
+          !wikilink.target && Boolean(wikilink.section);
+        const resolvedNote =
+          !isSameNoteSection && options?.wikilinkNotes
+            ? resolveWikilinkTarget(wikilink.target, options.wikilinkNotes)
+            : null;
+        const isResolved =
+          isSameNoteSection ||
+          options?.wikilinkNotes === undefined ||
+          resolvedNote !== null;
+        const tooltip = isSameNoteSection
+          ? `Jump to section “${wikilink.section}”`
+          : isResolved
+            ? `Open note “${resolvedNote?.title ?? wikilink.target}”${wikilink.section ? ` › § ${wikilink.section}` : ''}`
+            : `Create & open note “${wikilink.target}”`;
+
+        return createElement(
+          'a',
+          {
+            href: `#wikilink-${encodeURIComponent(wikilink.target || wikilink.section || '')}`,
+            className: `notes-reading-wikilink ${isResolved ? 'is-resolved' : 'is-unresolved'}`,
+            'data-wikilink-target': wikilink.target,
+            'data-wikilink-section': wikilink.section ?? undefined,
+            title: tooltip,
+            onClick: (e: ReactMouseEvent<HTMLAnchorElement>) => {
+              e.preventDefault();
+              options?.onOpenWikilink?.({
+                target: wikilink.target,
+                section: wikilink.section,
+                alias: wikilink.alias,
+                openInSplit: e.metaKey || e.ctrlKey || e.altKey,
+              });
+            },
+          },
+          children,
+        );
+      }
+
       const citation = href ? parseNoteCitationUrl(href) : null;
       if (citation) {
         const meta = formatCitationHoverMeta(citation);

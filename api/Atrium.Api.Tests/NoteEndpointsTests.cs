@@ -323,5 +323,18 @@ public sealed class NoteEndpointsTests
         patNoScopeClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", patNoScope.Secret);
         Assert.Equal(HttpStatusCode.Forbidden, (await patNoScopeClient.GetAsync("/api/notes/tree")).StatusCode);
     }
+
+    [Fact]
+    public void BuildExcerpt_FlattensObsidianWikilinksAndAliases()
+    {
+        var excerpt = NoteFrontmatter.BuildExcerpt(
+            "Review [[Graph Algorithms]], [[linear algebra|matrix decompositions]], and [[#Overview]] before Friday.");
+        Assert.Equal("Review Graph Algorithms, matrix decompositions, and Overview before Friday.", excerpt);
+
+        var escapedExcerpt = NoteFrontmatter.BuildExcerpt(
+            @"Keep \[[Target|Alias]] escaped, flatten \\[[Target|Alias]].");
+        Assert.Contains(@"Target|Alias", escapedExcerpt, StringComparison.Ordinal);
+        Assert.EndsWith(@"\\Alias.", escapedExcerpt, StringComparison.Ordinal);
+    }
 }
 

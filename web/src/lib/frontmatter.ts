@@ -45,11 +45,19 @@ export function findFrontmatterRange(markdown: string): FrontmatterRange | null 
   if (firstLine !== '---') return null;
 
   let offset = firstLineEnd + 1;
+  let lineCount = 0;
+  let hasYamlEntry = false;
+
   while (offset <= markdown.length) {
     const nextNl = markdown.indexOf('\n', offset);
     const lineEnd = nextNl === -1 ? markdown.length : nextNl;
-    const line = markdown.slice(offset, lineEnd).replace(/\r$/, '').trim();
-    if (line === '---' || line === '...') {
+    const rawLine = markdown.slice(offset, lineEnd).replace(/\r$/, '');
+    const trimmed = rawLine.trim();
+
+    if (trimmed === '---' || trimmed === '...') {
+      if (lineCount > 0 && !hasYamlEntry) {
+        return null;
+      }
       let bodyStart = nextNl === -1 ? markdown.length : nextNl + 1;
       // Consume one optional blank line immediately after closing ---
       if (bodyStart < markdown.length) {
@@ -65,6 +73,20 @@ export function findFrontmatterRange(markdown: string): FrontmatterRange | null 
         bodyStart,
       };
     }
+
+    lineCount += 1;
+    if (trimmed !== '' && !trimmed.startsWith('#')) {
+      const isYamlKey = /^[a-zA-Z0-9_.-]+\s*:/.test(trimmed);
+      const isYamlListOrContinuation =
+        hasYamlEntry && (/^-(?:\s|$)/.test(trimmed) || /^\s+\S/.test(rawLine));
+      if (!isYamlKey && !isYamlListOrContinuation) {
+        return null;
+      }
+      if (isYamlKey) {
+        hasYamlEntry = true;
+      }
+    }
+
     if (nextNl === -1) break;
     offset = nextNl + 1;
   }

@@ -169,6 +169,7 @@ export interface NotesTreeResponse {
 
 export type PendingNoteTarget =
   | { kind: 'note_id'; noteId: string }
+  | { kind: 'wikilink'; target: string; section?: string | null }
   | { kind: 'university_item'; universityActivityItemId: string }
   | {
       kind: 'calendar_event';

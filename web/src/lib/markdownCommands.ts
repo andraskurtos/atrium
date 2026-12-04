@@ -241,6 +241,63 @@ export const insertLink: Command = (view) => {
   return true;
 };
 
+export const insertWikilink: Command = (view) => {
+  const { state } = view;
+  const range = state.selection.main;
+  const rawSelected = state.sliceDoc(range.from, range.to);
+  const cleaned = rawSelected.replace(/[\r\n]+/g, ' ').trim();
+
+  if (
+    cleaned.length >= 5 &&
+    cleaned.startsWith('[[') &&
+    cleaned.endsWith(']]') &&
+    !cleaned.slice(2, -2).includes('[[') &&
+    !cleaned.slice(2, -2).includes(']]')
+  ) {
+    const inner = cleaned.slice(2, -2);
+    view.dispatch({
+      changes: { from: range.from, to: range.to, insert: inner },
+      selection: EditorSelection.range(range.from, range.from + inner.length),
+    });
+    view.focus();
+    return true;
+  }
+
+  const before = range.from >= 2 ? state.sliceDoc(range.from - 2, range.from) : '';
+  const after =
+    range.to + 2 <= state.doc.length
+      ? state.sliceDoc(range.to, range.to + 2)
+      : '';
+  if (
+    cleaned.length > 0 &&
+    !cleaned.includes('[[') &&
+    !cleaned.includes(']]') &&
+    before === '[[' &&
+    after === ']]'
+  ) {
+    view.dispatch({
+      changes: [
+        { from: range.from - 2, to: range.from, insert: '' },
+        { from: range.to, to: range.to + 2, insert: '' },
+      ],
+      selection: EditorSelection.range(range.from - 2, range.to - 2),
+    });
+    view.focus();
+    return true;
+  }
+
+  const safeInner = cleaned.replace(/[\[\]]/g, '');
+  const insert = `[[${safeInner}]]`;
+  view.dispatch({
+    changes: { from: range.from, to: range.to, insert },
+    selection: safeInner
+      ? EditorSelection.range(range.from + 2, range.from + 2 + safeInner.length)
+      : EditorSelection.cursor(range.from + 2),
+  });
+  view.focus();
+  return true;
+};
+
 export const insertImage: Command = (view) => {
   const { state } = view;
   const range = state.selection.main;
@@ -408,5 +465,6 @@ export const markdownFormattingKeymap: Extension = keymap.of([
   { key: 'Mod-b', run: toggleBold },
   { key: 'Mod-i', run: toggleItalic },
   { key: 'Mod-Shift-k', run: insertLink, stopPropagation: true },
+  { key: 'Mod-Alt-k', run: insertWikilink, stopPropagation: true },
 ]);
 

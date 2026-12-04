@@ -1,5 +1,5 @@
-import type { AttachmentSummary } from '../types/atrium';
-import { ApiError, authenticatedRawFetch } from './authClient';
+import type { AttachmentSummary } from '../types/atrium.ts';
+import { ApiError, authenticatedRawFetch } from './authClient.ts';
 
 const INTERNAL_ATTACHMENT_URL_RE =
   /^\/api\/attachments\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
