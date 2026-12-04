@@ -16,6 +16,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<UniversityCourseActivity> UniversityCourseActivities => Set<UniversityCourseActivity>();
     public DbSet<UniversityActivityItem> UniversityActivityItems => Set<UniversityActivityItem>();
     public DbSet<UniversityQuiz> UniversityQuizzes => Set<UniversityQuiz>();
+    public DbSet<UniversityFlashcardDeck> UniversityFlashcardDecks => Set<UniversityFlashcardDeck>();
     public DbSet<UniversityExplainer> UniversityExplainers => Set<UniversityExplainer>();
     public DbSet<DailyCheckItem> DailyCheckItems => Set<DailyCheckItem>();
     public DbSet<DailyNote> DailyNotes => Set<DailyNote>();
@@ -806,6 +807,44 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasOne(q => q.ActivityItem)
                 .WithMany()
                 .HasForeignKey(q => q.UniversityActivityItemId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<UniversityFlashcardDeck>(entity =>
+        {
+            entity.ToTable("university_flashcard_decks");
+            entity.HasKey(d => d.Id);
+            entity.Property(d => d.Id).HasColumnName("id");
+            entity.Property(d => d.UserId).HasColumnName("user_id");
+            entity.Property(d => d.CourseId).HasColumnName("course_id");
+            entity.Property(d => d.UniversityActivityItemId).HasColumnName("university_activity_item_id");
+            entity.Property(d => d.Title).HasColumnName("title").HasMaxLength(200).IsRequired();
+            entity.Property(d => d.Description).HasColumnName("description").HasMaxLength(500);
+            entity.Property(d => d.CardsJson).HasColumnName("cards_json").HasColumnType("text").IsRequired();
+            entity.Property(d => d.CardCount).HasColumnName("card_count");
+            entity.Property(d => d.AttemptCount).HasColumnName("attempt_count").HasDefaultValue(0);
+            entity.Property(d => d.LastMasteredCount).HasColumnName("last_mastered_count");
+            entity.Property(d => d.BestMasteredCount).HasColumnName("best_mastered_count");
+            entity.Property(d => d.LastPlayedAt).HasColumnName("last_played_at");
+            entity.Property(d => d.CreatedAt).HasColumnName("created_at");
+            entity.Property(d => d.UpdatedAt).HasColumnName("updated_at");
+
+            entity.HasIndex(d => new { d.UserId, d.CourseId, d.UniversityActivityItemId })
+                .HasDatabaseName("ix_university_flashcard_decks_user_course_item");
+
+            entity.HasOne(d => d.User)
+                .WithMany()
+                .HasForeignKey(d => d.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(d => d.Course)
+                .WithMany()
+                .HasForeignKey(d => d.CourseId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(d => d.ActivityItem)
+                .WithMany()
+                .HasForeignKey(d => d.UniversityActivityItemId)
                 .OnDelete(DeleteBehavior.SetNull);
         });
 

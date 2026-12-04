@@ -526,6 +526,31 @@ public sealed class AtriumMcpTools(
         return ToToolResult(result);
     }
 
+    [McpServerTool(Name = "create_flashcards", ReadOnly = false, Destructive = false)]
+    [Description("Create a playable flashcard deck of key concepts, glossary terms, definitions, and formulas for a university lecture/activity item or an entire course. Requires university:write scope.")]
+    public async Task<CallToolResult> CreateFlashcardsAsync(
+        [Description("Deck title.")] string title,
+        [Description("Array of 1–100 flashcards (front, back, optional hint, optional category such as concept/glossary/formula/theorem/example, optional sourceReference).")] IReadOnlyList<FlashcardItemDto> cards,
+        [Description("Optional university course GUID (required if universityActivityItemId is omitted).")] Guid? courseId = null,
+        [Description("Optional university lecture/activity item GUID (omit for a whole-course deck).")] Guid? universityActivityItemId = null,
+        [Description("Optional short description of what the deck covers.")] string? description = null,
+        CancellationToken ct = default)
+    {
+        var principal = GetPrincipal();
+        if (principal is null) return ErrorResult("Unauthorized.");
+
+        var result = await writeService.CreateFlashcardDeckAsync(
+            principal,
+            enforceAgentRules: true,
+            courseId,
+            universityActivityItemId,
+            title,
+            description,
+            cards,
+            ct);
+        return ToToolResult(result);
+    }
+
     private ClaimsPrincipal? GetPrincipal() => httpContextAccessor.HttpContext?.User;
 
     private static CallToolResult ToToolResult<T>(KnowledgeResult<T> result)

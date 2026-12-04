@@ -47,6 +47,12 @@ import {
   restoreUniversityExplainerRevision,
 } from '../lib/explainerClient';
 import {
+  deleteUniversityFlashcardDeck,
+  getUniversityFlashcardDeck,
+  listCourseFlashcards,
+  recordFlashcardAttempt,
+} from '../lib/flashcardClient';
+import {
   deleteUniversityQuiz,
   getUniversityQuiz,
   listCourseQuizzes,
@@ -56,6 +62,7 @@ import type {
   AttachmentSummary,
   AttendanceSummary,
   ExplainerGenerateOptions,
+  FlashcardGenerateOptions,
   NoteSummary,
   PendingNoteTarget,
   QuizGenerateOptions,
@@ -69,6 +76,8 @@ import type {
   UniversityCourseStatus,
   UniversityExplainerDetail,
   UniversityExplainerSummary,
+  UniversityFlashcardDeckDetail,
+  UniversityFlashcardDeckSummary,
   UniversityQuizDetail,
   UniversityQuizSummary,
   UserCalendar,
@@ -86,6 +95,8 @@ import { CourseGradingCard } from './CourseGradingCard';
 import { CourseGradingModal } from './CourseGradingModal';
 import { ExplainerGeneratorModal } from './ExplainerGeneratorModal';
 import { ExplainerViewerModal } from './ExplainerViewerModal';
+import { FlashcardGeneratorModal } from './FlashcardGeneratorModal';
+import { FlashcardPlayerModal } from './FlashcardPlayerModal';
 import { ItemGradeModal } from './ItemGradeModal';
 import { MobileActionSheet, type ActionSheetItem } from './MobileActionSheet';
 import { QuizGeneratorModal } from './QuizGeneratorModal';
@@ -167,6 +178,15 @@ interface UniversityPageProps {
     options: QuizGenerateOptions,
   ) => void;
   onOpenQuizThread?: (jobKey: string) => void;
+  flashcardRefreshKey?: number;
+  flashcardJobs?: Record<string, StudyGuideJob>;
+  onGenerateFlashcards?: (
+    course: UniversityCourse,
+    activity: UniversityCourseActivity | null,
+    item: UniversityActivityItem | null,
+    options: FlashcardGenerateOptions,
+  ) => void;
+  onOpenFlashcardThread?: (jobKey: string) => void;
   theme?: ThemePreference;
   explainerRefreshKey?: number;
   explainerJobs?: Record<string, StudyGuideJob>;
@@ -444,6 +464,10 @@ export function UniversityPage({
   quizJobs = {},
   onGenerateQuiz,
   onOpenQuizThread,
+  flashcardRefreshKey = 0,
+  flashcardJobs = {},
+  onGenerateFlashcards,
+  onOpenFlashcardThread,
   theme = 'system',
   explainerRefreshKey = 0,
   explainerJobs = {},
@@ -816,6 +840,104 @@ export function UniversityPage({
     setCourseQuizzes((prev) => prev.filter((q) => q.id !== quizId));
     setActiveQuiz(null);
     onAnnounce?.('Quiz deleted');
+  };
+
+  // Flashcards state & handlers
+  const [courseFlashcards, setCourseFlashcards] = useState<
+    UniversityFlashcardDeckSummary[]
+  >([]);
+  const [activeFlashcardDeck, setActiveFlashcardDeck] =
+    useState<UniversityFlashcardDeckDetail | null>(null);
+  const [loadingFlashcardDeck, setLoadingFlashcardDeck] = useState(false);
+  const [flashcardGenTarget, setFlashcardGenTarget] = useState<{
+    course: UniversityCourse;
+    activity: UniversityCourseActivity | null;
+    item: UniversityActivityItem | null;
+    label: string;
+    scopeKind: 'lecture' | 'course';
+  } | null>(null);
+
+  useEffect(() => {
+    if (!selectedCourseId) {
+      setCourseFlashcards([]);
+      return;
+    }
+    let active = true;
+    void listCourseFlashcards(selectedCourseId)
+      .then((list) => {
+        if (active) setCourseFlashcards(list);
+      })
+      .catch(() => {
+        if (active) setCourseFlashcards([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedCourseId, flashcardRefreshKey]);
+
+  const courseWideFlashcards = useMemo(
+    () => courseFlashcards.filter((d) => !d.universityActivityItemId),
+    [courseFlashcards],
+  );
+
+  const itemFlashcardsMap = useMemo(() => {
+    const map: Record<string, UniversityFlashcardDeckSummary[]> = {};
+    for (const d of courseFlashcards) {
+      if (!d.universityActivityItemId) continue;
+      if (!map[d.universityActivityItemId]) map[d.universityActivityItemId] = [];
+      map[d.universityActivityItemId].push(d);
+    }
+    return map;
+  }, [courseFlashcards]);
+
+  const handleOpenFlashcardDeck = async (deckId: string) => {
+    setLoadingFlashcardDeck(true);
+    try {
+      const detail = await getUniversityFlashcardDeck(deckId);
+      setActiveFlashcardDeck(detail);
+    } catch (err) {
+      onAnnounce?.(
+        err instanceof Error ? err.message : 'Could not load flashcard deck',
+      );
+    } finally {
+      setLoadingFlashcardDeck(false);
+    }
+  };
+
+  const handleRecordFlashcardAttempt = async (
+    deckId: string,
+    masteredCount: number,
+  ) => {
+    try {
+      const updated = await recordFlashcardAttempt(deckId, masteredCount);
+      setCourseFlashcards((prev) =>
+        prev.map((d) => (d.id === updated.id ? updated : d)),
+      );
+      setActiveFlashcardDeck((prev) =>
+        prev && prev.id === updated.id ? { ...prev, ...updated } : prev,
+      );
+    } catch (err) {
+      onAnnounce?.(
+        err instanceof Error
+          ? `Could not save flashcard attempt: ${err.message}`
+          : 'Could not save flashcard attempt',
+      );
+    }
+  };
+
+  const handleDeleteFlashcardDeck = async (deckId: string) => {
+    try {
+      await deleteUniversityFlashcardDeck(deckId);
+      setCourseFlashcards((prev) => prev.filter((d) => d.id !== deckId));
+      setActiveFlashcardDeck(null);
+      onAnnounce?.('Flashcard deck deleted');
+    } catch (err) {
+      onAnnounce?.(
+        err instanceof Error
+          ? `Could not delete flashcard deck: ${err.message}`
+          : 'Could not delete flashcard deck',
+      );
+    }
   };
 
   useEffect(() => {
@@ -1587,6 +1709,40 @@ export function UniversityPage({
         }
       }
 
+      if (onGenerateFlashcards) {
+        const fcJob = flashcardJobs[cJobKey];
+        if (fcJob?.status === 'generating') {
+          actions.push({
+            id: 'course-flashcards-progress',
+            label: 'View flashcards progress',
+            description:
+              fcJob.statusText ?? 'Generating flashcards in background',
+            tone: 'primary',
+            onSelect: () => onOpenFlashcardThread?.(cJobKey),
+          });
+        } else {
+          actions.push({
+            id: 'course-flashcards',
+            label: 'Generate course flashcards',
+            description: isAiConfigured
+              ? 'Key concepts & glossary deck for this course'
+              : 'Configure AI Assistant in Account first',
+            tone: 'primary',
+            disabled: !isAiConfigured,
+            onSelect: () =>
+              setFlashcardGenTarget({
+                course,
+                activity: null,
+                item: null,
+                label: course.code
+                  ? `${course.code} · ${course.name}`
+                  : course.name,
+                scopeKind: 'course',
+              }),
+          });
+        }
+      }
+
       if (onGenerateExplainer) {
         const eJob = explainerJobs[cJobKey];
         if (eJob?.status === 'generating') {
@@ -1728,6 +1884,7 @@ export function UniversityPage({
 
     const { course, activity, item } = mobileSheet;
     const qJob = quizJobs[item.id];
+    const fcJob = flashcardJobs[item.id];
     const sgJob = studyGuideJobs[item.id];
     const actions: ActionSheetItem[] = [];
 
@@ -1751,6 +1908,37 @@ export function UniversityPage({
           disabled: !isAiConfigured,
           onSelect: () =>
             setQuizGenTarget({
+              course,
+              activity,
+              item,
+              label: `${course.code || course.name} · ${item.title}`,
+              scopeKind: 'lecture',
+            }),
+        });
+      }
+    }
+
+    if (onGenerateFlashcards) {
+      if (fcJob?.status === 'generating') {
+        actions.push({
+          id: 'item-flashcards-progress',
+          label: 'View flashcards progress',
+          description:
+            fcJob.statusText ?? 'Generating flashcards in background',
+          tone: 'primary',
+          onSelect: () => onOpenFlashcardThread?.(item.id),
+        });
+      } else {
+        actions.push({
+          id: 'item-flashcards',
+          label: 'Generate flashcards',
+          description: isAiConfigured
+            ? 'Create a key concepts & glossary flashcard deck'
+            : 'Configure AI Assistant in Account first',
+          tone: 'primary',
+          disabled: !isAiConfigured,
+          onSelect: () =>
+            setFlashcardGenTarget({
               course,
               activity,
               item,
@@ -2316,7 +2504,9 @@ export function UniversityPage({
                 className={`uni-course-notes-panel ${
                   courseNotes.length === 0 &&
                   courseArtifacts.length === 0 &&
-                  courseWideQuizzes.length === 0
+                  courseWideQuizzes.length === 0 &&
+                  courseWideFlashcards.length === 0 &&
+                  courseWideExplainers.length === 0
                     ? 'is-empty-mobile'
                     : ''
                 }`}
@@ -2380,6 +2570,51 @@ export function UniversityPage({
                           }
                         >
                           ✦ Course quiz
+                        </button>
+                      );
+                    })()}
+                    {onGenerateFlashcards && (() => {
+                      const cJobKey = `course:${selectedCourse.id}`;
+                      const fcJob = flashcardJobs[cJobKey];
+                      if (fcJob?.status === 'generating') {
+                        return (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-xs"
+                            onClick={() => onOpenFlashcardThread?.(cJobKey)}
+                          >
+                            <span
+                              className="status-dot"
+                              data-state="checking"
+                              aria-hidden="true"
+                            />
+                            <span>Flashcards progress</span>
+                          </button>
+                        );
+                      }
+                      return (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-xs"
+                          disabled={!isAiConfigured}
+                          onClick={() =>
+                            setFlashcardGenTarget({
+                              course: selectedCourse,
+                              activity: null,
+                              item: null,
+                              label: selectedCourse.code
+                                ? `${selectedCourse.code} · ${selectedCourse.name}`
+                                : selectedCourse.name,
+                              scopeKind: 'course',
+                            })
+                          }
+                          title={
+                            isAiConfigured
+                              ? 'Generate a flashcard deck of key concepts and glossary terms for this course'
+                              : 'Configure AI Assistant in Account settings first'
+                          }
+                        >
+                          🃏 Course flashcards
                         </button>
                       );
                     })()}
@@ -2462,6 +2697,7 @@ export function UniversityPage({
                 {(courseNotes.length > 0 ||
                   courseArtifacts.length > 0 ||
                   courseWideQuizzes.length > 0 ||
+                  courseWideFlashcards.length > 0 ||
                   courseWideExplainers.length > 0) && (
                   <div className="uni-course-notes-list">
                     {courseWideExplainers.map((explainer) => (
@@ -2478,6 +2714,25 @@ export function UniversityPage({
                         <span>✨ {explainer.title}</span>
                         <span className="meta-text mono-num">
                           v{explainer.version}
+                        </span>
+                      </button>
+                    ))}
+                    {courseWideFlashcards.map((deck) => (
+                      <button
+                        key={deck.id}
+                        type="button"
+                        className="btn btn-ghost btn-xs flashcard-chip"
+                        onClick={() => void handleOpenFlashcardDeck(deck.id)}
+                        title={
+                          deck.description ??
+                          `Study flashcards (${deck.cardCount} cards)`
+                        }
+                      >
+                        <span>🃏 {deck.title}</span>
+                        <span className="meta-text mono-num">
+                          {deck.bestMasteredCount !== null
+                            ? `${deck.bestMasteredCount}/${deck.cardCount}`
+                            : `${deck.cardCount}C`}
                         </span>
                       </button>
                     ))}
@@ -2816,6 +3071,7 @@ export function UniversityPage({
                                     {((itemNotesMap[item.id]?.length ?? 0) > 0 ||
                                       (itemArtifactsMap[item.id]?.length ?? 0) > 0 ||
                                       (itemQuizzesMap[item.id]?.length ?? 0) > 0 ||
+                                      (itemFlashcardsMap[item.id]?.length ?? 0) > 0 ||
                                       (itemExplainersMap[item.id]?.length ?? 0) > 0) && (
                                       <div className="uni-course-notes-list">
                                         {(itemExplainersMap[item.id] ?? []).map(
@@ -2837,6 +3093,31 @@ export function UniversityPage({
                                               <span>✨ {explainer.title}</span>
                                               <span className="meta-text mono-num">
                                                 v{explainer.version}
+                                              </span>
+                                            </button>
+                                          ),
+                                        )}
+                                        {(itemFlashcardsMap[item.id] ?? []).map(
+                                          (deck) => (
+                                            <button
+                                              key={deck.id}
+                                              type="button"
+                                              className="btn btn-ghost btn-xs flashcard-chip"
+                                              onClick={() =>
+                                                void handleOpenFlashcardDeck(
+                                                  deck.id,
+                                                )
+                                              }
+                                              title={
+                                                deck.description ??
+                                                `Study flashcards (${deck.cardCount} cards)`
+                                              }
+                                            >
+                                              <span>🃏 {deck.title}</span>
+                                              <span className="meta-text mono-num">
+                                                {deck.bestMasteredCount !== null
+                                                  ? `${deck.bestMasteredCount}/${deck.cardCount}`
+                                                  : `${deck.cardCount}C`}
                                               </span>
                                             </button>
                                           ),
@@ -3142,6 +3423,54 @@ export function UniversityPage({
                                             }
                                           >
                                             📝 Quiz
+                                          </button>
+                                        );
+                                      })()}
+                                      {onGenerateFlashcards && (() => {
+                                        const fcJob = flashcardJobs[item.id];
+                                        if (fcJob?.status === 'generating') {
+                                          return (
+                                            <button
+                                              type="button"
+                                              className="btn btn-secondary btn-compact"
+                                              onClick={() =>
+                                                onOpenFlashcardThread?.(item.id)
+                                              }
+                                              title={
+                                                fcJob.statusText ||
+                                                'Generating flashcards in background'
+                                              }
+                                            >
+                                              <span
+                                                className="status-dot"
+                                                data-state="checking"
+                                                aria-hidden="true"
+                                              />
+                                              <span>Flashcards progress</span>
+                                            </button>
+                                          );
+                                        }
+                                        return (
+                                          <button
+                                            type="button"
+                                            className="btn btn-ghost btn-compact"
+                                            disabled={!isAiConfigured}
+                                            onClick={() =>
+                                              setFlashcardGenTarget({
+                                                course: selectedCourse,
+                                                activity,
+                                                item,
+                                                label: `${selectedCourse.code || selectedCourse.name} · ${item.title}`,
+                                                scopeKind: 'lecture',
+                                              })
+                                            }
+                                            title={
+                                              isAiConfigured
+                                                ? 'Customize and generate a flashcard deck of key concepts and glossary terms'
+                                                : 'Configure AI Assistant in Account settings first'
+                                            }
+                                          >
+                                            🃏 Flashcards
                                           </button>
                                         );
                                       })()}
@@ -4295,6 +4624,30 @@ export function UniversityPage({
         onClose={() => setActiveQuiz(null)}
         onRecordAttempt={handleRecordQuizAttempt}
         onDelete={handleDeleteQuiz}
+      />
+
+      <FlashcardGeneratorModal
+        isOpen={Boolean(flashcardGenTarget)}
+        targetLabel={flashcardGenTarget?.label ?? ''}
+        scopeKind={flashcardGenTarget?.scopeKind ?? 'lecture'}
+        onClose={() => setFlashcardGenTarget(null)}
+        onSubmit={(opts) => {
+          if (!flashcardGenTarget || !onGenerateFlashcards) return;
+          onGenerateFlashcards(
+            flashcardGenTarget.course,
+            flashcardGenTarget.activity,
+            flashcardGenTarget.item,
+            opts,
+          );
+        }}
+      />
+
+      <FlashcardPlayerModal
+        deck={activeFlashcardDeck}
+        loading={loadingFlashcardDeck}
+        onClose={() => setActiveFlashcardDeck(null)}
+        onRecordAttempt={handleRecordFlashcardAttempt}
+        onDelete={handleDeleteFlashcardDeck}
       />
 
       <ExplainerGeneratorModal

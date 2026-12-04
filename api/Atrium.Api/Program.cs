@@ -251,6 +251,7 @@ app.MapHouseholdEndpoints();
 app.MapCalendarEndpoints();
 app.MapUniversityEndpoints();
 app.MapQuizEndpoints();
+app.MapFlashcardEndpoints();
 app.MapExplainerEndpoints();
 app.MapDayEndpoints();
 app.MapNoteEndpoints();
