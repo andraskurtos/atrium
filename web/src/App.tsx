@@ -95,15 +95,19 @@ import {
   getUniversityWorkspace,
   updateUniversityActivity,
   updateUniversityCourse,
+  updateUniversityCourseGrading,
   updateUniversityItem,
   updateUniversityItemAttendance,
+  updateUniversityItemGrade,
   type CreateActivityInput,
   type CreateActivityItemInput,
   type CreateCourseInput,
   type GenerateSeriesInput,
   type UpdateActivityInput,
   type UpdateActivityItemInput,
+  type UpdateCourseGradingInput,
   type UpdateCourseInput,
+  type UpdateItemGradeInput,
 } from './lib/universityClient';
 import { clearNotesDraft } from './lib/markdownUtils';
 import {
@@ -1920,6 +1924,43 @@ export function App() {
     announce(`Updated: ${updated.title}`);
   };
 
+  const handleUpdateUniversityCourseGrading = async (
+    courseId: string,
+    input: UpdateCourseGradingInput,
+  ) => {
+    const updated = await updateUniversityCourseGrading(courseId, input);
+    setUniversityCourses((prev) =>
+      prev.map((course) => (course.id === updated.id ? updated : course)),
+    );
+    announce('Updated course grading');
+  };
+
+  const handleUpdateUniversityItemGrade = async (
+    itemId: string,
+    input: UpdateItemGradeInput,
+  ) => {
+    const result = await updateUniversityItemGrade(itemId, input);
+    setUniversityCourses((prev) =>
+      prev.map((course) => {
+        if (course.id !== result.item.courseId) return course;
+        return {
+          ...course,
+          gradeSummary: result.gradeSummary,
+          activities: course.activities.map((act) => {
+            if (act.id !== result.item.activityId) return act;
+            return {
+              ...act,
+              items: act.items.map((it) =>
+                it.id === result.item.id ? result.item : it,
+              ),
+            };
+          }),
+        };
+      }),
+    );
+    announce(`Updated grade for ${result.item.title}`);
+  };
+
   const handleUpdateUniversityItemAttendance = async (
     itemId: string,
     status: UniversityAttendanceStatus,
@@ -1931,6 +1972,7 @@ export function App() {
           if (course.id !== result.item.courseId) return course;
           return {
             ...course,
+            gradeSummary: result.gradeSummary ?? course.gradeSummary,
             activities: course.activities.map((act) => {
               if (act.id !== result.item.activityId) return act;
               return {
@@ -2404,12 +2446,14 @@ export function App() {
             onSelectDate={(nextDate) => selectDay(nextDate, false)}
             onCreateCourse={handleCreateUniversityCourse}
             onUpdateCourse={handleUpdateUniversityCourse}
+            onUpdateCourseGrading={handleUpdateUniversityCourseGrading}
             onDeleteCourse={handleDeleteUniversityCourse}
             onCreateActivity={handleCreateUniversityActivity}
             onUpdateActivity={handleUpdateUniversityActivity}
             onDeleteActivity={handleDeleteUniversityActivity}
             onCreateItem={handleCreateUniversityItem}
             onUpdateItem={handleUpdateUniversityItem}
+            onUpdateItemGrade={handleUpdateUniversityItemGrade}
             onUpdateItemAttendance={handleUpdateUniversityItemAttendance}
             onDeleteItem={handleDeleteUniversityItem}
             onGenerateSeries={handleGenerateUniversitySeries}

@@ -269,6 +269,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(c => c.Credits).HasColumnName("credits").HasPrecision(5, 2);
             entity.Property(c => c.Color).HasColumnName("color").HasMaxLength(16).IsRequired();
             entity.Property(c => c.Status).HasColumnName("status").HasMaxLength(16).HasDefaultValue("active").IsRequired();
+            entity.Property(c => c.FinalGradeEquation).HasColumnName("final_grade_equation").HasMaxLength(1000);
+            entity.Property(c => c.GradeScaleJson).HasColumnName("grade_scale_json").HasColumnType("text");
+            entity.Property(c => c.TargetGradeLabel).HasColumnName("target_grade_label").HasMaxLength(64);
             entity.Property(c => c.MetadataJson).HasColumnName("metadata_json");
             entity.Property(c => c.CreatedAt).HasColumnName("created_at");
             entity.Property(c => c.UpdatedAt).HasColumnName("updated_at");
@@ -297,6 +300,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(a => a.MinAttendancePercent).HasColumnName("min_attendance_percent").HasPrecision(5, 2);
             entity.Property(a => a.PlannedTotalCount).HasColumnName("planned_total_count");
             entity.Property(a => a.SortOrder).HasColumnName("sort_order").HasDefaultValue(0);
+            entity.Property(a => a.RequiredForSignature).HasColumnName("required_for_signature").HasDefaultValue(true).ValueGeneratedNever();
+            entity.Property(a => a.DefaultPassingGradePercent).HasColumnName("default_passing_grade_percent").HasPrecision(5, 2);
             entity.Property(a => a.MetadataJson).HasColumnName("metadata_json");
             entity.Property(a => a.CreatedAt).HasColumnName("created_at");
             entity.Property(a => a.UpdatedAt).HasColumnName("updated_at");
@@ -329,6 +334,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(i => i.Notes).HasColumnName("notes");
             entity.Property(i => i.SequenceNumber).HasColumnName("sequence_number");
             entity.Property(i => i.AttendanceStatus).HasColumnName("attendance_status").HasMaxLength(16).HasDefaultValue("pending").IsRequired();
+            entity.Property(i => i.GradePercent).HasColumnName("grade_percent").HasPrecision(6, 2);
+            entity.Property(i => i.GradeScore).HasColumnName("grade_score").HasPrecision(8, 2);
+            entity.Property(i => i.GradeMaxScore).HasColumnName("grade_max_score").HasPrecision(8, 2);
+            entity.Property(i => i.PassingGradePercent).HasColumnName("passing_grade_percent").HasPrecision(5, 2);
+            entity.Property(i => i.RequiredForSignature).HasColumnName("required_for_signature");
             entity.Property(i => i.MetadataJson).HasColumnName("metadata_json");
             entity.Property(i => i.CreatedAt).HasColumnName("created_at");
             entity.Property(i => i.UpdatedAt).HasColumnName("updated_at");

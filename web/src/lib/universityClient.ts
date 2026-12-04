@@ -1,5 +1,7 @@
 import type {
   AttendanceSummary,
+  CourseGradeSummary,
+  GradeScaleBand,
   UniversityActivityItem,
   UniversityActivityType,
   UniversityAttendanceStatus,
@@ -9,6 +11,47 @@ import type {
   UniversityWorkspace,
 } from '../types/atrium';
 import { apiFetch } from './authClient';
+
+export const DEFAULT_PASSING_GRADE_PERCENT = 40;
+
+export const DEFAULT_HUNGARIAN_GRADE_SCALE: readonly GradeScaleBand[] = [
+  { label: '1', minPercent: 0, isPassing: false },
+  { label: '2', minPercent: 40, isPassing: true },
+  { label: '3', minPercent: 55, isPassing: true },
+  { label: '4', minPercent: 70, isPassing: true },
+  { label: '5', minPercent: 85, isPassing: true },
+] as const;
+
+export function defaultRequiredForSignature(
+  type: UniversityActivityType,
+): boolean {
+  return type !== 'exam';
+}
+
+export function formatGradeNumber(value: number): string {
+  return Number.isInteger(value)
+    ? String(value)
+    : Number(value.toFixed(1)).toString();
+}
+
+export function formatItemGradeLabel(item: UniversityActivityItem): string | null {
+  if (
+    item.effectiveGradePercent === undefined ||
+    item.effectiveGradePercent === null
+  ) {
+    return null;
+  }
+  const pct = `${formatGradeNumber(item.effectiveGradePercent)}%`;
+  if (
+    item.gradeScore !== undefined &&
+    item.gradeScore !== null &&
+    item.gradeMaxScore !== undefined &&
+    item.gradeMaxScore !== null
+  ) {
+    return `${formatGradeNumber(item.gradeScore)}/${formatGradeNumber(item.gradeMaxScore)} (${pct})`;
+  }
+  return pct;
+}
 
 export interface ActivityTypeDescriptor {
   type: UniversityActivityType;
@@ -118,6 +161,9 @@ export interface CreateCourseInput {
   status?: UniversityCourseStatus;
   metadataJson?: string | null;
   activities?: CreateActivityInput[];
+  finalGradeEquation?: string | null;
+  gradeScale?: GradeScaleBand[] | null;
+  targetGradeLabel?: string | null;
 }
 
 export interface UpdateCourseInput {
@@ -130,6 +176,18 @@ export interface UpdateCourseInput {
   color?: string | null;
   status?: UniversityCourseStatus;
   metadataJson?: string | null;
+  finalGradeEquation?: string | null;
+  gradeScale?: GradeScaleBand[] | null;
+  targetGradeLabel?: string | null;
+}
+
+export interface UpdateCourseGradingInput {
+  finalGradeEquation?: string | null;
+  gradeScale?: GradeScaleBand[] | null;
+  targetGradeLabel?: string | null;
+  clearEquation?: boolean;
+  clearTargetGrade?: boolean;
+  resetGradeScale?: boolean;
 }
 
 export interface CreateActivityInput {
@@ -142,6 +200,8 @@ export interface CreateActivityInput {
   plannedTotalCount?: number | null;
   sortOrder?: number | null;
   metadataJson?: string | null;
+  requiredForSignature?: boolean;
+  defaultPassingGradePercent?: number | null;
 }
 
 export interface UpdateActivityInput {
@@ -153,6 +213,8 @@ export interface UpdateActivityInput {
   plannedTotalCount?: number | null;
   sortOrder?: number | null;
   metadataJson?: string | null;
+  requiredForSignature?: boolean;
+  defaultPassingGradePercent?: number | null;
 }
 
 export interface ActivityItemScheduleInput {
@@ -170,6 +232,11 @@ export interface CreateActivityItemInput {
   attendanceStatus?: UniversityAttendanceStatus;
   schedule?: ActivityItemScheduleInput | null;
   metadataJson?: string | null;
+  gradePercent?: number | null;
+  gradeScore?: number | null;
+  gradeMaxScore?: number | null;
+  passingGradePercent?: number | null;
+  requiredForSignature?: boolean | null;
 }
 
 export interface UpdateActivityItemInput {
@@ -181,6 +248,27 @@ export interface UpdateActivityItemInput {
   schedule?: ActivityItemScheduleInput | null;
   removeCalendarEvent?: boolean;
   metadataJson?: string | null;
+  gradePercent?: number | null;
+  gradeScore?: number | null;
+  gradeMaxScore?: number | null;
+  passingGradePercent?: number | null;
+  requiredForSignature?: boolean | null;
+}
+
+export interface UpdateItemGradeInput {
+  gradePercent?: number | null;
+  gradeScore?: number | null;
+  gradeMaxScore?: number | null;
+  passingGradePercent?: number | null;
+  requiredForSignature?: boolean | null;
+  clearGrade?: boolean;
+  clearPassingGrade?: boolean;
+  clearSignatureOverride?: boolean;
+}
+
+export interface UpdateItemGradeResponse {
+  item: UniversityActivityItem;
+  gradeSummary: CourseGradeSummary;
 }
 
 export interface GenerateSeriesInput {
@@ -198,6 +286,7 @@ export interface GenerateSeriesInput {
 export interface UpdateAttendanceResponse {
   item: UniversityActivityItem;
   attendance: AttendanceSummary;
+  gradeSummary?: CourseGradeSummary | null;
 }
 
 export interface GenerateSeriesResponse {
@@ -236,6 +325,19 @@ export async function updateUniversityCourse(
     method: 'PUT',
     body: JSON.stringify(input),
   });
+}
+
+export async function updateUniversityCourseGrading(
+  courseId: string,
+  input: UpdateCourseGradingInput,
+): Promise<UniversityCourse> {
+  return apiFetch<UniversityCourse>(
+    `/api/university/courses/${courseId}/grading`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    },
+  );
 }
 
 export async function deleteUniversityCourse(courseId: string): Promise<void> {
@@ -297,6 +399,19 @@ export async function updateUniversityItem(
     method: 'PUT',
     body: JSON.stringify(input),
   });
+}
+
+export async function updateUniversityItemGrade(
+  itemId: string,
+  input: UpdateItemGradeInput,
+): Promise<UpdateItemGradeResponse> {
+  return apiFetch<UpdateItemGradeResponse>(
+    `/api/university/items/${itemId}/grade`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    },
+  );
 }
 
 export async function updateUniversityItemAttendance(

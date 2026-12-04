@@ -613,4 +613,123 @@ public sealed class UniversityEndpointsTests
             HttpStatusCode.NotFound,
             (await memberClient.DeleteAsync($"/api/university/items/{item.Id}")).StatusCode);
     }
+
+    [Fact]
+    public async Task GradingEquationScaleTargetAndSignature_EndToEnd()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        await SetupOwnerAsync(client);
+
+        var course = await (await client.PostAsJsonAsync(
+            "/api/university/courses",
+            new CreateCourseRequest(
+                Name: "Operating Systems",
+                Activities:
+                [
+                    new CreateActivityRequest("laboratory", Title: "Labs"),
+                    new CreateActivityRequest("midterm", Title: "Midterm"),
+                    new CreateActivityRequest("exam", Title: "Final Exam"),
+                ])))
+            .Content.ReadFromJsonAsync<UniversityCourseDto>();
+        Assert.NotNull(course);
+        Assert.Equal(3, course.Activities.Count);
+
+        var labs = course.Activities.Single(a => a.ActivityType == "laboratory");
+        var midterm = course.Activities.Single(a => a.ActivityType == "midterm");
+        var exam = course.Activities.Single(a => a.ActivityType == "exam");
+
+        // Everything except exam defaults to required for signature
+        Assert.True(labs.RequiredForSignature);
+        Assert.True(midterm.RequiredForSignature);
+        Assert.False(exam.RequiredForSignature);
+
+        // Create 5 labs, 1 midterm, 1 final exam
+        var lab1 = await (await client.PostAsJsonAsync(
+            $"/api/university/activities/{labs.Id}/items",
+            new CreateActivityItemRequest("Lab 1", GradePercent: 100m)))
+            .Content.ReadFromJsonAsync<UniversityActivityItemDto>();
+        var lab2 = await (await client.PostAsJsonAsync(
+            $"/api/university/activities/{labs.Id}/items",
+            new CreateActivityItemRequest("Lab 2", GradeScore: 18m, GradeMaxScore: 20m))) // 90%
+            .Content.ReadFromJsonAsync<UniversityActivityItemDto>();
+        var lab3 = await (await client.PostAsJsonAsync(
+            $"/api/university/activities/{labs.Id}/items",
+            new CreateActivityItemRequest("Lab 3", GradePercent: 80m)))
+            .Content.ReadFromJsonAsync<UniversityActivityItemDto>();
+        var lab4 = await (await client.PostAsJsonAsync(
+            $"/api/university/activities/{labs.Id}/items",
+            new CreateActivityItemRequest("Lab 4", GradePercent: 50m)))
+            .Content.ReadFromJsonAsync<UniversityActivityItemDto>();
+        var lab5 = await (await client.PostAsJsonAsync(
+            $"/api/university/activities/{labs.Id}/items",
+            new CreateActivityItemRequest("Lab 5", GradePercent: 60m)))
+            .Content.ReadFromJsonAsync<UniversityActivityItemDto>();
+
+        var midItem = await (await client.PostAsJsonAsync(
+            $"/api/university/activities/{midterm.Id}/items",
+            new CreateActivityItemRequest("Midterm 1")))
+            .Content.ReadFromJsonAsync<UniversityActivityItemDto>();
+        var examItem = await (await client.PostAsJsonAsync(
+            $"/api/university/activities/{exam.Id}/items",
+            new CreateActivityItemRequest("Final Exam")))
+            .Content.ReadFromJsonAsync<UniversityActivityItemDto>();
+
+        Assert.NotNull(lab1);
+        Assert.NotNull(lab2);
+        Assert.NotNull(lab3);
+        Assert.NotNull(lab4);
+        Assert.NotNull(lab5);
+        Assert.NotNull(midItem);
+        Assert.NotNull(examItem);
+        Assert.Equal(90m, lab2.EffectiveGradePercent);
+        Assert.True(lab2.GradePassed);
+
+        // Configure course equation & target grade via PATCH /grading
+        var gradingRes = await client.PatchAsJsonAsync(
+            $"/api/university/courses/{course.Id}/grading",
+            new UpdateCourseGradingRequest(
+                FinalGradeEquation: "avg(best 3 of 5 labs)*0.2 + 0.4*midterm + 0.4*final exam",
+                TargetGradeLabel: "4"));
+        Assert.Equal(HttpStatusCode.OK, gradingRes.StatusCode);
+        var gradedCourse = await gradingRes.Content.ReadFromJsonAsync<UniversityCourseDto>();
+        Assert.NotNull(gradedCourse?.GradeSummary);
+        Assert.Equal("5", gradedCourse.GradeSummary!.GradeScale[^1].Label); // Default Hungarian 1-5
+
+        // Grade midterm via PATCH /items/{id}/grade (30/40 = 75%)
+        var patchMidRes = await client.PatchAsJsonAsync(
+            $"/api/university/items/{midItem.Id}/grade",
+            new UpdateItemGradeRequest(GradeScore: 30m, GradeMaxScore: 40m));
+        Assert.Equal(HttpStatusCode.OK, patchMidRes.StatusCode);
+        var patchMid = await patchMidRes.Content.ReadFromJsonAsync<UpdateItemGradeResponse>();
+        Assert.NotNull(patchMid);
+        Assert.Equal(75m, patchMid.Item.EffectiveGradePercent);
+        Assert.True(patchMid.Item.GradePassed);
+        // best 3 of 5 labs avg = (100+90+80)/3 = 90 -> *0.2 = 18; midterm = 75*0.4 = 30 -> current = 48.0% (grade 2)
+        Assert.Equal(48.0m, patchMid.GradeSummary.CurrentPercent);
+        Assert.Equal("2", patchMid.GradeSummary.CurrentGrade?.Label);
+        // target 4 = 70% -> need 22% from 0.4*final exam -> 55.0% on Final Exam
+        Assert.Equal("achievable", patchMid.GradeSummary.TargetStatus);
+        Assert.Equal(55.0m, patchMid.GradeSummary.MinimumRequiredAveragePercent);
+        // All 5 labs + midterm passed; Final Exam is excluded -> signature earned!
+        Assert.Equal("earned", patchMid.GradeSummary.Signature.Status);
+
+        // Custom grade scale with custom names
+        var customScaleRes = await client.PatchAsJsonAsync(
+            $"/api/university/courses/{course.Id}/grading",
+            new UpdateCourseGradingRequest(
+                GradeScale:
+                [
+                    new GradeScaleBandDto("Fail", 0m, false),
+                    new GradeScaleBandDto("Pass", 40m, true),
+                    new GradeScaleBandDto("Honors", 80m, true),
+                ],
+                TargetGradeLabel: "Honors"));
+        Assert.Equal(HttpStatusCode.OK, customScaleRes.StatusCode);
+        var customCourse = await customScaleRes.Content.ReadFromJsonAsync<UniversityCourseDto>();
+        Assert.Equal("Pass", customCourse?.GradeSummary?.CurrentGrade?.Label);
+        Assert.Equal("Honors", customCourse?.GradeSummary?.TargetGradeLabel);
+        Assert.Equal(80.0m, customCourse?.GradeSummary?.MinimumRequiredAveragePercent);
+    }
 }
+

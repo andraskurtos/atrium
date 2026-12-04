@@ -78,6 +78,30 @@ export function UniversityTileCard({
     return { met, remainingActivities, atRisk, totalRemainingSessions };
   }, [activeCourses]);
 
+  const signatureStats = useMemo(() => {
+    let earned = 0;
+    let failed = 0;
+    let atRisk = 0;
+    let inProgress = 0;
+
+    for (const course of activeCourses) {
+      const sig = course.gradeSummary?.signature;
+      if (!sig || sig.status === 'not_configured') continue;
+      if (sig.status === 'earned') earned += 1;
+      else if (sig.status === 'failed') failed += 1;
+      else if (sig.status === 'at_risk') atRisk += 1;
+      else inProgress += 1;
+    }
+
+    return {
+      earned,
+      failed,
+      atRisk,
+      inProgress,
+      total: earned + failed + atRisk + inProgress,
+    };
+  }, [activeCourses]);
+
   return (
     <section
       className="card university-tile-card"
@@ -123,28 +147,58 @@ export function UniversityTileCard({
       ) : (
         <div className="stack-sm">
           {(attendanceStats.met > 0 ||
-            attendanceStats.remainingActivities > 0) && (
+            attendanceStats.remainingActivities > 0 ||
+            signatureStats.total > 0) && (
             <div className="university-tile-attendance-row">
-              {attendanceStats.atRisk > 0 ? (
-                <span className="uni-status-pill is-warn">
-                  <span className="mono-num">{attendanceStats.atRisk}</span>
-                  <span>
-                    {attendanceStats.atRisk === 1 ? 'activity' : 'activities'}{' '}
-                    at risk
+              {(attendanceStats.met > 0 ||
+                attendanceStats.remainingActivities > 0) &&
+                (attendanceStats.atRisk > 0 ? (
+                  <span className="uni-status-pill is-warn">
+                    <span className="mono-num">{attendanceStats.atRisk}</span>
+                    <span>
+                      {attendanceStats.atRisk === 1 ? 'activity' : 'activities'}{' '}
+                      at risk
+                    </span>
                   </span>
-                </span>
-              ) : attendanceStats.remainingActivities > 0 ? (
-                <span className="pill-neutral uni-pill-spaced">
-                  <span className="mono-num">
-                    {attendanceStats.totalRemainingSessions}
+                ) : attendanceStats.remainingActivities > 0 ? (
+                  <span className="pill-neutral uni-pill-spaced">
+                    <span className="mono-num">
+                      {attendanceStats.totalRemainingSessions}
+                    </span>
+                    <span>required sessions left</span>
                   </span>
-                  <span>required sessions left</span>
-                </span>
-              ) : (
-                <span className="uni-status-pill is-ok">
-                  All {attendanceStats.met} requirements met
-                </span>
-              )}
+                ) : (
+                  <span className="uni-status-pill is-ok">
+                    All {attendanceStats.met} requirements met
+                  </span>
+                ))}
+
+              {signatureStats.total > 0 &&
+                (signatureStats.failed > 0 ? (
+                  <span className="uni-status-pill is-danger">
+                    <span className="mono-num">{signatureStats.failed}</span>
+                    <span>
+                      {signatureStats.failed === 1 ? 'signature' : 'signatures'}{' '}
+                      failed
+                    </span>
+                  </span>
+                ) : signatureStats.atRisk > 0 ? (
+                  <span className="uni-status-pill is-warn">
+                    <span className="mono-num">{signatureStats.atRisk}</span>
+                    <span>
+                      {signatureStats.atRisk === 1 ? 'signature' : 'signatures'}{' '}
+                      at risk
+                    </span>
+                  </span>
+                ) : signatureStats.earned === signatureStats.total ? (
+                  <span className="uni-status-pill is-ok">
+                    All {signatureStats.earned} signatures earned
+                  </span>
+                ) : (
+                  <span className="pill-neutral mono-num">
+                    {signatureStats.earned}/{signatureStats.total} signatures
+                  </span>
+                ))}
             </div>
           )}
 

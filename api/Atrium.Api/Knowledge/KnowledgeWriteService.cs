@@ -923,6 +923,7 @@ public sealed partial class KnowledgeWriteService(
             MinAttendancePercent = supportsAttendance ? minAttendancePercent : null,
             PlannedTotalCount = supportsAttendance ? plannedTotalCount : null,
             SortOrder = nextSort,
+            RequiredForSignature = UniversityConstants.DefaultRequiredForSignature(normalizedType),
             CreatedAt = now,
             UpdatedAt = now,
         };

@@ -13,6 +13,8 @@ public sealed class UniversityCourseActivity
     public decimal? MinAttendancePercent { get; set; }
     public int? PlannedTotalCount { get; set; }
     public int SortOrder { get; set; }
+    public bool RequiredForSignature { get; set; } = true;
+    public decimal? DefaultPassingGradePercent { get; set; }
     public string? MetadataJson { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }

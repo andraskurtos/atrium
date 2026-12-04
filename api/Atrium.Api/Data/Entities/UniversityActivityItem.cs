@@ -12,6 +12,11 @@ public sealed class UniversityActivityItem
     public string? Notes { get; set; }
     public int? SequenceNumber { get; set; }
     public string AttendanceStatus { get; set; } = "pending";
+    public decimal? GradePercent { get; set; }
+    public decimal? GradeScore { get; set; }
+    public decimal? GradeMaxScore { get; set; }
+    public decimal? PassingGradePercent { get; set; }
+    public bool? RequiredForSignature { get; set; }
     public string? MetadataJson { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
