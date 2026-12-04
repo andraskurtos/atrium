@@ -108,8 +108,12 @@ public static partial class UniversityEndpoints
                 request.Color,
                 request.Status,
                 request.MetadataJson,
+                request.FinalGradeEquation,
+                request.GradeScale,
+                request.TargetGradeLabel,
                 out var normalizedColor,
-                out var normalizedStatus);
+                out var normalizedStatus,
+                out var serializedGradeScale);
             if (validationError is not null)
             {
                 return Results.BadRequest(new { error = validationError });
@@ -126,6 +130,7 @@ public static partial class UniversityEndpoints
                         actReq.MinAttendanceCount,
                         actReq.MinAttendancePercent,
                         actReq.PlannedTotalCount,
+                        actReq.DefaultPassingGradePercent,
                         actReq.MetadataJson,
                         out _);
                     if (actError is not null)
@@ -150,6 +155,9 @@ public static partial class UniversityEndpoints
                 Credits = request.Credits,
                 Color = normalizedColor,
                 Status = normalizedStatus,
+                FinalGradeEquation = TrimOrNull(request.FinalGradeEquation),
+                GradeScaleJson = serializedGradeScale,
+                TargetGradeLabel = TrimOrNull(request.TargetGradeLabel),
                 MetadataJson = TrimOrNull(request.MetadataJson),
                 CreatedAt = now,
                 UpdatedAt = now,
@@ -175,6 +183,8 @@ public static partial class UniversityEndpoints
                         MinAttendancePercent = supportsAttendance ? actReq.MinAttendancePercent : null,
                         PlannedTotalCount = supportsAttendance ? actReq.PlannedTotalCount : null,
                         SortOrder = actReq.SortOrder ?? order,
+                        RequiredForSignature = actReq.RequiredForSignature ?? UniversityConstants.DefaultRequiredForSignature(normalizedType),
+                        DefaultPassingGradePercent = actReq.DefaultPassingGradePercent,
                         MetadataJson = TrimOrNull(actReq.MetadataJson),
                         CreatedAt = now,
                         UpdatedAt = now,
@@ -215,8 +225,12 @@ public static partial class UniversityEndpoints
                 request.Color ?? course.Color,
                 request.Status ?? course.Status,
                 request.MetadataJson,
+                request.FinalGradeEquation ?? course.FinalGradeEquation,
+                request.GradeScale,
+                request.TargetGradeLabel ?? course.TargetGradeLabel,
                 out var normalizedColor,
-                out var normalizedStatus);
+                out var normalizedStatus,
+                out var serializedGradeScale);
             if (validationError is not null)
             {
                 return Results.BadRequest(new { error = validationError });
@@ -231,6 +245,21 @@ public static partial class UniversityEndpoints
             course.Credits = request.Credits;
             course.Color = normalizedColor;
             course.Status = normalizedStatus;
+            if (request.FinalGradeEquation is not null)
+            {
+                course.FinalGradeEquation = TrimOrNull(request.FinalGradeEquation);
+            }
+
+            if (request.GradeScale is not null)
+            {
+                course.GradeScaleJson = serializedGradeScale;
+            }
+
+            if (request.TargetGradeLabel is not null)
+            {
+                course.TargetGradeLabel = TrimOrNull(request.TargetGradeLabel);
+            }
+
             course.MetadataJson = TrimOrNull(request.MetadataJson);
             course.UpdatedAt = now;
 
@@ -249,6 +278,76 @@ public static partial class UniversityEndpoints
 
             await db.SaveChangesAsync(ct);
             return Results.Ok(ToCourseDto(course));
+        }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
+
+        group.MapPatch("/courses/{courseId:guid}/grading", async (
+            Guid courseId,
+            UpdateCourseGradingRequest request,
+            ClaimsPrincipal principal,
+            AppDbContext db,
+            CancellationToken ct) =>
+        {
+            var userId = principal.GetUserId();
+            if (userId is null) return Results.Unauthorized();
+
+            var course = await db.UniversityCourses
+                .Include(c => c.Activities)
+                    .ThenInclude(a => a.Items)
+                        .ThenInclude(i => i.CalendarEvent)
+                .FirstOrDefaultAsync(c => c.Id == courseId && c.UserId == userId.Value, ct);
+            if (course is null) return Results.NotFound();
+
+            if (!request.ClearEquation && request.FinalGradeEquation is not null)
+            {
+                var eqErr = UniversityGradeCalculator.ValidateEquationSyntax(request.FinalGradeEquation);
+                if (eqErr is not null)
+                {
+                    return Results.BadRequest(new { error = eqErr });
+                }
+
+                course.FinalGradeEquation = TrimOrNull(request.FinalGradeEquation);
+            }
+            else if (request.ClearEquation)
+            {
+                course.FinalGradeEquation = null;
+            }
+
+            if (request.ResetGradeScale)
+            {
+                course.GradeScaleJson = null;
+            }
+            else if (request.GradeScale is not null)
+            {
+                var scaleErr = UniversityGradeCalculator.ValidateAndSerializeGradeScale(
+                    request.GradeScale,
+                    out var serializedScale);
+                if (scaleErr is not null)
+                {
+                    return Results.BadRequest(new { error = scaleErr });
+                }
+
+                course.GradeScaleJson = serializedScale;
+            }
+
+            if (request.ClearTargetGrade)
+            {
+                course.TargetGradeLabel = null;
+            }
+            else if (request.TargetGradeLabel is not null)
+            {
+                var trimmedTarget = TrimOrNull(request.TargetGradeLabel);
+                if (trimmedTarget is not null && trimmedTarget.Length > 64)
+                {
+                    return Results.BadRequest(new { error = "Target grade label must be 64 characters or fewer." });
+                }
+
+                course.TargetGradeLabel = trimmedTarget;
+            }
+
+            course.UpdatedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(ct);
+            var counts = await LoadUniversityNoteAndArtifactCountsAsync(db, userId.Value, ct);
+            return Results.Ok(ToCourseDto(course, counts));
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
 
         group.MapDelete("/courses/{courseId:guid}", async (
@@ -305,6 +404,7 @@ public static partial class UniversityEndpoints
                 request.MinAttendanceCount,
                 request.MinAttendancePercent,
                 request.PlannedTotalCount,
+                request.DefaultPassingGradePercent,
                 request.MetadataJson,
                 out var normalizedType);
             if (validationError is not null)
@@ -330,6 +430,8 @@ public static partial class UniversityEndpoints
                 MinAttendancePercent = supportsAttendance ? request.MinAttendancePercent : null,
                 PlannedTotalCount = supportsAttendance ? request.PlannedTotalCount : null,
                 SortOrder = nextSortOrder,
+                RequiredForSignature = request.RequiredForSignature ?? UniversityConstants.DefaultRequiredForSignature(normalizedType),
+                DefaultPassingGradePercent = request.DefaultPassingGradePercent,
                 MetadataJson = TrimOrNull(request.MetadataJson),
                 CreatedAt = now,
                 UpdatedAt = now,
@@ -364,6 +466,7 @@ public static partial class UniversityEndpoints
                 request.MinAttendanceCount,
                 request.MinAttendancePercent,
                 request.PlannedTotalCount,
+                request.DefaultPassingGradePercent,
                 request.MetadataJson,
                 out _);
             if (validationError is not null)
@@ -384,6 +487,12 @@ public static partial class UniversityEndpoints
                 activity.SortOrder = request.SortOrder.Value;
             }
 
+            if (request.RequiredForSignature.HasValue)
+            {
+                activity.RequiredForSignature = request.RequiredForSignature.Value;
+            }
+
+            activity.DefaultPassingGradePercent = request.DefaultPassingGradePercent;
             activity.MetadataJson = TrimOrNull(request.MetadataJson);
             activity.UpdatedAt = now;
 
@@ -442,6 +551,10 @@ public static partial class UniversityEndpoints
                 request.SequenceNumber,
                 request.AttendanceStatus,
                 request.Schedule,
+                request.GradePercent,
+                request.GradeScore,
+                request.GradeMaxScore,
+                request.PassingGradePercent,
                 request.MetadataJson,
                 out var normalizedStatus);
             if (validationError is not null)
@@ -484,9 +597,15 @@ public static partial class UniversityEndpoints
                 Notes = notes,
                 SequenceNumber = request.SequenceNumber,
                 AttendanceStatus = normalizedStatus,
+                GradePercent = request.GradeScore.HasValue ? null : request.GradePercent,
+                GradeScore = request.GradeScore,
+                GradeMaxScore = request.GradeMaxScore,
+                PassingGradePercent = request.PassingGradePercent,
+                RequiredForSignature = request.RequiredForSignature,
                 MetadataJson = TrimOrNull(request.MetadataJson),
                 CreatedAt = now,
                 UpdatedAt = now,
+                Activity = activity,
             };
 
             db.UniversityActivityItems.Add(item);
@@ -598,6 +717,7 @@ public static partial class UniversityEndpoints
                     MetadataJson = null,
                     CreatedAt = now,
                     UpdatedAt = now,
+                    Activity = activity,
                 };
 
                 db.CalendarEvents.Add(calEvent);
@@ -636,6 +756,10 @@ public static partial class UniversityEndpoints
                 request.SequenceNumber,
                 request.AttendanceStatus ?? item.AttendanceStatus,
                 request.RemoveCalendarEvent ? null : request.Schedule,
+                request.GradePercent,
+                request.GradeScore,
+                request.GradeMaxScore,
+                request.PassingGradePercent,
                 request.MetadataJson,
                 out var normalizedStatus);
             if (validationError is not null)
@@ -649,6 +773,11 @@ public static partial class UniversityEndpoints
             item.Notes = TrimOrNull(request.Notes);
             item.SequenceNumber = request.SequenceNumber;
             item.AttendanceStatus = normalizedStatus;
+            item.GradePercent = request.GradeScore.HasValue ? null : request.GradePercent;
+            item.GradeScore = request.GradeScore;
+            item.GradeMaxScore = request.GradeMaxScore;
+            item.PassingGradePercent = request.PassingGradePercent;
+            item.RequiredForSignature = request.RequiredForSignature;
             item.MetadataJson = TrimOrNull(request.MetadataJson);
             item.UpdatedAt = now;
 
@@ -703,6 +832,80 @@ public static partial class UniversityEndpoints
             return Results.Ok(ToItemDto(item));
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
 
+        group.MapPatch("/items/{itemId:guid}/grade", async (
+            Guid itemId,
+            UpdateItemGradeRequest request,
+            ClaimsPrincipal principal,
+            AppDbContext db,
+            CancellationToken ct) =>
+        {
+            var userId = principal.GetUserId();
+            if (userId is null) return Results.Unauthorized();
+
+            var gradeErr = ValidateItemGradeInput(
+                request.ClearGrade ? null : request.GradePercent,
+                request.ClearGrade ? null : request.GradeScore,
+                request.ClearGrade ? null : request.GradeMaxScore,
+                request.ClearPassingGrade ? null : request.PassingGradePercent);
+            if (gradeErr is not null)
+            {
+                return Results.BadRequest(new { error = gradeErr });
+            }
+
+            var item = await db.UniversityActivityItems
+                .Include(i => i.CalendarEvent)
+                .Include(i => i.Activity)
+                .Include(i => i.Course)
+                    .ThenInclude(c => c.Activities)
+                        .ThenInclude(a => a.Items)
+                .FirstOrDefaultAsync(i => i.Id == itemId && i.UserId == userId.Value, ct);
+            if (item is null) return Results.NotFound();
+
+            if (request.ClearGrade)
+            {
+                item.GradePercent = null;
+                item.GradeScore = null;
+                item.GradeMaxScore = null;
+            }
+            else if (request.GradeScore.HasValue && request.GradeMaxScore.HasValue)
+            {
+                item.GradePercent = null;
+                item.GradeScore = request.GradeScore.Value;
+                item.GradeMaxScore = request.GradeMaxScore.Value;
+            }
+            else if (request.GradePercent.HasValue)
+            {
+                item.GradePercent = request.GradePercent.Value;
+                item.GradeScore = null;
+                item.GradeMaxScore = null;
+            }
+
+            if (request.ClearPassingGrade)
+            {
+                item.PassingGradePercent = null;
+            }
+            else if (request.PassingGradePercent.HasValue)
+            {
+                item.PassingGradePercent = request.PassingGradePercent.Value;
+            }
+
+            if (request.ClearSignatureOverride)
+            {
+                item.RequiredForSignature = null;
+            }
+            else if (request.RequiredForSignature.HasValue)
+            {
+                item.RequiredForSignature = request.RequiredForSignature.Value;
+            }
+
+            item.UpdatedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(ct);
+
+            var counts = await LoadUniversityNoteAndArtifactCountsAsync(db, userId.Value, ct);
+            var gradeSummary = UniversityGradeCalculator.CalculateCourseSummary(item.Course);
+            return Results.Ok(new UpdateItemGradeResponse(ToItemDto(item, counts, item.Activity), gradeSummary));
+        }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
+
         group.MapPatch("/items/{itemId:guid}/attendance", async (
             Guid itemId,
             UpdateAttendanceStatusRequest request,
@@ -726,6 +929,9 @@ public static partial class UniversityEndpoints
                 .Include(i => i.CalendarEvent)
                 .Include(i => i.Activity)
                     .ThenInclude(a => a.Items)
+                .Include(i => i.Course)
+                    .ThenInclude(c => c.Activities)
+                        .ThenInclude(a => a.Items)
                 .FirstOrDefaultAsync(i => i.Id == itemId && i.UserId == userId.Value, ct);
             if (item is null) return Results.NotFound();
 
@@ -734,8 +940,10 @@ public static partial class UniversityEndpoints
 
             await db.SaveChangesAsync(ct);
 
+            var counts = await LoadUniversityNoteAndArtifactCountsAsync(db, userId.Value, ct);
             var summary = UniversityAttendanceCalculator.Calculate(item.Activity);
-            return Results.Ok(new UpdateAttendanceStatusResponse(ToItemDto(item), summary));
+            var gradeSummary = UniversityGradeCalculator.CalculateCourseSummary(item.Course);
+            return Results.Ok(new UpdateAttendanceStatusResponse(ToItemDto(item, counts, item.Activity), summary, gradeSummary));
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
 
         group.MapDelete("/items/{itemId:guid}", async (
@@ -965,11 +1173,16 @@ public static partial class UniversityEndpoints
         string? color,
         string? status,
         string? metadataJson,
+        string? finalGradeEquation,
+        IReadOnlyList<GradeScaleBandDto>? gradeScale,
+        string? targetGradeLabel,
         out string normalizedColor,
-        out string normalizedStatus)
+        out string normalizedStatus,
+        out string? serializedGradeScale)
     {
         normalizedColor = UniversityConstants.DefaultCalendarColor;
         normalizedStatus = "active";
+        serializedGradeScale = null;
 
         var trimmedName = (name ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(trimmedName) || trimmedName.Length > 140)
@@ -1013,6 +1226,23 @@ public static partial class UniversityEndpoints
 
         normalizedStatus = candidateStatus;
 
+        var eqErr = UniversityGradeCalculator.ValidateEquationSyntax(finalGradeEquation);
+        if (eqErr is not null)
+        {
+            return eqErr;
+        }
+
+        var scaleErr = UniversityGradeCalculator.ValidateAndSerializeGradeScale(gradeScale, out serializedGradeScale);
+        if (scaleErr is not null)
+        {
+            return scaleErr;
+        }
+
+        if (targetGradeLabel is not null && targetGradeLabel.Trim().Length > 64)
+        {
+            return "Target grade label must be 64 characters or fewer.";
+        }
+
         return ValidateMetadataJson(metadataJson);
     }
 
@@ -1023,6 +1253,7 @@ public static partial class UniversityEndpoints
         int? minAttendanceCount,
         decimal? minAttendancePercent,
         int? plannedTotalCount,
+        decimal? defaultPassingGradePercent,
         string? metadataJson,
         out string normalizedType)
     {
@@ -1063,6 +1294,11 @@ public static partial class UniversityEndpoints
             return "Planned total count must be between 1 and 1000.";
         }
 
+        if (defaultPassingGradePercent.HasValue && (defaultPassingGradePercent.Value < 0m || defaultPassingGradePercent.Value > 100m))
+        {
+            return "Default passing grade percentage must be between 0 and 100.";
+        }
+
         return ValidateMetadataJson(metadataJson);
     }
 
@@ -1071,6 +1307,10 @@ public static partial class UniversityEndpoints
         int? sequenceNumber,
         string? attendanceStatus,
         ActivityItemScheduleInput? schedule,
+        decimal? gradePercent,
+        decimal? gradeScore,
+        decimal? gradeMaxScore,
+        decimal? passingGradePercent,
         string? metadataJson,
         out string normalizedStatus)
     {
@@ -1108,7 +1348,47 @@ public static partial class UniversityEndpoints
             }
         }
 
+        var gradeErr = ValidateItemGradeInput(gradePercent, gradeScore, gradeMaxScore, passingGradePercent);
+        if (gradeErr is not null)
+        {
+            return gradeErr;
+        }
+
         return ValidateMetadataJson(metadataJson);
+    }
+
+    private static string? ValidateItemGradeInput(
+        decimal? gradePercent,
+        decimal? gradeScore,
+        decimal? gradeMaxScore,
+        decimal? passingGradePercent)
+    {
+        if (gradePercent.HasValue && (gradePercent.Value < 0m || gradePercent.Value > 1000m))
+        {
+            return "Grade percentage must be between 0 and 1000.";
+        }
+
+        if (gradeScore.HasValue != gradeMaxScore.HasValue)
+        {
+            return "Both score and max score must be provided when grading by score.";
+        }
+
+        if (gradeScore.HasValue && (gradeScore.Value < 0m || gradeScore.Value > 999_999.99m))
+        {
+            return "Grade score must be between 0 and 999999.99.";
+        }
+
+        if (gradeMaxScore.HasValue && (gradeMaxScore.Value <= 0m || gradeMaxScore.Value > 999_999.99m))
+        {
+            return "Max score must be greater than 0 and at most 999999.99.";
+        }
+
+        if (passingGradePercent.HasValue && (passingGradePercent.Value < 0m || passingGradePercent.Value > 100m))
+        {
+            return "Passing grade percentage must be between 0 and 100.";
+        }
+
+        return null;
     }
 
     private static string? ValidateMetadataJson(string? metadataJson)
@@ -1272,6 +1552,9 @@ public static partial class UniversityEndpoints
             .Select(a => ToActivityDto(a, counts))
             .ToList();
 
+        var gradeScale = UniversityGradeCalculator.ParseGradeScale(c.GradeScaleJson);
+        var gradeSummary = UniversityGradeCalculator.CalculateCourseSummary(c);
+
         return new UniversityCourseDto(
             c.Id,
             c.Name,
@@ -1287,7 +1570,11 @@ public static partial class UniversityEndpoints
             c.CreatedAt,
             c.UpdatedAt,
             counts?.CourseNoteCounts.GetValueOrDefault(c.Id, 0) ?? 0,
-            counts?.CourseArtifactCounts.GetValueOrDefault(c.Id, 0) ?? 0);
+            counts?.CourseArtifactCounts.GetValueOrDefault(c.Id, 0) ?? 0,
+            c.FinalGradeEquation,
+            gradeScale,
+            c.TargetGradeLabel,
+            gradeSummary);
     }
 
     private static UniversityCourseActivityDto ToActivityDto(UniversityCourseActivity a) =>
@@ -1302,7 +1589,7 @@ public static partial class UniversityEndpoints
             .ThenBy(i => i.CalendarEvent?.StartAt ?? DateTimeOffset.MaxValue)
             .ThenBy(i => i.SequenceNumber ?? int.MaxValue)
             .ThenBy(i => i.CreatedAt)
-            .Select(i => ToItemDto(i, counts))
+            .Select(i => ToItemDto(i, counts, a))
             .ToList();
 
         return new UniversityCourseActivityDto(
@@ -1320,20 +1607,28 @@ public static partial class UniversityEndpoints
             UniversityAttendanceCalculator.Calculate(a),
             orderedItems,
             a.CreatedAt,
-            a.UpdatedAt);
+            a.UpdatedAt,
+            a.RequiredForSignature,
+            a.DefaultPassingGradePercent);
     }
 
-    private static UniversityActivityItemDto ToItemDto(UniversityActivityItem i) => ToItemDto(i, null);
+    private static UniversityActivityItemDto ToItemDto(UniversityActivityItem i) => ToItemDto(i, null, null);
 
     private static UniversityActivityItemDto ToItemDto(
         UniversityActivityItem i,
-        UniversityLinkCounts? counts)
+        UniversityLinkCounts? counts,
+        UniversityCourseActivity? activity = null)
     {
         Guid? linkedNoteId = null;
         if (counts is not null && counts.ItemLinkedNoteIds.TryGetValue(i.Id, out var noteId))
         {
             linkedNoteId = noteId;
         }
+
+        var effectivePercent = UniversityGradeCalculator.GetEffectiveGradePercent(i);
+        var effectivePassing = UniversityGradeCalculator.GetEffectivePassingGradePercent(i, activity);
+        var gradePassed = UniversityGradeCalculator.IsGradePassed(i, activity);
+        var effectiveSignature = UniversityGradeCalculator.GetEffectiveRequiredForSignature(i, activity);
 
         return new UniversityActivityItemDto(
             i.Id,
@@ -1353,6 +1648,15 @@ public static partial class UniversityEndpoints
             i.CreatedAt,
             i.UpdatedAt,
             linkedNoteId,
-            counts?.ItemArtifactCounts.GetValueOrDefault(i.Id, 0) ?? 0);
+            counts?.ItemArtifactCounts.GetValueOrDefault(i.Id, 0) ?? 0,
+            i.GradePercent,
+            i.GradeScore,
+            i.GradeMaxScore,
+            effectivePercent,
+            i.PassingGradePercent,
+            effectivePassing,
+            gradePassed,
+            i.RequiredForSignature,
+            effectiveSignature);
     }
 }

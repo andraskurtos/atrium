@@ -58,9 +58,55 @@ public static class UniversityConstants
         _ => activityType,
     };
 
+    public const decimal DefaultPassingGradePercent = 40m;
+
     public static bool SupportsAttendance(string activityType) =>
         AttendanceCapableActivityTypes.Contains(activityType);
+
+    public static bool DefaultRequiredForSignature(string activityType) =>
+        !string.Equals(activityType, "exam", StringComparison.OrdinalIgnoreCase);
 }
+
+public sealed record GradeScaleBandDto(
+    string Label,
+    decimal MinPercent,
+    bool IsPassing = true);
+
+public sealed record SignatureCheckItemDto(
+    string Kind,
+    string Label,
+    Guid ActivityId,
+    Guid? ItemId,
+    string Status,
+    string Detail);
+
+public sealed record SignatureSummaryDto(
+    string Status,
+    int PassedCount,
+    int FailedCount,
+    int PendingCount,
+    int TotalCount,
+    IReadOnlyList<SignatureCheckItemDto> Checks);
+
+public sealed record CourseGradeSummaryDto(
+    bool HasEquation,
+    string? Equation,
+    string? EquationError,
+    IReadOnlyList<GradeScaleBandDto> GradeScale,
+    decimal? CurrentPercent,
+    decimal? ProjectedPercent,
+    decimal? MaxPossiblePercent,
+    GradeScaleBandDto? CurrentGrade,
+    GradeScaleBandDto? ProjectedGrade,
+    GradeScaleBandDto? MaxPossibleGrade,
+    int GradedItemCount,
+    int TotalTrackedItemCount,
+    string? TargetGradeLabel,
+    decimal? TargetMinPercent,
+    string TargetStatus,
+    decimal? MinimumRequiredAveragePercent,
+    IReadOnlyList<string> RemainingUngradedLabels,
+    SignatureSummaryDto Signature);
 
 public sealed record AttendanceSummaryDto(
     bool SupportsAttendance,
@@ -100,7 +146,16 @@ public sealed record UniversityActivityItemDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     Guid? LinkedNoteId = null,
-    int ArtifactCount = 0);
+    int ArtifactCount = 0,
+    decimal? GradePercent = null,
+    decimal? GradeScore = null,
+    decimal? GradeMaxScore = null,
+    decimal? EffectiveGradePercent = null,
+    decimal? PassingGradePercent = null,
+    decimal EffectivePassingGradePercent = UniversityConstants.DefaultPassingGradePercent,
+    bool? GradePassed = null,
+    bool? RequiredForSignature = null,
+    bool EffectiveRequiredForSignature = true);
 
 public sealed record UniversityCourseActivityDto(
     Guid Id,
@@ -117,7 +172,9 @@ public sealed record UniversityCourseActivityDto(
     AttendanceSummaryDto Attendance,
     IReadOnlyList<UniversityActivityItemDto> Items,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    bool RequiredForSignature = true,
+    decimal? DefaultPassingGradePercent = null);
 
 public sealed record UniversityCourseDto(
     Guid Id,
@@ -134,7 +191,11 @@ public sealed record UniversityCourseDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     int NoteCount = 0,
-    int ArtifactCount = 0);
+    int ArtifactCount = 0,
+    string? FinalGradeEquation = null,
+    IReadOnlyList<GradeScaleBandDto>? GradeScale = null,
+    string? TargetGradeLabel = null,
+    CourseGradeSummaryDto? GradeSummary = null);
 
 public sealed record UniversityWorkspaceResponse(
     CalendarDto Calendar,
@@ -151,7 +212,10 @@ public sealed record CreateCourseRequest(
     string? Color = null,
     string? Status = null,
     string? MetadataJson = null,
-    IReadOnlyList<CreateActivityRequest>? Activities = null);
+    IReadOnlyList<CreateActivityRequest>? Activities = null,
+    string? FinalGradeEquation = null,
+    IReadOnlyList<GradeScaleBandDto>? GradeScale = null,
+    string? TargetGradeLabel = null);
 
 public sealed record UpdateCourseRequest(
     string Name,
@@ -162,7 +226,18 @@ public sealed record UpdateCourseRequest(
     decimal? Credits = null,
     string? Color = null,
     string? Status = null,
-    string? MetadataJson = null);
+    string? MetadataJson = null,
+    string? FinalGradeEquation = null,
+    IReadOnlyList<GradeScaleBandDto>? GradeScale = null,
+    string? TargetGradeLabel = null);
+
+public sealed record UpdateCourseGradingRequest(
+    string? FinalGradeEquation = null,
+    IReadOnlyList<GradeScaleBandDto>? GradeScale = null,
+    string? TargetGradeLabel = null,
+    bool ClearEquation = false,
+    bool ClearTargetGrade = false,
+    bool ResetGradeScale = false);
 
 public sealed record CreateActivityRequest(
     string ActivityType,
@@ -173,7 +248,9 @@ public sealed record CreateActivityRequest(
     decimal? MinAttendancePercent = null,
     int? PlannedTotalCount = null,
     int? SortOrder = null,
-    string? MetadataJson = null);
+    string? MetadataJson = null,
+    bool? RequiredForSignature = null,
+    decimal? DefaultPassingGradePercent = null);
 
 public sealed record UpdateActivityRequest(
     string? Title = null,
@@ -183,7 +260,9 @@ public sealed record UpdateActivityRequest(
     decimal? MinAttendancePercent = null,
     int? PlannedTotalCount = null,
     int? SortOrder = null,
-    string? MetadataJson = null);
+    string? MetadataJson = null,
+    bool? RequiredForSignature = null,
+    decimal? DefaultPassingGradePercent = null);
 
 public sealed record ActivityItemScheduleInput(
     DateTimeOffset StartAt,
@@ -198,7 +277,12 @@ public sealed record CreateActivityItemRequest(
     int? SequenceNumber = null,
     string? AttendanceStatus = null,
     ActivityItemScheduleInput? Schedule = null,
-    string? MetadataJson = null);
+    string? MetadataJson = null,
+    decimal? GradePercent = null,
+    decimal? GradeScore = null,
+    decimal? GradeMaxScore = null,
+    decimal? PassingGradePercent = null,
+    bool? RequiredForSignature = null);
 
 public sealed record UpdateActivityItemRequest(
     string Title,
@@ -208,14 +292,34 @@ public sealed record UpdateActivityItemRequest(
     string? AttendanceStatus = null,
     ActivityItemScheduleInput? Schedule = null,
     bool RemoveCalendarEvent = false,
-    string? MetadataJson = null);
+    string? MetadataJson = null,
+    decimal? GradePercent = null,
+    decimal? GradeScore = null,
+    decimal? GradeMaxScore = null,
+    decimal? PassingGradePercent = null,
+    bool? RequiredForSignature = null);
+
+public sealed record UpdateItemGradeRequest(
+    decimal? GradePercent = null,
+    decimal? GradeScore = null,
+    decimal? GradeMaxScore = null,
+    decimal? PassingGradePercent = null,
+    bool? RequiredForSignature = null,
+    bool ClearGrade = false,
+    bool ClearPassingGrade = false,
+    bool ClearSignatureOverride = false);
+
+public sealed record UpdateItemGradeResponse(
+    UniversityActivityItemDto Item,
+    CourseGradeSummaryDto GradeSummary);
 
 public sealed record UpdateAttendanceStatusRequest(
     string AttendanceStatus);
 
 public sealed record UpdateAttendanceStatusResponse(
     UniversityActivityItemDto Item,
-    AttendanceSummaryDto Attendance);
+    AttendanceSummaryDto Attendance,
+    CourseGradeSummaryDto? GradeSummary = null);
 
 public sealed record GenerateActivitySeriesRequest(
     DateTimeOffset StartAt,

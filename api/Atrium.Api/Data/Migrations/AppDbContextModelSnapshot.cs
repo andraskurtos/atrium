@@ -138,8 +138,13 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.Property<Guid?>("CalendarEventId").HasColumnType("uuid").HasColumnName("calendar_event_id");
             b.Property<Guid>("CourseId").HasColumnType("uuid").HasColumnName("course_id");
             b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone").HasColumnName("created_at");
+            b.Property<decimal?>("GradeMaxScore").HasPrecision(8, 2).HasColumnType("numeric(8,2)").HasColumnName("grade_max_score");
+            b.Property<decimal?>("GradePercent").HasPrecision(6, 2).HasColumnType("numeric(6,2)").HasColumnName("grade_percent");
+            b.Property<decimal?>("GradeScore").HasPrecision(8, 2).HasColumnType("numeric(8,2)").HasColumnName("grade_score");
             b.Property<string>("MetadataJson").HasColumnType("text").HasColumnName("metadata_json");
             b.Property<string>("Notes").HasColumnType("text").HasColumnName("notes");
+            b.Property<decimal?>("PassingGradePercent").HasPrecision(5, 2).HasColumnType("numeric(5,2)").HasColumnName("passing_grade_percent");
+            b.Property<bool?>("RequiredForSignature").HasColumnType("boolean").HasColumnName("required_for_signature");
             b.Property<int?>("SequenceNumber").HasColumnType("integer").HasColumnName("sequence_number");
             b.Property<string>("Theme").HasColumnType("text").HasColumnName("theme");
             b.Property<string>("Title").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)").HasColumnName("title");
@@ -162,11 +167,14 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone").HasColumnName("created_at");
             b.Property<decimal?>("Credits").HasPrecision(5, 2).HasColumnType("numeric(5,2)").HasColumnName("credits");
             b.Property<string>("Description").HasColumnType("text").HasColumnName("description");
+            b.Property<string>("FinalGradeEquation").HasMaxLength(1000).HasColumnType("character varying(1000)").HasColumnName("final_grade_equation");
+            b.Property<string>("GradeScaleJson").HasColumnType("text").HasColumnName("grade_scale_json");
             b.Property<string>("Instructor").HasMaxLength(120).HasColumnType("character varying(120)").HasColumnName("instructor");
             b.Property<string>("MetadataJson").HasColumnType("text").HasColumnName("metadata_json");
             b.Property<string>("Name").IsRequired().HasMaxLength(140).HasColumnType("character varying(140)").HasColumnName("name");
             b.Property<string>("Semester").HasMaxLength(64).HasColumnType("character varying(64)").HasColumnName("semester");
             b.Property<string>("Status").IsRequired().ValueGeneratedOnAdd().HasMaxLength(16).HasColumnType("character varying(16)").HasDefaultValue("active").HasColumnName("status");
+            b.Property<string>("TargetGradeLabel").HasMaxLength(64).HasColumnType("character varying(64)").HasColumnName("target_grade_label");
             b.Property<DateTimeOffset>("UpdatedAt").HasColumnType("timestamp with time zone").HasColumnName("updated_at");
             b.Property<Guid>("UserId").HasColumnType("uuid").HasColumnName("user_id");
 
@@ -183,11 +191,13 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.Property<Guid>("CourseId").HasColumnType("uuid").HasColumnName("course_id");
             b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone").HasColumnName("created_at");
             b.Property<string>("DefaultLocation").HasMaxLength(280).HasColumnType("character varying(280)").HasColumnName("default_location");
+            b.Property<decimal?>("DefaultPassingGradePercent").HasPrecision(5, 2).HasColumnType("numeric(5,2)").HasColumnName("default_passing_grade_percent");
             b.Property<string>("Description").HasColumnType("text").HasColumnName("description");
             b.Property<string>("MetadataJson").HasColumnType("text").HasColumnName("metadata_json");
             b.Property<int?>("MinAttendanceCount").HasColumnType("integer").HasColumnName("min_attendance_count");
             b.Property<decimal?>("MinAttendancePercent").HasPrecision(5, 2).HasColumnType("numeric(5,2)").HasColumnName("min_attendance_percent");
             b.Property<int?>("PlannedTotalCount").HasColumnType("integer").HasColumnName("planned_total_count");
+            b.Property<bool>("RequiredForSignature").HasColumnType("boolean").HasDefaultValue(true).HasColumnName("required_for_signature");
             b.Property<int>("SortOrder").ValueGeneratedOnAdd().HasColumnType("integer").HasDefaultValue(0).HasColumnName("sort_order");
             b.Property<string>("Title").HasMaxLength(120).HasColumnType("character varying(120)").HasColumnName("title");
             b.Property<DateTimeOffset>("UpdatedAt").HasColumnType("timestamp with time zone").HasColumnName("updated_at");
