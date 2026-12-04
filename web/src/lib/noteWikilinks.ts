@@ -230,16 +230,8 @@ export function findWikilinks(
   return results;
 }
 
-/**
- * Escapes unescaped `|` inside `[[note|alias]]` on GFM table lines (outside inline
- * code spans) so `remark-gfm` does not split table cells across wikilink pipes.
- */
-export function escapeWikilinkPipesInTableLine(line: string): string {
-  if (!line.includes('|') || !line.includes('[[')) {
-    return line;
-  }
-
-  const inlineCodeSpans: Array<{ from: number; to: number }> = [];
+function findInlineCodeSpans(line: string): Array<{ from: number; to: number }> {
+  const spans: Array<{ from: number; to: number }> = [];
   for (let i = 0; i < line.length; ) {
     if (line[i] === '`' && !hasOddLeadingBackslashes(line, i)) {
       let tickLen = 1;
@@ -252,16 +244,19 @@ export function escapeWikilinkPipesInTableLine(line: string): string {
       while (searchPos < line.length) {
         const idx = line.indexOf(ticks, searchPos);
         if (idx === -1) break;
-        if (line[idx + tickLen] !== '`') {
+        const prevIsTick = idx > i + tickLen && line[idx - 1] === '`';
+        const nextIsTick = line[idx + tickLen] === '`';
+        if (!prevIsTick && !nextIsTick) {
           closeIdx = idx;
           break;
         }
+        searchPos = idx;
         while (searchPos < line.length && line[searchPos] === '`') {
           searchPos += 1;
         }
       }
       if (closeIdx !== -1) {
-        inlineCodeSpans.push({ from: i, to: closeIdx + tickLen });
+        spans.push({ from: i, to: closeIdx + tickLen });
         i = closeIdx + tickLen;
         continue;
       }
@@ -270,6 +265,19 @@ export function escapeWikilinkPipesInTableLine(line: string): string {
     }
     i += 1;
   }
+  return spans;
+}
+
+/**
+ * Escapes unescaped `|` inside `[[note|alias]]` on GFM table lines (outside inline
+ * code spans) so `remark-gfm` does not split table cells across wikilink pipes.
+ */
+export function escapeWikilinkPipesInTableLine(line: string): string {
+  if (!line.includes('|') || !line.includes('[[')) {
+    return line;
+  }
+
+  const inlineCodeSpans = findInlineCodeSpans(line);
 
   const wikilinks = findWikilinks(line, inlineCodeSpans);
   if (wikilinks.length === 0) {
@@ -576,6 +584,83 @@ function compareByUpdatedDesc(
   return (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '');
 }
 
+interface WikilinkLookupIndex {
+  exactTitle: Map<string, WikilinkNoteEntry>;
+  ciTitle: Map<string, WikilinkNoteEntry>;
+  exactDailyDate: Map<string, WikilinkNoteEntry>;
+  exactFullPath: Map<string, WikilinkNoteEntry>;
+  ciFullPath: Map<string, WikilinkNoteEntry>;
+  ciFullPathList: Array<{ lowerFullPath: string; entry: WikilinkNoteEntry }>;
+  ciTitleCounts: Map<string, number>;
+}
+
+const wikilinkIndexCache = new WeakMap<
+  readonly WikilinkNoteEntry[],
+  WikilinkLookupIndex
+>();
+
+function getWikilinkLookupIndex(
+  entries: readonly WikilinkNoteEntry[],
+): WikilinkLookupIndex {
+  const cached = wikilinkIndexCache.get(entries);
+  if (cached) return cached;
+
+  const sorted = [...entries].sort(compareByUpdatedDesc);
+  const exactTitle = new Map<string, WikilinkNoteEntry>();
+  const ciTitle = new Map<string, WikilinkNoteEntry>();
+  const exactDailyDate = new Map<string, WikilinkNoteEntry>();
+  const exactFullPath = new Map<string, WikilinkNoteEntry>();
+  const ciFullPath = new Map<string, WikilinkNoteEntry>();
+  const ciFullPathList: Array<{
+    lowerFullPath: string;
+    entry: WikilinkNoteEntry;
+  }> = [];
+  const ciTitleCounts = new Map<string, number>();
+
+  for (const e of sorted) {
+    if (!exactTitle.has(e.title)) exactTitle.set(e.title, e);
+    const lowerTitle = e.title.toLowerCase();
+    if (!ciTitle.has(lowerTitle)) ciTitle.set(lowerTitle, e);
+    ciTitleCounts.set(lowerTitle, (ciTitleCounts.get(lowerTitle) ?? 0) + 1);
+
+    if (e.dailyDate && !exactDailyDate.has(e.dailyDate)) {
+      exactDailyDate.set(e.dailyDate, e);
+    }
+    if (e.folderPath) {
+      const fullPath = `${e.folderPath}/${e.title}`;
+      const lowerFullPath = fullPath.toLowerCase();
+      if (!exactFullPath.has(fullPath)) exactFullPath.set(fullPath, e);
+      if (!ciFullPath.has(lowerFullPath)) ciFullPath.set(lowerFullPath, e);
+      ciFullPathList.push({ lowerFullPath, entry: e });
+    }
+  }
+
+  const index: WikilinkLookupIndex = {
+    exactTitle,
+    ciTitle,
+    exactDailyDate,
+    exactFullPath,
+    ciFullPath,
+    ciFullPathList,
+    ciTitleCounts,
+  };
+  wikilinkIndexCache.set(entries, index);
+  return index;
+}
+
+/**
+ * Returns true if multiple notes in `entries` share `title` (case-insensitively),
+ * indicating that autocomplete should disambiguate with `folderPath/title`.
+ */
+export function hasDuplicateWikilinkTitle(
+  title: string,
+  entries: readonly WikilinkNoteEntry[],
+): boolean {
+  if (entries.length < 2) return false;
+  const index = getWikilinkLookupIndex(entries);
+  return (index.ciTitleCounts.get(title.toLowerCase()) ?? 0) > 1;
+}
+
 /**
  * Resolves a wikilink target name (case-insensitively, preferring exact case match,
  * supporting `Folder/Note` paths and `YYYY-MM-DD` daily note dates) against the vault.
@@ -592,45 +677,33 @@ export function resolveWikilinkTarget(
   }
 
   const lower = normalized.toLowerCase();
-  const sorted = [...entries].sort(compareByUpdatedDesc);
+  const index = getWikilinkLookupIndex(entries);
 
   if (normalized.includes('/')) {
-    const exactFullPath = sorted.find(
-      (e) => e.folderPath && `${e.folderPath}/${e.title}` === normalized,
-    );
-    if (exactFullPath) return exactFullPath;
+    const exactFull = index.exactFullPath.get(normalized);
+    if (exactFull) return exactFull;
 
-    const exactLiteralTitle = sorted.find((e) => e.title === normalized);
-    if (exactLiteralTitle) return exactLiteralTitle;
+    const exactLiteral = index.exactTitle.get(normalized);
+    if (exactLiteral) return exactLiteral;
 
-    const ciFullPath = sorted.find(
-      (e) =>
-        e.folderPath &&
-        `${e.folderPath}/${e.title}`.toLowerCase() === lower,
-    );
-    if (ciFullPath) return ciFullPath;
+    const ciFull = index.ciFullPath.get(lower);
+    if (ciFull) return ciFull;
 
-    const ciSuffixPath = sorted.find(
-      (e) =>
-        e.folderPath &&
-        `${e.folderPath}/${e.title}`.toLowerCase().endsWith(`/${lower}`),
+    const suffix = `/${lower}`;
+    const ciSuffix = index.ciFullPathList.find((item) =>
+      item.lowerFullPath.endsWith(suffix),
     );
-    if (ciSuffixPath) return ciSuffixPath;
+    if (ciSuffix) return ciSuffix.entry;
 
-    const ciLiteralTitle = sorted.find(
-      (e) => e.title.toLowerCase() === lower,
-    );
-    return ciLiteralTitle ?? null;
+    return index.ciTitle.get(lower) ?? null;
   }
 
-  const exactTitle = sorted.find((e) => e.title === normalized);
-  if (exactTitle) return exactTitle;
-
-  const exactDailyDate = sorted.find((e) => e.dailyDate === normalized);
-  if (exactDailyDate) return exactDailyDate;
-
-  const ciTitle = sorted.find((e) => e.title.toLowerCase() === lower);
-  return ciTitle ?? null;
+  return (
+    index.exactTitle.get(normalized) ??
+    index.exactDailyDate.get(normalized) ??
+    index.ciTitle.get(lower) ??
+    null
+  );
 }
 
 /**
@@ -673,39 +746,8 @@ export function resolveNewNoteDestination(
 }
 
 function isCursorInsideInlineCode(lineText: string, cursorCol: number): boolean {
-  for (let i = 0; i < lineText.length; ) {
-    if (lineText[i] === '`' && !hasOddLeadingBackslashes(lineText, i)) {
-      let tickLen = 1;
-      while (i + tickLen < lineText.length && lineText[i + tickLen] === '`') {
-        tickLen += 1;
-      }
-      const ticks = '`'.repeat(tickLen);
-      let searchPos = i + tickLen;
-      let closeIdx = -1;
-      while (searchPos < lineText.length) {
-        const idx = lineText.indexOf(ticks, searchPos);
-        if (idx === -1) break;
-        if (lineText[idx + tickLen] !== '`') {
-          closeIdx = idx;
-          break;
-        }
-        while (searchPos < lineText.length && lineText[searchPos] === '`') {
-          searchPos += 1;
-        }
-      }
-      if (closeIdx !== -1) {
-        if (cursorCol > i && cursorCol < closeIdx + tickLen) {
-          return true;
-        }
-        i = closeIdx + tickLen;
-        continue;
-      }
-      i += tickLen;
-      continue;
-    }
-    i += 1;
-  }
-  return false;
+  const spans = findInlineCodeSpans(lineText);
+  return spans.some((span) => cursorCol > span.from && cursorCol < span.to);
 }
 
 /**

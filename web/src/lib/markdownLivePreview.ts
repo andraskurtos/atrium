@@ -1059,13 +1059,21 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
   return Decoration.set(finalDecorations, true);
 }
 
+function hasOddLeadingBackslashesInCell(text: string, index: number): boolean {
+  let count = 0;
+  for (let i = index - 1; i >= 0 && text[i] === '\\'; i -= 1) {
+    count += 1;
+  }
+  return count % 2 === 1;
+}
+
 function appendFormattedCellContent(
   container: HTMLElement,
   raw: string,
   wikilinkNotes?: readonly WikilinkNoteEntry[],
 ) {
   const tokenRe =
-    /(\[\[[^\[\]\r\n]+?\]\]|\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\$[^$\n]+\$)/g;
+    /(`[^`]+`|\[\[[^\[\]\r\n]+?\]\]|\*\*[^*]+\*\*|\*[^*]+\*|\$[^$\n]+\$)/g;
   let lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = tokenRe.exec(raw)) !== null) {
@@ -1073,7 +1081,13 @@ function appendFormattedCellContent(
       container.appendChild(document.createTextNode(raw.slice(lastIndex, m.index)));
     }
     const tok = m[0];
-    if (tok.startsWith('[[') && tok.endsWith(']]')) {
+    const isEscapedOrEmbedWikilink =
+      tok.startsWith('[[') &&
+      (hasOddLeadingBackslashesInCell(raw, m.index) ||
+        (m.index > 0 &&
+          raw[m.index - 1] === '!' &&
+          !hasOddLeadingBackslashesInCell(raw, m.index - 1)));
+    if (tok.startsWith('[[') && tok.endsWith(']]') && !isEscapedOrEmbedWikilink) {
       const parsed = parseWikilinkInner(tok.slice(2, -2), 0);
       if (parsed) {
         const isSameNoteSection = !parsed.target && Boolean(parsed.section);

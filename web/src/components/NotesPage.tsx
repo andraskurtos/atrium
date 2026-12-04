@@ -582,6 +582,7 @@ export function NotesPage({
 
   const readingArticleRef = useRef<HTMLElement | null>(null);
   const pendingSectionJumpRef = useRef<string | null>(null);
+  const pendingWikilinkCreatesRef = useRef<Set<string>>(new Set());
 
   const wikilinkNotes = useMemo(() => {
     const base = buildWikilinkNoteEntries({
@@ -738,6 +739,11 @@ export function NotesPage({
       }
 
       // 3. Unresolved [[Note name]] — create & open like Obsidian
+      const createKey = detail.target.trim().toLowerCase();
+      if (pendingWikilinkCreatesRef.current.has(createKey)) {
+        return;
+      }
+      pendingWikilinkCreatesRef.current.add(createKey);
       flushCurrentNote(false);
       try {
         if (isIsoDateTarget(detail.target)) {
@@ -796,6 +802,7 @@ export function NotesPage({
           return;
         }
 
+        selectedNoteIdRef.current = created.id;
         setSelectedNoteId(created.id);
         setActiveNote(created);
         activeNoteRef.current = created;
@@ -818,6 +825,8 @@ export function NotesPage({
         onAnnounce(
           err instanceof Error ? err.message : 'Could not create linked note',
         );
+      } finally {
+        pendingWikilinkCreatesRef.current.delete(createKey);
       }
     },
     [

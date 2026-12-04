@@ -9,7 +9,9 @@ import { EditorView } from '@codemirror/view';
 import {
   buildWikilinkNoteEntries,
   detectWikilinkAutocompleteContext,
+  escapeWikilinkPipesInTableLine,
   findWikilinks,
+  hasDuplicateWikilinkTitle,
   isIsoDateTarget,
   parseWikilinkInner,
   parseWikilinkUrl,
@@ -399,4 +401,26 @@ test('insertWikilink command wraps, positions cursor, and toggles [[...]] cleanl
     insertWikilink,
   );
   assert.equal(unwrapRes.doc, 'See Graph Theory now');
+});
+
+test('inline code scanning terminates on mismatched backtick runs and detects duplicate titles', () => {
+  // Regression: single backtick followed by double backticks must not infinite-loop
+  const trickyTableLine = '| `foo `` bar | [[A|B]] |';
+  assert.equal(
+    escapeWikilinkPipesInTableLine(trickyTableLine),
+    '| `foo `` bar | [[A\\|B]] |',
+  );
+
+  const trickyLine = '`foo `` bar [[No';
+  const ctx = detectWikilinkAutocompleteContext(trickyLine, trickyLine.length);
+  assert.ok(ctx);
+  assert.equal(ctx.query, 'No');
+
+  const vault = [
+    { id: '1', title: 'Syllabus', folderPath: 'CS101', updatedAt: '2026-12-01T10:00:00Z' },
+    { id: '2', title: 'syllabus', folderPath: 'MATH201', updatedAt: '2026-12-02T10:00:00Z' },
+    { id: '3', title: 'Unique Note', folderPath: 'CS101', updatedAt: '2026-12-02T10:00:00Z' },
+  ];
+  assert.equal(hasDuplicateWikilinkTitle('Syllabus', vault), true);
+  assert.equal(hasDuplicateWikilinkTitle('Unique Note', vault), false);
 });

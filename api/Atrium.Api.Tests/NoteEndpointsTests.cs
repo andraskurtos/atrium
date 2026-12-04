@@ -328,8 +328,13 @@ public sealed class NoteEndpointsTests
     public void BuildExcerpt_FlattensObsidianWikilinksAndAliases()
     {
         var excerpt = NoteFrontmatter.BuildExcerpt(
-            "Review [[Graph Algorithms]] and [[linear algebra|matrix decompositions]] before Friday.");
-        Assert.Equal("Review Graph Algorithms and matrix decompositions before Friday.", excerpt);
+            "Review [[Graph Algorithms]], [[linear algebra|matrix decompositions]], and [[#Overview]] before Friday.");
+        Assert.Equal("Review Graph Algorithms, matrix decompositions, and Overview before Friday.", excerpt);
+
+        var escapedExcerpt = NoteFrontmatter.BuildExcerpt(
+            @"Keep \[[Target|Alias]] escaped, flatten \\[[Target|Alias]].");
+        Assert.Contains(@"Target|Alias", escapedExcerpt, StringComparison.Ordinal);
+        Assert.EndsWith(@"\\Alias.", escapedExcerpt, StringComparison.Ordinal);
     }
 }
 

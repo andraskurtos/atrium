@@ -241,6 +241,17 @@ public static class NoteFrontmatter
         }
     }
 
+    private static bool HasOddLeadingBackslashes(string input, int index)
+    {
+        var count = 0;
+        for (var k = index - 1; k >= 0 && input[k] == '\\'; k--)
+        {
+            count++;
+        }
+
+        return (count & 1) == 1;
+    }
+
     private static string FlattenWikilinksForExcerpt(string input)
     {
         if (!input.Contains("[[", StringComparison.Ordinal))
@@ -255,7 +266,8 @@ public static class NoteFrontmatter
             if (i + 1 < input.Length
                 && input[i] == '['
                 && input[i + 1] == '['
-                && (i == 0 || (input[i - 1] != '\\' && input[i - 1] != '!')))
+                && !HasOddLeadingBackslashes(input, i)
+                && !(i > 0 && input[i - 1] == '!' && !HasOddLeadingBackslashes(input, i - 1)))
             {
                 var closeIdx = -1;
                 for (var j = i + 2; j + 1 < input.Length; j++)
@@ -281,11 +293,23 @@ public static class NoteFrontmatter
                     {
                         var aliasSpan = inner[(pipeIdx + 1)..].Trim();
                         var targetSpan = inner[..pipeIdx].TrimEnd('\\').Trim();
-                        sb.Append(aliasSpan.Length > 0 ? aliasSpan : targetSpan);
+                        if (aliasSpan.Length > 0)
+                        {
+                            sb.Append(aliasSpan);
+                        }
+                        else if (targetSpan.StartsWith("#", StringComparison.Ordinal))
+                        {
+                            sb.Append(targetSpan[1..].Trim());
+                        }
+                        else
+                        {
+                            sb.Append(targetSpan);
+                        }
                     }
                     else
                     {
-                        sb.Append(inner.Trim());
+                        var trimmed = inner.Trim();
+                        sb.Append(trimmed.StartsWith("#", StringComparison.Ordinal) ? trimmed[1..].Trim() : trimmed);
                     }
 
                     i = closeIdx + 2;

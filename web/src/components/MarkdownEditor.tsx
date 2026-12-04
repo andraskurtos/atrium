@@ -37,6 +37,7 @@ import {
 import {
   detectWikilinkAutocompleteContext,
   findWikilinks,
+  hasDuplicateWikilinkTitle,
   rankWikilinkSuggestions,
   type OpenWikilinkDetail,
   type WikilinkAutocompleteContext,
@@ -93,9 +94,11 @@ function clampInitialCursorForMode(doc: string, mode: EditorDisplayMode): number
 }
 
 function isPosInCodeOrFrontmatter(state: EditorState, pos: number): boolean {
-  const fm = findFrontmatterRange(state.doc.toString());
-  if (fm && pos >= fm.from && pos < fm.bodyStart) {
-    return true;
+  if (state.doc.lines >= 2 && state.doc.line(1).text.trim() === '---') {
+    const fm = findFrontmatterRange(state.doc.toString());
+    if (fm && pos >= fm.from && pos < fm.bodyStart) {
+      return true;
+    }
   }
   let inCode = false;
   syntaxTree(state).iterate({
@@ -270,6 +273,7 @@ export const MarkdownEditor = forwardRef<
   const [suggestState, setSuggestState] =
     useState<ActiveWikilinkSuggestState | null>(null);
   const suggestStateRef = useRef<ActiveWikilinkSuggestState | null>(null);
+  const suggestListRef = useRef<HTMLDivElement | null>(null);
   const dismissedOpenPosRef = useRef<number | null>(null);
 
   onChangeRef.current = onChange;
@@ -399,7 +403,19 @@ export const MarkdownEditor = forwardRef<
       const current = suggestStateRef.current;
       if (!view || !current) return;
 
-      const targetTitle = item.kind === 'note' ? item.entry.title : item.title;
+      const needsFolderDisambiguation =
+        item.kind === 'note' &&
+        Boolean(item.entry.folderPath) &&
+        hasDuplicateWikilinkTitle(
+          item.entry.title,
+          wikilinkNotesRef.current ?? [],
+        );
+      const targetTitle =
+        item.kind === 'note'
+          ? needsFolderDisambiguation
+            ? `${item.entry.folderPath}/${item.entry.title}`
+            : item.entry.title
+          : item.title;
       const from = current.openPos;
       const to = Math.min(current.replaceToPos, view.state.doc.length);
       const preserved = current.ctx.preserveAliasSuffix;
@@ -419,6 +435,9 @@ export const MarkdownEditor = forwardRef<
             from + 2 + targetTitle.length + 1,
           );
         }
+      } else if (needsFolderDisambiguation && !preserved && item.kind === 'note') {
+        insert = `[[${targetTitle}|${item.entry.title}]]`;
+        nextSelection = EditorSelection.single(from + insert.length);
       } else {
         insert = `[[${targetTitle}${preserved}]]`;
         nextSelection = EditorSelection.single(from + insert.length);
@@ -935,6 +954,17 @@ export const MarkdownEditor = forwardRef<
     });
   }, [activeMatchIndex, caseSensitive, highlightQuery, mode, value]);
 
+  // Keep keyboard-selected autocomplete option visible inside scrollable popover
+  useEffect(() => {
+    if (!suggestState) return;
+    const listEl = suggestListRef.current;
+    if (!listEl) return;
+    const selectedEl = listEl.querySelector<HTMLElement>(
+      '.wikilink-suggest-row.is-selected',
+    );
+    selectedEl?.scrollIntoView({ block: 'nearest' });
+  }, [suggestState?.selectedIndex, suggestState?.openPos]);
+
   return (
     <>
       <div
@@ -959,7 +989,7 @@ export const MarkdownEditor = forwardRef<
                 : {}),
             }}
           >
-            <div className="wikilink-suggest-list">
+            <div ref={suggestListRef} className="wikilink-suggest-list">
               {suggestState.items.map((item, idx) => {
                 const isSelected = idx === suggestState.selectedIndex;
                 const key =
