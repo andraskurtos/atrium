@@ -13,10 +13,14 @@ import {
   readingUrlTransform,
 } from '../lib/markdownReading';
 import { normalizeBlockMathFences } from '../lib/markdownUtils';
-import type { ParsedNoteCitation } from '../lib/noteCitations';
+import {
+  extractNoteCitations,
+  type ParsedNoteCitation,
+} from '../lib/noteCitations';
 import { getNote } from '../lib/notesClient';
 import type { AttachmentSummary, NoteDetail } from '../types/atrium';
 import { ArrowLeftIcon } from './Icons';
+import { NoteSourcesFooter } from './NoteSourcesFooter';
 
 interface PaneChromeProps {
   title: string;
@@ -232,9 +236,14 @@ export function NoteReadPane({
   }, [noteId, refreshKey]);
 
   const body = note ? stripFrontmatterForReading(note.content) : '';
+  const citationIndex = useMemo(() => extractNoteCitations(body), [body]);
   const components = useMemo(
-    () => createReadingMarkdownComponents({ onOpenCitation }),
-    [onOpenCitation],
+    () =>
+      createReadingMarkdownComponents({
+        onOpenCitation,
+        citationIndex,
+      }),
+    [onOpenCitation, citationIndex],
   );
 
   // Jump to and highlight the referenced section or quoted excerpt
@@ -373,6 +382,16 @@ export function NoteReadPane({
           >
             {normalizeBlockMathFences(body)}
           </ReactMarkdown>
+          <NoteSourcesFooter
+            citations={citationIndex.items}
+            onOpenCitation={(citation) => {
+              if (citation.kind === 'web') {
+                window.open(citation.url, '_blank', 'noopener,noreferrer');
+                return;
+              }
+              onOpenCitation?.(citation);
+            }}
+          />
         </article>
       )}
     </PaneChrome>

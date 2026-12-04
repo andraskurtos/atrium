@@ -1830,11 +1830,12 @@ public sealed partial class OpenAiChatService(
 
         var noteCitationGuidance = allowWriteTools
             ? """
-            When creating or updating Markdown notes via `create_note` or `update_note` that reference uploaded PDFs/slides or other notes, record clickable inline citations using Atrium's internal citation URLs (use `atrium://` links ONLY inside notes, never in chat replies):
+            When creating or updating Markdown notes via `create_note` or `update_note` that reference uploaded PDFs/slides, other notes, or websites, record clickable inline citations using Atrium's internal citation URLs (use `atrium://` links ONLY inside notes, never in chat replies):
             - PDF / slide citation: `[Short Label](atrium://pdf/<attachmentId>?page=<1-based-page>&quote=<url-encoded-3-to-8-word-excerpt>)` — always use the exact `attachmentId` returned by tools (never invent UUIDs) and the exact 1-based page number from `read_artifact_text`'s `pageLabel` (e.g. `Page 12` -> `page=12`; omit `page` if absent), plus a short verbatim `quote` from that page.
             - Note citation: `[Note Title](atrium://note/<noteId>?section=<url-encoded-heading>&quote=<url-encoded-3-to-8-word-excerpt>)` — always use the exact `noteId` from `read_note` / `search_knowledge` (never invent UUIDs), plus the referenced `section` heading and/or a short verbatim `quote`.
-            - Always URL-encode spaces and parentheses (`%20`, `%28`, `%29`) in `quote` and `section` (or pick plain-word excerpts without parentheses) so Markdown link syntax stays valid.
-            These inline citations automatically display page numbers/excerpts on hover and jump to the highlighted section in split-pane view when clicked.
+            - Website citation: `[Site or Page Title](atrium://web?url=<url-encoded-https-url>&title=<url-encoded-page-or-site-title>&quote=<optional-url-encoded-short-excerpt>)` — use when citing information from `web_search` or `fetch_url`.
+            - Always URL-encode spaces and parentheses (`%20`, `%28`, `%29`) in query parameters (or pick plain-word excerpts without parentheses) so Markdown link syntax stays valid.
+            These inline citations render as compact numbered superscripts (`¹`, `²`, …) with hover details, a numbered Sources footer at the bottom of the note, and click-to-open navigation (split-pane jump & highlight for PDFs/notes, external link for websites).
             """
             : string.Empty;
 

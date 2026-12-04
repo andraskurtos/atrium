@@ -32,8 +32,100 @@ import {
 } from './markdownUtils.ts';
 import {
   formatCitationHoverMeta,
+  getCitationKey,
   parseNoteCitationUrl,
+  type ParsedNoteCitation,
 } from './noteCitations.ts';
+
+class CitationSupWidget extends WidgetType {
+  readonly index: number;
+  readonly label: string;
+  readonly citation: ParsedNoteCitation;
+
+  constructor(index: number, label: string, citation: ParsedNoteCitation) {
+    super();
+    this.index = index;
+    this.label = label;
+    this.citation = citation;
+  }
+
+  eq(other: CitationSupWidget): boolean {
+    return (
+      other.index === this.index &&
+      other.label === this.label &&
+      other.citation.rawUrl === this.citation.rawUrl
+    );
+  }
+
+  toDOM(): HTMLElement {
+    const meta = formatCitationHoverMeta(this.citation);
+    const sup = document.createElement('sup');
+    sup.className = 'note-citation-wrap cm-md-citation-wrap';
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = `note-citation-sup is-${this.citation.kind} mono-num cm-md-citation`;
+    trigger.textContent = String(this.index);
+    trigger.setAttribute('data-href', this.citation.rawUrl);
+    trigger.setAttribute('data-citation', 'true');
+    trigger.setAttribute('data-citation-active', 'false');
+    trigger.setAttribute(
+      'aria-label',
+      `Citation ${this.index}: ${meta.headerLabel}`,
+    );
+    trigger.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (this.citation.kind === 'web') {
+        window.open(this.citation.url, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      trigger.dispatchEvent(
+        new CustomEvent('atrium:open-citation', {
+          detail: this.citation,
+          bubbles: true,
+        }),
+      );
+    });
+    sup.appendChild(trigger);
+
+    const popover = document.createElement('span');
+    popover.className = 'note-citation-popover';
+    popover.setAttribute('role', 'tooltip');
+
+    const head = document.createElement('span');
+    head.className = 'note-citation-popover-head';
+    const strong = document.createElement('strong');
+    strong.textContent = meta.headerLabel;
+    const action = document.createElement('span');
+    action.className = 'note-citation-popover-action';
+    action.textContent = meta.actionLabel;
+    head.appendChild(strong);
+    head.appendChild(action);
+    popover.appendChild(head);
+
+    if (this.label) {
+      const labelEl = document.createElement('span');
+      labelEl.className = 'note-citation-popover-label';
+      labelEl.textContent = this.label;
+      popover.appendChild(labelEl);
+    }
+
+    if (meta.quote) {
+      const quoteEl = document.createElement('span');
+      quoteEl.className = 'note-citation-popover-quote';
+      quoteEl.textContent = `“${meta.quote}”`;
+      popover.appendChild(quoteEl);
+    }
+
+    sup.appendChild(popover);
+    return sup;
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
 
 class CalloutHeaderWidget extends WidgetType {
   readonly tone: CalloutTone;
@@ -268,6 +360,7 @@ function isRangeActive(state: EditorState, from: number, to: number): boolean {
 
 function buildLivePreviewDecorations(state: EditorState): DecorationSet {
   const decorations: Range<Decoration>[] = [];
+  const citationNumbers = new Map<string, number>();
   const doc = state.doc;
   const hiddenRanges: Array<{ from: number; to: number }> = [];
 
@@ -542,32 +635,51 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
         if (openBracketEnd !== -1 && closeBracketStart > openBracketEnd) {
           const active = isRangeActive(state, from, to);
           const citation = safeUrl ? parseNoteCitationUrl(safeUrl) : null;
-          const citationMeta = citation
-            ? formatCitationHoverMeta(citation)
-            : null;
+
+          if (citation) {
+            const key = getCitationKey(citation);
+            let num = citationNumbers.get(key);
+            if (num === undefined) {
+              num = citationNumbers.size + 1;
+              citationNumbers.set(key, num);
+            }
+            const labelText = doc
+              .sliceString(openBracketEnd, closeBracketStart)
+              .trim();
+
+            if (!active) {
+              decorations.push(
+                Decoration.replace({
+                  widget: new CitationSupWidget(num, labelText, citation),
+                }).range(from, to),
+              );
+              return;
+            }
+
+            const citationMeta = formatCitationHoverMeta(citation);
+            decorations.push(
+              Decoration.mark({
+                class: `cm-md-link cm-md-citation is-${citation.kind}`,
+                attributes: {
+                  'data-href': safeUrl!,
+                  'data-citation': 'true',
+                  'data-citation-active': 'true',
+                  title: `${citationMeta.tooltip} (Cmd/Ctrl+Click while editing)`,
+                },
+              }).range(openBracketEnd, closeBracketStart),
+            );
+            return;
+          }
+
           decorations.push(
             Decoration.mark({
-              class: citation
-                ? `cm-md-link cm-md-citation is-${citation.kind}`
-                : safeUrl
-                  ? 'cm-md-link'
-                  : 'cm-md-link-invalid',
-              attributes: citation && citationMeta
+              class: safeUrl ? 'cm-md-link' : 'cm-md-link-invalid',
+              attributes: safeUrl
                 ? {
-                    'data-href': safeUrl!,
-                    'data-citation': 'true',
-                    'data-citation-active': active ? 'true' : 'false',
-                    'data-citation-badge': citationMeta.locationBadge ?? '',
-                    title: active
-                      ? `${citationMeta.tooltip} (Cmd/Ctrl+Click while editing)`
-                      : citationMeta.tooltip,
+                    'data-href': safeUrl,
+                    title: 'Cmd/Ctrl+Click to open link',
                   }
-                : safeUrl
-                  ? {
-                      'data-href': safeUrl,
-                      title: 'Cmd/Ctrl+Click to open link',
-                    }
-                  : { title: 'Blocked unsafe or invalid URL' },
+                : { title: 'Blocked unsafe or invalid URL' },
             }).range(openBracketEnd, closeBracketStart),
           );
 

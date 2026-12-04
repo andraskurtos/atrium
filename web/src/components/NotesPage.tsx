@@ -49,7 +49,10 @@ import {
   loadNotesDraft,
   normalizeBlockMathFences,
 } from '../lib/markdownUtils';
-import type { ParsedNoteCitation } from '../lib/noteCitations';
+import {
+  extractNoteCitations,
+  type ParsedNoteCitation,
+} from '../lib/noteCitations';
 import {
   deleteUniversityExplainer,
   getUniversityExplainer,
@@ -92,6 +95,7 @@ import {
 import { MobileActionSheet, type ActionSheetItem } from './MobileActionSheet';
 import { NotePropertiesBar } from './NotePropertiesBar';
 import { NotesSidebar } from './NotesSidebar';
+import { NoteSourcesFooter } from './NoteSourcesFooter';
 import { NoteReadPane, PdfViewerPane } from './SplitPanes';
 
 type SplitPaneState =
@@ -1502,6 +1506,11 @@ export function NotesPage({
 
   const handleOpenCitation = useCallback(
     async (citation: ParsedNoteCitation) => {
+      if (citation.kind === 'web') {
+        window.open(citation.url, '_blank', 'noopener,noreferrer');
+        return;
+      }
+
       const reqId = ++citationReqIdRef.current;
 
       if (citation.kind === 'note') {
@@ -1574,12 +1583,21 @@ export function NotesPage({
     };
   }, [handleOpenCitation]);
 
+  const readingBody = useMemo(
+    () => stripFrontmatterForReading(draftContent),
+    [draftContent],
+  );
+  const readingCitationIndex = useMemo(
+    () => extractNoteCitations(readingBody),
+    [readingBody],
+  );
   const readingComponents = useMemo(
     () =>
       createReadingMarkdownComponents({
         onOpenCitation: (citation) => void handleOpenCitation(citation),
+        citationIndex: readingCitationIndex,
       }),
-    [handleOpenCitation],
+    [handleOpenCitation, readingCitationIndex],
   );
 
   const handleSplitOpenInEditor = async (noteId: string) => {
@@ -1622,10 +1640,6 @@ export function NotesPage({
     )
   ) : null;
 
-  const readingBody = useMemo(
-    () => stripFrontmatterForReading(draftContent),
-    [draftContent],
-  );
   const stats = useMemo(() => countWordsAndChars(readingBody), [readingBody]);
 
   const mobileNoteActions: ActionSheetItem[] = activeNote
@@ -2378,6 +2392,13 @@ export function NotesPage({
                     onChange={handleContentChange}
                   />
                 </div>
+
+                {mode !== 'source' && (
+                  <NoteSourcesFooter
+                    citations={readingCitationIndex.items}
+                    onOpenCitation={(citation) => void handleOpenCitation(citation)}
+                  />
+                )}
               </>
             )}
           </div>

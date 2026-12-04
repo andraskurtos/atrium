@@ -26,7 +26,9 @@ import {
 } from './markdownUtils.ts';
 import {
   formatCitationHoverMeta,
+  getCitationKey,
   parseNoteCitationUrl,
+  type NoteCitationIndex,
   type ParsedNoteCitation,
 } from './noteCitations.ts';
 
@@ -387,8 +389,11 @@ export function readingUrlTransform(url: string): string {
 
 export function createReadingMarkdownComponents(options?: {
   onOpenCitation?: (citation: ParsedNoteCitation) => void;
+  citationIndex?: NoteCitationIndex;
 }): Components {
   let citationCounter = 0;
+  const fallbackNums = new Map<string, number>();
+
   return {
     p: ReadingParagraph,
     pre({ children }) {
@@ -408,58 +413,69 @@ export function createReadingMarkdownComponents(options?: {
       const citation = href ? parseNoteCitationUrl(href) : null;
       if (citation) {
         const meta = formatCitationHoverMeta(citation);
-        const tooltipId = `note-cit-tip-${citation.id.slice(0, 8)}-${++citationCounter}`;
+        const key = getCitationKey(citation);
+        let num = options?.citationIndex?.byKey.get(key)?.index;
+        if (num === undefined) {
+          num = fallbackNums.get(key);
+          if (num === undefined) {
+            num = fallbackNums.size + 1;
+            fallbackNums.set(key, num);
+          }
+        }
+        const tooltipId = `note-cit-tip-${num}-${++citationCounter}`;
+        const labelText = extractCodeText(children).trim();
+
+        const triggerEl =
+          citation.kind === 'web'
+            ? createElement(
+                'a',
+                {
+                  href: citation.url,
+                  target: '_blank',
+                  rel: 'noopener noreferrer',
+                  className: 'note-citation-sup is-web mono-num',
+                  'aria-describedby': tooltipId,
+                },
+                String(num),
+              )
+            : createElement(
+                'button',
+                {
+                  type: 'button',
+                  className: `note-citation-sup is-${citation.kind} mono-num`,
+                  'aria-describedby': tooltipId,
+                  onClick: (e: ReactMouseEvent<HTMLButtonElement>) => {
+                    e.preventDefault();
+                    options?.onOpenCitation?.(citation);
+                  },
+                },
+                String(num),
+              );
+
         return createElement(
-          'span',
+          'sup',
           { className: 'note-citation-wrap' },
-          createElement(
-            'button',
-            {
-              type: 'button',
-              className: `note-citation-pill is-${citation.kind}`,
-              'aria-describedby': tooltipId,
-              onClick: (e: ReactMouseEvent<HTMLButtonElement>) => {
-                e.preventDefault();
-                options?.onOpenCitation?.(citation);
-              },
-            },
-            createElement(
-              'span',
-              { className: 'note-citation-icon', 'aria-hidden': 'true' },
-              citation.kind === 'pdf' ? '📄' : '📝',
-            ),
-            createElement('span', { className: 'note-citation-text' }, children),
-            meta.locationBadge
-              ? createElement(
-                  'span',
-                  { className: 'note-citation-page-chip mono-num' },
-                  meta.locationBadge,
-                )
-              : null,
-          ),
+          triggerEl,
           createElement(
             'span',
             { id: tooltipId, className: 'note-citation-popover', role: 'tooltip' },
             createElement(
               'span',
               { className: 'note-citation-popover-head' },
-              createElement(
-                'strong',
-                null,
-                citation.kind === 'pdf'
-                  ? citation.page !== null
-                    ? `PDF · Page ${citation.page}`
-                    : 'PDF Source'
-                  : citation.section
-                    ? `Note · § ${citation.section}`
-                    : 'Referenced Note',
-              ),
+              createElement('strong', null, meta.headerLabel),
               createElement(
                 'span',
                 { className: 'note-citation-popover-action' },
-                'Open in split view →',
+                meta.actionLabel,
               ),
             ),
+            labelText
+              ? createElement(
+                  'span',
+                  { className: 'note-citation-popover-label' },
+                  labelText,
+                )
+              : null,
             meta.quote
               ? createElement(
                   'span',

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  extractNoteCitations,
   formatCitationHoverMeta,
   parseNoteCitationUrl,
 } from '../src/lib/noteCitations.ts';
@@ -58,6 +59,55 @@ test('parseNoteCitationUrl supports artifact alias, angle brackets, and URL-deco
   assert.match(meta.tooltip, /Note · § Dynamic Programming/);
 });
 
+test('parseNoteCitationUrl parses atrium://web citations and rejects unsafe inner URLs', () => {
+  const webUrl =
+    'atrium://web?url=https%3A%2F%2Fwww.wikipedia.org%2Fwiki%2FHNSW&title=HNSW%20Algorithm&quote=hierarchical%20navigable%20small%20world';
+  const parsed = parseNoteCitationUrl(webUrl);
+  assert.equal(parsed?.kind, 'web');
+  if (parsed?.kind === 'web') {
+    assert.equal(parsed.url, 'https://www.wikipedia.org/wiki/HNSW');
+    assert.equal(parsed.site, 'wikipedia.org');
+    assert.equal(parsed.title, 'HNSW Algorithm');
+    assert.equal(parsed.quote, 'hierarchical navigable small world');
+    const meta = formatCitationHoverMeta(parsed);
+    assert.equal(meta.kindLabel, 'Web');
+    assert.equal(meta.locationBadge, 'wikipedia.org');
+    assert.match(meta.headerLabel, /wikipedia\.org · HNSW Algorithm/);
+    assert.equal(meta.actionLabel, 'Open website ↗');
+  }
+
+  assert.equal(
+    parseNoteCitationUrl('atrium://web?url=javascript%3Aalert(1)'),
+    null,
+  );
+  assert.equal(
+    parseNoteCitationUrl('atrium://web?url=data%3Atext%2Fhtml%2Cevil'),
+    null,
+  );
+  assert.equal(parseNoteCitationUrl('atrium://web'), null);
+});
+
+test('extractNoteCitations numbers unique citations in order of appearance and ignores fenced code', () => {
+  const md = [
+    '```md',
+    `[Ignored](atrium://pdf/${VALID_ID}?page=99)`,
+    '```',
+    `- Dense vectors [Slide 12](atrium://pdf/${VALID_ID}?page=12&quote=dense%20vectors).`,
+    `- ANN search [Slide 12](atrium://pdf/${VALID_ID}?page=12&quote=ANN).`,
+    `- Next topic [Slide 14](atrium://pdf/${VALID_ID}?page=14).`,
+    '- External [Wikipedia](atrium://web?url=https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FVector_database&title=Vector%20database).',
+  ].join('\n');
+
+  const index = extractNoteCitations(md);
+  assert.equal(index.items.length, 3);
+  assert.equal(index.items[0].index, 1);
+  assert.equal(index.items[0].citation.kind, 'pdf');
+  assert.equal(index.items[1].index, 2);
+  assert.equal(index.items[1].citation.kind, 'pdf');
+  assert.equal(index.items[2].index, 3);
+  assert.equal(index.items[2].citation.kind, 'web');
+});
+
 test('parseNoteCitationUrl enforces strict integer pages, bounds, and truncation', () => {
   assert.equal(parseNoteCitationUrl('https://example.com'), null);
   assert.equal(parseNoteCitationUrl('atrium://pdf/not-a-uuid?page=2'), null);
@@ -83,7 +133,11 @@ test('sanitizeMarkdownUrl allows valid atrium:// citation links and rejects malf
   const validNote = `atrium://note/${VALID_ID}?section=Intro`;
   assert.equal(sanitizeMarkdownUrl(validNote, 'link'), validNote);
 
+  const validWeb = 'atrium://web?url=https%3A%2F%2Fexample.com%2Fdocs';
+  assert.equal(sanitizeMarkdownUrl(validWeb, 'link'), validWeb);
+
   assert.equal(sanitizeMarkdownUrl('atrium://pdf/bad-id', 'link'), null);
+  assert.equal(sanitizeMarkdownUrl('atrium://web?url=javascript%3A1', 'link'), null);
   assert.equal(sanitizeMarkdownUrl(validPdf, 'image'), null);
   assert.equal(sanitizeMarkdownUrl('javascript:alert(1)', 'link'), null);
 });
