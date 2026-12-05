@@ -71,7 +71,9 @@ export function NotePropertiesBar({
               ? 'Event'
               : linkKind === 'daily'
                 ? 'Daily'
-                : 'University'}
+                : linkKind === 'recipe'
+                  ? 'Recipe'
+                  : 'University'}
           </span>
           <span className="meta-text notes-link-path">{linkLabel}</span>
           {universityCourseId && onJumpToUniversityCourse && (

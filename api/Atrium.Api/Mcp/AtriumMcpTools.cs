@@ -2,7 +2,9 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
+using Atrium.Api.Auth;
 using Atrium.Api.Knowledge;
+using Atrium.Api.Recipes;
 using Atrium.Api.University;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -13,6 +15,7 @@ namespace Atrium.Api.Mcp;
 public sealed class AtriumMcpTools(
     KnowledgeReadService knowledge,
     KnowledgeWriteService writeService,
+    RecipeService recipeService,
     IHttpContextAccessor httpContextAccessor)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -551,7 +554,179 @@ public sealed class AtriumMcpTools(
         return ToToolResult(result);
     }
 
+    [McpServerTool(Name = "list_ingredients", ReadOnly = true, Idempotent = true)]
+    [Description("List or search the household's shared canonical ingredient declarations (e.g. 'tomato', 'tomato paste', 'kidney beans'). Call this before create_recipe/update_recipe to reuse existing canonical ingredient names. Requires notes:read scope.")]
+    public async Task<CallToolResult> ListIngredientsAsync(
+        [Description("Optional search query to filter ingredient names.")] string? query = null,
+        [Description("Optional category filter (e.g. 'Produce', 'Pantry', 'Dairy').")] string? category = null,
+        [Description("Maximum number of ingredients to return (1–500, default 100).")] int limit = 100,
+        CancellationToken ct = default)
+    {
+        var principal = GetPrincipal();
+        if (!TryAuthorizeRecipeScope(principal, "notes:read", out _, out var error)) return ErrorResult(error!);
+
+        var items = await recipeService.ListIngredientsAsync(query, category, limit, ct);
+        return JsonResult(items);
+    }
+
+    [McpServerTool(Name = "list_recipes", ReadOnly = true, Idempotent = true)]
+    [Description("List the user's recipes and shared household recipes (with ingredient counts and metadata). Requires notes:read scope.")]
+    public async Task<CallToolResult> ListRecipesAsync(
+        [Description("Optional search query matching title, tags, or ingredient names.")] string? query = null,
+        [Description("Optional ingredient GUID filter to find recipes containing a specific ingredient.")] Guid? ingredientId = null,
+        [Description("If true, only return recipes shared across the household.")] bool? sharedOnly = null,
+        CancellationToken ct = default)
+    {
+        var principal = GetPrincipal();
+        if (!TryAuthorizeRecipeScope(principal, "notes:read", out var userId, out var error)) return ErrorResult(error!);
+
+        var items = await recipeService.ListRecipesAsync(userId, enforceAgentPrivacy: true, query, ingredientId, sharedOnly, ct);
+        return JsonResult(items);
+    }
+
+    [McpServerTool(Name = "get_recipe", ReadOnly = true, Idempotent = true)]
+    [Description("Get a full recipe including its structured ingredients list, metadata, and synced Markdown note. Pass either recipeId or noteId. Requires notes:read scope.")]
+    public async Task<CallToolResult> GetRecipeAsync(
+        [Description("The recipe GUID.")] Guid? recipeId = null,
+        [Description("Optional note GUID if looking up a recipe by its linked note.")] Guid? noteId = null,
+        CancellationToken ct = default)
+    {
+        var principal = GetPrincipal();
+        if (!TryAuthorizeRecipeScope(principal, "notes:read", out var userId, out var error)) return ErrorResult(error!);
+
+        RecipeDetailDto? detail = null;
+        if (recipeId.HasValue)
+        {
+            detail = await recipeService.GetRecipeByIdAsync(userId, recipeId.Value, enforceAgentPrivacy: true, ct);
+        }
+        else if (noteId.HasValue)
+        {
+            detail = await recipeService.GetRecipeByNoteIdAsync(userId, noteId.Value, enforceAgentPrivacy: true, ct);
+        }
+        else
+        {
+            return ErrorResult("Provide either recipeId or noteId.");
+        }
+
+        return detail is null ? ErrorResult("Recipe not found.") : JsonResult(detail);
+    }
+
+    [McpServerTool(Name = "create_recipe", ReadOnly = false, Destructive = false)]
+    [Description("Create a new recipe note with structured tracked ingredients stored in the database and automatically synced into the Markdown note. Existing canonical ingredient declarations are reused by name (case-insensitive) or created automatically. Requires notes:write scope.")]
+    public async Task<CallToolResult> CreateRecipeAsync(
+        [Description("Recipe title.")] string title,
+        [Description("Markdown instructions/body for the recipe (the '## Ingredients' block is generated and synced automatically from the ingredients array).")] string? content = null,
+        [Description("Structured list of ingredients with canonical name (or ingredientId), optional quantity, unit, preparation, and groupName.")] IReadOnlyList<RecipeIngredientInput>? ingredients = null,
+        [Description("Whether to share this recipe (read-only) with other household members. Defaults to false.")] bool isShared = false,
+        [Description("Optional number of servings.")] int? servings = null,
+        [Description("Optional prep time in minutes.")] int? prepMinutes = null,
+        [Description("Optional cook time in minutes.")] int? cookMinutes = null,
+        [Description("Optional source URL.")] string? sourceUrl = null,
+        CancellationToken ct = default)
+    {
+        var principal = GetPrincipal();
+        if (!TryAuthorizeRecipeScope(principal, "notes:write", out var userId, out var error)) return ErrorResult(error!);
+
+        var result = await recipeService.CreateRecipeAsync(
+            userId,
+            new CreateRecipeRequest(
+                Title: title,
+                Content: content,
+                IsShared: isShared,
+                AllowAgentRead: true,
+                Servings: servings,
+                PrepMinutes: prepMinutes,
+                CookMinutes: cookMinutes,
+                SourceUrl: sourceUrl,
+                Ingredients: ingredients),
+            ct);
+        return result.IsSuccess ? JsonResult(result.Value) : ErrorResult(result.Error ?? "Failed to create recipe.");
+    }
+
+    [McpServerTool(Name = "update_recipe", ReadOnly = false, Destructive = false)]
+    [Description("Update an owned recipe's title, instructions Markdown, metadata, sharing flag, and/or structured ingredients list (which automatically re-syncs the Markdown ingredients section). Requires notes:write scope.")]
+    public async Task<CallToolResult> UpdateRecipeAsync(
+        [Description("The recipe GUID.")] Guid recipeId,
+        [Description("Optional new recipe title.")] string? title = null,
+        [Description("Optional updated Markdown content (the synced ingredients block is preserved/updated from the DB).")] string? content = null,
+        [Description("Optional full replacement list of structured ingredients.")] IReadOnlyList<RecipeIngredientInput>? ingredients = null,
+        [Description("Optional household sharing flag.")] bool? isShared = null,
+        [Description("Optional servings count.")] int? servings = null,
+        [Description("Optional prep time in minutes.")] int? prepMinutes = null,
+        [Description("Optional cook time in minutes.")] int? cookMinutes = null,
+        [Description("Optional source URL.")] string? sourceUrl = null,
+        CancellationToken ct = default)
+    {
+        var principal = GetPrincipal();
+        if (!TryAuthorizeRecipeScope(principal, "notes:write", out var userId, out var error)) return ErrorResult(error!);
+
+        var result = await recipeService.UpdateRecipeAsync(
+            userId,
+            recipeId,
+            new UpdateRecipeRequest(
+                Title: title,
+                Content: content,
+                IsShared: isShared,
+                Servings: servings,
+                PrepMinutes: prepMinutes,
+                CookMinutes: cookMinutes,
+                SourceUrl: sourceUrl,
+                Ingredients: ingredients),
+            enforceAgentPrivacy: true,
+            ct);
+        return result.IsSuccess ? JsonResult(result.Value) : ErrorResult(result.Error ?? "Failed to update recipe.");
+    }
+
     private ClaimsPrincipal? GetPrincipal() => httpContextAccessor.HttpContext?.User;
+
+    private static bool TryAuthorizeRecipeScope(
+        ClaimsPrincipal? principal,
+        string requiredScope,
+        out Guid userId,
+        out string? error)
+    {
+        userId = Guid.Empty;
+        error = null;
+        if (principal is null)
+        {
+            error = "Unauthorized.";
+            return false;
+        }
+
+        var resolved = principal.GetUserId();
+        if (resolved is null)
+        {
+            error = "Unauthorized.";
+            return false;
+        }
+
+        var authType = principal.FindFirstValue(AuthConstants.AuthTypeClaim);
+        if (string.Equals(authType, AuthConstants.PatAuthType, StringComparison.Ordinal))
+        {
+            var hasScope = principal.FindAll(AuthConstants.ScopeClaim)
+                .Any(c => string.Equals(c.Value, requiredScope, StringComparison.Ordinal));
+            if (!hasScope)
+            {
+                error = $"Missing required scope: {requiredScope}";
+                return false;
+            }
+        }
+
+        userId = resolved.Value;
+        return true;
+    }
+
+    private static CallToolResult JsonResult<T>(T value) => new()
+    {
+        IsError = false,
+        Content =
+        [
+            new TextContentBlock
+            {
+                Text = JsonSerializer.Serialize(value, JsonOptions),
+            },
+        ],
+    };
 
     private static CallToolResult ToToolResult<T>(KnowledgeResult<T> result)
     {
