@@ -67,5 +67,12 @@ public sealed class MigrationModelTests
         Assert.Contains("ix_notes_user_folder_deleted", sql, StringComparison.Ordinal);
         Assert.Contains("ix_notes_user_updated", sql, StringComparison.Ordinal);
         Assert.Contains("ix_note_tags_user_tag", sql, StringComparison.Ordinal);
+        Assert.Contains("20261205120000_AddRecipesAndIngredients", sql, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE ingredients", sql, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE recipes", sql, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE recipe_ingredients", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_ingredients_normalized_name", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_recipes_note_id", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_recipe_ingredients_recipe_sort", sql, StringComparison.Ordinal);
     }
 }

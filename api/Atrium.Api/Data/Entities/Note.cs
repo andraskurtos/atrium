@@ -24,6 +24,7 @@ public sealed class Note
     public UniversityCourse? UniversityCourse { get; set; }
     public UniversityActivityItem? UniversityActivityItem { get; set; }
     public CalendarEvent? CalendarEvent { get; set; }
+    public Recipe? Recipe { get; set; }
     public ICollection<NoteTag> Tags { get; } = [];
 }
 

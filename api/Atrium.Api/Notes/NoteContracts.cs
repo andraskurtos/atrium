@@ -1,4 +1,5 @@
 using Atrium.Api.Attachments;
+using Atrium.Api.Recipes;
 
 namespace Atrium.Api.Notes;
 
@@ -9,6 +10,7 @@ public static class NoteLinkKinds
     public const string UniversityItem = "university_item";
     public const string CalendarEvent = "calendar_event";
     public const string Daily = "daily";
+    public const string Recipe = "recipe";
 }
 
 public sealed record NoteFolderDto(
@@ -42,7 +44,8 @@ public sealed record NoteSummaryDto(
     DateTimeOffset? CalendarOccurrenceStartAt = null,
     string LinkKind = NoteLinkKinds.General,
     string? LinkLabel = null,
-    string? DailyDate = null);
+    string? DailyDate = null,
+    Guid? RecipeId = null);
 
 public sealed record NoteDetailDto(
     Guid Id,
@@ -62,7 +65,8 @@ public sealed record NoteDetailDto(
     DateTimeOffset? CalendarOccurrenceStartAt = null,
     string LinkKind = NoteLinkKinds.General,
     string? LinkLabel = null,
-    string? DailyDate = null);
+    string? DailyDate = null,
+    Guid? RecipeId = null);
 
 public sealed record UniversityItemNotesTreeDto(
     Guid Id,
@@ -112,7 +116,8 @@ public sealed record NotesTreeResponse(
     IReadOnlyList<NoteTagCountDto> Tags,
     IReadOnlyList<UniversitySemesterNotesTreeDto> University,
     IReadOnlyList<EventNotesGroupDto> Events,
-    IReadOnlyList<NoteSummaryDto> Daily);
+    IReadOnlyList<NoteSummaryDto> Daily,
+    IReadOnlyList<RecipeSummaryDto>? Recipes = null);
 
 public sealed record NoteConflictResponse(
     string Error,

@@ -30,6 +30,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<ChatAttachment> ChatAttachments => Set<ChatAttachment>();
     public DbSet<AiProvider> AiProviders => Set<AiProvider>();
     public DbSet<AiModel> AiModels => Set<AiModel>();
+    public DbSet<Ingredient> Ingredients => Set<Ingredient>();
+    public DbSet<Recipe> Recipes => Set<Recipe>();
+    public DbSet<RecipeIngredient> RecipeIngredients => Set<RecipeIngredient>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -887,6 +890,93 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                 .WithMany()
                 .HasForeignKey(e => e.ChatThreadId)
                 .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<Ingredient>(entity =>
+        {
+            entity.ToTable("ingredients");
+            entity.HasKey(i => i.Id);
+            entity.Property(i => i.Id).HasColumnName("id");
+            entity.Property(i => i.Name).HasColumnName("name").HasMaxLength(120).IsRequired();
+            entity.Property(i => i.NormalizedName).HasColumnName("normalized_name").HasMaxLength(120).IsRequired();
+            entity.Property(i => i.Category).HasColumnName("category").HasMaxLength(60);
+            entity.Property(i => i.DefaultUnit).HasColumnName("default_unit").HasMaxLength(32);
+            entity.Property(i => i.CreatedByUserId).HasColumnName("created_by_user_id");
+            entity.Property(i => i.CreatedAt).HasColumnName("created_at");
+            entity.Property(i => i.UpdatedAt).HasColumnName("updated_at");
+
+            entity.HasIndex(i => i.NormalizedName)
+                .IsUnique()
+                .HasDatabaseName("ix_ingredients_normalized_name");
+
+            entity.HasOne(i => i.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(i => i.CreatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<Recipe>(entity =>
+        {
+            entity.ToTable("recipes");
+            entity.HasKey(r => r.Id);
+            entity.Property(r => r.Id).HasColumnName("id");
+            entity.Property(r => r.UserId).HasColumnName("user_id");
+            entity.Property(r => r.NoteId).HasColumnName("note_id");
+            entity.Property(r => r.IsShared).HasColumnName("is_shared").HasDefaultValue(false);
+            entity.Property(r => r.Servings).HasColumnName("servings");
+            entity.Property(r => r.PrepMinutes).HasColumnName("prep_minutes");
+            entity.Property(r => r.CookMinutes).HasColumnName("cook_minutes");
+            entity.Property(r => r.SourceUrl).HasColumnName("source_url").HasMaxLength(500);
+            entity.Property(r => r.CreatedAt).HasColumnName("created_at");
+            entity.Property(r => r.UpdatedAt).HasColumnName("updated_at");
+            entity.Property(r => r.DeletedAt).HasColumnName("deleted_at");
+
+            entity.HasIndex(r => r.NoteId)
+                .IsUnique()
+                .HasDatabaseName("ix_recipes_note_id");
+            entity.HasIndex(r => new { r.UserId, r.DeletedAt })
+                .HasDatabaseName("ix_recipes_user_deleted");
+            entity.HasIndex(r => new { r.IsShared, r.DeletedAt })
+                .HasDatabaseName("ix_recipes_shared_deleted");
+
+            entity.HasOne(r => r.User)
+                .WithMany()
+                .HasForeignKey(r => r.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(r => r.Note)
+                .WithOne(n => n.Recipe)
+                .HasForeignKey<Recipe>(r => r.NoteId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<RecipeIngredient>(entity =>
+        {
+            entity.ToTable("recipe_ingredients");
+            entity.HasKey(ri => ri.Id);
+            entity.Property(ri => ri.Id).HasColumnName("id");
+            entity.Property(ri => ri.RecipeId).HasColumnName("recipe_id");
+            entity.Property(ri => ri.IngredientId).HasColumnName("ingredient_id");
+            entity.Property(ri => ri.Quantity).HasColumnName("quantity").HasPrecision(10, 3);
+            entity.Property(ri => ri.Unit).HasColumnName("unit").HasMaxLength(32);
+            entity.Property(ri => ri.Preparation).HasColumnName("preparation").HasMaxLength(160);
+            entity.Property(ri => ri.GroupName).HasColumnName("group_name").HasMaxLength(80);
+            entity.Property(ri => ri.SortOrder).HasColumnName("sort_order").HasDefaultValue(0);
+
+            entity.HasIndex(ri => new { ri.RecipeId, ri.SortOrder })
+                .HasDatabaseName("ix_recipe_ingredients_recipe_sort");
+            entity.HasIndex(ri => ri.IngredientId)
+                .HasDatabaseName("ix_recipe_ingredients_ingredient");
+
+            entity.HasOne(ri => ri.Recipe)
+                .WithMany(r => r.Ingredients)
+                .HasForeignKey(ri => ri.RecipeId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(ri => ri.Ingredient)
+                .WithMany(i => i.RecipeIngredients)
+                .HasForeignKey(ri => ri.IngredientId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         if (string.Equals(Database.ProviderName, "Microsoft.EntityFrameworkCore.Sqlite", StringComparison.Ordinal))

@@ -179,6 +179,11 @@ public sealed class KnowledgeAndMcpTests
             "create_activity_items",
             "create_quiz",
             "create_flashcards",
+            "list_ingredients",
+            "list_recipes",
+            "get_recipe",
+            "create_recipe",
+            "update_recipe",
         };
 
         Assert.Equal(expectedTools.Length, tools.Count);

@@ -18,6 +18,7 @@ import type {
   NoteFolder,
   NoteSummary,
   NoteTagCount,
+  RecipeSummary,
   UniversityExplainerSummary,
   UniversitySemesterNotesTree,
 } from '../types/atrium';
@@ -35,6 +36,7 @@ import {
 const SHOW_UNI_KEY = 'atrium.notes.sidebar.showUni';
 const SHOW_EVENTS_KEY = 'atrium.notes.sidebar.showEvents';
 const SHOW_DAILY_KEY = 'atrium.notes.sidebar.showDaily';
+const SHOW_RECIPES_KEY = 'atrium.notes.sidebar.showRecipes';
 
 function readBoolPref(key: string, fallback: boolean): boolean {
   if (typeof window === 'undefined') return fallback;
@@ -64,6 +66,7 @@ interface NotesSidebarProps {
   university: UniversitySemesterNotesTree[];
   events: EventNotesGroup[];
   daily: NoteSummary[];
+  recipes: RecipeSummary[];
   tags: NoteTagCount[];
   searchQuery: string;
   searchMode: NoteSearchMode;
@@ -88,6 +91,7 @@ interface NotesSidebarProps {
   ) => Promise<void>;
   onMoveNoteToFolder: (noteId: string, folderId: string | null) => Promise<void>;
   onCreateNote: (folderId: string | null) => Promise<void>;
+  onCreateRecipe: () => Promise<void>;
   onCreateFolder: (name: string, parentFolderId: string | null) => Promise<void>;
   onRenameFolder: (folder: NoteFolder, name: string) => Promise<void>;
   onToggleFolderAgent: (folder: NoteFolder) => Promise<void>;
@@ -102,6 +106,7 @@ export function NotesSidebar({
   university,
   events,
   daily,
+  recipes,
   tags,
   searchQuery,
   searchMode,
@@ -123,6 +128,7 @@ export function NotesSidebar({
   onUploadArtifact,
   onMoveNoteToFolder,
   onCreateNote,
+  onCreateRecipe,
   onCreateFolder,
   onRenameFolder,
   onToggleFolderAgent,
@@ -136,6 +142,9 @@ export function NotesSidebar({
   );
   const [showDaily, setShowDaily] = useState<boolean>(() =>
     readBoolPref(SHOW_DAILY_KEY, true),
+  );
+  const [showRecipes, setShowRecipes] = useState<boolean>(() =>
+    readBoolPref(SHOW_RECIPES_KEY, true),
   );
   const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>({});
   const [creatingFolderParent, setCreatingFolderParent] = useState<
@@ -220,6 +229,18 @@ export function NotesSidebar({
       const next = !prev;
       try {
         window.localStorage.setItem(SHOW_DAILY_KEY, String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const toggleShowRecipes = () => {
+    setShowRecipes((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SHOW_RECIPES_KEY, String(next));
       } catch {
         // ignore
       }
@@ -875,6 +896,14 @@ export function NotesSidebar({
               onClick={toggleShowDaily}
             >
               Daily
+            </button>
+            <button
+              type="button"
+              aria-pressed={showRecipes}
+              className={`notes-section-toggle-chip ${showRecipes ? 'is-active' : ''}`}
+              onClick={toggleShowRecipes}
+            >
+              Recipes
             </button>
           </div>
 
@@ -1583,6 +1612,87 @@ export function NotesSidebar({
                         </p>
                       ) : (
                         daily.map((note) => renderNoteButton(note, 0, false))
+                      )}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* Recipes Section */}
+              {showRecipes && (
+                <section className="notes-sidebar-section">
+                  <div className="notes-sidebar-section-header-row">
+                    <button
+                      type="button"
+                      className="notes-sidebar-section-header"
+                      onClick={() => toggleExpand('section:recipes', true)}
+                      aria-expanded={isNodeExpanded('section:recipes', true)}
+                    >
+                      <ChevronRightIcon
+                        className={`notes-tree-chevron ${
+                          isNodeExpanded('section:recipes', true)
+                            ? 'is-expanded'
+                            : ''
+                        }`}
+                      />
+                      <span>Recipes</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-icon notes-section-add-btn"
+                      title="New recipe"
+                      aria-label="New recipe"
+                      onClick={() => void onCreateRecipe()}
+                    >
+                      <PlusIcon />
+                    </button>
+                  </div>
+
+                  {isNodeExpanded('section:recipes', true) && (
+                    <div className="notes-tree-list">
+                      {recipes.length === 0 ? (
+                        <p className="meta-text empty-state">
+                          No recipes yet.
+                        </p>
+                      ) : (
+                        recipes.map((recipe) => {
+                          const isSelected = selectedNoteId === recipe.noteId;
+                          return (
+                            <div
+                              key={recipe.id}
+                              className={`notes-tree-item notes-tree-note ${isSelected ? 'is-selected' : ''}`}
+                            >
+                              <button
+                                type="button"
+                                className="notes-tree-note-btn"
+                                onClick={() => {
+                                  onSelectNote(recipe.noteId);
+                                  onCloseMobile();
+                                }}
+                                title={
+                                  recipe.isOwner
+                                    ? `${recipe.title} (${recipe.ingredientCount} ingredients)`
+                                    : `${recipe.title} · Shared by ${recipe.ownerDisplayName}`
+                                }
+                              >
+                                <NoteIcon className="notes-tree-icon" />
+                                <span className="notes-tree-label">{recipe.title}</span>
+                                {recipe.isShared && (
+                                  <span
+                                    className="recipe-sidebar-badge"
+                                    title={
+                                      recipe.isOwner
+                                        ? 'Shared with household'
+                                        : `Shared by ${recipe.ownerDisplayName}`
+                                    }
+                                  >
+                                    {recipe.isOwner ? 'Shared' : recipe.ownerDisplayName}
+                                  </span>
+                                )}
+                              </button>
+                            </div>
+                          );
+                        })
                       )}
                     </div>
                   )}

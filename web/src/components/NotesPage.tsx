@@ -82,6 +82,10 @@ import {
   updateNoteFolder,
   type NoteSearchMode,
 } from '../lib/notesClient';
+import {
+  createRecipe,
+  getRecipeByNoteId,
+} from '../lib/recipesClient';
 import type {
   AttachmentSummary,
   EventNotesGroup,
@@ -90,6 +94,8 @@ import type {
   NoteSummary,
   NoteTagCount,
   PendingNoteTarget,
+  RecipeDetail,
+  RecipeSummary,
   ThemePreference,
   UniversityExplainerDetail,
   UniversityExplainerSummary,
@@ -105,6 +111,7 @@ import { MobileActionSheet, type ActionSheetItem } from './MobileActionSheet';
 import { NotePropertiesBar } from './NotePropertiesBar';
 import { NotesSidebar } from './NotesSidebar';
 import { NoteSourcesFooter } from './NoteSourcesFooter';
+import { RecipeIngredientsPanel } from './RecipeIngredientsPanel';
 import { NoteReadPane, PdfViewerPane } from './SplitPanes';
 
 type SplitPaneState =
@@ -311,6 +318,8 @@ export function NotesPage({
   >([]);
   const [eventsTree, setEventsTree] = useState<EventNotesGroup[]>([]);
   const [dailyNotes, setDailyNotes] = useState<NoteSummary[]>([]);
+  const [recipes, setRecipes] = useState<RecipeSummary[]>([]);
+  const [activeRecipe, setActiveRecipe] = useState<RecipeDetail | null>(null);
   const [tags, setTags] = useState<NoteTagCount[]>([]);
   const [treeLoading, setTreeLoading] = useState(true);
   const [noteArtifacts, setNoteArtifacts] = useState<AttachmentSummary[]>([]);
@@ -393,10 +402,29 @@ export function NotesPage({
     setUniversityTree(data.university ?? []);
     setEventsTree(data.events ?? []);
     setDailyNotes(data.daily ?? []);
+    setRecipes(data.recipes ?? []);
     setTags(data.tags);
     setSearchRefreshTick((t) => t + 1);
     return data;
   }, []);
+
+  useEffect(() => {
+    if (!activeNote || activeNote.linkKind !== 'recipe') {
+      setActiveRecipe(null);
+      return;
+    }
+    let cancelled = false;
+    getRecipeByNoteId(activeNote.id)
+      .then((detail) => {
+        if (!cancelled) setActiveRecipe(detail);
+      })
+      .catch(() => {
+        if (!cancelled) setActiveRecipe(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeNote?.id, activeNote?.linkKind, activeNote?.version]);
 
   const enqueueNoteTask = useCallback(
     (noteId: string, task: () => Promise<void>): Promise<void> => {
@@ -2319,6 +2347,7 @@ export function NotesPage({
           university={universityTree}
           events={eventsTree}
           daily={dailyNotes}
+          recipes={recipes}
           tags={tags}
           searchQuery={searchQuery}
           searchMode={searchMode}
@@ -2342,6 +2371,21 @@ export function NotesPage({
           onUploadArtifact={handleUploadSidebarArtifact}
           onMoveNoteToFolder={handleMoveAnyNoteToFolder}
           onCreateNote={(folderId) => handleCreateNote(folderId)}
+          onCreateRecipe={async () => {
+            try {
+              const created = await createRecipe({
+                title: 'Untitled Recipe',
+                content: '## Instructions\n\n',
+              });
+              await refreshTree();
+              setActiveRecipe(created);
+              await openNote(created.noteId);
+            } catch (err) {
+              setSaveError(
+                err instanceof Error ? err.message : 'Could not create recipe',
+              );
+            }
+          }}
           onCreateFolder={handleCreateFolder}
           onRenameFolder={handleRenameFolder}
           onToggleFolderAgent={handleToggleFolderAgent}
@@ -2590,7 +2634,10 @@ export function NotesPage({
                   universityCourseId={activeNote.universityCourseId}
                   allowAgentRead={activeNote.allowAgentRead}
                   effectiveAllowAgentRead={activeNote.effectiveAllowAgentRead}
-                  readOnly={mode === 'reading'}
+                  readOnly={
+                    mode === 'reading' ||
+                    (activeRecipe !== null && !activeRecipe.isOwner)
+                  }
                   onTitleChange={handleTitleChange}
                   onAddTag={handleAddTag}
                   onRemoveTag={handleRemoveTag}
@@ -2598,6 +2645,39 @@ export function NotesPage({
                   onToggleAgentRead={() => void handleToggleNoteAgentRead()}
                   onJumpToUniversityCourse={onJumpToUniversityCourse}
                 />
+
+                {activeRecipe && activeRecipe.noteId === activeNote.id && (
+                  <RecipeIngredientsPanel
+                    recipe={activeRecipe}
+                    onRecipeUpdated={(updated) => {
+                      setActiveRecipe(updated);
+                      latestVersionByNoteRef.current.set(
+                        updated.noteId,
+                        updated.version,
+                      );
+                      setActiveNote((prev) =>
+                        prev && prev.id === updated.noteId
+                          ? {
+                              ...prev,
+                              title: updated.title,
+                              content: updated.content,
+                              tags: updated.tags,
+                              contentHash: updated.contentHash,
+                              version: updated.version,
+                              updatedAt: updated.updatedAt,
+                              linkLabel: updated.isShared
+                                ? 'Recipe · Shared'
+                                : 'Recipe',
+                            }
+                          : prev,
+                      );
+                      setDraftTitle(updated.title);
+                      setDraftContent(updated.content);
+                      dirtyRef.current = false;
+                      void refreshTree();
+                    }}
+                  />
+                )}
 
                 <div className="notes-artifacts-strip" aria-label="Attached files">
                   <input
@@ -2634,31 +2714,34 @@ export function NotesPage({
                           View
                         </button>
                       )}
-                      {mode !== 'reading' && (
-                        <button
-                          type="button"
-                          className="notes-artifact-remove"
-                          aria-label={`Delete ${art.fileName}`}
-                          onClick={() => void handleDeleteNoteArtifact(art)}
-                        >
-                          ×
-                        </button>
-                      )}
+                      {mode !== 'reading' &&
+                        !(activeRecipe && !activeRecipe.isOwner) && (
+                          <button
+                            type="button"
+                            className="notes-artifact-remove"
+                            aria-label={`Remove ${art.fileName}`}
+                            onClick={() => void handleDeleteNoteArtifact(art)}
+                          >
+                            ×
+                          </button>
+                        )}
                     </span>
                   ))}
-                  {mode !== 'reading' && (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-xs notes-artifact-add-btn"
-                      disabled={uploadingArtifact}
-                      onClick={() => noteArtifactInputRef.current?.click()}
-                    >
-                      {uploadingArtifact ? 'Uploading…' : '+ Attach file'}
-                    </button>
-                  )}
+                  {mode !== 'reading' &&
+                    !(activeRecipe && !activeRecipe.isOwner) && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-xs notes-artifact-add-btn"
+                        disabled={uploadingArtifact}
+                        onClick={() => noteArtifactInputRef.current?.click()}
+                      >
+                        {uploadingArtifact ? 'Uploading…' : '+ Attach file'}
+                      </button>
+                    )}
                 </div>
 
-                {mode === 'reading' && (
+                {(mode === 'reading' ||
+                  (activeRecipe !== null && !activeRecipe.isOwner)) && (
                   <article
                     ref={readingArticleRef}
                     className="notes-reading-prose"
@@ -2684,7 +2767,10 @@ export function NotesPage({
 
                 <div
                   className="notes-editor-wrap"
-                  hidden={mode === 'reading'}
+                  hidden={
+                    mode === 'reading' ||
+                    (activeRecipe !== null && !activeRecipe.isOwner)
+                  }
                   onBlur={() => flushCurrentNote(true)}
                 >
                   <MarkdownEditor
