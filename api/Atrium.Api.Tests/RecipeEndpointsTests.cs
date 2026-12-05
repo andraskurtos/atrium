@@ -242,4 +242,26 @@ public sealed class RecipeEndpointsTests
         Assert.Single(listed);
         Assert.Equal("Agent Pasta", listed[0].Title);
     }
+
+    [Fact]
+    public async Task Recipes_RejectUnsafeSourceUrlSchemes()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        await SetupOwnerAsync(client);
+
+        var badUrlRes = await client.PostAsJsonAsync(
+            "/api/recipes",
+            new CreateRecipeRequest(
+                Title: "Bad URL Recipe",
+                SourceUrl: "javascript:alert(1)"));
+        Assert.Equal(HttpStatusCode.BadRequest, badUrlRes.StatusCode);
+
+        var okUrlRes = await client.PostAsJsonAsync(
+            "/api/recipes",
+            new CreateRecipeRequest(
+                Title: "Good URL Recipe",
+                SourceUrl: "https://example.com/recipe"));
+        Assert.Equal(HttpStatusCode.Created, okUrlRes.StatusCode);
+    }
 }

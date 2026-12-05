@@ -38,7 +38,39 @@ import {
   type WikilinkNoteEntry,
 } from './noteWikilinks.ts';
 
-export const readingRemarkPlugins = [remarkGfm, remarkMath, remarkWikilinks];
+interface RemarkHtmlTreeNode {
+  type: string;
+  value?: string;
+  children?: RemarkHtmlTreeNode[];
+}
+
+function stripHtmlCommentNodes(node: RemarkHtmlTreeNode): void {
+  if (!Array.isArray(node.children)) return;
+  node.children = node.children.filter((child) => {
+    if (
+      child.type === 'html' &&
+      typeof child.value === 'string' &&
+      /^\s*<!--[\s\S]*?-->\s*$/.test(child.value)
+    ) {
+      return false;
+    }
+    stripHtmlCommentNodes(child);
+    return true;
+  });
+}
+
+function remarkStripHtmlComments() {
+  return (tree: RemarkHtmlTreeNode): void => {
+    stripHtmlCommentNodes(tree);
+  };
+}
+
+export const readingRemarkPlugins = [
+  remarkGfm,
+  remarkMath,
+  remarkWikilinks,
+  remarkStripHtmlComments,
+];
 export const readingRehypePlugins = [rehypeKatex];
 
 function extractCodeText(children: ReactNode): string {

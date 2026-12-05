@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -146,6 +147,8 @@ export function NotesSidebar({
   const [showRecipes, setShowRecipes] = useState<boolean>(() =>
     readBoolPref(SHOW_RECIPES_KEY, true),
   );
+  const [sectionsMenuOpen, setSectionsMenuOpen] = useState(false);
+  const sectionsMenuRef = useRef<HTMLDivElement | null>(null);
   const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>({});
   const [creatingFolderParent, setCreatingFolderParent] = useState<
     string | null | undefined
@@ -247,6 +250,37 @@ export function NotesSidebar({
       return next;
     });
   };
+
+  useEffect(() => {
+    if (!sectionsMenuOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        sectionsMenuRef.current &&
+        !sectionsMenuRef.current.contains(event.target as Node)
+      ) {
+        setSectionsMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSectionsMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [sectionsMenuOpen]);
+
+  const sectionToggleOptions = [
+    { id: 'university', label: 'University', checked: showUni, onToggle: toggleShowUni },
+    { id: 'events', label: 'Events', checked: showEvents, onToggle: toggleShowEvents },
+    { id: 'daily', label: 'Daily', checked: showDaily, onToggle: toggleShowDaily },
+    { id: 'recipes', label: 'Recipes', checked: showRecipes, onToggle: toggleShowRecipes },
+  ];
+  const visibleSectionCount = sectionToggleOptions.filter((s) => s.checked).length;
 
   const triggerArtifactUpload = (
     owner: Omit<UploadAttachmentOptions, 'kind'>,
@@ -868,43 +902,45 @@ export function NotesSidebar({
             ))}
           </div>
 
-          <div
-            className="notes-section-toggles"
-            role="group"
-            aria-label="Sidebar sections"
-          >
+          <div className="notes-sections-dropdown" ref={sectionsMenuRef}>
             <button
               type="button"
-              aria-pressed={showUni}
-              className={`notes-section-toggle-chip ${showUni ? 'is-active' : ''}`}
-              onClick={toggleShowUni}
+              className={`notes-sections-dropdown-trigger ${sectionsMenuOpen ? 'is-open' : ''}`}
+              aria-haspopup="menu"
+              aria-expanded={sectionsMenuOpen}
+              onClick={() => setSectionsMenuOpen((prev) => !prev)}
             >
-              University
+              <span className="notes-sections-dropdown-label">Categories</span>
+              <span className="notes-sections-dropdown-meta mono-num">
+                {visibleSectionCount}/{sectionToggleOptions.length}
+              </span>
+              <ChevronRightIcon
+                className={`notes-sections-dropdown-caret ${sectionsMenuOpen ? 'is-open' : ''}`}
+              />
             </button>
-            <button
-              type="button"
-              aria-pressed={showEvents}
-              className={`notes-section-toggle-chip ${showEvents ? 'is-active' : ''}`}
-              onClick={toggleShowEvents}
-            >
-              Events
-            </button>
-            <button
-              type="button"
-              aria-pressed={showDaily}
-              className={`notes-section-toggle-chip ${showDaily ? 'is-active' : ''}`}
-              onClick={toggleShowDaily}
-            >
-              Daily
-            </button>
-            <button
-              type="button"
-              aria-pressed={showRecipes}
-              className={`notes-section-toggle-chip ${showRecipes ? 'is-active' : ''}`}
-              onClick={toggleShowRecipes}
-            >
-              Recipes
-            </button>
+            {sectionsMenuOpen && (
+              <div
+                className="notes-sections-dropdown-menu"
+                role="menu"
+                aria-label="Visible sidebar categories"
+              >
+                {sectionToggleOptions.map((sec) => (
+                  <label
+                    key={sec.id}
+                    role="menuitemcheckbox"
+                    aria-checked={sec.checked}
+                    className={`notes-sections-dropdown-item ${sec.checked ? 'is-checked' : ''}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={sec.checked}
+                      onChange={sec.onToggle}
+                    />
+                    <span>{sec.label}</span>
+                  </label>
+                ))}
+              </div>
+            )}
           </div>
 
           {searchMode === 'tags' && tags.length > 0 && (
@@ -1639,7 +1675,7 @@ export function NotesSidebar({
                     </button>
                     <button
                       type="button"
-                      className="btn-icon notes-section-add-btn"
+                      className="btn btn-ghost btn-icon-sm notes-section-add-btn"
                       title="New recipe"
                       aria-label="New recipe"
                       onClick={() => void onCreateRecipe()}
@@ -1658,39 +1694,42 @@ export function NotesSidebar({
                         recipes.map((recipe) => {
                           const isSelected = selectedNoteId === recipe.noteId;
                           return (
-                            <div
+                            <button
                               key={recipe.id}
-                              className={`notes-tree-item notes-tree-note ${isSelected ? 'is-selected' : ''}`}
-                            >
-                              <button
-                                type="button"
-                                className="notes-tree-note-btn"
-                                onClick={() => {
-                                  onSelectNote(recipe.noteId);
-                                  onCloseMobile();
-                                }}
-                                title={
-                                  recipe.isOwner
-                                    ? `${recipe.title} (${recipe.ingredientCount} ingredients)`
-                                    : `${recipe.title} · Shared by ${recipe.ownerDisplayName}`
+                              type="button"
+                              className={`notes-tree-note ${isSelected ? 'is-selected' : ''}`}
+                              style={{ paddingLeft: '12px' }}
+                              onClick={(e) => {
+                                if (e.shiftKey) {
+                                  onOpenNoteSplit(recipe.noteId);
+                                  return;
                                 }
-                              >
-                                <NoteIcon className="notes-tree-icon" />
-                                <span className="notes-tree-label">{recipe.title}</span>
-                                {recipe.isShared && (
-                                  <span
-                                    className="recipe-sidebar-badge"
-                                    title={
-                                      recipe.isOwner
-                                        ? 'Shared with household'
-                                        : `Shared by ${recipe.ownerDisplayName}`
-                                    }
-                                  >
-                                    {recipe.isOwner ? 'Shared' : recipe.ownerDisplayName}
-                                  </span>
-                                )}
-                              </button>
-                            </div>
+                                onSelectNote(recipe.noteId);
+                                onCloseMobile();
+                              }}
+                              title={
+                                recipe.isOwner
+                                  ? `${recipe.title} (${recipe.ingredientCount} ingredients)`
+                                  : `${recipe.title} · Shared by ${recipe.ownerDisplayName}`
+                              }
+                            >
+                              <NoteIcon className="notes-tree-icon" />
+                              <span className="notes-tree-note-title">
+                                {recipe.title}
+                              </span>
+                              {recipe.isShared && (
+                                <span
+                                  className="recipe-sidebar-badge"
+                                  title={
+                                    recipe.isOwner
+                                      ? 'Shared with household'
+                                      : `Shared by ${recipe.ownerDisplayName}`
+                                  }
+                                >
+                                  {recipe.isOwner ? 'Shared' : recipe.ownerDisplayName}
+                                </span>
+                              )}
+                            </button>
                           );
                         })
                       )}

@@ -2649,7 +2649,15 @@ export function NotesPage({
                 {activeRecipe && activeRecipe.noteId === activeNote.id && (
                   <RecipeIngredientsPanel
                     recipe={activeRecipe}
+                    getCurrentDraft={() => ({
+                      title: draftTitleRef.current,
+                      content: draftContentRef.current,
+                    })}
                     onRecipeUpdated={(updated) => {
+                      if (saveTimerRef.current !== null) {
+                        window.clearTimeout(saveTimerRef.current);
+                        saveTimerRef.current = null;
+                      }
                       setActiveRecipe(updated);
                       latestVersionByNoteRef.current.set(
                         updated.noteId,
@@ -2672,7 +2680,9 @@ export function NotesPage({
                           : prev,
                       );
                       setDraftTitle(updated.title);
+                      draftTitleRef.current = updated.title;
                       setDraftContent(updated.content);
+                      draftContentRef.current = updated.content;
                       dirtyRef.current = false;
                       void refreshTree();
                     }}

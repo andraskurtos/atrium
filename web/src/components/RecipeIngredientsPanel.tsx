@@ -5,7 +5,13 @@ import type {
   RecipeDetail,
   RecipeIngredientInput,
 } from '../types/atrium';
-import { ChevronRightIcon, CloseIcon, PlusIcon } from './Icons';
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  PlusIcon,
+} from './Icons';
 
 const COMMON_UNITS = [
   'g',
@@ -35,7 +41,17 @@ interface DraftIngredientRow {
 
 interface RecipeIngredientsPanelProps {
   recipe: RecipeDetail;
+  getCurrentDraft?: () => { title: string; content: string };
   onRecipeUpdated: (updated: RecipeDetail) => void;
+}
+
+function isSafeHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 function toDraftRows(recipe: RecipeDetail): DraftIngredientRow[] {
@@ -52,6 +68,7 @@ function toDraftRows(recipe: RecipeDetail): DraftIngredientRow[] {
 
 export function RecipeIngredientsPanel({
   recipe,
+  getCurrentDraft,
   onRecipeUpdated,
 }: RecipeIngredientsPanelProps) {
   const [expanded, setExpanded] = useState(true);
@@ -197,7 +214,17 @@ export function RecipeIngredientsPanel({
         return;
       }
 
+      const trimmedSourceUrl = sourceUrl.trim();
+      if (trimmedSourceUrl && !isSafeHttpUrl(trimmedSourceUrl)) {
+        setError('Source URL must start with http:// or https://.');
+        setSaving(false);
+        return;
+      }
+
+      const currentDraft = getCurrentDraft?.();
       const updated = await updateRecipe(recipe.id, {
+        title: currentDraft?.title?.trim() || undefined,
+        content: currentDraft?.content,
         isShared,
         servings: parsedServings,
         clearServings: parsedServings === null,
@@ -205,8 +232,8 @@ export function RecipeIngredientsPanel({
         clearPrepMinutes: parsedPrep === null,
         cookMinutes: parsedCook,
         clearCookMinutes: parsedCook === null,
-        sourceUrl: sourceUrl.trim() || null,
-        clearSourceUrl: sourceUrl.trim() === '',
+        sourceUrl: trimmedSourceUrl || null,
+        clearSourceUrl: trimmedSourceUrl === '',
         ingredients: ingredientsPayload,
       });
 
@@ -241,7 +268,7 @@ export function RecipeIngredientsPanel({
           onClick={() => setExpanded((prev) => !prev)}
           aria-expanded={expanded}
         >
-          <span className={`notes-tree-chevron ${expanded ? 'is-open' : ''}`}>
+          <span className={`notes-tree-chevron ${expanded ? 'is-expanded' : ''}`}>
             <ChevronRightIcon />
           </span>
           <span className="recipe-panel-title">
@@ -353,8 +380,12 @@ export function RecipeIngredientsPanel({
                 {recipe.servings && <span>Servings: {recipe.servings}</span>}
                 {recipe.prepMinutes !== null && <span>Prep: {recipe.prepMinutes} min</span>}
                 {recipe.cookMinutes !== null && <span>Cook: {recipe.cookMinutes} min</span>}
-                {recipe.sourceUrl && (
-                  <a href={recipe.sourceUrl} target="_blank" rel="noreferrer">
+                {recipe.sourceUrl && isSafeHttpUrl(recipe.sourceUrl) && (
+                  <a
+                    href={recipe.sourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
                     Source link ↗
                   </a>
                 )}
@@ -463,25 +494,27 @@ export function RecipeIngredientsPanel({
                       <div className="recipe-ing-row-actions">
                         <button
                           type="button"
-                          className="btn-icon"
+                          className="btn btn-ghost btn-icon-sm recipe-ing-action-btn"
                           title="Move up"
+                          aria-label="Move ingredient up"
                           disabled={idx === 0}
                           onClick={() => moveRow(idx, -1)}
                         >
-                          ↑
+                          <ArrowUpIcon />
                         </button>
                         <button
                           type="button"
-                          className="btn-icon"
+                          className="btn btn-ghost btn-icon-sm recipe-ing-action-btn"
                           title="Move down"
+                          aria-label="Move ingredient down"
                           disabled={idx === rows.length - 1}
                           onClick={() => moveRow(idx, 1)}
                         >
-                          ↓
+                          <ArrowDownIcon />
                         </button>
                         <button
                           type="button"
-                          className="btn-icon"
+                          className="btn btn-ghost btn-icon-sm recipe-ing-action-btn recipe-ing-remove-btn"
                           title="Remove ingredient"
                           aria-label="Remove ingredient"
                           onClick={() => removeRow(row.localId)}

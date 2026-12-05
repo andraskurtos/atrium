@@ -835,9 +835,18 @@ public sealed class RecipeService(AppDbContext db)
         }
 
         var trimmedUrl = TrimToNull(sourceUrl);
-        if (trimmedUrl is not null && trimmedUrl.Length > MaxSourceUrlLength)
+        if (trimmedUrl is not null)
         {
-            return $"Source URL must be {MaxSourceUrlLength} characters or fewer.";
+            if (trimmedUrl.Length > MaxSourceUrlLength)
+            {
+                return $"Source URL must be {MaxSourceUrlLength} characters or fewer.";
+            }
+
+            if (!Uri.TryCreate(trimmedUrl, UriKind.Absolute, out var parsedUri)
+                || (parsedUri.Scheme != Uri.UriSchemeHttp && parsedUri.Scheme != Uri.UriSchemeHttps))
+            {
+                return "Source URL must be a valid http:// or https:// URL.";
+            }
         }
 
         return null;

@@ -18,7 +18,10 @@ import {
   sanitizeMarkdownUrl,
   saveNotesDraft,
 } from '../src/lib/markdownUtils.ts';
-import { readingMarkdownComponents } from '../src/lib/markdownReading.ts';
+import {
+  readingMarkdownComponents,
+  readingRemarkPlugins,
+} from '../src/lib/markdownReading.ts';
 import {
   insertCallout,
   setHeading,
@@ -244,6 +247,60 @@ test('Live Preview handles reference-style images, nested callouts, and Horizont
     .map((d) => d.spec.widget);
   assert.equal(hrWidgets.length, 2);
   assert.equal(hrWidgets[0].eq(hrWidgets[1]), true);
+});
+
+test('Live Preview and Reading mode hide standalone HTML comments such as recipe sync markers', () => {
+  const recipeDoc = [
+    '<!-- atrium:ingredients:start -->',
+    '## Ingredients',
+    '- 100 g flour',
+    '<!-- atrium:ingredients:end -->',
+    '',
+    '## Instructions',
+    'Mix well.',
+  ].join('\n');
+
+  // Reading mode strips HTML comments instead of rendering them as escaped text
+  const readingHtml = renderToStaticMarkup(
+    createElement(
+      ReactMarkdown,
+      {
+        remarkPlugins: readingRemarkPlugins,
+        components: readingMarkdownComponents,
+      },
+      recipeDoc,
+    ),
+  );
+  assert.doesNotMatch(readingHtml, /atrium:ingredients/);
+  assert.match(readingHtml, /<h2[^>]*>Ingredients<\/h2>/);
+  assert.match(readingHtml, /100 g flour/);
+
+  // Live Preview hides both marker lines when cursor is on the Instructions line
+  const { items: inactiveItems } = collectLivePreviewDecorations(
+    recipeDoc,
+    recipeDoc.length,
+  );
+  const startLineEnd = recipeDoc.indexOf('\n');
+  const endMarkerFrom = recipeDoc.indexOf('<!-- atrium:ingredients:end -->');
+  const endMarkerTo =
+    endMarkerFrom + '<!-- atrium:ingredients:end -->'.length;
+  assert.ok(
+    inactiveItems.some((d) => d.from === 0 && d.to === startLineEnd + 1),
+    'Expected start marker line to be hidden when cursor is elsewhere',
+  );
+  assert.ok(
+    inactiveItems.some(
+      (d) => d.from === endMarkerFrom && d.to === endMarkerTo + 1,
+    ),
+    'Expected end marker line to be hidden when cursor is elsewhere',
+  );
+
+  // Moving cursor onto the start marker reveals it
+  const { items: activeItems } = collectLivePreviewDecorations(recipeDoc, 5);
+  assert.equal(
+    activeItems.some((d) => d.from === 0 && d.to === startLineEnd + 1),
+    false,
+  );
 });
 
 test('Formatting commands handle multi-span inline selection, bare-# headings, bare-> blockquotes, and mid-line callouts', () => {
