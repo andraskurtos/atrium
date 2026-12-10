@@ -8,6 +8,8 @@ public static class NoteLinkKinds
     public const string General = "general";
     public const string UniversityCourse = "university_course";
     public const string UniversityItem = "university_item";
+    public const string LearningCurriculum = "learning_curriculum";
+    public const string LearningTopic = "learning_topic";
     public const string CalendarEvent = "calendar_event";
     public const string Daily = "daily";
     public const string Recipe = "recipe";
@@ -45,7 +47,9 @@ public sealed record NoteSummaryDto(
     string LinkKind = NoteLinkKinds.General,
     string? LinkLabel = null,
     string? DailyDate = null,
-    Guid? RecipeId = null);
+    Guid? RecipeId = null,
+    Guid? LearningCurriculumId = null,
+    Guid? LearningTopicId = null);
 
 public sealed record NoteDetailDto(
     Guid Id,
@@ -66,7 +70,9 @@ public sealed record NoteDetailDto(
     string LinkKind = NoteLinkKinds.General,
     string? LinkLabel = null,
     string? DailyDate = null,
-    Guid? RecipeId = null);
+    Guid? RecipeId = null,
+    Guid? LearningCurriculumId = null,
+    Guid? LearningTopicId = null);
 
 public sealed record UniversityItemNotesTreeDto(
     Guid Id,
@@ -110,6 +116,28 @@ public sealed record EventNotesGroupDto(
     IReadOnlyList<AttachmentDto> SharedArtifacts,
     IReadOnlyList<EventOccurrenceNotesDto> Occurrences);
 
+public sealed record LearningTopicNotesTreeDto(
+    Guid Id,
+    string Title,
+    int SortOrder,
+    IReadOnlyList<NoteSummaryDto> Notes,
+    IReadOnlyList<AttachmentDto> Artifacts);
+
+public sealed record LearningModuleNotesTreeDto(
+    Guid Id,
+    string Title,
+    int SortOrder,
+    IReadOnlyList<LearningTopicNotesTreeDto> Topics);
+
+public sealed record LearningCurriculumNotesTreeDto(
+    Guid Id,
+    string Title,
+    string Color,
+    string Status,
+    IReadOnlyList<NoteSummaryDto> Notes,
+    IReadOnlyList<AttachmentDto> Artifacts,
+    IReadOnlyList<LearningModuleNotesTreeDto> Modules);
+
 public sealed record NotesTreeResponse(
     IReadOnlyList<NoteFolderDto> Folders,
     IReadOnlyList<NoteSummaryDto> Notes,
@@ -117,7 +145,8 @@ public sealed record NotesTreeResponse(
     IReadOnlyList<UniversitySemesterNotesTreeDto> University,
     IReadOnlyList<EventNotesGroupDto> Events,
     IReadOnlyList<NoteSummaryDto> Daily,
-    IReadOnlyList<RecipeSummaryDto>? Recipes = null);
+    IReadOnlyList<RecipeSummaryDto>? Recipes = null,
+    IReadOnlyList<LearningCurriculumNotesTreeDto>? LearningCurriculums = null);
 
 public sealed record NoteConflictResponse(
     string Error,
@@ -140,7 +169,9 @@ public sealed record CreateNoteRequest(
     string? Content = null,
     bool AllowAgentRead = true,
     Guid? UniversityCourseId = null,
-    Guid? UniversityActivityItemId = null);
+    Guid? UniversityActivityItemId = null,
+    Guid? LearningCurriculumId = null,
+    Guid? LearningTopicId = null);
 
 public sealed record UpdateNoteRequest(
     string? Title = null,

@@ -44,5 +44,7 @@ public static class AuthConstants
         "university:read",
         "university:propose",
         "university:write",
+        "learning:read",
+        "learning:write",
     };
 }

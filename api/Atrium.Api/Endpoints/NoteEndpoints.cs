@@ -4,6 +4,7 @@ using Atrium.Api.Attachments;
 using Atrium.Api.Auth;
 using Atrium.Api.Data;
 using Atrium.Api.Data.Entities;
+using Atrium.Api.Learning;
 using Atrium.Api.Notes;
 using Atrium.Api.Recipes;
 using Atrium.Api.University;
@@ -53,6 +54,7 @@ public static class NoteEndpoints
                 .ToList();
 
             var canReadUni = !isPat || HasScope(principal, "university:read");
+            var canReadLearning = !isPat || HasScope(principal, "learning:read");
             var canReadCal = !isPat || HasScope(principal, "calendar:read");
 
             var generalNotes = activeNotes
@@ -69,6 +71,7 @@ public static class NoteEndpoints
                     || IsDailyNote(n)
                     || IsRecipeNote(n)
                     || (IsUniversityNote(n) && canReadUni)
+                    || (IsLearningNote(n) && canReadLearning)
                     || (IsEventNote(n) && canReadCal))
                 .Select(n => (Note: n, EffectiveAgent: IsNoteAgentReadable(n, effectiveFolderAccess)))
                 .Where(x => !isPat || x.EffectiveAgent)
@@ -104,6 +107,17 @@ public static class NoteEndpoints
 
             var recipes = await recipeService.ListRecipesAsync(userId, isPat, ct: ct);
 
+            var learningTree = canReadLearning
+                ? await LearningService.BuildLearningNotesTreeAsync(
+                    db,
+                    userId,
+                    isPat,
+                    activeNotes,
+                    n => IsNoteAgentReadable(n, effectiveFolderAccess),
+                    (n, eff, label) => ToSummaryDto(n, eff, null, label),
+                    ct)
+                : [];
+
             return Results.Ok(new NotesTreeResponse(
                 visibleFolders,
                 generalNotes,
@@ -111,7 +125,8 @@ public static class NoteEndpoints
                 universityTree,
                 eventsTree,
                 dailyNotes,
-                recipes));
+                recipes,
+                learningTree));
         }).RequireAuthorization(AuthConstants.HumanOrAgentPolicy);
 
         group.MapGet("/", async (
@@ -214,6 +229,7 @@ public static class NoteEndpoints
             var tagSearchTerm = searchTerm?.TrimStart('#');
 
             var canReadUni = !isPat || HasScope(principal, "university:read");
+            var canReadLearning = !isPat || HasScope(principal, "learning:read");
             var canReadCal = !isPat || HasScope(principal, "calendar:read");
 
             var filteredCandidates = candidates
@@ -222,6 +238,7 @@ public static class NoteEndpoints
                     || IsDailyNote(n)
                     || IsRecipeNote(n)
                     || (IsUniversityNote(n) && canReadUni)
+                    || (IsLearningNote(n) && canReadLearning)
                     || (IsEventNote(n) && canReadCal))
                 .ToList();
 
@@ -289,6 +306,11 @@ public static class NoteEndpoints
             }
 
             if (isPat && IsUniversityNote(note) && !HasScope(principal, "university:read"))
+            {
+                return Results.Forbid();
+            }
+
+            if (isPat && IsLearningNote(note) && !HasScope(principal, "learning:read"))
             {
                 return Results.Forbid();
             }
@@ -500,9 +522,16 @@ public static class NoteEndpoints
                 return Results.BadRequest(new { error = $"Note title must be 1–{MaxNoteTitleLength} characters." });
             }
 
-            if (request.FolderId.HasValue && (request.UniversityCourseId.HasValue || request.UniversityActivityItemId.HasValue))
+            var hasUniLink = request.UniversityCourseId.HasValue || request.UniversityActivityItemId.HasValue;
+            var hasLearningLink = request.LearningCurriculumId.HasValue || request.LearningTopicId.HasValue;
+            if (request.FolderId.HasValue && (hasUniLink || hasLearningLink))
             {
-                return Results.BadRequest(new { error = "A note cannot belong to both a folder and a university course or lecture." });
+                return Results.BadRequest(new { error = "A note cannot belong to both a folder and a university or learning link." });
+            }
+
+            if (hasUniLink && hasLearningLink)
+            {
+                return Results.BadRequest(new { error = "A note cannot belong to both a university course/item and a learning curriculum/topic." });
             }
 
             var activeFolders = await db.NoteFolders
@@ -519,6 +548,8 @@ public static class NoteEndpoints
             string? linkLabel = null;
             var resolvedCourseId = request.UniversityCourseId;
             Guid? resolvedItemId = null;
+            var resolvedCurriculumId = request.LearningCurriculumId;
+            Guid? resolvedTopicId = null;
 
             if (request.UniversityActivityItemId.HasValue)
             {
@@ -548,6 +579,39 @@ public static class NoteEndpoints
 
                 linkLabel = BuildCourseLinkLabel(course);
             }
+            else if (request.LearningTopicId.HasValue)
+            {
+                var topic = await db.LearningTopics
+                    .AsNoTracking()
+                    .Include(t => t.Curriculum)
+                    .Include(t => t.Module)
+                    .FirstOrDefaultAsync(t => t.Id == request.LearningTopicId.Value && t.UserId == userId.Value, ct);
+                if (topic is null)
+                {
+                    return Results.NotFound(new { error = "Learning topic not found." });
+                }
+
+                if (request.LearningCurriculumId.HasValue && request.LearningCurriculumId.Value != topic.CurriculumId)
+                {
+                    return Results.BadRequest(new { error = "Learning topic does not belong to the specified curriculum." });
+                }
+
+                resolvedCurriculumId = topic.CurriculumId;
+                resolvedTopicId = topic.Id;
+                linkLabel = LearningService.BuildTopicLinkLabel(topic.Curriculum, topic.Module, topic);
+            }
+            else if (request.LearningCurriculumId.HasValue)
+            {
+                var curriculum = await db.LearningCurriculums
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(c => c.Id == request.LearningCurriculumId.Value && c.UserId == userId.Value, ct);
+                if (curriculum is null)
+                {
+                    return Results.NotFound(new { error = "Learning curriculum not found." });
+                }
+
+                linkLabel = LearningService.BuildCurriculumLinkLabel(curriculum);
+            }
 
             var now = DateTimeOffset.UtcNow;
             var note = new Note
@@ -557,6 +621,8 @@ public static class NoteEndpoints
                 FolderId = request.FolderId,
                 UniversityCourseId = resolvedCourseId,
                 UniversityActivityItemId = resolvedItemId,
+                LearningCurriculumId = resolvedCurriculumId,
+                LearningTopicId = resolvedTopicId,
                 Title = title,
                 Content = content,
                 ContentHash = NoteFrontmatter.ComputeContentHash(content),
@@ -940,7 +1006,7 @@ public static class NoteEndpoints
             {
                 if (!IsGeneralNote(note))
                 {
-                    return Results.BadRequest(new { error = "Linked university, event, daily, or recipe notes cannot be moved into general folders." });
+                    return Results.BadRequest(new { error = "Linked university, learning, event, daily, or recipe notes cannot be moved into general folders." });
                 }
 
                 if (!folderMap.ContainsKey(request.FolderId.Value))
@@ -1228,6 +1294,8 @@ public static class NoteEndpoints
     private static bool IsGeneralNote(Note n) =>
         !n.UniversityCourseId.HasValue
         && !n.UniversityActivityItemId.HasValue
+        && !n.LearningCurriculumId.HasValue
+        && !n.LearningTopicId.HasValue
         && !n.CalendarEventId.HasValue
         && !n.DailyDate.HasValue
         && n.Recipe is not { DeletedAt: null };
@@ -1241,6 +1309,9 @@ public static class NoteEndpoints
     private static bool IsUniversityNote(Note n) =>
         n.UniversityCourseId.HasValue || n.UniversityActivityItemId.HasValue;
 
+    private static bool IsLearningNote(Note n) =>
+        n.LearningCurriculumId.HasValue || n.LearningTopicId.HasValue;
+
     private static bool IsEventNote(Note n) =>
         n.CalendarEventId.HasValue;
 
@@ -1250,6 +1321,8 @@ public static class NoteEndpoints
         if (n.DailyDate.HasValue) return NoteLinkKinds.Daily;
         if (n.UniversityActivityItemId.HasValue) return NoteLinkKinds.UniversityItem;
         if (n.UniversityCourseId.HasValue) return NoteLinkKinds.UniversityCourse;
+        if (n.LearningTopicId.HasValue) return NoteLinkKinds.LearningTopic;
+        if (n.LearningCurriculumId.HasValue) return NoteLinkKinds.LearningCurriculum;
         if (n.CalendarEventId.HasValue) return NoteLinkKinds.CalendarEvent;
         return NoteLinkKinds.General;
     }
@@ -1318,6 +1391,16 @@ public static class NoteEndpoints
             .Select(n => n.CalendarEventId!.Value)
             .Distinct()
             .ToList();
+        var curriculumIds = notes
+            .Where(n => n.LearningCurriculumId.HasValue && !n.LearningTopicId.HasValue)
+            .Select(n => n.LearningCurriculumId!.Value)
+            .Distinct()
+            .ToList();
+        var topicIds = notes
+            .Where(n => n.LearningTopicId.HasValue)
+            .Select(n => n.LearningTopicId!.Value)
+            .Distinct()
+            .ToList();
 
         Dictionary<Guid, UniversityCourse> courses = [];
         if (courseIds.Count > 0)
@@ -1348,6 +1431,26 @@ public static class NoteEndpoints
                 .ToDictionaryAsync(e => e.Id, ct);
         }
 
+        Dictionary<Guid, LearningCurriculum> curriculums = [];
+        if (curriculumIds.Count > 0)
+        {
+            curriculums = await db.LearningCurriculums
+                .AsNoTracking()
+                .Where(c => c.UserId == userId && curriculumIds.Contains(c.Id))
+                .ToDictionaryAsync(c => c.Id, ct);
+        }
+
+        Dictionary<Guid, LearningTopic> topics = [];
+        if (topicIds.Count > 0)
+        {
+            topics = await db.LearningTopics
+                .AsNoTracking()
+                .Include(t => t.Curriculum)
+                .Include(t => t.Module)
+                .Where(t => t.UserId == userId && topicIds.Contains(t.Id))
+                .ToDictionaryAsync(t => t.Id, ct);
+        }
+
         foreach (var note in notes)
         {
             if (note.DailyDate.HasValue)
@@ -1361,6 +1464,14 @@ public static class NoteEndpoints
             else if (note.UniversityCourseId.HasValue && courses.TryGetValue(note.UniversityCourseId.Value, out var course))
             {
                 labels[note.Id] = BuildCourseLinkLabel(course);
+            }
+            else if (note.LearningTopicId.HasValue && topics.TryGetValue(note.LearningTopicId.Value, out var topic))
+            {
+                labels[note.Id] = LearningService.BuildTopicLinkLabel(topic.Curriculum, topic.Module, topic);
+            }
+            else if (note.LearningCurriculumId.HasValue && curriculums.TryGetValue(note.LearningCurriculumId.Value, out var curriculum))
+            {
+                labels[note.Id] = LearningService.BuildCurriculumLinkLabel(curriculum);
             }
             else if (note.CalendarEventId.HasValue && events.TryGetValue(note.CalendarEventId.Value, out var evt))
             {
@@ -1682,7 +1793,9 @@ public static class NoteEndpoints
             GetLinkKind(n),
             linkLabel,
             n.DailyDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            n.Recipe is { DeletedAt: null } ? n.Recipe.Id : null);
+            n.Recipe is { DeletedAt: null } ? n.Recipe.Id : null,
+            n.LearningCurriculumId,
+            n.LearningTopicId);
     }
 
     private static NoteDetailDto ToDetailDto(Note n, bool effectiveAgent, string? linkLabel = null) => new(
@@ -1704,6 +1817,8 @@ public static class NoteEndpoints
         GetLinkKind(n),
         linkLabel,
         n.DailyDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-        n.Recipe is { DeletedAt: null } ? n.Recipe.Id : null);
+        n.Recipe is { DeletedAt: null } ? n.Recipe.Id : null,
+        n.LearningCurriculumId,
+        n.LearningTopicId);
 }
 

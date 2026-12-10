@@ -25,5 +25,8 @@ public sealed record AttachmentDto(
     string Url,
     DateTimeOffset CreatedAt,
     string TextExtractionStatus = AttachmentExtractionStatuses.Pending,
-    int? ExtractedPageCount = null);
+    int? ExtractedPageCount = null,
+    Guid? LearningCurriculumId = null,
+    Guid? LearningTopicId = null,
+    bool AllowAgentRead = true);
 

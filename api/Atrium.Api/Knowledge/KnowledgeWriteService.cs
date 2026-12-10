@@ -1983,9 +1983,13 @@ public sealed partial class KnowledgeWriteService(
                 ? NoteLinkKinds.UniversityItem
                 : n.UniversityCourseId.HasValue
                     ? NoteLinkKinds.UniversityCourse
-                    : n.CalendarEventId.HasValue
-                        ? NoteLinkKinds.CalendarEvent
-                        : NoteLinkKinds.General;
+                    : n.LearningTopicId.HasValue
+                        ? NoteLinkKinds.LearningTopic
+                        : n.LearningCurriculumId.HasValue
+                            ? NoteLinkKinds.LearningCurriculum
+                            : n.CalendarEventId.HasValue
+                                ? NoteLinkKinds.CalendarEvent
+                                : NoteLinkKinds.General;
 
         return new NoteDetailDto(
             n.Id,
@@ -2005,7 +2009,10 @@ public sealed partial class KnowledgeWriteService(
             n.CalendarOccurrenceStartAt,
             linkKind,
             linkLabel,
-            n.DailyDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            n.DailyDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            RecipeId: n.Recipe is { DeletedAt: null } ? n.Recipe.Id : null,
+            LearningCurriculumId: n.LearningCurriculumId,
+            LearningTopicId: n.LearningTopicId);
     }
 }
 
