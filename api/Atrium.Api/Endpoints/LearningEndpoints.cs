@@ -131,6 +131,29 @@ public static class LearningEndpoints
             var result = await learning.DeleteTopicAsync(principal, id, ct);
             return result.IsSuccess ? Results.NoContent() : ToHttpResult(result);
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
+
+        group.MapGet("/recommendations", async (
+            int? limit,
+            ClaimsPrincipal principal,
+            MasteryService mastery,
+            CancellationToken ct) =>
+        {
+            var userId = principal.GetUserId();
+            if (userId is null) return Results.Unauthorized();
+
+            var isPat = string.Equals(
+                principal.FindFirstValue(AuthConstants.AuthTypeClaim),
+                AuthConstants.PatAuthType,
+                StringComparison.Ordinal);
+            if (isPat && !principal.FindAll(AuthConstants.ScopeClaim)
+                .Any(c => string.Equals(c.Value, "learning:read", StringComparison.Ordinal)))
+            {
+                return Results.Forbid();
+            }
+
+            var items = await mastery.GetRecommendationsAsync(userId.Value, limit ?? 20, ct);
+            return Results.Ok(items);
+        }).RequireAuthorization(AuthConstants.HumanOrAgentPolicy);
     }
 
     private static IResult ToHttpResult<T>(KnowledgeResult<T> result) => result.StatusCode switch

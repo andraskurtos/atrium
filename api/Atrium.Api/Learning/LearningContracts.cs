@@ -4,6 +4,8 @@ public static class LearningConstants
 {
     public const string DefaultColor = "#2f7d6d";
     public const int DefaultTargetMasteryPercent = 80;
+    public const string MasteryTargetUniItem = "uni_item";
+    public const string MasteryTargetLearningTopic = "learning_topic";
 
     public static readonly IReadOnlySet<string> ValidCurriculumStatuses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -17,6 +19,12 @@ public static class LearningConstants
         "not_started",
         "learning",
         "mastered",
+    };
+
+    public static readonly IReadOnlySet<string> ValidQuizAttemptModes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "study",
+        "exam",
     };
 }
 
@@ -152,3 +160,52 @@ public sealed record UpdateLearningTopicRequest(
     IReadOnlyList<TopicExternalLinkDto>? ExternalLinks = null,
     int? TargetMasteryPercent = null,
     Guid? ModuleId = null);
+
+public sealed record ReviewRecommendationDto(
+    string TargetKind,
+    Guid TargetId,
+    string Title,
+    string? ParentTitle,
+    Guid? CourseId,
+    Guid? CurriculumId,
+    decimal MasteryPercent,
+    decimal EffectiveMasteryPercent,
+    int TargetMasteryPercent,
+    int AttemptCount,
+    DateTimeOffset? LastAssessedAt,
+    DateTimeOffset? NextReviewAt,
+    double DaysOverdue,
+    bool IsDue,
+    bool HasUpcomingExam,
+    int? UpcomingExamDaysRemaining,
+    string? UpcomingExamTitle,
+    Guid? QuizId,
+    IReadOnlyList<string> WeakConcepts,
+    decimal PriorityScore);
+
+public sealed record ExamReadinessItemDto(
+    Guid ItemId,
+    Guid ActivityId,
+    string ActivityType,
+    string Title,
+    string? Theme,
+    DateTimeOffset? StartAt,
+    decimal? MasteryPercent,
+    decimal? EffectiveMasteryPercent,
+    bool IsAssessed,
+    bool IsBelowTarget);
+
+public sealed record CourseExamReadinessDto(
+    Guid CourseId,
+    string CourseName,
+    int TargetMasteryPercent,
+    bool HasUpcomingExam,
+    Guid? NextExamItemId,
+    string? NextExamTitle,
+    string? NextExamActivityType,
+    DateTimeOffset? NextExamAt,
+    int? DaysUntilExam,
+    int TotalWindowItemCount,
+    int BelowTargetCount,
+    int UnassessedCount,
+    IReadOnlyList<ExamReadinessItemDto> WeakItems);

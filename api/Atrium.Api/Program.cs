@@ -52,6 +52,7 @@ builder.Services.AddScoped<KnowledgeWriteService>();
 builder.Services.AddScoped<RecipeService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<LearningService>();
+builder.Services.AddScoped<MasteryService>();
 builder.Services.AddScoped<AiConfigService>();
 builder.Services.AddScoped<ChatAttachmentService>();
 builder.Services.AddSingleton<SafeHttpFetcher>();
