@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Atrium.Api.Auth;
@@ -23,6 +24,7 @@ public sealed partial class OpenAiChatService(
     MasteryService masteryService,
     ChatAttachmentService attachmentService,
     WebToolsService webToolsService,
+    PlotRunnerService plotRunnerService,
     AppDbContext db,
     ILogger<OpenAiChatService> logger)
 {
@@ -30,7 +32,10 @@ public sealed partial class OpenAiChatService(
     private const int MaxToolRounds = 16;
     private const int MaxToolOutputChars = 24_000;
 
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     public async Task<ChatStreamSummary> StreamChatAsync(
         ClaimsPrincipal principal,
@@ -53,7 +58,8 @@ public sealed partial class OpenAiChatService(
         var totalAssistantText = new StringBuilder();
         var totalReasoningText = new StringBuilder();
 
-        var systemPrompt = BuildSystemPrompt(courseId, courseName, enableWebSearch, allowWriteTools);
+        var enablePlotRunner = plotRunnerService.IsEnabled;
+        var systemPrompt = BuildSystemPrompt(courseId, courseName, enableWebSearch, allowWriteTools, enablePlotRunner);
         if (threadId.HasValue)
         {
             var manifest = await attachmentService.BuildThreadManifestAsync(userId, threadId.Value, ct);
@@ -160,7 +166,7 @@ public sealed partial class OpenAiChatService(
             });
         }
 
-        var tools = BuildToolsSchema(courseId.HasValue, enableWebSearch, allowWriteTools);
+        var tools = BuildToolsSchema(courseId.HasValue, enableWebSearch, allowWriteTools, enablePlotRunner);
         var endpointUrl = ResolveCompletionsUrl(inferenceBaseUrl);
         var client = httpClientFactory.CreateClient(HttpClientName);
         var needsParagraphBreak = false;
@@ -773,6 +779,7 @@ public sealed partial class OpenAiChatService(
                         "fetch_url" => await webToolsService.FetchUrlAsync(GetOptionalString(root, "url") ?? string.Empty, GetOptionalInt(root, "maxChars", 16_000), ct),
                         "query_chat_ics" => await RunQueryChatIcsAsync(userId, threadId, userTimezone, root, ct),
                         "read_chat_attachment" => await RunReadChatAttachmentAsync(userId, threadId, root, ct),
+                        "render_plot" => await RunRenderPlotAsync(userId, root, lockedCourseId, ct),
                         _ => JsonSerializer.Serialize(new { error = "Tool is not available in course-scoped chat." }, JsonOptions),
                     };
                 }
@@ -845,6 +852,7 @@ public sealed partial class OpenAiChatService(
                     "fetch_url" => await webToolsService.FetchUrlAsync(GetOptionalString(root, "url") ?? string.Empty, GetOptionalInt(root, "maxChars", 16_000), ct),
                     "query_chat_ics" => await RunQueryChatIcsAsync(userId, threadId, userTimezone, root, ct),
                     "read_chat_attachment" => await RunReadChatAttachmentAsync(userId, threadId, root, ct),
+                    "render_plot" => await RunRenderPlotAsync(userId, root, null, ct),
                     _ => JsonSerializer.Serialize(new { error = $"Unknown tool: {toolName}" }, JsonOptions),
                 };
             }
@@ -1891,6 +1899,69 @@ public sealed partial class OpenAiChatService(
             ct);
     }
 
+    private async Task<string> RunRenderPlotAsync(
+        Guid userId,
+        JsonElement root,
+        Guid? lockedCourseId,
+        CancellationToken ct)
+    {
+        if (!plotRunnerService.IsEnabled)
+        {
+            return JsonSerializer.Serialize(new { ok = false, error = "Plot rendering is disabled on this server." }, JsonOptions);
+        }
+
+        if (!TryGetOptionalGuid(root, "courseId", out var parsedCourseId, out var idErr)
+            || !TryGetOptionalGuid(root, "learningCurriculumId", out var learningCurriculumId, out idErr)
+            || !TryGetOptionalGuid(root, "learningTopicId", out var learningTopicId, out idErr))
+        {
+            return JsonSerializer.Serialize(new { ok = false, error = idErr ?? "Invalid GUID argument." }, JsonOptions);
+        }
+
+        if (lockedCourseId.HasValue)
+        {
+            if (learningCurriculumId.HasValue || learningTopicId.HasValue)
+            {
+                return JsonSerializer.Serialize(
+                    new { ok = false, error = "Access denied: learning curriculums and topics are not accessible in course-scoped chat." },
+                    JsonOptions);
+            }
+
+            if (parsedCourseId.HasValue && parsedCourseId.Value != lockedCourseId.Value)
+            {
+                return JsonSerializer.Serialize(
+                    new { ok = false, error = "Access denied: courseId does not match the selected course." },
+                    JsonOptions);
+            }
+        }
+
+        var effectiveCourseId = lockedCourseId ?? parsedCourseId;
+        var request = new RenderPlotRequest(
+            GetOptionalString(root, "code") ?? string.Empty,
+            GetOptionalString(root, "title"),
+            GetOptionalString(root, "format") ?? "svg",
+            GetOptionalDouble(root, "widthInches", 7.0),
+            GetOptionalDouble(root, "heightInches", 4.5));
+
+        var result = await plotRunnerService.RenderAndSavePlotAsync(
+            userId,
+            request,
+            effectiveCourseId,
+            learningCurriculumId,
+            learningTopicId,
+            ct);
+
+        if (result.Ok)
+        {
+            return JsonSerializer.Serialize(
+                new { ok = true, attachmentId = result.AttachmentId, markdown = result.Markdown },
+                JsonOptions);
+        }
+
+        return JsonSerializer.Serialize(
+            new { ok = false, error = result.Error ?? "Plot rendering failed." },
+            JsonOptions);
+    }
+
     private async Task<Dictionary<int, List<Data.Entities.ChatAttachment>>> LoadUserTurnImagesAsync(
         Guid userId,
         Guid? threadId,
@@ -2138,7 +2209,8 @@ public sealed partial class OpenAiChatService(
         Guid? courseId,
         string? courseName,
         bool enableWebSearch = true,
-        bool allowWriteTools = true)
+        bool allowWriteTools = true,
+        bool enablePlotRunner = false)
     {
         var todayUtc = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var modeNotes = new StringBuilder();
@@ -2154,7 +2226,16 @@ public sealed partial class OpenAiChatService(
 
         var extraDirectives = modeNotes.Length > 0 ? "\n" + modeNotes.ToString().TrimEnd() : string.Empty;
 
-        var explainerGuidance = """
+        var plotGuidance = enablePlotRunner
+            ? """
+            4. Quantitative Matplotlib Plot (`render_plot` tool):
+               - Prefer `render_plot` for quantitative math, function graphs, statistical distributions, data visualizations, signal/phase plots, and scientific charts (`svg` default for crisp scalable figures, or `png` for dense heatmaps/3D).
+               - Reserve `svg` fenced blocks for simple conceptual diagrams, schematics, or geometry sketches, and `explainer` fenced blocks (or `create_explainer`) for interactive simulations with user controls.
+               - Write clean Python using `matplotlib.pyplot` (`plt`), `numpy` (`np`), or `scipy` (do NOT call `plt.savefig()` or `plt.show()`). Embed the returned `markdown` image link directly in your reply or note. If `render_plot` returns a Python traceback/error, fix your code and retry.
+            """
+            : string.Empty;
+
+        var explainerGuidance = $"""
             VISUALS & INTERACTIVE EXPLAINERS (use sparingly — default to concise plain Markdown):
             1. Static SVG Illustration (```svg fenced block — works in BOTH chat replies and Markdown notes created/updated via `create_note`/`update_note`):
                - Use when a clean, lightweight static diagram, schematic, architecture sketch, geometry figure, tree/graph drawing, or conceptual illustration clarifies an answer or enriches a note without needing interactive controls.
@@ -2167,6 +2248,7 @@ public sealed partial class OpenAiChatService(
                - Format: self-contained HTML body fragment (optional <style> + semantic HTML + vanilla <script>), compact (~240–480px tall), Atrium CSS vars, $...$/$$...$$ for math, live theme colors via window.atrium.getCssVar(...) / window.atrium.onThemeChange(...), zero external CDN scripts/fonts.
             3. Full Saved Interactive Explainer (`create_explainer` tool, when write tools are enabled):
                - ONLY call `create_explainer` when the user explicitly asks to create/save a full interactive explainer page (or during an explainer generation/iteration flow). Research via `web_search`/`fetch_url` and/or notes first as needed. Omit `courseId` and `universityActivityItemId` to save to General Notes, or pass them to attach to a university course/lecture. Use `read_explainer` + `patch_explainer` (or `update_explainer`) when iterating on an existing saved explainer.
+            {plotGuidance}
             """;
 
         var noteCitationGuidance = allowWriteTools
@@ -2389,7 +2471,11 @@ public sealed partial class OpenAiChatService(
         return el.TryGetInt32(out var val) ? val : null;
     }
 
-    private static JsonArray BuildToolsSchema(bool courseScopedOnly, bool enableWebSearch = true, bool allowWriteTools = true)
+    private static JsonArray BuildToolsSchema(
+        bool courseScopedOnly,
+        bool enableWebSearch = true,
+        bool allowWriteTools = true,
+        bool enablePlotRunner = false)
     {
         var arr = new JsonArray();
 
@@ -2995,6 +3081,30 @@ public sealed partial class OpenAiChatService(
                 ["recipeId"]));
         }
 
+        if (enablePlotRunner)
+        {
+            var plotProperties = new JsonObject
+            {
+                ["code"] = new JsonObject { ["type"] = "string", ["description"] = "Python matplotlib script using plt/np/scipy to render a single figure. Do not call plt.savefig() or plt.show()." },
+                ["title"] = new JsonObject { ["type"] = "string", ["description"] = "Short descriptive title / alt text for the figure." },
+                ["format"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("svg", "png"), ["description"] = "Output format: 'svg' (default) or 'png' (for dense heatmaps/3D)." },
+                ["widthInches"] = new JsonObject { ["type"] = "number", ["description"] = "Figure width in inches (default 7)." },
+                ["heightInches"] = new JsonObject { ["type"] = "number", ["description"] = "Figure height in inches (default 4.5)." },
+            };
+            if (!courseScopedOnly)
+            {
+                plotProperties["courseId"] = new JsonObject { ["type"] = "string", ["description"] = "Optional university course GUID to associate the plot with." };
+                plotProperties["learningCurriculumId"] = new JsonObject { ["type"] = "string", ["description"] = "Optional structured learning curriculum GUID." };
+                plotProperties["learningTopicId"] = new JsonObject { ["type"] = "string", ["description"] = "Optional structured learning topic GUID." };
+            }
+
+            arr.Add(BuildTool(
+                "render_plot",
+                "Execute a sandboxed Matplotlib Python script to render a quantitative plot as SVG or PNG, returning a persisted Markdown image URL. If execution fails, fix the traceback and retry.",
+                plotProperties,
+                ["code"]));
+        }
+
         if (!allowWriteTools || !enableWebSearch)
         {
             var filtered = new JsonArray();
@@ -3091,6 +3201,7 @@ public sealed partial class OpenAiChatService(
         "fetch_url" => "Reading web page…",
         "query_chat_ics" => "Inspecting attached calendar…",
         "read_chat_attachment" => "Reading attached file…",
+        "render_plot" => "Rendering plot…",
         _ => "Looking up information…",
     };
 
@@ -3109,6 +3220,9 @@ public sealed partial class OpenAiChatService(
 
     private static int GetOptionalInt(JsonElement root, string name, int fallback) =>
         root.TryGetProperty(name, out var el) && el.TryGetInt32(out var v) ? v : fallback;
+
+    private static double GetOptionalDouble(JsonElement root, string name, double fallback) =>
+        root.TryGetProperty(name, out var el) && el.TryGetDouble(out var v) ? v : fallback;
 
     private static bool GetOptionalBool(JsonElement root, string name, bool fallback) =>
         root.TryGetProperty(name, out var el) && (el.ValueKind == JsonValueKind.True || el.ValueKind == JsonValueKind.False)

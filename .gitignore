@@ -37,3 +37,7 @@ Thumbs.db
 
 api/Atrium.Api/uploads
 backups/
+
+# Python
+__pycache__/
+*.py[cod]

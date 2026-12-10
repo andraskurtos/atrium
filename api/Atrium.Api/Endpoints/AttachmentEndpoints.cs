@@ -480,10 +480,17 @@ public static class AttachmentEndpoints
 
             httpContext.Response.Headers.XContentTypeOptions = "nosniff";
 
-            if (attachment.Kind == AttachmentKinds.InlineImage)
+            if (attachment.Kind is AttachmentKinds.InlineImage or AttachmentKinds.GeneratedPlot)
             {
                 httpContext.Response.Headers.CacheControl = "private, max-age=3600";
                 httpContext.Response.Headers.ContentDisposition = "inline";
+                if (attachment.Kind == AttachmentKinds.GeneratedPlot
+                    && string.Equals(attachment.ContentType, "image/svg+xml", StringComparison.OrdinalIgnoreCase))
+                {
+                    httpContext.Response.Headers.ContentSecurityPolicy =
+                        "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+                }
+
                 return Results.Stream(stream, contentType: attachment.ContentType);
             }
 
