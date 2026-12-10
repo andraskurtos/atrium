@@ -12,6 +12,8 @@ export interface UploadAttachmentOptions {
   noteId?: string;
   universityCourseId?: string;
   universityActivityItemId?: string;
+  learningCurriculumId?: string;
+  learningTopicId?: string;
   calendarEventId?: string;
   calendarOccurrenceStartAt?: string | null;
 }
@@ -20,6 +22,8 @@ export interface AttachmentFilter {
   noteId?: string;
   universityCourseId?: string;
   universityActivityItemId?: string;
+  learningCurriculumId?: string;
+  learningTopicId?: string;
   calendarEventId?: string;
   occurrenceStartAt?: string | null;
 }
@@ -47,6 +51,12 @@ export async function uploadAttachment(
   }
   if (options.universityActivityItemId) {
     form.append('universityActivityItemId', options.universityActivityItemId);
+  }
+  if (options.learningCurriculumId) {
+    form.append('learningCurriculumId', options.learningCurriculumId);
+  }
+  if (options.learningTopicId) {
+    form.append('learningTopicId', options.learningTopicId);
   }
   if (options.calendarEventId) {
     form.append('calendarEventId', options.calendarEventId);
@@ -84,6 +94,12 @@ export async function listAttachments(
   }
   if (filter.universityActivityItemId) {
     params.set('universityActivityItemId', filter.universityActivityItemId);
+  }
+  if (filter.learningCurriculumId) {
+    params.set('learningCurriculumId', filter.learningCurriculumId);
+  }
+  if (filter.learningTopicId) {
+    params.set('learningTopicId', filter.learningTopicId);
   }
   if (filter.calendarEventId) {
     params.set('calendarEventId', filter.calendarEventId);
@@ -138,6 +154,41 @@ export async function downloadAttachment(
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+}
+
+export async function fetchAttachmentObjectUrl(id: string): Promise<string> {
+  const path = `/api/attachments/${encodeURIComponent(id.trim())}`;
+  const cached = blobUrlCache.get(path);
+  if (cached) {
+    return cached;
+  }
+
+  const pending = inFlightBlobLoads.get(path);
+  if (pending) {
+    const resolved = await pending;
+    if (!resolved) {
+      throw new ApiError(500, 'Could not load attachment.');
+    }
+    return resolved;
+  }
+
+  const loadPromise = (async () => {
+    const res = await authenticatedRawFetch(path, { method: 'GET' });
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    blobUrlCache.set(path, objectUrl);
+    return objectUrl;
+  })();
+
+  const sharedPromise = loadPromise.catch(() => null);
+  inFlightBlobLoads.set(path, sharedPromise);
+  try {
+    return await loadPromise;
+  } finally {
+    if (inFlightBlobLoads.get(path) === sharedPromise) {
+      inFlightBlobLoads.delete(path);
+    }
+  }
 }
 
 export function resolveAttachmentImageUrl(

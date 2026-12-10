@@ -86,6 +86,8 @@ export async function createNote(input: {
   folderId?: string | null;
   universityCourseId?: string | null;
   universityActivityItemId?: string | null;
+  learningCurriculumId?: string | null;
+  learningTopicId?: string | null;
   content?: string;
   allowAgentRead?: boolean;
 }): Promise<NoteDetail> {
@@ -96,6 +98,8 @@ export async function createNote(input: {
       folderId: input.folderId ?? null,
       universityCourseId: input.universityCourseId ?? null,
       universityActivityItemId: input.universityActivityItemId ?? null,
+      learningCurriculumId: input.learningCurriculumId ?? null,
+      learningTopicId: input.learningTopicId ?? null,
       content: input.content ?? '',
       allowAgentRead: input.allowAgentRead ?? true,
     }),

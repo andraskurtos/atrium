@@ -2,7 +2,12 @@ export type ApiState = 'checking' | 'ok' | 'degraded' | 'offline';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
-export type AppView = 'dashboard' | 'university' | 'notes' | 'account';
+export type AppView =
+  | 'dashboard'
+  | 'university'
+  | 'learning'
+  | 'notes'
+  | 'account';
 
 export type UserRole = 'Owner' | 'Member';
 
@@ -56,6 +61,8 @@ export type NoteLinkKind =
   | 'general'
   | 'university_course'
   | 'university_item'
+  | 'learning_curriculum'
+  | 'learning_topic'
   | 'calendar_event'
   | 'daily'
   | 'recipe';
@@ -138,12 +145,17 @@ export interface RecipeDetail {
 
 export interface AttachmentSummary {
   id: string;
-  kind: 'artifact' | 'inline_image';
+  kind: 'artifact' | 'inline_image' | 'generated_plot';
   fileName: string;
   contentType: string;
   sizeBytes: number;
   url: string;
   createdAt: string;
+  textExtractionStatus?: string;
+  extractedPageCount?: number | null;
+  learningCurriculumId?: string | null;
+  learningTopicId?: string | null;
+  allowAgentRead?: boolean;
 }
 
 export interface NoteSummary {
@@ -165,6 +177,8 @@ export interface NoteSummary {
   recipeId?: string | null;
   linkKind?: NoteLinkKind;
   linkLabel?: string | null;
+  learningCurriculumId?: string | null;
+  learningTopicId?: string | null;
 }
 
 export interface NoteDetail {
@@ -187,6 +201,8 @@ export interface NoteDetail {
   recipeId?: string | null;
   linkKind?: NoteLinkKind;
   linkLabel?: string | null;
+  learningCurriculumId?: string | null;
+  learningTopicId?: string | null;
 }
 
 export interface UniversityItemNotesTree {
@@ -237,6 +253,31 @@ export interface EventNotesGroup {
   occurrences: EventOccurrenceNotes[];
 }
 
+export interface LearningTopicNotesTree {
+  id: string;
+  title: string;
+  sortOrder: number;
+  notes: NoteSummary[];
+  artifacts: AttachmentSummary[];
+}
+
+export interface LearningModuleNotesTree {
+  id: string;
+  title: string;
+  sortOrder: number;
+  topics: LearningTopicNotesTree[];
+}
+
+export interface LearningCurriculumNotesTree {
+  id: string;
+  title: string;
+  color: string;
+  status: LearningCurriculumStatus;
+  notes: NoteSummary[];
+  artifacts: AttachmentSummary[];
+  modules: LearningModuleNotesTree[];
+}
+
 export interface NotesTreeResponse {
   folders: NoteFolder[];
   notes: NoteSummary[];
@@ -245,7 +286,10 @@ export interface NotesTreeResponse {
   events: EventNotesGroup[];
   daily: NoteSummary[];
   recipes?: RecipeSummary[];
+  learningCurriculums?: LearningCurriculumNotesTree[];
 }
+
+export type NoteTreeResponse = NotesTreeResponse;
 
 export type PendingNoteTarget =
   | { kind: 'note_id'; noteId: string }
@@ -437,6 +481,7 @@ export interface UniversityCourse {
   gradeScale?: GradeScaleBand[] | null;
   targetGradeLabel?: string | null;
   gradeSummary?: CourseGradeSummary | null;
+  targetMasteryPercent?: number | null;
 }
 
 export interface UniversityWorkspace {
@@ -572,7 +617,7 @@ export interface ChatScope {
 }
 
 export interface ChatMutationEvent {
-  domain: 'notes' | 'calendar' | 'tasks' | 'university';
+  domain: 'notes' | 'calendar' | 'tasks' | 'university' | 'learning';
   id: string;
   title: string;
 }
@@ -584,17 +629,26 @@ export interface StudyGuideJob {
   error?: string | null;
 }
 
+export type MasteryTargetKind = 'uni_item' | 'learning_topic';
+
+export type QuizAttemptMode = 'study' | 'exam';
+
+export type QuizPurpose = 'practice' | 'diagnostic' | 'verification';
+
 export interface QuizQuestion {
   prompt: string;
   options: string[];
   correctIndex: number;
   explanation: string;
   sourceReference?: string | null;
+  concepts?: string[] | null;
+  targetKind?: MasteryTargetKind | string | null;
+  targetId?: string | null;
 }
 
 export interface UniversityQuizSummary {
   id: string;
-  courseId: string;
+  courseId: string | null;
   universityActivityItemId: string | null;
   title: string;
   description: string | null;
@@ -605,10 +659,49 @@ export interface UniversityQuizSummary {
   lastPlayedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  learningCurriculumId?: string | null;
+  learningTopicId?: string | null;
+  learnSessionId?: string | null;
+  purpose?: QuizPurpose | string;
 }
 
 export interface UniversityQuizDetail extends UniversityQuizSummary {
   questions: QuizQuestion[];
+}
+
+export interface QuizQuestionAnswerInput {
+  questionIndex: number;
+  selectedOptionIndex: number;
+}
+
+export interface RecordQuizAttemptOptions {
+  mode?: QuizAttemptMode;
+  durationSeconds?: number | null;
+  answers?: QuizQuestionAnswerInput[];
+  learnSessionId?: string | null;
+}
+
+export interface QuizQuestionAttemptResult {
+  questionIndex: number;
+  selectedOptionIndex: number;
+  correctOptionIndex: number;
+  isCorrect: boolean;
+  concepts: string[];
+  targetKind: MasteryTargetKind | string | null;
+  targetId: string | null;
+}
+
+export interface QuizAttemptDetail {
+  id: string;
+  quizId: string;
+  mode: QuizAttemptMode | string;
+  score: number;
+  totalQuestions: number;
+  percent: number;
+  completedAt: string;
+  questions: QuizQuestionAttemptResult[];
+  durationSeconds?: number | null;
+  learnSessionId?: string | null;
 }
 
 export interface QuizGenerateOptions {
@@ -627,7 +720,7 @@ export interface FlashcardItem {
 
 export interface UniversityFlashcardDeckSummary {
   id: string;
-  courseId: string;
+  courseId: string | null;
   universityActivityItemId: string | null;
   title: string;
   description: string | null;
@@ -638,6 +731,128 @@ export interface UniversityFlashcardDeckSummary {
   lastPlayedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  learningCurriculumId?: string | null;
+  learningTopicId?: string | null;
+  learnSessionId?: string | null;
+}
+
+export type LearningCurriculumStatus = 'active' | 'completed' | 'archived';
+
+export type LearningTopicStatus = 'not_started' | 'learning' | 'mastered';
+
+export interface TopicExternalLink {
+  title: string;
+  url: string;
+}
+
+export interface LearningTopic {
+  id: string;
+  curriculumId: string;
+  moduleId: string;
+  title: string;
+  description: string | null;
+  sortOrder: number;
+  status: LearningTopicStatus;
+  prerequisiteTopicIds: string[];
+  externalLinks: TopicExternalLink[];
+  targetMasteryPercent: number;
+  masteryPercent: number | null;
+  effectiveMasteryPercent: number | null;
+  attemptCount: number;
+  lastAssessedAt: string | null;
+  nextReviewAt: string | null;
+  weakConcepts: string[];
+  noteCount: number;
+  artifactCount: number;
+  quizCount: number;
+  flashcardCount: number;
+  explainerCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LearningModule {
+  id: string;
+  curriculumId: string;
+  title: string;
+  description: string | null;
+  sortOrder: number;
+  topics: LearningTopic[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LearningCurriculumSummary {
+  id: string;
+  title: string;
+  description: string | null;
+  goal: string | null;
+  color: string;
+  status: LearningCurriculumStatus;
+  moduleCount: number;
+  topicCount: number;
+  masteredTopicCount: number;
+  masteryPercent: number | null;
+  noteCount: number;
+  artifactCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LearningCurriculumDetail extends LearningCurriculumSummary {
+  modules: LearningModule[];
+}
+
+export interface ReviewRecommendation {
+  targetKind: MasteryTargetKind | string;
+  targetId: string;
+  title: string;
+  parentTitle: string | null;
+  courseId: string | null;
+  curriculumId: string | null;
+  masteryPercent: number;
+  effectiveMasteryPercent: number;
+  targetMasteryPercent: number;
+  attemptCount: number;
+  lastAssessedAt: string | null;
+  nextReviewAt: string | null;
+  daysOverdue: number;
+  isDue: boolean;
+  hasUpcomingExam: boolean;
+  upcomingExamDaysRemaining: number | null;
+  upcomingExamTitle: string | null;
+  quizId: string | null;
+  weakConcepts: string[];
+  priorityScore: number;
+}
+
+export interface ExamReadinessItem {
+  itemId: string;
+  activityId: string;
+  activityType: UniversityActivityType | string;
+  title: string;
+  theme: string | null;
+  startAt: string | null;
+  masteryPercent: number | null;
+  effectiveMasteryPercent: number | null;
+  isAssessed: boolean;
+  isBelowTarget: boolean;
+}
+
+export interface CourseExamReadiness {
+  courseId: string;
+  courseName: string;
+  targetMasteryPercent: number;
+  hasUpcomingExam: boolean;
+  nextExamItemId: string | null;
+  nextExamTitle: string | null;
+  nextExamActivityType: UniversityActivityType | string | null;
+  nextExamAt: string | null;
+  daysUntilExam: number | null;
+  totalWindowItemCount: number;
+  belowTargetCount: number;
+  unassessedCount: number;
+  weakItems: ExamReadinessItem[];
 }
 
 export interface UniversityFlashcardDeckDetail

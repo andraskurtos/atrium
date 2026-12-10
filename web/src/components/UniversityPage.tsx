@@ -66,6 +66,7 @@ import type {
   NoteSummary,
   PendingNoteTarget,
   QuizGenerateOptions,
+  RecordQuizAttemptOptions,
   StudyGuideJob,
   ThemePreference,
   UniversityActivityItem,
@@ -825,14 +826,29 @@ export function UniversityPage({
     }
   };
 
-  const handleRecordQuizAttempt = async (quizId: string, score: number) => {
-    const updated = await recordQuizAttempt(quizId, score);
+  const handleRecordQuizAttempt = async (
+    quizId: string,
+    score: number,
+    options?: RecordQuizAttemptOptions,
+  ) => {
+    const attempt = await recordQuizAttempt(quizId, score, options);
+    const applyAttempt = <T extends UniversityQuizSummary>(q: T): T => ({
+      ...q,
+      attemptCount: q.attemptCount + 1,
+      lastScore: attempt.score,
+      bestScore:
+        q.bestScore !== null
+          ? Math.max(q.bestScore, attempt.score)
+          : attempt.score,
+      lastPlayedAt: attempt.completedAt,
+    });
     setCourseQuizzes((prev) =>
-      prev.map((q) => (q.id === updated.id ? updated : q)),
+      prev.map((q) => (q.id === quizId ? applyAttempt(q) : q)),
     );
     setActiveQuiz((prev) =>
-      prev && prev.id === updated.id ? { ...prev, ...updated } : prev,
+      prev && prev.id === quizId ? applyAttempt(prev) : prev,
     );
+    return attempt;
   };
 
   const handleDeleteQuiz = async (quizId: string) => {
