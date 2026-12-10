@@ -1,5 +1,7 @@
+using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using Atrium.Api.Auth;
 using Atrium.Api.Data;
 using Atrium.Api.Data.Entities;
 using Atrium.Api.Endpoints;
@@ -148,6 +150,28 @@ public sealed class MasteryService(AppDbContext db, TimeProvider? timeProvider =
             resultQuestions,
             attempt.DurationSeconds,
             attempt.LearnSessionId));
+    }
+
+    public async Task<KnowledgeResult<IReadOnlyList<ReviewRecommendationDto>>> GetRecommendationsAsync(
+        ClaimsPrincipal principal,
+        bool enforceAgentPrivacy,
+        int limit,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(principal);
+
+        var userId = principal.GetUserId();
+        if (userId is null) return KnowledgeResult.Unauthorized<IReadOnlyList<ReviewRecommendationDto>>();
+
+        var enforceScopes = enforceAgentPrivacy
+            || string.Equals(principal.FindFirstValue(AuthConstants.AuthTypeClaim), AuthConstants.PatAuthType, StringComparison.Ordinal);
+        if (enforceScopes && !principal.FindAll(AuthConstants.ScopeClaim).Any(c => string.Equals(c.Value, "learning:read", StringComparison.Ordinal)))
+        {
+            return KnowledgeResult.Forbidden<IReadOnlyList<ReviewRecommendationDto>>("Missing required scope: learning:read");
+        }
+
+        var items = await GetRecommendationsAsync(userId.Value, limit, ct);
+        return KnowledgeResult.Ok(items);
     }
 
     public async Task<IReadOnlyList<ReviewRecommendationDto>> GetRecommendationsAsync(

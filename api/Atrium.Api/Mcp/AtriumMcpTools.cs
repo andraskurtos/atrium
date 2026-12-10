@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Atrium.Api.Auth;
 using Atrium.Api.Knowledge;
+using Atrium.Api.Learning;
 using Atrium.Api.Recipes;
 using Atrium.Api.University;
 using ModelContextProtocol.Protocol;
@@ -16,6 +17,8 @@ public sealed class AtriumMcpTools(
     KnowledgeReadService knowledge,
     KnowledgeWriteService writeService,
     RecipeService recipeService,
+    LearningService learningService,
+    MasteryService masteryService,
     IHttpContextAccessor httpContextAccessor)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -85,6 +88,45 @@ public sealed class AtriumMcpTools(
         if (principal is null) return ErrorResult("Unauthorized.");
 
         var result = await knowledge.GetCourseAsync(principal, enforceAgentPrivacy: true, courseId, ct);
+        return ToToolResult(result);
+    }
+
+    [McpServerTool(Name = "list_curriculums", ReadOnly = true, Idempotent = true)]
+    [Description("List structured learning curriculums with module/topic counts, mastery summaries, and visible note/artifact counts. Requires learning:read scope.")]
+    public async Task<CallToolResult> ListCurriculumsAsync(
+        [Description("Optional status filter: 'active', 'completed', 'archived', or 'all'.")] string? status = null,
+        CancellationToken ct = default)
+    {
+        var principal = GetPrincipal();
+        if (principal is null) return ErrorResult("Unauthorized.");
+
+        var result = await learningService.ListCurriculumsAsync(principal, enforceAgentPrivacy: true, status, ct);
+        return ToToolResult(result);
+    }
+
+    [McpServerTool(Name = "get_curriculum", ReadOnly = true, Idempotent = true)]
+    [Description("Get full details for a structured learning curriculum including modules, topics, prerequisite IDs, mastery stats, and visible note/artifact counts. Requires learning:read scope.")]
+    public async Task<CallToolResult> GetCurriculumAsync(
+        [Description("The learning curriculum GUID.")] Guid curriculumId,
+        CancellationToken ct = default)
+    {
+        var principal = GetPrincipal();
+        if (principal is null) return ErrorResult("Unauthorized.");
+
+        var result = await learningService.GetCurriculumAsync(principal, enforceAgentPrivacy: true, curriculumId, ct);
+        return ToToolResult(result);
+    }
+
+    [McpServerTool(Name = "get_review_recommendations", ReadOnly = true, Idempotent = true)]
+    [Description("Get prioritized spaced-review recommendations across assessed university items and structured learning topics. Requires learning:read scope.")]
+    public async Task<CallToolResult> GetReviewRecommendationsAsync(
+        [Description("Maximum number of recommendations to return (1-100, default 20).")] int limit = 20,
+        CancellationToken ct = default)
+    {
+        var principal = GetPrincipal();
+        if (principal is null) return ErrorResult("Unauthorized.");
+
+        var result = await masteryService.GetRecommendationsAsync(principal, enforceAgentPrivacy: true, limit, ct);
         return ToToolResult(result);
     }
 
@@ -504,14 +546,65 @@ public sealed class AtriumMcpTools(
         return ToToolResult(result);
     }
 
+    [McpServerTool(Name = "create_curriculum", ReadOnly = false, Destructive = false)]
+    [Description("Create a new structured learning curriculum with optional nested modules and topics (including tempKey/prerequisiteTempKeys links) in one atomic call. Requires learning:write scope.")]
+    public async Task<CallToolResult> CreateCurriculumAsync(
+        [Description("Curriculum title.")] string title,
+        [Description("Optional curriculum description.")] string? description = null,
+        [Description("Optional learning goal.")] string? goal = null,
+        [Description("Optional 6-digit hex color (e.g. #2f7d6d).")] string? color = null,
+        [Description("Optional status: active, completed, or archived.")] string? status = null,
+        [Description("Optional nested modules with topics (supporting tempKey and prerequisiteTempKeys).")] IReadOnlyList<CreateCurriculumModuleInput>? modules = null,
+        CancellationToken ct = default)
+    {
+        var principal = GetPrincipal();
+        if (principal is null) return ErrorResult("Unauthorized.");
+
+        var result = await writeService.CreateCurriculumAsync(
+            principal,
+            requirePatScope: true,
+            new CreateCurriculumRequest(title, description, goal, color, status, modules),
+            ct);
+        return ToToolResult(result);
+    }
+
+    [McpServerTool(Name = "update_curriculum_structure", ReadOnly = false, Destructive = false)]
+    [Description("Expand or refine an existing structured learning curriculum by adding modules/topics or updating existing topics and prerequisites atomically. Requires learning:write scope.")]
+    public async Task<CallToolResult> UpdateCurriculumStructureAsync(
+        [Description("The learning curriculum GUID.")] Guid curriculumId,
+        [Description("Optional new modules (with optional nested topics) to add.")] IReadOnlyList<CreateCurriculumModuleInput>? addModules = null,
+        [Description("Optional new topics to add to existing modules.")] IReadOnlyList<AddCurriculumTopicInput>? addTopics = null,
+        [Description("Optional existing topic updates (title, description, prerequisites, status, etc.).")] IReadOnlyList<UpdateCurriculumTopicInput>? updateTopics = null,
+        [Description("Optional updated curriculum title.")] string? title = null,
+        [Description("Optional updated curriculum description.")] string? description = null,
+        [Description("Optional updated curriculum goal.")] string? goal = null,
+        [Description("Optional updated 6-digit hex color.")] string? color = null,
+        [Description("Optional updated curriculum status.")] string? status = null,
+        CancellationToken ct = default)
+    {
+        var principal = GetPrincipal();
+        if (principal is null) return ErrorResult("Unauthorized.");
+
+        var result = await writeService.UpdateCurriculumStructureAsync(
+            principal,
+            requirePatScope: true,
+            curriculumId,
+            new UpdateCurriculumStructureRequest(addModules, addTopics, updateTopics, title, description, goal, color, status),
+            ct);
+        return ToToolResult(result);
+    }
+
     [McpServerTool(Name = "create_quiz", ReadOnly = false, Destructive = false)]
-    [Description("Create a playable multiple-choice quiz with explanations for a university lecture/activity item or an entire course. Requires university:write scope.")]
+    [Description("Create a playable multiple-choice quiz with explanations for a university course/lecture or a structured learning curriculum/topic. Requires university:write (for university) or learning:write (for learning).")]
     public async Task<CallToolResult> CreateQuizAsync(
         [Description("Quiz title.")] string title,
-        [Description("Array of 1–50 multiple-choice questions (prompt, 2–6 options, 0-based correctIndex, explanation, optional sourceReference).")] IReadOnlyList<QuizQuestionDto> questions,
-        [Description("Optional university course GUID (required if universityActivityItemId is omitted).")] Guid? courseId = null,
-        [Description("Optional university lecture/activity item GUID (omit for a whole-course quiz).")] Guid? universityActivityItemId = null,
+        [Description("Array of 1–50 multiple-choice questions (prompt, 2–6 options, 0-based correctIndex, explanation, optional sourceReference, concepts, targetKind, targetId).")] IReadOnlyList<QuizQuestionDto> questions,
+        [Description("Optional university course GUID.")] Guid? courseId = null,
+        [Description("Optional university lecture/activity item GUID.")] Guid? universityActivityItemId = null,
         [Description("Optional short description of what the quiz covers.")] string? description = null,
+        [Description("Optional structured learning curriculum GUID.")] Guid? learningCurriculumId = null,
+        [Description("Optional structured learning topic GUID.")] Guid? learningTopicId = null,
+        [Description("Optional quiz purpose: practice (default), diagnostic, or verification.")] string? purpose = null,
         CancellationToken ct = default)
     {
         var principal = GetPrincipal();
@@ -525,18 +618,23 @@ public sealed class AtriumMcpTools(
             title,
             description,
             questions,
-            ct);
+            ct,
+            learningCurriculumId,
+            learningTopicId,
+            purpose: purpose);
         return ToToolResult(result);
     }
 
     [McpServerTool(Name = "create_flashcards", ReadOnly = false, Destructive = false)]
-    [Description("Create a playable flashcard deck of key concepts, glossary terms, definitions, and formulas for a university lecture/activity item or an entire course. Requires university:write scope.")]
+    [Description("Create a playable flashcard deck of key concepts, glossary terms, definitions, and formulas for a university course/lecture or structured learning curriculum/topic. Requires university:write or learning:write.")]
     public async Task<CallToolResult> CreateFlashcardsAsync(
         [Description("Deck title.")] string title,
         [Description("Array of 1–100 flashcards (front, back, optional hint, optional category such as concept/glossary/formula/theorem/example, optional sourceReference).")] IReadOnlyList<FlashcardItemDto> cards,
-        [Description("Optional university course GUID (required if universityActivityItemId is omitted).")] Guid? courseId = null,
-        [Description("Optional university lecture/activity item GUID (omit for a whole-course deck).")] Guid? universityActivityItemId = null,
+        [Description("Optional university course GUID.")] Guid? courseId = null,
+        [Description("Optional university lecture/activity item GUID.")] Guid? universityActivityItemId = null,
         [Description("Optional short description of what the deck covers.")] string? description = null,
+        [Description("Optional structured learning curriculum GUID.")] Guid? learningCurriculumId = null,
+        [Description("Optional structured learning topic GUID.")] Guid? learningTopicId = null,
         CancellationToken ct = default)
     {
         var principal = GetPrincipal();
@@ -550,7 +648,9 @@ public sealed class AtriumMcpTools(
             title,
             description,
             cards,
-            ct);
+            ct,
+            learningCurriculumId,
+            learningTopicId);
         return ToToolResult(result);
     }
 

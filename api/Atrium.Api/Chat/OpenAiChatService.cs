@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using Atrium.Api.Auth;
 using Atrium.Api.Data;
 using Atrium.Api.Knowledge;
+using Atrium.Api.Learning;
 using Atrium.Api.Recipes;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,6 +19,8 @@ public sealed partial class OpenAiChatService(
     KnowledgeReadService knowledge,
     KnowledgeWriteService writeService,
     RecipeService recipeService,
+    LearningService learningService,
+    MasteryService masteryService,
     ChatAttachmentService attachmentService,
     WebToolsService webToolsService,
     AppDbContext db,
@@ -704,6 +707,8 @@ public sealed partial class OpenAiChatService(
         "patch_explainer",
         "create_recipe",
         "update_recipe",
+        "create_curriculum",
+        "update_curriculum_structure",
     };
 
     private async Task<string> ExecuteToolAsync(
@@ -812,6 +817,11 @@ public sealed partial class OpenAiChatService(
                     "create_activity_items" => await RunCreateActivityItemsBatchAsync(principal, userId, root, null, writeEventAsync, ct),
                     "create_quiz" => await RunCreateQuizAsync(principal, userId, root, null, writeEventAsync, ct),
                     "create_flashcards" => await RunCreateFlashcardsAsync(principal, userId, root, null, writeEventAsync, ct),
+                    "list_curriculums" => SerializeResult(await learningService.ListCurriculumsAsync(principal, false, GetOptionalString(root, "status"), ct)),
+                    "get_curriculum" => await RunGetCurriculumAsync(principal, root, ct),
+                    "get_review_recommendations" => SerializeResult(await masteryService.GetRecommendationsAsync(principal, false, GetOptionalInt(root, "limit", 20), ct)),
+                    "create_curriculum" => await RunCreateCurriculumAsync(principal, root, writeEventAsync, ct),
+                    "update_curriculum_structure" => await RunUpdateCurriculumStructureAsync(principal, root, writeEventAsync, ct),
                     "create_explainer" => await RunCreateExplainerAsync(principal, userId, threadId, root, null, writeEventAsync, ct),
                     "read_explainer" => await RunReadExplainerAsync(principal, userId, root, null, ct),
                     "update_explainer" => await RunUpdateExplainerAsync(principal, userId, threadId, root, null, writeEventAsync, ct),
@@ -1217,6 +1227,152 @@ public sealed partial class OpenAiChatService(
         return SerializeResult(result);
     }
 
+    private async Task<string> RunGetCurriculumAsync(
+        ClaimsPrincipal principal,
+        JsonElement root,
+        CancellationToken ct)
+    {
+        if (!TryGetOptionalGuid(root, "curriculumId", out var curriculumId, out var idErr))
+        {
+            return JsonSerializer.Serialize(new { error = idErr }, JsonOptions);
+        }
+
+        if (!curriculumId.HasValue)
+        {
+            return JsonSerializer.Serialize(new { error = "curriculumId is required." }, JsonOptions);
+        }
+
+        return SerializeResult(await learningService.GetCurriculumAsync(principal, false, curriculumId.Value, ct));
+    }
+
+    private async Task<string> RunCreateCurriculumAsync(
+        ClaimsPrincipal principal,
+        JsonElement root,
+        Func<object, Task> writeEventAsync,
+        CancellationToken ct)
+    {
+        List<CreateCurriculumModuleInput>? modules = null;
+        if (root.TryGetProperty("modules", out var modulesEl) && modulesEl.ValueKind != JsonValueKind.Null)
+        {
+            if (!TryParseCurriculumModules(modulesEl, out modules, out var parseErr))
+            {
+                return JsonSerializer.Serialize(new { error = parseErr }, JsonOptions);
+            }
+        }
+
+        var request = new CreateCurriculumRequest(
+            GetOptionalString(root, "title") ?? string.Empty,
+            GetOptionalString(root, "description"),
+            GetOptionalString(root, "goal"),
+            GetOptionalString(root, "color"),
+            GetOptionalString(root, "status"),
+            modules);
+
+        var result = await writeService.CreateCurriculumAsync(principal, false, request, ct);
+        if (result.IsSuccess && result.Value is not null)
+        {
+            await writeEventAsync(new
+            {
+                type = "mutation",
+                domain = "learning",
+                id = result.Value.Id,
+                title = result.Value.Title,
+            });
+        }
+
+        return SerializeResult(result);
+    }
+
+    private async Task<string> RunUpdateCurriculumStructureAsync(
+        ClaimsPrincipal principal,
+        JsonElement root,
+        Func<object, Task> writeEventAsync,
+        CancellationToken ct)
+    {
+        if (!TryGetOptionalGuid(root, "curriculumId", out var curriculumId, out var idErr))
+        {
+            return JsonSerializer.Serialize(new { error = idErr }, JsonOptions);
+        }
+
+        if (!curriculumId.HasValue)
+        {
+            return JsonSerializer.Serialize(new { error = "curriculumId is required." }, JsonOptions);
+        }
+
+        List<CreateCurriculumModuleInput>? addModules = null;
+        if (root.TryGetProperty("addModules", out var addModEl) && addModEl.ValueKind != JsonValueKind.Null)
+        {
+            if (!TryParseCurriculumModules(addModEl, out addModules, out var modErr))
+            {
+                return JsonSerializer.Serialize(new { error = modErr }, JsonOptions);
+            }
+        }
+
+        List<AddCurriculumTopicInput>? addTopics = null;
+        if (root.TryGetProperty("addTopics", out var addTopEl) && addTopEl.ValueKind != JsonValueKind.Null)
+        {
+            if (!TryParseAddTopics(addTopEl, out addTopics, out var topErr))
+            {
+                return JsonSerializer.Serialize(new { error = topErr }, JsonOptions);
+            }
+        }
+
+        List<UpdateCurriculumTopicInput>? updateTopics = null;
+        if (root.TryGetProperty("updateTopics", out var updTopEl) && updTopEl.ValueKind != JsonValueKind.Null)
+        {
+            if (!TryParseUpdateTopics(updTopEl, out updateTopics, out var updErr))
+            {
+                return JsonSerializer.Serialize(new { error = updErr }, JsonOptions);
+            }
+        }
+
+        var request = new UpdateCurriculumStructureRequest(
+            addModules,
+            addTopics,
+            updateTopics,
+            GetOptionalString(root, "title"),
+            GetOptionalString(root, "description"),
+            GetOptionalString(root, "goal"),
+            GetOptionalString(root, "color"),
+            GetOptionalString(root, "status"));
+
+        var result = await writeService.UpdateCurriculumStructureAsync(principal, false, curriculumId.Value, request, ct);
+        if (result.IsSuccess && result.Value is not null)
+        {
+            await writeEventAsync(new
+            {
+                type = "mutation",
+                domain = "learning",
+                id = result.Value.Id,
+                title = result.Value.Title,
+            });
+        }
+
+        return SerializeResult(result);
+    }
+
+    private static bool TryParseStudyParentGuids(
+        JsonElement root,
+        out Guid? courseId,
+        out Guid? itemId,
+        out Guid? learningCurriculumId,
+        out Guid? learningTopicId,
+        out Guid? learnSessionId,
+        out string? error)
+    {
+        courseId = null;
+        itemId = null;
+        learningCurriculumId = null;
+        learningTopicId = null;
+        learnSessionId = null;
+
+        return TryGetOptionalGuid(root, "courseId", out courseId, out error)
+            && TryGetOptionalGuid(root, "universityActivityItemId", out itemId, out error)
+            && TryGetOptionalGuid(root, "learningCurriculumId", out learningCurriculumId, out error)
+            && TryGetOptionalGuid(root, "learningTopicId", out learningTopicId, out error)
+            && TryGetOptionalGuid(root, "learnSessionId", out learnSessionId, out error);
+    }
+
     private async Task<string> RunCreateQuizAsync(
         ClaimsPrincipal principal,
         Guid userId,
@@ -1225,8 +1381,26 @@ public sealed partial class OpenAiChatService(
         Func<object, Task> writeEventAsync,
         CancellationToken ct)
     {
-        var courseId = lockedCourseId ?? GetOptionalGuid(root, "courseId");
-        var itemId = GetOptionalGuid(root, "universityActivityItemId");
+        if (!TryParseStudyParentGuids(
+            root,
+            out var parsedCourseId,
+            out var itemId,
+            out var learningCurriculumId,
+            out var learningTopicId,
+            out var learnSessionId,
+            out var idErr))
+        {
+            return JsonSerializer.Serialize(new { error = idErr ?? "Invalid GUID argument." }, JsonOptions);
+        }
+
+        if (lockedCourseId.HasValue && (learningCurriculumId.HasValue || learningTopicId.HasValue || learnSessionId.HasValue))
+        {
+            return JsonSerializer.Serialize(
+                new { error = "Access denied: learning curriculums and topics are not accessible in course-scoped chat." },
+                JsonOptions);
+        }
+
+        var courseId = lockedCourseId ?? parsedCourseId;
 
         if (lockedCourseId.HasValue && itemId.HasValue)
         {
@@ -1245,8 +1419,11 @@ public sealed partial class OpenAiChatService(
         }
 
         var questions = new List<University.QuizQuestionDto>();
+        var qIndex = 0;
+        var scopedUniTargetIds = new HashSet<Guid>();
         foreach (var qEl in questionsEl.EnumerateArray())
         {
+            qIndex++;
             if (qEl.ValueKind != JsonValueKind.Object) continue;
             var opts = new List<string>();
             if (qEl.TryGetProperty("options", out var optsEl) && optsEl.ValueKind == JsonValueKind.Array)
@@ -1261,13 +1438,65 @@ public sealed partial class OpenAiChatService(
                 }
             }
 
+            List<string>? concepts = null;
+            if (qEl.TryGetProperty("concepts", out var conceptsEl) && conceptsEl.ValueKind == JsonValueKind.Array)
+            {
+                concepts = [];
+                foreach (var c in conceptsEl.EnumerateArray())
+                {
+                    if (c.ValueKind == JsonValueKind.String)
+                    {
+                        var cVal = c.GetString()?.Trim();
+                        if (!string.IsNullOrEmpty(cVal)) concepts.Add(cVal);
+                    }
+                }
+            }
+
+            var targetKind = GetOptionalString(qEl, "targetKind");
+            if (!TryGetOptionalGuid(qEl, "targetId", out var targetId, out var tErr))
+            {
+                return JsonSerializer.Serialize(new { error = $"Question #{qIndex}: {tErr}" }, JsonOptions);
+            }
+
+            if (lockedCourseId.HasValue && !string.IsNullOrWhiteSpace(targetKind))
+            {
+                var normalizedKind = targetKind.Trim().ToLowerInvariant();
+                if (normalizedKind == LearningConstants.MasteryTargetLearningTopic)
+                {
+                    return JsonSerializer.Serialize(
+                        new { error = "Access denied: learning topics are not accessible in course-scoped chat." },
+                        JsonOptions);
+                }
+
+                if (normalizedKind == LearningConstants.MasteryTargetUniItem && targetId.HasValue)
+                {
+                    scopedUniTargetIds.Add(targetId.Value);
+                }
+            }
+
             var correctIndex = GetOptionalInt(qEl, "correctIndex", -1);
             questions.Add(new University.QuizQuestionDto(
                 GetOptionalString(qEl, "prompt") ?? string.Empty,
                 opts,
                 correctIndex,
                 GetOptionalString(qEl, "explanation") ?? string.Empty,
-                GetOptionalString(qEl, "sourceReference")));
+                GetOptionalString(qEl, "sourceReference"),
+                concepts,
+                targetKind,
+                targetId));
+        }
+
+        if (lockedCourseId.HasValue && scopedUniTargetIds.Count > 0)
+        {
+            var validCount = await db.UniversityActivityItems.CountAsync(
+                i => i.UserId == userId && i.CourseId == lockedCourseId.Value && scopedUniTargetIds.Contains(i.Id),
+                ct);
+            if (validCount != scopedUniTargetIds.Count)
+            {
+                return JsonSerializer.Serialize(
+                    new { error = "Access denied: question target item does not belong to the selected course." },
+                    JsonOptions);
+            }
         }
 
         var result = await writeService.CreateQuizAsync(
@@ -1278,14 +1507,19 @@ public sealed partial class OpenAiChatService(
             GetOptionalString(root, "title"),
             GetOptionalString(root, "description"),
             questions,
-            ct);
+            ct,
+            learningCurriculumId,
+            learningTopicId,
+            learnSessionId,
+            GetOptionalString(root, "purpose"));
 
         if (result.IsSuccess && result.Value is not null)
         {
+            var domain = result.Value.CourseId.HasValue ? "university" : "learning";
             await writeEventAsync(new
             {
                 type = "mutation",
-                domain = "university",
+                domain,
                 id = result.Value.Id,
                 title = result.Value.Title,
             });
@@ -1302,8 +1536,26 @@ public sealed partial class OpenAiChatService(
         Func<object, Task> writeEventAsync,
         CancellationToken ct)
     {
-        var courseId = lockedCourseId ?? GetOptionalGuid(root, "courseId");
-        var itemId = GetOptionalGuid(root, "universityActivityItemId");
+        if (!TryParseStudyParentGuids(
+            root,
+            out var parsedCourseId,
+            out var itemId,
+            out var learningCurriculumId,
+            out var learningTopicId,
+            out var learnSessionId,
+            out var idErr))
+        {
+            return JsonSerializer.Serialize(new { error = idErr ?? "Invalid GUID argument." }, JsonOptions);
+        }
+
+        if (lockedCourseId.HasValue && (learningCurriculumId.HasValue || learningTopicId.HasValue || learnSessionId.HasValue))
+        {
+            return JsonSerializer.Serialize(
+                new { error = "Access denied: learning curriculums and topics are not accessible in course-scoped chat." },
+                JsonOptions);
+        }
+
+        var courseId = lockedCourseId ?? parsedCourseId;
 
         if (lockedCourseId.HasValue && itemId.HasValue)
         {
@@ -1341,14 +1593,18 @@ public sealed partial class OpenAiChatService(
             GetOptionalString(root, "title"),
             GetOptionalString(root, "description"),
             cards,
-            ct);
+            ct,
+            learningCurriculumId,
+            learningTopicId,
+            learnSessionId);
 
         if (result.IsSuccess && result.Value is not null)
         {
+            var domain = result.Value.CourseId.HasValue ? "university" : "learning";
             await writeEventAsync(new
             {
                 type = "mutation",
-                domain = "university",
+                domain,
                 id = result.Value.Id,
                 title = result.Value.Title,
             });
@@ -1939,9 +2195,10 @@ public sealed partial class OpenAiChatService(
 
         return $"""
             You are Atrium's personal assistant. Today's UTC date is {todayUtc}.{extraDirectives}
-            Always use your read tools to look up real data before answering (daily checklist, calendar events, university courses/lectures, Markdown notes, uploaded study artifacts, attached chat files via `query_chat_ics`/`read_chat_attachment`, web search via `web_search`, and links via `fetch_url`).
+            Always use your read tools to look up real data before answering (daily checklist, calendar events, university courses/lectures, structured learning curriculums & spaced-review recommendations, Markdown notes, uploaded study artifacts, attached chat files via `query_chat_ics`/`read_chat_attachment`, web search via `web_search`, and links via `fetch_url`).
             When write tools are enabled and the user asks you to set up a university course from a syllabus URL and/or attached .ics calendar: (1) call `fetch_url` on the syllabus link, (2) call `query_chat_ics` (first without query if needed to inspect distinct course names, then filtered for the target course), (3) call `create_course` and `create_activity` for each component (lecture, laboratory, practice, midterm, homework_assignment, exam, etc.), and (4) call `create_activity_items` in batches (up to 50 items per call) to populate all dated lectures, labs, and assessments with themes, notes, and rooms.
             When the user asks you to save, create, or update a cooking recipe: ALWAYS use `create_recipe` or `update_recipe` (not `create_note`) so that ingredients are tracked structurally in the database and synced into the Markdown note automatically. Before creating or updating a recipe, call `list_ingredients` to reuse existing canonical ingredient names (generic types like "tomato", "tomato paste", "kidney beans" rather than brand names).
+            When write tools are enabled and the user asks to design or expand a self-directed study roadmap (outside a university course), use `create_curriculum` (or `update_curriculum_structure`) with modules, topics, and `tempKey`/`prerequisiteTempKeys` dependencies.
             Be concise, helpful, and cite the note title, URL, or file/page label when referencing material.
             Format chat replies for a narrow sidebar (prefer short bullet lists or compact 2-3 column tables), while using rich Markdown inside notes created via `create_note`/`update_note` and recipes created via `create_recipe`/`update_recipe`.
             {noteCitationGuidance}
@@ -2152,11 +2409,23 @@ public sealed partial class OpenAiChatService(
                 ["semester"] = new JsonObject { ["type"] = "string", ["description"] = "Optional semester filter." },
                 ["status"] = new JsonObject { ["type"] = "string", ["description"] = "Optional status: active, completed, archived." },
             }));
-            arr.Add(BuildTool("list_notes_tree", "List folders, general notes, university notes, event notes, and daily notes.", new JsonObject
+            arr.Add(BuildTool("list_notes_tree", "List folders, general notes, university notes, learning curriculum notes, event notes, and daily notes.", new JsonObject
             {
                 ["includeUniversity"] = new JsonObject { ["type"] = "boolean" },
                 ["includeEvents"] = new JsonObject { ["type"] = "boolean" },
                 ["includeDaily"] = new JsonObject { ["type"] = "boolean" },
+            }));
+            arr.Add(BuildTool("list_curriculums", "List self-directed structured learning curriculums with module/topic counts, mastery percentage, and note/artifact counts.", new JsonObject
+            {
+                ["status"] = new JsonObject { ["type"] = "string", ["description"] = "Optional status filter: active, completed, archived, or all." },
+            }));
+            arr.Add(BuildTool("get_curriculum", "Get full details of a structured learning curriculum including modules, topics, prerequisites, mastery stats, and weak concepts.", new JsonObject
+            {
+                ["curriculumId"] = new JsonObject { ["type"] = "string", ["description"] = "Learning curriculum GUID." },
+            }, ["curriculumId"]));
+            arr.Add(BuildTool("get_review_recommendations", "Get prioritized spaced-review recommendations across assessed university lectures/items and structured learning topics.", new JsonObject
+            {
+                ["limit"] = new JsonObject { ["type"] = "integer", ["description"] = "Maximum recommendations to return (1-100, default 20)." },
             }));
         }
 
@@ -2341,6 +2610,79 @@ public sealed partial class OpenAiChatService(
                     ["plannedTotalCount"] = new JsonObject { ["type"] = "integer" },
                 },
                 ["courseId", "activityType"]));
+
+            arr.Add(BuildTool(
+                "create_curriculum",
+                "Create a structured learning curriculum with optional nested modules and topics (supporting tempKey and prerequisiteTempKeys links) in one atomic call.",
+                new JsonObject
+                {
+                    ["title"] = new JsonObject { ["type"] = "string", ["description"] = "Curriculum title." },
+                    ["description"] = new JsonObject { ["type"] = "string", ["description"] = "Optional curriculum overview." },
+                    ["goal"] = new JsonObject { ["type"] = "string", ["description"] = "Optional learning goal." },
+                    ["color"] = new JsonObject { ["type"] = "string", ["description"] = "Optional 6-digit hex color (e.g. #2f7d6d)." },
+                    ["status"] = new JsonObject { ["type"] = "string", ["description"] = "Optional status: active, completed, or archived." },
+                    ["modules"] = BuildCurriculumModulesArraySchema(),
+                },
+                ["title"]));
+
+            arr.Add(BuildTool(
+                "update_curriculum_structure",
+                "Expand or refine an existing structured learning curriculum by adding modules/topics or updating existing topics and prerequisites atomically.",
+                new JsonObject
+                {
+                    ["curriculumId"] = new JsonObject { ["type"] = "string", ["description"] = "Learning curriculum GUID." },
+                    ["title"] = new JsonObject { ["type"] = "string", ["description"] = "Optional updated curriculum title." },
+                    ["description"] = new JsonObject { ["type"] = "string", ["description"] = "Optional updated curriculum description." },
+                    ["goal"] = new JsonObject { ["type"] = "string", ["description"] = "Optional updated learning goal." },
+                    ["color"] = new JsonObject { ["type"] = "string", ["description"] = "Optional updated 6-digit hex color." },
+                    ["status"] = new JsonObject { ["type"] = "string", ["description"] = "Optional updated status: active, completed, or archived." },
+                    ["addModules"] = BuildCurriculumModulesArraySchema(),
+                    ["addTopics"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["items"] = new JsonObject
+                        {
+                            ["type"] = "object",
+                            ["properties"] = new JsonObject
+                            {
+                                ["moduleId"] = new JsonObject { ["type"] = "string", ["description"] = "Target module GUID in this curriculum." },
+                                ["title"] = new JsonObject { ["type"] = "string" },
+                                ["description"] = new JsonObject { ["type"] = "string" },
+                                ["sortOrder"] = new JsonObject { ["type"] = "integer" },
+                                ["status"] = new JsonObject { ["type"] = "string" },
+                                ["targetMasteryPercent"] = new JsonObject { ["type"] = "integer" },
+                                ["tempKey"] = new JsonObject { ["type"] = "string" },
+                                ["prerequisiteTopicIds"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" } },
+                                ["prerequisiteTempKeys"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" } },
+                                ["externalLinks"] = BuildExternalLinksArraySchema(),
+                            },
+                            ["required"] = new JsonArray("moduleId", "title"),
+                        },
+                    },
+                    ["updateTopics"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["items"] = new JsonObject
+                        {
+                            ["type"] = "object",
+                            ["properties"] = new JsonObject
+                            {
+                                ["topicId"] = new JsonObject { ["type"] = "string", ["description"] = "Existing topic GUID in this curriculum." },
+                                ["title"] = new JsonObject { ["type"] = "string" },
+                                ["description"] = new JsonObject { ["type"] = "string" },
+                                ["sortOrder"] = new JsonObject { ["type"] = "integer" },
+                                ["status"] = new JsonObject { ["type"] = "string" },
+                                ["targetMasteryPercent"] = new JsonObject { ["type"] = "integer" },
+                                ["moduleId"] = new JsonObject { ["type"] = "string" },
+                                ["prerequisiteTopicIds"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" } },
+                                ["prerequisiteTempKeys"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" } },
+                                ["externalLinks"] = BuildExternalLinksArraySchema(),
+                            },
+                            ["required"] = new JsonArray("topicId"),
+                        },
+                    },
+                },
+                ["curriculumId"]));
         }
 
         arr.Add(BuildTool(
@@ -2372,67 +2714,101 @@ public sealed partial class OpenAiChatService(
             },
             ["activityId", "items"]));
 
+        var quizProperties = new JsonObject
+        {
+            ["title"] = new JsonObject { ["type"] = "string", ["description"] = "Concise quiz title." },
+            ["description"] = new JsonObject { ["type"] = "string", ["description"] = "Short summary of quiz scope/difficulty." },
+            ["courseId"] = new JsonObject { ["type"] = "string", ["description"] = "University course GUID (optional when course-scoped or when universityActivityItemId is provided)." },
+            ["universityActivityItemId"] = new JsonObject { ["type"] = "string", ["description"] = "University lecture/item GUID (omit for a whole-course quiz)." },
+        };
+        if (!courseScopedOnly)
+        {
+            quizProperties["learningCurriculumId"] = new JsonObject { ["type"] = "string", ["description"] = "Structured learning curriculum GUID (when quizzing a learning curriculum without a university course)." };
+            quizProperties["learningTopicId"] = new JsonObject { ["type"] = "string", ["description"] = "Structured learning topic GUID (when quizzing a learning topic without a university course)." };
+        }
+
+        quizProperties["purpose"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("practice", "diagnostic", "verification"), ["description"] = "Optional quiz purpose (defaults to practice)." };
+        quizProperties["questions"] = new JsonObject
+        {
+            ["type"] = "array",
+            ["items"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject
+                {
+                    ["prompt"] = new JsonObject { ["type"] = "string", ["description"] = "Question text (supports Markdown and LaTeX $...$)." },
+                    ["options"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["items"] = new JsonObject { ["type"] = "string" },
+                        ["description"] = "2 to 6 answer choices (typically 4).",
+                    },
+                    ["correctIndex"] = new JsonObject { ["type"] = "integer", ["description"] = "0-based index of the correct option." },
+                    ["explanation"] = new JsonObject { ["type"] = "string", ["description"] = "Clear explanation of why the correct answer is right (and why key distractors are wrong)." },
+                    ["sourceReference"] = new JsonObject { ["type"] = "string", ["description"] = "Optional slide/page or note title reference." },
+                    ["concepts"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["items"] = new JsonObject { ["type"] = "string" },
+                        ["description"] = "Optional 1-3 short concept labels tested by this question.",
+                    },
+                    ["targetKind"] = new JsonObject
+                    {
+                        ["type"] = "string",
+                        ["enum"] = courseScopedOnly ? new JsonArray("uni_item") : new JsonArray("uni_item", "learning_topic"),
+                        ["description"] = "Optional target kind for per-question mastery attribution.",
+                    },
+                    ["targetId"] = new JsonObject { ["type"] = "string", ["description"] = "Optional target entity GUID matching targetKind." },
+                },
+                ["required"] = new JsonArray("prompt", "options", "correctIndex", "explanation"),
+            },
+        };
+
         arr.Add(BuildTool(
             "create_quiz",
-            "Create a playable multiple-choice quiz with explanations for a university lecture/activity item or an entire course.",
-            new JsonObject
-            {
-                ["title"] = new JsonObject { ["type"] = "string", ["description"] = "Concise quiz title." },
-                ["description"] = new JsonObject { ["type"] = "string", ["description"] = "Short summary of quiz scope/difficulty." },
-                ["courseId"] = new JsonObject { ["type"] = "string", ["description"] = "University course GUID (optional when course-scoped or when universityActivityItemId is provided)." },
-                ["universityActivityItemId"] = new JsonObject { ["type"] = "string", ["description"] = "University lecture/item GUID (omit for a whole-course quiz)." },
-                ["questions"] = new JsonObject
-                {
-                    ["type"] = "array",
-                    ["items"] = new JsonObject
-                    {
-                        ["type"] = "object",
-                        ["properties"] = new JsonObject
-                        {
-                            ["prompt"] = new JsonObject { ["type"] = "string", ["description"] = "Question text (supports Markdown and LaTeX $...$)." },
-                            ["options"] = new JsonObject
-                            {
-                                ["type"] = "array",
-                                ["items"] = new JsonObject { ["type"] = "string" },
-                                ["description"] = "2 to 6 answer choices (typically 4).",
-                            },
-                            ["correctIndex"] = new JsonObject { ["type"] = "integer", ["description"] = "0-based index of the correct option." },
-                            ["explanation"] = new JsonObject { ["type"] = "string", ["description"] = "Clear explanation of why the correct answer is right (and why key distractors are wrong)." },
-                            ["sourceReference"] = new JsonObject { ["type"] = "string", ["description"] = "Optional slide/page or note title reference." },
-                        },
-                        ["required"] = new JsonArray("prompt", "options", "correctIndex", "explanation"),
-                    },
-                },
-            },
+            courseScopedOnly
+                ? "Create a playable multiple-choice quiz with explanations for a university lecture/activity item or the selected course."
+                : "Create a playable multiple-choice quiz with explanations for a university course/lecture or a structured learning curriculum/topic.",
+            quizProperties,
             ["title", "questions"]));
+
+        var flashcardProperties = new JsonObject
+        {
+            ["title"] = new JsonObject { ["type"] = "string", ["description"] = "Concise flashcard deck title." },
+            ["description"] = new JsonObject { ["type"] = "string", ["description"] = "Short summary of deck scope/focus." },
+            ["courseId"] = new JsonObject { ["type"] = "string", ["description"] = "University course GUID (optional when course-scoped or when universityActivityItemId is provided)." },
+            ["universityActivityItemId"] = new JsonObject { ["type"] = "string", ["description"] = "University lecture/item GUID (omit for a whole-course deck)." },
+        };
+        if (!courseScopedOnly)
+        {
+            flashcardProperties["learningCurriculumId"] = new JsonObject { ["type"] = "string", ["description"] = "Structured learning curriculum GUID." };
+            flashcardProperties["learningTopicId"] = new JsonObject { ["type"] = "string", ["description"] = "Structured learning topic GUID." };
+        }
+
+        flashcardProperties["cards"] = new JsonObject
+        {
+            ["type"] = "array",
+            ["items"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject
+                {
+                    ["front"] = new JsonObject { ["type"] = "string", ["description"] = "Front of the card: concise term, concept, question, or formula name (supports Markdown and LaTeX $...$)." },
+                    ["back"] = new JsonObject { ["type"] = "string", ["description"] = "Back of the card: clear, accurate definition, explanation, formula, or key takeaway (supports Markdown and LaTeX $...$)." },
+                    ["hint"] = new JsonObject { ["type"] = "string", ["description"] = "Optional short memory cue or hint without giving away the full answer." },
+                    ["category"] = new JsonObject { ["type"] = "string", ["description"] = "Optional short category tag: Glossary, Concept, Formula, Theorem, Comparison, or Example." },
+                    ["sourceReference"] = new JsonObject { ["type"] = "string", ["description"] = "Optional slide/page or note title reference." },
+                },
+                ["required"] = new JsonArray("front", "back"),
+            },
+        };
 
         arr.Add(BuildTool(
             "create_flashcards",
-            "Create a playable flashcard deck of key concepts, glossary terms, definitions, formulas, and theorems for a university lecture/activity item or an entire course.",
-            new JsonObject
-            {
-                ["title"] = new JsonObject { ["type"] = "string", ["description"] = "Concise flashcard deck title." },
-                ["description"] = new JsonObject { ["type"] = "string", ["description"] = "Short summary of deck scope/focus." },
-                ["courseId"] = new JsonObject { ["type"] = "string", ["description"] = "University course GUID (optional when course-scoped or when universityActivityItemId is provided)." },
-                ["universityActivityItemId"] = new JsonObject { ["type"] = "string", ["description"] = "University lecture/item GUID (omit for a whole-course deck)." },
-                ["cards"] = new JsonObject
-                {
-                    ["type"] = "array",
-                    ["items"] = new JsonObject
-                    {
-                        ["type"] = "object",
-                        ["properties"] = new JsonObject
-                        {
-                            ["front"] = new JsonObject { ["type"] = "string", ["description"] = "Front of the card: concise term, concept, question, or formula name (supports Markdown and LaTeX $...$)." },
-                            ["back"] = new JsonObject { ["type"] = "string", ["description"] = "Back of the card: clear, accurate definition, explanation, formula, or key takeaway (supports Markdown and LaTeX $...$)." },
-                            ["hint"] = new JsonObject { ["type"] = "string", ["description"] = "Optional short memory cue or hint without giving away the full answer." },
-                            ["category"] = new JsonObject { ["type"] = "string", ["description"] = "Optional short category tag: Glossary, Concept, Formula, Theorem, Comparison, or Example." },
-                            ["sourceReference"] = new JsonObject { ["type"] = "string", ["description"] = "Optional slide/page or note title reference." },
-                        },
-                        ["required"] = new JsonArray("front", "back"),
-                    },
-                },
-            },
+            courseScopedOnly
+                ? "Create a playable flashcard deck of key concepts, glossary terms, definitions, formulas, and theorems for a university lecture/activity item or the selected course."
+                : "Create a playable flashcard deck of key concepts, glossary terms, definitions, formulas, and theorems for a university course/lecture or structured learning curriculum/topic.",
+            flashcardProperties,
             ["title", "cards"]));
 
         arr.Add(BuildTool(
@@ -2697,6 +3073,11 @@ public sealed partial class OpenAiChatService(
         "create_activity_items" => "Batch-creating course items…",
         "create_quiz" => "Saving playable quiz…",
         "create_flashcards" => "Saving flashcard deck…",
+        "list_curriculums" => "Checking learning curriculums…",
+        "get_curriculum" => "Reading curriculum roadmap…",
+        "get_review_recommendations" => "Checking review recommendations…",
+        "create_curriculum" => "Creating learning curriculum…",
+        "update_curriculum_structure" => "Updating learning curriculum…",
         "create_explainer" => "Building interactive explainer…",
         "read_explainer" => "Reading interactive explainer…",
         "patch_explainer" => "Patching interactive explainer…",
@@ -2733,6 +3114,371 @@ public sealed partial class OpenAiChatService(
         root.TryGetProperty(name, out var el) && (el.ValueKind == JsonValueKind.True || el.ValueKind == JsonValueKind.False)
             ? el.GetBoolean()
             : fallback;
+
+    private static int? GetNullableInt(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var el) && el.TryGetInt32(out var v) ? v : null;
+
+    private static bool TryGetOptionalGuid(JsonElement root, string name, out Guid? value, out string? error)
+    {
+        value = null;
+        error = null;
+        if (!root.TryGetProperty(name, out var el) || el.ValueKind == JsonValueKind.Null)
+        {
+            return true;
+        }
+
+        if (el.ValueKind != JsonValueKind.String)
+        {
+            error = $"'{name}' must be a GUID string.";
+            return false;
+        }
+
+        var raw = el.GetString();
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return true;
+        }
+
+        if (!Guid.TryParse(raw.Trim(), out var parsed))
+        {
+            error = $"'{name}' must be a valid GUID.";
+            return false;
+        }
+
+        value = parsed;
+        return true;
+    }
+
+    private static bool TryParseStringArray(JsonElement root, string name, out List<string>? values, out string? error)
+    {
+        values = null;
+        error = null;
+        if (!root.TryGetProperty(name, out var el) || el.ValueKind == JsonValueKind.Null)
+        {
+            return true;
+        }
+
+        if (el.ValueKind != JsonValueKind.Array)
+        {
+            error = $"'{name}' must be an array of strings.";
+            return false;
+        }
+
+        values = [];
+        foreach (var item in el.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String)
+            {
+                error = $"'{name}' must contain only strings.";
+                return false;
+            }
+
+            var val = item.GetString();
+            if (!string.IsNullOrWhiteSpace(val))
+            {
+                values.Add(val.Trim());
+            }
+        }
+
+        return true;
+    }
+
+    private static bool TryParseGuidArray(JsonElement root, string name, out List<Guid>? values, out string? error)
+    {
+        values = null;
+        error = null;
+        if (!root.TryGetProperty(name, out var el) || el.ValueKind == JsonValueKind.Null)
+        {
+            return true;
+        }
+
+        if (el.ValueKind != JsonValueKind.Array)
+        {
+            error = $"'{name}' must be an array of GUID strings.";
+            return false;
+        }
+
+        values = [];
+        foreach (var item in el.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String || !Guid.TryParse(item.GetString(), out var parsed))
+            {
+                error = $"'{name}' must contain only valid GUID strings.";
+                return false;
+            }
+
+            values.Add(parsed);
+        }
+
+        return true;
+    }
+
+    private static bool TryParseExternalLinks(JsonElement root, out List<TopicExternalLinkDto>? links, out string? error)
+    {
+        links = null;
+        error = null;
+        if (!root.TryGetProperty("externalLinks", out var el) || el.ValueKind == JsonValueKind.Null)
+        {
+            return true;
+        }
+
+        if (el.ValueKind != JsonValueKind.Array)
+        {
+            error = "'externalLinks' must be an array.";
+            return false;
+        }
+
+        links = [];
+        foreach (var item in el.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                error = "'externalLinks' entries must be objects.";
+                return false;
+            }
+
+            links.Add(new TopicExternalLinkDto(
+                GetOptionalString(item, "title") ?? string.Empty,
+                GetOptionalString(item, "url") ?? string.Empty));
+        }
+
+        return true;
+    }
+
+    private static bool TryParseCurriculumModules(
+        JsonElement modulesEl,
+        out List<CreateCurriculumModuleInput>? modules,
+        out string? error)
+    {
+        modules = null;
+        error = null;
+        if (modulesEl.ValueKind != JsonValueKind.Array)
+        {
+            error = "'modules' must be an array.";
+            return false;
+        }
+
+        modules = [];
+        foreach (var modEl in modulesEl.EnumerateArray())
+        {
+            if (modEl.ValueKind != JsonValueKind.Object)
+            {
+                error = "Each module entry must be an object.";
+                return false;
+            }
+
+            List<CreateCurriculumTopicInput>? topics = null;
+            if (modEl.TryGetProperty("topics", out var topicsEl) && topicsEl.ValueKind != JsonValueKind.Null)
+            {
+                if (topicsEl.ValueKind != JsonValueKind.Array)
+                {
+                    error = "Module 'topics' must be an array.";
+                    return false;
+                }
+
+                topics = [];
+                foreach (var topEl in topicsEl.EnumerateArray())
+                {
+                    if (topEl.ValueKind != JsonValueKind.Object)
+                    {
+                        error = "Each topic entry must be an object.";
+                        return false;
+                    }
+
+                    if (!TryParseGuidArray(topEl, "prerequisiteTopicIds", out var prereqIds, out error)
+                        || !TryParseStringArray(topEl, "prerequisiteTempKeys", out var prereqTempKeys, out error)
+                        || !TryParseExternalLinks(topEl, out var links, out error))
+                    {
+                        return false;
+                    }
+
+                    topics.Add(new CreateCurriculumTopicInput(
+                        GetOptionalString(topEl, "title") ?? string.Empty,
+                        GetOptionalString(topEl, "description"),
+                        GetNullableInt(topEl, "sortOrder"),
+                        GetOptionalString(topEl, "status"),
+                        prereqIds,
+                        links,
+                        GetNullableInt(topEl, "targetMasteryPercent"),
+                        GetOptionalString(topEl, "tempKey"),
+                        prereqTempKeys));
+                }
+            }
+
+            modules.Add(new CreateCurriculumModuleInput(
+                GetOptionalString(modEl, "title") ?? string.Empty,
+                GetOptionalString(modEl, "description"),
+                GetNullableInt(modEl, "sortOrder"),
+                topics));
+        }
+
+        return true;
+    }
+
+    private static bool TryParseAddTopics(
+        JsonElement topicsEl,
+        out List<AddCurriculumTopicInput>? topics,
+        out string? error)
+    {
+        topics = null;
+        error = null;
+        if (topicsEl.ValueKind != JsonValueKind.Array)
+        {
+            error = "'addTopics' must be an array.";
+            return false;
+        }
+
+        topics = [];
+        foreach (var topEl in topicsEl.EnumerateArray())
+        {
+            if (topEl.ValueKind != JsonValueKind.Object)
+            {
+                error = "Each addTopics entry must be an object.";
+                return false;
+            }
+
+            if (!TryGetOptionalGuid(topEl, "moduleId", out var moduleId, out error))
+            {
+                return false;
+            }
+
+            if (!moduleId.HasValue)
+            {
+                error = "Each addTopics entry requires a valid 'moduleId'.";
+                return false;
+            }
+
+            if (!TryParseGuidArray(topEl, "prerequisiteTopicIds", out var prereqIds, out error)
+                || !TryParseStringArray(topEl, "prerequisiteTempKeys", out var prereqTempKeys, out error)
+                || !TryParseExternalLinks(topEl, out var links, out error))
+            {
+                return false;
+            }
+
+            topics.Add(new AddCurriculumTopicInput(
+                moduleId.Value,
+                GetOptionalString(topEl, "title") ?? string.Empty,
+                GetOptionalString(topEl, "description"),
+                GetNullableInt(topEl, "sortOrder"),
+                GetOptionalString(topEl, "status"),
+                prereqIds,
+                links,
+                GetNullableInt(topEl, "targetMasteryPercent"),
+                GetOptionalString(topEl, "tempKey"),
+                prereqTempKeys));
+        }
+
+        return true;
+    }
+
+    private static bool TryParseUpdateTopics(
+        JsonElement topicsEl,
+        out List<UpdateCurriculumTopicInput>? topics,
+        out string? error)
+    {
+        topics = null;
+        error = null;
+        if (topicsEl.ValueKind != JsonValueKind.Array)
+        {
+            error = "'updateTopics' must be an array.";
+            return false;
+        }
+
+        topics = [];
+        foreach (var topEl in topicsEl.EnumerateArray())
+        {
+            if (topEl.ValueKind != JsonValueKind.Object)
+            {
+                error = "Each updateTopics entry must be an object.";
+                return false;
+            }
+
+            if (!TryGetOptionalGuid(topEl, "topicId", out var topicId, out error))
+            {
+                return false;
+            }
+
+            if (!topicId.HasValue)
+            {
+                error = "Each updateTopics entry requires a valid 'topicId'.";
+                return false;
+            }
+
+            if (!TryGetOptionalGuid(topEl, "moduleId", out var moduleId, out error)
+                || !TryParseGuidArray(topEl, "prerequisiteTopicIds", out var prereqIds, out error)
+                || !TryParseStringArray(topEl, "prerequisiteTempKeys", out var prereqTempKeys, out error)
+                || !TryParseExternalLinks(topEl, out var links, out error))
+            {
+                return false;
+            }
+
+            topics.Add(new UpdateCurriculumTopicInput(
+                topicId.Value,
+                GetOptionalString(topEl, "title"),
+                GetOptionalString(topEl, "description"),
+                GetNullableInt(topEl, "sortOrder"),
+                GetOptionalString(topEl, "status"),
+                prereqIds,
+                links,
+                GetNullableInt(topEl, "targetMasteryPercent"),
+                moduleId,
+                prereqTempKeys));
+        }
+
+        return true;
+    }
+
+    private static JsonObject BuildExternalLinksArraySchema() => new()
+    {
+        ["type"] = "array",
+        ["items"] = new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject
+            {
+                ["title"] = new JsonObject { ["type"] = "string" },
+                ["url"] = new JsonObject { ["type"] = "string" },
+            },
+            ["required"] = new JsonArray("title", "url"),
+        },
+    };
+
+    private static JsonObject BuildCurriculumModulesArraySchema() => new()
+    {
+        ["type"] = "array",
+        ["items"] = new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject
+            {
+                ["title"] = new JsonObject { ["type"] = "string" },
+                ["description"] = new JsonObject { ["type"] = "string" },
+                ["sortOrder"] = new JsonObject { ["type"] = "integer" },
+                ["topics"] = new JsonObject
+                {
+                    ["type"] = "array",
+                    ["items"] = new JsonObject
+                    {
+                        ["type"] = "object",
+                        ["properties"] = new JsonObject
+                        {
+                            ["title"] = new JsonObject { ["type"] = "string" },
+                            ["description"] = new JsonObject { ["type"] = "string" },
+                            ["sortOrder"] = new JsonObject { ["type"] = "integer" },
+                            ["status"] = new JsonObject { ["type"] = "string" },
+                            ["targetMasteryPercent"] = new JsonObject { ["type"] = "integer" },
+                            ["tempKey"] = new JsonObject { ["type"] = "string" },
+                            ["prerequisiteTopicIds"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" } },
+                            ["prerequisiteTempKeys"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" } },
+                            ["externalLinks"] = BuildExternalLinksArraySchema(),
+                        },
+                        ["required"] = new JsonArray("title"),
+                    },
+                },
+            },
+            ["required"] = new JsonArray("title"),
+        },
+    };
 
     private static DateTimeOffset? GetOptionalDateTimeOffset(JsonElement root, string name) =>
         root.TryGetProperty(name, out var el)

@@ -26,6 +26,13 @@ public static class LearningConstants
         "study",
         "exam",
     };
+
+    public static readonly IReadOnlySet<string> ValidQuizPurposes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "practice",
+        "diagnostic",
+        "verification",
+    };
 }
 
 public sealed record TopicExternalLinkDto(
@@ -126,6 +133,40 @@ public sealed record CreateCurriculumRequest(
     IReadOnlyList<CreateCurriculumModuleInput>? Modules = null);
 
 public sealed record UpdateCurriculumRequest(
+    string? Title = null,
+    string? Description = null,
+    string? Goal = null,
+    string? Color = null,
+    string? Status = null);
+
+public sealed record AddCurriculumTopicInput(
+    Guid ModuleId,
+    string Title,
+    string? Description = null,
+    int? SortOrder = null,
+    string? Status = null,
+    IReadOnlyList<Guid>? PrerequisiteTopicIds = null,
+    IReadOnlyList<TopicExternalLinkDto>? ExternalLinks = null,
+    int? TargetMasteryPercent = null,
+    string? TempKey = null,
+    IReadOnlyList<string>? PrerequisiteTempKeys = null);
+
+public sealed record UpdateCurriculumTopicInput(
+    Guid TopicId,
+    string? Title = null,
+    string? Description = null,
+    int? SortOrder = null,
+    string? Status = null,
+    IReadOnlyList<Guid>? PrerequisiteTopicIds = null,
+    IReadOnlyList<TopicExternalLinkDto>? ExternalLinks = null,
+    int? TargetMasteryPercent = null,
+    Guid? ModuleId = null,
+    IReadOnlyList<string>? PrerequisiteTempKeys = null);
+
+public sealed record UpdateCurriculumStructureRequest(
+    IReadOnlyList<CreateCurriculumModuleInput>? AddModules = null,
+    IReadOnlyList<AddCurriculumTopicInput>? AddTopics = null,
+    IReadOnlyList<UpdateCurriculumTopicInput>? UpdateTopics = null,
     string? Title = null,
     string? Description = null,
     string? Goal = null,

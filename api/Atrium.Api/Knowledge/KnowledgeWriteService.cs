@@ -13,6 +13,7 @@ using Atrium.Api.Data;
 using Atrium.Api.Data.Entities;
 using Atrium.Api.Days;
 using Atrium.Api.Endpoints;
+using Atrium.Api.Learning;
 using Atrium.Api.Notes;
 using Atrium.Api.Storage;
 using Atrium.Api.University;
@@ -52,7 +53,8 @@ public sealed record BatchCreateActivityItemsResponse(
 
 public sealed partial class KnowledgeWriteService(
     AppDbContext db,
-    IAttachmentStorage storage)
+    IAttachmentStorage storage,
+    LearningService learningService)
 {
     private const int MaxNoteTitleLength = 200;
     private const int MaxNoteContentLength = 500_000;
@@ -1210,10 +1212,156 @@ public sealed partial class KnowledgeWriteService(
         return KnowledgeResult.Ok(new BatchCreateActivityItemsResponse(activity.Id, activity.CourseId, dtos.Count, dtos));
     }
 
+    public Task<KnowledgeResult<LearningCurriculumDetailDto>> CreateCurriculumAsync(
+        ClaimsPrincipal principal,
+        bool requirePatScope,
+        CreateCurriculumRequest request,
+        CancellationToken ct) =>
+        learningService.CreateCurriculumAsync(principal, requirePatScope, request, ct);
+
+    public Task<KnowledgeResult<LearningCurriculumDetailDto>> UpdateCurriculumStructureAsync(
+        ClaimsPrincipal principal,
+        bool requirePatScope,
+        Guid curriculumId,
+        UpdateCurriculumStructureRequest request,
+        CancellationToken ct) =>
+        learningService.UpdateCurriculumStructureAsync(principal, requirePatScope, curriculumId, request, ct);
+
     private static readonly JsonSerializerOptions QuizJsonOptions = new(JsonSerializerDefaults.Web)
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
+
+    private sealed record ResolvedStudyParents(
+        Guid? CourseId,
+        Guid? UniversityActivityItemId,
+        Guid? LearningCurriculumId,
+        Guid? LearningTopicId,
+        Guid? LearnSessionId);
+
+    private async Task<KnowledgeResult<ResolvedStudyParents>> ResolveStudyTargetParentsAsync(
+        Guid userId,
+        ClaimsPrincipal principal,
+        bool enforceAgentRules,
+        Guid? courseId,
+        Guid? universityActivityItemId,
+        Guid? learningCurriculumId,
+        Guid? learningTopicId,
+        Guid? learnSessionId,
+        CancellationToken ct)
+    {
+        var hasUniParent = courseId.HasValue || universityActivityItemId.HasValue;
+        var hasLearningParent = learningCurriculumId.HasValue || learningTopicId.HasValue;
+
+        var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentRules);
+        if (enforceScopes)
+        {
+            if (hasLearningParent && !hasUniParent)
+            {
+                if (!HasScope(principal, "learning:write"))
+                {
+                    return KnowledgeResult.Forbidden<ResolvedStudyParents>("Missing required scope: learning:write");
+                }
+            }
+            else if (hasUniParent && !hasLearningParent)
+            {
+                if (!HasScope(principal, "university:write"))
+                {
+                    return KnowledgeResult.Forbidden<ResolvedStudyParents>("Missing required scope: university:write");
+                }
+            }
+            else if (learnSessionId.HasValue && !hasUniParent && !hasLearningParent)
+            {
+                if (!HasScope(principal, "learning:write"))
+                {
+                    return KnowledgeResult.Forbidden<ResolvedStudyParents>("Missing required scope: learning:write");
+                }
+            }
+            else if (!HasScope(principal, "university:write") && !HasScope(principal, "learning:write"))
+            {
+                return KnowledgeResult.Forbidden<ResolvedStudyParents>("Missing required scope: university:write or learning:write");
+            }
+        }
+
+        if (hasUniParent && hasLearningParent)
+        {
+            return KnowledgeResult.BadRequest<ResolvedStudyParents>(
+                "Cannot link to both a university course and a learning curriculum.");
+        }
+
+        if (universityActivityItemId.HasValue)
+        {
+            var item = await db.UniversityActivityItems
+                .AsNoTracking()
+                .FirstOrDefaultAsync(i => i.Id == universityActivityItemId.Value && i.UserId == userId, ct);
+            if (item is null)
+            {
+                return KnowledgeResult.NotFound<ResolvedStudyParents>("University activity item not found.");
+            }
+
+            if (courseId.HasValue && courseId.Value != item.CourseId)
+            {
+                return KnowledgeResult.BadRequest<ResolvedStudyParents>("Activity item does not belong to the specified course.");
+            }
+
+            return KnowledgeResult.Ok(new ResolvedStudyParents(item.CourseId, item.Id, null, null, learnSessionId));
+        }
+
+        if (courseId.HasValue)
+        {
+            var courseExists = await db.UniversityCourses
+                .AsNoTracking()
+                .AnyAsync(c => c.Id == courseId.Value && c.UserId == userId, ct);
+            if (!courseExists)
+            {
+                return KnowledgeResult.NotFound<ResolvedStudyParents>("University course not found.");
+            }
+
+            return KnowledgeResult.Ok(new ResolvedStudyParents(courseId.Value, null, null, null, learnSessionId));
+        }
+
+        if (learningTopicId.HasValue)
+        {
+            var topic = await db.LearningTopics
+                .AsNoTracking()
+                .FirstOrDefaultAsync(t => t.Id == learningTopicId.Value && t.UserId == userId, ct);
+            if (topic is null)
+            {
+                return KnowledgeResult.NotFound<ResolvedStudyParents>("Learning topic not found.");
+            }
+
+            if (learningCurriculumId.HasValue && learningCurriculumId.Value != topic.CurriculumId)
+            {
+                return KnowledgeResult.BadRequest<ResolvedStudyParents>("Learning topic does not belong to the specified curriculum.");
+            }
+
+            return KnowledgeResult.Ok(new ResolvedStudyParents(null, null, topic.CurriculumId, topic.Id, learnSessionId));
+        }
+
+        if (learningCurriculumId.HasValue)
+        {
+            var curriculumExists = await db.LearningCurriculums
+                .AsNoTracking()
+                .AnyAsync(c => c.Id == learningCurriculumId.Value && c.UserId == userId, ct);
+            if (!curriculumExists)
+            {
+                return KnowledgeResult.NotFound<ResolvedStudyParents>("Learning curriculum not found.");
+            }
+
+            return KnowledgeResult.Ok(new ResolvedStudyParents(null, null, learningCurriculumId.Value, null, learnSessionId));
+        }
+
+        if (learnSessionId.HasValue)
+        {
+            return KnowledgeResult.Ok(new ResolvedStudyParents(null, null, null, null, learnSessionId));
+        }
+
+        return KnowledgeResult.BadRequest<ResolvedStudyParents>(
+            "At least one parent (courseId, universityActivityItemId, learningCurriculumId, learningTopicId, or learnSessionId) is required.");
+    }
+
+    private static KnowledgeResult<T> ForwardError<T, TSource>(KnowledgeResult<TSource> source) =>
+        new(default, source.Error, source.StatusCode);
 
     public async Task<KnowledgeResult<UniversityQuizDetailDto>> CreateQuizAsync(
         ClaimsPrincipal principal,
@@ -1223,16 +1371,31 @@ public sealed partial class KnowledgeWriteService(
         string? title,
         string? description,
         IReadOnlyList<QuizQuestionDto> questions,
-        CancellationToken ct)
+        CancellationToken ct,
+        Guid? learningCurriculumId = null,
+        Guid? learningTopicId = null,
+        Guid? learnSessionId = null,
+        string? purpose = null)
     {
         var userId = principal.GetUserId();
         if (userId is null) return KnowledgeResult.Unauthorized<UniversityQuizDetailDto>();
 
-        var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentRules);
-        if (enforceScopes && !HasScope(principal, "university:write"))
+        var parentsResult = await ResolveStudyTargetParentsAsync(
+            userId.Value,
+            principal,
+            enforceAgentRules,
+            courseId,
+            universityActivityItemId,
+            learningCurriculumId,
+            learningTopicId,
+            learnSessionId,
+            ct);
+        if (!parentsResult.IsSuccess || parentsResult.Value is null)
         {
-            return KnowledgeResult.Forbidden<UniversityQuizDetailDto>("Missing required scope: university:write");
+            return ForwardError<UniversityQuizDetailDto, ResolvedStudyParents>(parentsResult);
         }
+
+        var parents = parentsResult.Value;
 
         var trimmedTitle = title?.Trim() ?? string.Empty;
         if (trimmedTitle.Length is 0 or > 200)
@@ -1240,49 +1403,22 @@ public sealed partial class KnowledgeWriteService(
             return KnowledgeResult.BadRequest<UniversityQuizDetailDto>("Quiz title must be 1–200 characters.");
         }
 
+        var normalizedPurpose = string.IsNullOrWhiteSpace(purpose)
+            ? "practice"
+            : purpose.Trim().ToLowerInvariant();
+        if (!LearningConstants.ValidQuizPurposes.Contains(normalizedPurpose))
+        {
+            return KnowledgeResult.BadRequest<UniversityQuizDetailDto>(
+                "Quiz purpose must be practice, diagnostic, or verification.");
+        }
+
         if (questions is null || questions.Count == 0 || questions.Count > 50)
         {
             return KnowledgeResult.BadRequest<UniversityQuizDetailDto>("Quiz must contain between 1 and 50 questions.");
         }
 
-        Guid resolvedCourseId;
-        Guid? resolvedItemId = null;
-
-        if (universityActivityItemId.HasValue)
-        {
-            var item = await db.UniversityActivityItems
-                .AsNoTracking()
-                .FirstOrDefaultAsync(i => i.Id == universityActivityItemId.Value && i.UserId == userId.Value, ct);
-            if (item is null)
-            {
-                return KnowledgeResult.NotFound<UniversityQuizDetailDto>("University activity item not found.");
-            }
-
-            if (courseId.HasValue && courseId.Value != item.CourseId)
-            {
-                return KnowledgeResult.BadRequest<UniversityQuizDetailDto>("Activity item does not belong to the specified course.");
-            }
-
-            resolvedCourseId = item.CourseId;
-            resolvedItemId = item.Id;
-        }
-        else if (courseId.HasValue)
-        {
-            var courseExists = await db.UniversityCourses
-                .AsNoTracking()
-                .AnyAsync(c => c.Id == courseId.Value && c.UserId == userId.Value, ct);
-            if (!courseExists)
-            {
-                return KnowledgeResult.NotFound<UniversityQuizDetailDto>("University course not found.");
-            }
-
-            resolvedCourseId = courseId.Value;
-        }
-        else
-        {
-            return KnowledgeResult.BadRequest<UniversityQuizDetailDto>("Either courseId or universityActivityItemId is required.");
-        }
-
+        var candidateUniTargetIds = new HashSet<Guid>();
+        var candidateTopicTargetIds = new HashSet<Guid>();
         var normalizedQuestions = new List<QuizQuestionDto>(questions.Count);
         for (var i = 0; i < questions.Count; i++)
         {
@@ -1309,7 +1445,68 @@ public sealed partial class KnowledgeWriteService(
                 : q.Explanation.Trim();
             var sourceRef = string.IsNullOrWhiteSpace(q.SourceReference) ? null : q.SourceReference.Trim();
 
-            normalizedQuestions.Add(new QuizQuestionDto(prompt, options, q.CorrectIndex, explanation, sourceRef));
+            var normalizedConcepts = NormalizeQuestionConcepts(q.Concepts);
+
+            var hasTargetKind = !string.IsNullOrWhiteSpace(q.TargetKind);
+            var hasTargetId = q.TargetId.HasValue;
+            if (hasTargetKind != hasTargetId)
+            {
+                return KnowledgeResult.BadRequest<UniversityQuizDetailDto>(
+                    $"Question #{i + 1}: targetKind and targetId must be provided together.");
+            }
+
+            string? normalizedTargetKind = null;
+            Guid? normalizedTargetId = null;
+            if (hasTargetKind)
+            {
+                normalizedTargetKind = q.TargetKind!.Trim().ToLowerInvariant();
+                normalizedTargetId = q.TargetId!.Value;
+                if (normalizedTargetKind == LearningConstants.MasteryTargetUniItem)
+                {
+                    candidateUniTargetIds.Add(normalizedTargetId.Value);
+                }
+                else if (normalizedTargetKind == LearningConstants.MasteryTargetLearningTopic)
+                {
+                    candidateTopicTargetIds.Add(normalizedTargetId.Value);
+                }
+                else
+                {
+                    return KnowledgeResult.BadRequest<UniversityQuizDetailDto>(
+                        $"Question #{i + 1}: targetKind must be 'uni_item' or 'learning_topic'.");
+                }
+            }
+
+            normalizedQuestions.Add(new QuizQuestionDto(
+                prompt,
+                options,
+                q.CorrectIndex,
+                explanation,
+                sourceRef,
+                normalizedConcepts,
+                normalizedTargetKind,
+                normalizedTargetId));
+        }
+
+        if (candidateUniTargetIds.Count > 0)
+        {
+            var ownedUniCount = await db.UniversityActivityItems
+                .AsNoTracking()
+                .CountAsync(i => i.UserId == userId.Value && candidateUniTargetIds.Contains(i.Id), ct);
+            if (ownedUniCount != candidateUniTargetIds.Count)
+            {
+                return KnowledgeResult.NotFound<UniversityQuizDetailDto>("Referenced university activity item target not found.");
+            }
+        }
+
+        if (candidateTopicTargetIds.Count > 0)
+        {
+            var ownedTopicCount = await db.LearningTopics
+                .AsNoTracking()
+                .CountAsync(t => t.UserId == userId.Value && candidateTopicTargetIds.Contains(t.Id), ct);
+            if (ownedTopicCount != candidateTopicTargetIds.Count)
+            {
+                return KnowledgeResult.NotFound<UniversityQuizDetailDto>("Referenced learning topic target not found.");
+            }
         }
 
         var cleanDesc = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
@@ -1320,8 +1517,12 @@ public sealed partial class KnowledgeWriteService(
         {
             Id = Guid.NewGuid(),
             UserId = userId.Value,
-            CourseId = resolvedCourseId,
-            UniversityActivityItemId = resolvedItemId,
+            CourseId = parents.CourseId,
+            UniversityActivityItemId = parents.UniversityActivityItemId,
+            LearningCurriculumId = parents.LearningCurriculumId,
+            LearningTopicId = parents.LearningTopicId,
+            LearnSessionId = parents.LearnSessionId,
+            Purpose = normalizedPurpose,
             Title = trimmedTitle,
             Description = cleanDesc,
             QuestionsJson = JsonSerializer.Serialize(normalizedQuestions, QuizJsonOptions),
@@ -1345,15 +1546,30 @@ public sealed partial class KnowledgeWriteService(
         string? title,
         string? description,
         IReadOnlyList<FlashcardItemDto>? cards,
-        CancellationToken ct)
+        CancellationToken ct,
+        Guid? learningCurriculumId = null,
+        Guid? learningTopicId = null,
+        Guid? learnSessionId = null)
     {
         var userId = principal.GetUserId();
         if (userId is null) return KnowledgeResult.Unauthorized<UniversityFlashcardDeckDetailDto>();
 
-        if (enforceAgentRules && !HasScope(principal, "university:write"))
+        var parentsResult = await ResolveStudyTargetParentsAsync(
+            userId.Value,
+            principal,
+            enforceAgentRules,
+            courseId,
+            universityActivityItemId,
+            learningCurriculumId,
+            learningTopicId,
+            learnSessionId,
+            ct);
+        if (!parentsResult.IsSuccess || parentsResult.Value is null)
         {
-            return KnowledgeResult.Forbidden<UniversityFlashcardDeckDetailDto>("Missing required scope: university:write");
+            return ForwardError<UniversityFlashcardDeckDetailDto, ResolvedStudyParents>(parentsResult);
         }
+
+        var parents = parentsResult.Value;
 
         var trimmedTitle = (title ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(trimmedTitle) || trimmedTitle.Length > 200)
@@ -1364,44 +1580,6 @@ public sealed partial class KnowledgeWriteService(
         if (cards is null || cards.Count == 0 || cards.Count > 100)
         {
             return KnowledgeResult.BadRequest<UniversityFlashcardDeckDetailDto>("Flashcard deck must contain between 1 and 100 cards.");
-        }
-
-        Guid resolvedCourseId;
-        Guid? resolvedItemId = null;
-
-        if (universityActivityItemId.HasValue)
-        {
-            var item = await db.UniversityActivityItems
-                .AsNoTracking()
-                .FirstOrDefaultAsync(i => i.Id == universityActivityItemId.Value && i.UserId == userId.Value, ct);
-            if (item is null)
-            {
-                return KnowledgeResult.NotFound<UniversityFlashcardDeckDetailDto>("University activity item not found.");
-            }
-
-            if (courseId.HasValue && courseId.Value != item.CourseId)
-            {
-                return KnowledgeResult.BadRequest<UniversityFlashcardDeckDetailDto>("Activity item does not belong to the specified course.");
-            }
-
-            resolvedCourseId = item.CourseId;
-            resolvedItemId = item.Id;
-        }
-        else if (courseId.HasValue)
-        {
-            var exists = await db.UniversityCourses
-                .AsNoTracking()
-                .AnyAsync(c => c.Id == courseId.Value && c.UserId == userId.Value, ct);
-            if (!exists)
-            {
-                return KnowledgeResult.NotFound<UniversityFlashcardDeckDetailDto>("University course not found.");
-            }
-
-            resolvedCourseId = courseId.Value;
-        }
-        else
-        {
-            return KnowledgeResult.BadRequest<UniversityFlashcardDeckDetailDto>("Either courseId or universityActivityItemId is required.");
         }
 
         var normalizedCards = new List<FlashcardItemDto>(cards.Count);
@@ -1451,8 +1629,11 @@ public sealed partial class KnowledgeWriteService(
         {
             Id = Guid.NewGuid(),
             UserId = userId.Value,
-            CourseId = resolvedCourseId,
-            UniversityActivityItemId = resolvedItemId,
+            CourseId = parents.CourseId,
+            UniversityActivityItemId = parents.UniversityActivityItemId,
+            LearningCurriculumId = parents.LearningCurriculumId,
+            LearningTopicId = parents.LearningTopicId,
+            LearnSessionId = parents.LearnSessionId,
             Title = trimmedTitle,
             Description = cleanDesc,
             CardsJson = cardsJson,
@@ -1466,6 +1647,31 @@ public sealed partial class KnowledgeWriteService(
         await db.SaveChangesAsync(ct);
 
         return KnowledgeResult.Ok(FlashcardEndpoints.ToDetailDto(entity));
+    }
+
+    private static List<string>? NormalizeQuestionConcepts(IReadOnlyList<string>? concepts)
+    {
+        if (concepts is null || concepts.Count == 0)
+        {
+            return null;
+        }
+
+        var list = new List<string>(Math.Min(concepts.Count, 10));
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in concepts)
+        {
+            var trimmed = TrimOrNull(raw, 80);
+            if (trimmed is not null && seen.Add(trimmed))
+            {
+                list.Add(trimmed);
+                if (list.Count >= 10)
+                {
+                    break;
+                }
+            }
+        }
+
+        return list.Count > 0 ? list : null;
     }
 
     private const int MaxExplainerHtmlLength = 512 * 1024;

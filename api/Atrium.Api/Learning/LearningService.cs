@@ -114,8 +114,15 @@ public sealed partial class LearningService(AppDbContext db, TimeProvider? timeP
         return KnowledgeResult.Ok(detail);
     }
 
+    public Task<KnowledgeResult<LearningCurriculumDetailDto>> CreateCurriculumAsync(
+        ClaimsPrincipal principal,
+        CreateCurriculumRequest request,
+        CancellationToken ct) =>
+        CreateCurriculumAsync(principal, enforceAgentPrivacy: false, request, ct);
+
     public async Task<KnowledgeResult<LearningCurriculumDetailDto>> CreateCurriculumAsync(
         ClaimsPrincipal principal,
+        bool enforceAgentPrivacy,
         CreateCurriculumRequest request,
         CancellationToken ct)
     {
@@ -125,7 +132,8 @@ public sealed partial class LearningService(AppDbContext db, TimeProvider? timeP
         var userId = principal.GetUserId();
         if (userId is null) return KnowledgeResult.Unauthorized<LearningCurriculumDetailDto>();
 
-        if (IsPatPrincipal(principal) && !HasScope(principal, "learning:write"))
+        var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentPrivacy);
+        if (enforceScopes && !HasScope(principal, "learning:write"))
         {
             return KnowledgeResult.Forbidden<LearningCurriculumDetailDto>("Missing required scope: learning:write");
         }
@@ -171,9 +179,333 @@ public sealed partial class LearningService(AppDbContext db, TimeProvider? timeP
         db.LearningCurriculums.Add(curriculum);
         await db.SaveChangesAsync(ct);
 
-        var (enforceScopes, canReadNotes) = GetCallerPrivacy(principal);
+        var canReadNotes = !enforceScopes || HasScope(principal, "notes:read");
         var detail = await BuildDetailDtoAsync(userId.Value, curriculum, enforceScopes, canReadNotes, ct);
         return new KnowledgeResult<LearningCurriculumDetailDto>(detail, null, StatusCodes.Status201Created);
+    }
+
+    public async Task<KnowledgeResult<LearningCurriculumDetailDto>> UpdateCurriculumStructureAsync(
+        ClaimsPrincipal principal,
+        bool enforceAgentPrivacy,
+        Guid curriculumId,
+        UpdateCurriculumStructureRequest request,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(principal);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var userId = principal.GetUserId();
+        if (userId is null) return KnowledgeResult.Unauthorized<LearningCurriculumDetailDto>();
+
+        var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentPrivacy);
+        if (enforceScopes && !HasScope(principal, "learning:write"))
+        {
+            return KnowledgeResult.Forbidden<LearningCurriculumDetailDto>("Missing required scope: learning:write");
+        }
+
+        var curriculum = await LoadSingleCurriculumAsync(userId.Value, curriculumId, asNoTracking: false, ct);
+        if (curriculum is null)
+        {
+            return KnowledgeResult.NotFound<LearningCurriculumDetailDto>("Learning curriculum not found.");
+        }
+
+        var currErr = ValidateCurriculumInput(
+            request.Title ?? curriculum.Title,
+            request.Color ?? curriculum.Color,
+            request.Status ?? curriculum.Status,
+            out var normalizedTitle,
+            out var normalizedColor,
+            out var normalizedStatus);
+        if (currErr is not null)
+        {
+            return KnowledgeResult.BadRequest<LearningCurriculumDetailDto>(currErr);
+        }
+
+        var now = _timeProvider.GetUtcNow();
+        var existingModulesById = curriculum.Modules.ToDictionary(m => m.Id);
+        var existingTopicsById = curriculum.Modules.SelectMany(m => m.Topics).ToDictionary(t => t.Id);
+
+        var tempKeyToTopicId = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+        var stagedNewModules = new List<LearningModule>();
+        var stagedNewModuleTopics = new List<(LearningTopic Topic, IReadOnlyList<Guid>? PrereqIds, IReadOnlyList<string>? PrereqTempKeys)>();
+        var stagedAddTopics = new List<(LearningTopic Topic, IReadOnlyList<Guid>? PrereqIds, IReadOnlyList<string>? PrereqTempKeys)>();
+
+        var nextModuleSortOrder = (curriculum.Modules.Count > 0 ? curriculum.Modules.Max(m => m.SortOrder) : -1) + 1;
+        var nextTopicSortByModuleId = curriculum.Modules.ToDictionary(
+            m => m.Id,
+            m => (m.Topics.Count > 0 ? m.Topics.Max(t => t.SortOrder) : -1) + 1);
+
+        if (request.AddModules is not null)
+        {
+            for (var modIdx = 0; modIdx < request.AddModules.Count; modIdx++)
+            {
+                var modInput = request.AddModules[modIdx];
+                if (modInput is null)
+                {
+                    return KnowledgeResult.BadRequest<LearningCurriculumDetailDto>("Module entry cannot be null.");
+                }
+
+                var modErr = BuildModuleWithTopics(
+                    userId.Value,
+                    curriculum.Id,
+                    modInput,
+                    modInput.SortOrder ?? (nextModuleSortOrder + modIdx),
+                    now,
+                    tempKeyToTopicId,
+                    stagedNewModuleTopics,
+                    out var newModule);
+                if (modErr is not null)
+                {
+                    return KnowledgeResult.BadRequest<LearningCurriculumDetailDto>(modErr);
+                }
+
+                stagedNewModules.Add(newModule!);
+            }
+        }
+
+        var stagedNewModulesById = stagedNewModules.ToDictionary(m => m.Id);
+
+        if (request.AddTopics is not null)
+        {
+            foreach (var addInput in request.AddTopics)
+            {
+                if (addInput is null)
+                {
+                    return KnowledgeResult.BadRequest<LearningCurriculumDetailDto>("Topic entry cannot be null.");
+                }
+
+                if (!existingModulesById.TryGetValue(addInput.ModuleId, out var targetMod))
+                {
+                    var moduleInOtherCurriculum = await db.LearningModules
+                        .AsNoTracking()
+                        .AnyAsync(m => m.Id == addInput.ModuleId && m.UserId == userId.Value, ct);
+                    return moduleInOtherCurriculum
+                        ? KnowledgeResult.BadRequest<LearningCurriculumDetailDto>("Target learning module does not belong to this curriculum.")
+                        : KnowledgeResult.NotFound<LearningCurriculumDetailDto>("Learning module not found.");
+                }
+
+                var defaultSort = nextTopicSortByModuleId[targetMod.Id]++;
+                var topicErr = BuildTopicEntity(
+                    userId.Value,
+                    curriculum.Id,
+                    targetMod.Id,
+                    addInput.Title,
+                    addInput.Description,
+                    addInput.SortOrder ?? defaultSort,
+                    addInput.Status,
+                    addInput.TargetMasteryPercent,
+                    addInput.ExternalLinks,
+                    addInput.TempKey,
+                    now,
+                    tempKeyToTopicId,
+                    out var newTopic);
+                if (topicErr is not null)
+                {
+                    return KnowledgeResult.BadRequest<LearningCurriculumDetailDto>(topicErr);
+                }
+
+                stagedAddTopics.Add((newTopic!, addInput.PrerequisiteTopicIds, addInput.PrerequisiteTempKeys));
+            }
+        }
+
+        var stagedUpdates = new List<StagedTopicUpdate>();
+        var seenUpdatedTopicIds = new HashSet<Guid>();
+        if (request.UpdateTopics is not null)
+        {
+            foreach (var upd in request.UpdateTopics)
+            {
+                if (upd is null)
+                {
+                    return KnowledgeResult.BadRequest<LearningCurriculumDetailDto>("Topic update entry cannot be null.");
+                }
+
+                if (!seenUpdatedTopicIds.Add(upd.TopicId))
+                {
+                    return KnowledgeResult.BadRequest<LearningCurriculumDetailDto>($"Duplicate update for topic '{upd.TopicId}'.");
+                }
+
+                if (!existingTopicsById.TryGetValue(upd.TopicId, out var existingTopic))
+                {
+                    var topicInOtherCurriculum = await db.LearningTopics
+                        .AsNoTracking()
+                        .AnyAsync(t => t.Id == upd.TopicId && t.UserId == userId.Value, ct);
+                    return topicInOtherCurriculum
+                        ? KnowledgeResult.BadRequest<LearningCurriculumDetailDto>("Topic does not belong to this curriculum.")
+                        : KnowledgeResult.NotFound<LearningCurriculumDetailDto>("Learning topic not found.");
+                }
+
+                Guid? nextModuleId = null;
+                if (upd.ModuleId.HasValue && upd.ModuleId.Value != existingTopic.ModuleId)
+                {
+                    if (!existingModulesById.ContainsKey(upd.ModuleId.Value) && !stagedNewModulesById.ContainsKey(upd.ModuleId.Value))
+                    {
+                        var modInOtherCurriculum = await db.LearningModules
+                            .AsNoTracking()
+                            .AnyAsync(m => m.Id == upd.ModuleId.Value && m.UserId == userId.Value, ct);
+                        return modInOtherCurriculum
+                            ? KnowledgeResult.BadRequest<LearningCurriculumDetailDto>("Target learning module does not belong to this curriculum.")
+                            : KnowledgeResult.NotFound<LearningCurriculumDetailDto>("Target learning module not found.");
+                    }
+
+                    nextModuleId = upd.ModuleId.Value;
+                }
+
+                var candidateTitle = upd.Title ?? existingTopic.Title;
+                var candidateStatus = upd.Status ?? existingTopic.Status;
+                var candidateTarget = upd.TargetMasteryPercent ?? existingTopic.TargetMasteryPercent;
+                var candidateLinks = upd.ExternalLinks ?? DeserializeJsonList<TopicExternalLinkDto>(existingTopic.ExternalLinksJson);
+
+                var topicErr = ValidateTopicInput(
+                    candidateTitle,
+                    candidateStatus,
+                    candidateTarget,
+                    candidateLinks,
+                    out var normTopicTitle,
+                    out var normTopicStatus,
+                    out var normLinks);
+                if (topicErr is not null)
+                {
+                    return KnowledgeResult.BadRequest<LearningCurriculumDetailDto>(topicErr);
+                }
+
+                stagedUpdates.Add(new StagedTopicUpdate(
+                    existingTopic,
+                    normTopicTitle,
+                    upd.Description is not null ? TrimOrNull(upd.Description) : existingTopic.Description,
+                    upd.SortOrder ?? existingTopic.SortOrder,
+                    normTopicStatus,
+                    candidateTarget,
+                    upd.ExternalLinks is not null ? normLinks : null,
+                    nextModuleId,
+                    upd.PrerequisiteTopicIds,
+                    upd.PrerequisiteTempKeys));
+            }
+        }
+
+        // Resolve all prerequisites & validate full-curriculum DAG acyclicity BEFORE mutating any tracked entities
+        var allNewEntries = stagedNewModuleTopics.Concat(stagedAddTopics).ToList();
+        var validTopicIds = existingTopicsById.Keys
+            .Concat(allNewEntries.Select(e => e.Topic.Id))
+            .ToHashSet();
+
+        var projectedGraph = new Dictionary<Guid, List<Guid>>(validTopicIds.Count);
+        foreach (var existingTopic in existingTopicsById.Values)
+        {
+            projectedGraph[existingTopic.Id] = DeserializeJsonList<Guid>(existingTopic.PrerequisiteTopicIdsJson);
+        }
+
+        foreach (var (newTopic, prereqIds, prereqTempKeys) in allNewEntries)
+        {
+            var prereqErr = ResolveTopicPrerequisites(
+                newTopic.Id,
+                prereqIds,
+                prereqTempKeys,
+                tempKeyToTopicId,
+                validTopicIds,
+                out var resolvedPrereqs);
+            if (prereqErr is not null)
+            {
+                return KnowledgeResult.BadRequest<LearningCurriculumDetailDto>(prereqErr);
+            }
+
+            newTopic.PrerequisiteTopicIdsJson = JsonSerializer.Serialize(resolvedPrereqs, JsonOptions);
+            projectedGraph[newTopic.Id] = resolvedPrereqs;
+        }
+
+        var resolvedUpdatePrereqs = new Dictionary<Guid, List<Guid>>();
+        foreach (var upd in stagedUpdates)
+        {
+            if (upd.RequestedPrereqIds is null && upd.RequestedPrereqTempKeys is null)
+            {
+                continue;
+            }
+
+            var prereqErr = ResolveTopicPrerequisites(
+                upd.Existing.Id,
+                upd.RequestedPrereqIds,
+                upd.RequestedPrereqTempKeys,
+                tempKeyToTopicId,
+                validTopicIds,
+                out var resolvedPrereqs);
+            if (prereqErr is not null)
+            {
+                return KnowledgeResult.BadRequest<LearningCurriculumDetailDto>(prereqErr);
+            }
+
+            resolvedUpdatePrereqs[upd.Existing.Id] = resolvedPrereqs;
+            projectedGraph[upd.Existing.Id] = resolvedPrereqs;
+        }
+
+        var cycleErr = DetectCycleError(projectedGraph);
+        if (cycleErr is not null)
+        {
+            return KnowledgeResult.BadRequest<LearningCurriculumDetailDto>(cycleErr);
+        }
+
+        // All validations passed — apply atomic mutations and persist once
+        curriculum.Title = normalizedTitle;
+        curriculum.Color = normalizedColor;
+        curriculum.Status = normalizedStatus;
+        if (request.Description is not null)
+        {
+            curriculum.Description = TrimOrNull(request.Description);
+        }
+
+        if (request.Goal is not null)
+        {
+            curriculum.Goal = TrimOrNull(request.Goal);
+        }
+
+        curriculum.UpdatedAt = now;
+
+        foreach (var newModule in stagedNewModules)
+        {
+            db.LearningModules.Add(newModule);
+        }
+
+        foreach (var (newTopic, _, _) in stagedAddTopics)
+        {
+            db.LearningTopics.Add(newTopic);
+            existingModulesById[newTopic.ModuleId].UpdatedAt = now;
+        }
+
+        foreach (var upd in stagedUpdates)
+        {
+            var topic = upd.Existing;
+            topic.Module.UpdatedAt = now;
+            if (upd.NewModuleId.HasValue)
+            {
+                topic.ModuleId = upd.NewModuleId.Value;
+                if (existingModulesById.TryGetValue(upd.NewModuleId.Value, out var destMod))
+                {
+                    destMod.UpdatedAt = now;
+                }
+            }
+
+            topic.Title = upd.Title;
+            topic.Description = upd.Description;
+            topic.SortOrder = upd.SortOrder;
+            topic.Status = upd.Status;
+            topic.TargetMasteryPercent = upd.TargetMasteryPercent;
+            if (upd.Links is not null)
+            {
+                topic.ExternalLinksJson = JsonSerializer.Serialize(upd.Links, JsonOptions);
+            }
+
+            if (resolvedUpdatePrereqs.TryGetValue(topic.Id, out var prereqs))
+            {
+                topic.PrerequisiteTopicIdsJson = JsonSerializer.Serialize(prereqs, JsonOptions);
+            }
+
+            topic.UpdatedAt = now;
+        }
+
+        await db.SaveChangesAsync(ct);
+
+        var refreshed = await LoadSingleCurriculumAsync(userId.Value, curriculum.Id, asNoTracking: true, ct);
+        var canReadNotes = !enforceScopes || HasScope(principal, "notes:read");
+        var detail = await BuildDetailDtoAsync(userId.Value, refreshed!, enforceScopes, canReadNotes, ct);
+        return KnowledgeResult.Ok(detail);
     }
 
     public async Task<KnowledgeResult<LearningCurriculumDetailDto>> UpdateCurriculumAsync(
@@ -1126,124 +1458,245 @@ public sealed partial class LearningService(AppDbContext db, TimeProvider? timeP
             topic.UpdatedAt);
     }
 
+    private sealed record StagedTopicUpdate(
+        LearningTopic Existing,
+        string Title,
+        string? Description,
+        int SortOrder,
+        string Status,
+        int TargetMasteryPercent,
+        List<TopicExternalLinkDto>? Links,
+        Guid? NewModuleId,
+        IReadOnlyList<Guid>? RequestedPrereqIds,
+        IReadOnlyList<string>? RequestedPrereqTempKeys);
+
     private static string? BuildNestedModulesAndTopics(
         LearningCurriculum curriculum,
         IReadOnlyList<CreateCurriculumModuleInput> moduleInputs,
         DateTimeOffset now)
     {
         var tempKeyToTopicId = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
-        var pendingTopics = new List<(LearningTopic Topic, CreateCurriculumTopicInput Input)>();
+        var pendingTopics = new List<(LearningTopic Topic, IReadOnlyList<Guid>? PrereqIds, IReadOnlyList<string>? PrereqTempKeys)>();
 
         for (var modIdx = 0; modIdx < moduleInputs.Count; modIdx++)
         {
             var modInput = moduleInputs[modIdx];
-            var modTitle = (modInput.Title ?? string.Empty).Trim();
-            if (modTitle.Length == 0 || modTitle.Length > MaxTitleLength)
+            if (modInput is null)
             {
-                return $"Module title must be 1–{MaxTitleLength} characters.";
+                return "Module entry cannot be null.";
             }
 
-            var module = new LearningModule
+            var err = BuildModuleWithTopics(
+                curriculum.UserId,
+                curriculum.Id,
+                modInput,
+                modInput.SortOrder ?? modIdx,
+                now,
+                tempKeyToTopicId,
+                pendingTopics,
+                out var module);
+            if (err is not null)
             {
-                Id = Guid.NewGuid(),
-                UserId = curriculum.UserId,
-                CurriculumId = curriculum.Id,
-                Title = modTitle,
-                Description = TrimOrNull(modInput.Description),
-                SortOrder = modInput.SortOrder ?? modIdx,
-                CreatedAt = now,
-                UpdatedAt = now,
-            };
-
-            if (modInput.Topics is not null)
-            {
-                for (var topIdx = 0; topIdx < modInput.Topics.Count; topIdx++)
-                {
-                    var topInput = modInput.Topics[topIdx];
-                    var targetMastery = topInput.TargetMasteryPercent ?? LearningConstants.DefaultTargetMasteryPercent;
-                    var topicErr = ValidateTopicInput(
-                        topInput.Title,
-                        topInput.Status,
-                        targetMastery,
-                        topInput.ExternalLinks,
-                        out var normalizedTitle,
-                        out var normalizedStatus,
-                        out var normalizedLinks);
-                    if (topicErr is not null)
-                    {
-                        return topicErr;
-                    }
-
-                    var topicId = Guid.NewGuid();
-                    if (!string.IsNullOrWhiteSpace(topInput.TempKey))
-                    {
-                        var trimmedKey = topInput.TempKey.Trim();
-                        if (!tempKeyToTopicId.TryAdd(trimmedKey, topicId))
-                        {
-                            return $"Duplicate topic tempKey '{trimmedKey}'.";
-                        }
-                    }
-
-                    var topic = new LearningTopic
-                    {
-                        Id = topicId,
-                        UserId = curriculum.UserId,
-                        CurriculumId = curriculum.Id,
-                        ModuleId = module.Id,
-                        Title = normalizedTitle,
-                        Description = TrimOrNull(topInput.Description),
-                        SortOrder = topInput.SortOrder ?? topIdx,
-                        Status = normalizedStatus,
-                        ExternalLinksJson = JsonSerializer.Serialize(normalizedLinks, JsonOptions),
-                        TargetMasteryPercent = targetMastery,
-                        CreatedAt = now,
-                        UpdatedAt = now,
-                    };
-
-                    module.Topics.Add(topic);
-                    pendingTopics.Add((topic, topInput));
-                }
+                return err;
             }
 
-            curriculum.Modules.Add(module);
+            curriculum.Modules.Add(module!);
         }
 
         // Resolve prerequisites & validate DAG acyclicity
         var allCreatedTopics = pendingTopics.Select(p => p.Topic).ToList();
-        foreach (var (topic, input) in pendingTopics)
+        var validTopicIds = allCreatedTopics.Select(t => t.Id).ToHashSet();
+        var graph = new Dictionary<Guid, List<Guid>>(allCreatedTopics.Count);
+
+        foreach (var (topic, prereqIds, prereqTempKeys) in pendingTopics)
         {
-            var combinedPrereqs = new List<Guid>();
-            if (input.PrerequisiteTopicIds is not null)
+            var prereqErr = ResolveTopicPrerequisites(
+                topic.Id,
+                prereqIds,
+                prereqTempKeys,
+                tempKeyToTopicId,
+                validTopicIds,
+                out var resolvedPrereqs);
+            if (prereqErr is not null)
             {
-                combinedPrereqs.AddRange(input.PrerequisiteTopicIds);
+                return prereqErr;
             }
 
-            if (input.PrerequisiteTempKeys is not null)
+            topic.PrerequisiteTopicIdsJson = JsonSerializer.Serialize(resolvedPrereqs, JsonOptions);
+            graph[topic.Id] = resolvedPrereqs;
+        }
+
+        return DetectCycleError(graph);
+    }
+
+    private static string? BuildModuleWithTopics(
+        Guid userId,
+        Guid curriculumId,
+        CreateCurriculumModuleInput modInput,
+        int sortOrder,
+        DateTimeOffset now,
+        Dictionary<string, Guid> tempKeyToTopicId,
+        List<(LearningTopic Topic, IReadOnlyList<Guid>? PrereqIds, IReadOnlyList<string>? PrereqTempKeys)> pendingTopics,
+        out LearningModule? module)
+    {
+        module = null;
+        var modTitle = (modInput.Title ?? string.Empty).Trim();
+        if (modTitle.Length == 0 || modTitle.Length > MaxTitleLength)
+        {
+            return $"Module title must be 1–{MaxTitleLength} characters.";
+        }
+
+        var createdModule = new LearningModule
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            CurriculumId = curriculumId,
+            Title = modTitle,
+            Description = TrimOrNull(modInput.Description),
+            SortOrder = sortOrder,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+
+        if (modInput.Topics is not null)
+        {
+            for (var topIdx = 0; topIdx < modInput.Topics.Count; topIdx++)
             {
-                foreach (var key in input.PrerequisiteTempKeys)
+                var topInput = modInput.Topics[topIdx];
+                if (topInput is null)
                 {
-                    if (string.IsNullOrWhiteSpace(key) || !tempKeyToTopicId.TryGetValue(key.Trim(), out var resolvedId))
-                    {
-                        return $"Unknown prerequisite tempKey '{key}'.";
-                    }
-
-                    combinedPrereqs.Add(resolvedId);
+                    return "Topic entry cannot be null.";
                 }
-            }
 
-            topic.PrerequisiteTopicIdsJson = JsonSerializer.Serialize(combinedPrereqs.Distinct().ToList(), JsonOptions);
+                var topicErr = BuildTopicEntity(
+                    userId,
+                    curriculumId,
+                    createdModule.Id,
+                    topInput.Title,
+                    topInput.Description,
+                    topInput.SortOrder ?? topIdx,
+                    topInput.Status,
+                    topInput.TargetMasteryPercent,
+                    topInput.ExternalLinks,
+                    topInput.TempKey,
+                    now,
+                    tempKeyToTopicId,
+                    out var topic);
+                if (topicErr is not null)
+                {
+                    return topicErr;
+                }
+
+                createdModule.Topics.Add(topic!);
+                pendingTopics.Add((topic!, topInput.PrerequisiteTopicIds, topInput.PrerequisiteTempKeys));
+            }
         }
 
-        foreach (var (topic, _) in pendingTopics)
+        module = createdModule;
+        return null;
+    }
+
+    private static string? BuildTopicEntity(
+        Guid userId,
+        Guid curriculumId,
+        Guid moduleId,
+        string? title,
+        string? description,
+        int sortOrder,
+        string? status,
+        int? targetMasteryPercent,
+        IReadOnlyList<TopicExternalLinkDto>? externalLinks,
+        string? tempKey,
+        DateTimeOffset now,
+        Dictionary<string, Guid> tempKeyToTopicId,
+        out LearningTopic? topic)
+    {
+        topic = null;
+        var resolvedTargetMastery = targetMasteryPercent ?? LearningConstants.DefaultTargetMasteryPercent;
+        var topicErr = ValidateTopicInput(
+            title,
+            status,
+            resolvedTargetMastery,
+            externalLinks,
+            out var normalizedTitle,
+            out var normalizedStatus,
+            out var normalizedLinks);
+        if (topicErr is not null)
         {
-            var prereqs = DeserializeJsonList<Guid>(topic.PrerequisiteTopicIdsJson);
-            var dagErr = ValidatePrerequisiteDag(topic.Id, prereqs, allCreatedTopics, out _);
-            if (dagErr is not null)
+            return topicErr;
+        }
+
+        var topicId = Guid.NewGuid();
+        if (!string.IsNullOrWhiteSpace(tempKey))
+        {
+            var trimmedKey = tempKey.Trim();
+            if (!tempKeyToTopicId.TryAdd(trimmedKey, topicId))
             {
-                return dagErr;
+                return $"Duplicate topic tempKey '{trimmedKey}'.";
             }
         }
 
+        topic = new LearningTopic
+        {
+            Id = topicId,
+            UserId = userId,
+            CurriculumId = curriculumId,
+            ModuleId = moduleId,
+            Title = normalizedTitle,
+            Description = TrimOrNull(description),
+            SortOrder = sortOrder,
+            Status = normalizedStatus,
+            ExternalLinksJson = JsonSerializer.Serialize(normalizedLinks, JsonOptions),
+            TargetMasteryPercent = resolvedTargetMastery,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        return null;
+    }
+
+    private static string? ResolveTopicPrerequisites(
+        Guid targetTopicId,
+        IReadOnlyList<Guid>? prerequisiteTopicIds,
+        IReadOnlyList<string>? prerequisiteTempKeys,
+        Dictionary<string, Guid> tempKeyToTopicId,
+        HashSet<Guid> validTopicIds,
+        out List<Guid> resolved)
+    {
+        resolved = [];
+        var combined = new List<Guid>();
+        if (prerequisiteTopicIds is not null)
+        {
+            combined.AddRange(prerequisiteTopicIds);
+        }
+
+        if (prerequisiteTempKeys is not null)
+        {
+            foreach (var key in prerequisiteTempKeys)
+            {
+                if (string.IsNullOrWhiteSpace(key) || !tempKeyToTopicId.TryGetValue(key.Trim(), out var resolvedId))
+                {
+                    return $"Unknown prerequisite tempKey '{key}'.";
+                }
+
+                combined.Add(resolvedId);
+            }
+        }
+
+        var distinct = combined.Distinct().ToList();
+        foreach (var prereqId in distinct)
+        {
+            if (prereqId == targetTopicId)
+            {
+                return "Circular prerequisite detected: a topic cannot list itself as a prerequisite (cycle).";
+            }
+
+            if (!validTopicIds.Contains(prereqId))
+            {
+                return "All prerequisite topic IDs must belong to existing topics in the same curriculum.";
+            }
+        }
+
+        resolved = distinct;
         return null;
     }
 
@@ -1391,6 +1844,18 @@ public sealed partial class LearningService(AppDbContext db, TimeProvider? timeP
 
         graph[targetTopicId] = distinct;
 
+        var cycleErr = DetectCycleError(graph);
+        if (cycleErr is not null)
+        {
+            return cycleErr;
+        }
+
+        normalizedPrerequisites = distinct;
+        return null;
+    }
+
+    private static string? DetectCycleError(Dictionary<Guid, List<Guid>> graph)
+    {
         // 0 = unvisited, 1 = visiting (on active DFS path), 2 = visited
         var state = new Dictionary<Guid, int>(graph.Count);
         foreach (var nodeId in graph.Keys)
@@ -1401,7 +1866,6 @@ public sealed partial class LearningService(AppDbContext db, TimeProvider? timeP
             }
         }
 
-        normalizedPrerequisites = distinct;
         return null;
     }
 
