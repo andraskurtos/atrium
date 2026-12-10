@@ -1,6 +1,7 @@
 import argparse
 import ast
 import base64
+import builtins as _builtins
 import importlib.util
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -13,6 +14,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import types as _types
 import xml.etree.ElementTree as ET
 
 
@@ -152,6 +154,99 @@ FORBIDDEN_ATTRS = frozenset({
     "system",
     "popen",
     "spawn",
+    "style",
+    "canvas",
+    "cbook",
+    "f2py",
+    "testing",
+    "tests",
+    "mlab",
+    "image",
+    "font_manager",
+    "rcsetup",
+    "animation",
+    "texmanager",
+    "dviread",
+    "afm",
+    "type1font",
+    "sphinxext",
+    "datasets",
+    "misc",
+    "distutils",
+    "compat",
+    "core",
+    "lib",
+    "emath",
+    "rec",
+    "char",
+    "records",
+    "arrayprint",
+    "print_figure",
+    "print_svg",
+    "print_png",
+    "print_pdf",
+    "print_eps",
+    "print_ps",
+    "print_raw",
+    "print_rgba",
+    "print_jpg",
+    "print_jpeg",
+    "print_tif",
+    "print_tiff",
+    "print_webp",
+    "open_file_cm",
+    "to_filehandle",
+    "use",
+    "get_include",
+    "show_config",
+    "test",
+})
+
+PACKAGE_ALLOWED_FROM: dict[str, frozenset[str]] = {
+    "matplotlib": frozenset({"pyplot", "patches", "ticker", "colors", "cm", "rcParams", "cycler"}),
+    "scipy": frozenset({"stats", "signal", "optimize", "interpolate"}),
+    "mpl_toolkits": frozenset({"mplot3d"}),
+}
+
+FORBIDDEN_NUMPY_SYMBOLS = frozenset({
+    "f2py",
+    "ctypeslib",
+    "testing",
+    "distutils",
+    "compat",
+    "core",
+    "lib",
+    "emath",
+    "rec",
+    "char",
+    "records",
+    "arrayprint",
+    "format",
+    "get_include",
+    "show_config",
+    "test",
+    "memmap",
+    "DataSource",
+})
+
+SAFE_NUMPY_SUBMODULES = frozenset({
+    "numpy.linalg",
+    "numpy.fft",
+    "numpy.random",
+    "numpy.polynomial",
+})
+
+FORBIDDEN_IMPORTED_SYMBOLS = frozenset({
+    "time",
+    "logging",
+    "functools",
+    "contextlib",
+    "re",
+    "json",
+    "operator",
+    "warnings",
+    "traceback",
+    "linecache",
 })
 
 FORBIDDEN_SVG_TAGS = frozenset({
@@ -207,19 +302,50 @@ def validate_plot_ast(code: str) -> tuple[bool, str | None]:
                     return False, "Wildcard imports ('*') are not allowed."
                 if alias.name.startswith("_"):
                     return False, f"Importing private or dunder symbol '{alias.name}' is not allowed."
-                if alias.name in FORBIDDEN_NAMES or alias.name in FORBIDDEN_ATTRS:
+                if alias.name in FORBIDDEN_NAMES or alias.name in FORBIDDEN_ATTRS or alias.name in FORBIDDEN_IMPORTED_SYMBOLS:
                     return False, f"Importing '{alias.name}' from '{node.module}' is not allowed."
-                full_name = f"{node.module}.{alias.name}"
-                if node.module not in ALLOWED_IMPORTS and full_name not in ALLOWED_IMPORTS:
+                if node.module in PACKAGE_ALLOWED_FROM:
+                    if alias.name not in PACKAGE_ALLOWED_FROM[node.module]:
+                        return False, f"Importing '{alias.name}' from '{node.module}' is not allowed."
+                    continue
+                if node.module not in ALLOWED_IMPORTS:
                     return False, f"Import from '{node.module}' is not allowed."
+                if node.module == "numpy" and alias.name in FORBIDDEN_NUMPY_SYMBOLS:
+                    return False, f"Importing '{alias.name}' from 'numpy' is not allowed."
 
         elif isinstance(node, ast.Name):
             if node.id in FORBIDDEN_NAMES or node.id.startswith("__"):
                 return False, f"Builtin or identifier '{node.id}' is not allowed."
 
         elif isinstance(node, ast.Attribute):
-            if node.attr.startswith("__") or node.attr in FORBIDDEN_ATTRS:
+            if node.attr.startswith("_") or node.attr in FORBIDDEN_ATTRS:
                 return False, f"Attribute '{node.attr}' is not allowed."
+
+        elif isinstance(node, ast.MatchClass):
+            for attr in node.kwd_attrs:
+                if attr.startswith("_") or attr in FORBIDDEN_ATTRS or attr in FORBIDDEN_NAMES:
+                    return False, f"Match attribute '{attr}' is not allowed."
+
+        elif isinstance(node, (ast.MatchAs, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            if isinstance(node.name, str) and (node.name in FORBIDDEN_NAMES or node.name.startswith("__")):
+                return False, f"Identifier '{node.name}' is not allowed."
+
+        elif isinstance(node, ast.MatchStar):
+            if isinstance(node.name, str) and (node.name in FORBIDDEN_NAMES or node.name.startswith("__")):
+                return False, f"Identifier '{node.name}' is not allowed."
+
+        elif isinstance(node, ast.MatchMapping):
+            if isinstance(node.rest, str) and (node.rest in FORBIDDEN_NAMES or node.rest.startswith("__")):
+                return False, f"Identifier '{node.rest}' is not allowed."
+
+        elif isinstance(node, ast.arg):
+            if node.arg in FORBIDDEN_NAMES or node.arg.startswith("__"):
+                return False, f"Argument name '{node.arg}' is not allowed."
+
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            for ident in node.names:
+                if ident in FORBIDDEN_NAMES or ident.startswith("__"):
+                    return False, f"Identifier '{ident}' is not allowed."
 
     return True, None
 
@@ -364,6 +490,73 @@ def _clamp_rlimit(limit_name: int, requested_soft: int) -> None:
         pass
 
 
+def _safe_import(
+    name: str,
+    globals: object = None,
+    locals: object = None,
+    fromlist: tuple[str, ...] | list[str] = (),
+    level: int = 0,
+) -> object:
+    if level != 0:
+        raise ImportError("Relative imports are not allowed.")
+
+    if name == "mpl_toolkits":
+        if not fromlist or any(
+            not isinstance(sym, str) or f"mpl_toolkits.{sym}" not in ALLOWED_IMPORTS
+            for sym in fromlist
+        ):
+            raise ImportError("Import 'mpl_toolkits' is not allowed.")
+    elif not isinstance(name, str) or name not in ALLOWED_IMPORTS:
+        raise ImportError(f"Import '{name}' is not allowed.")
+
+    if fromlist:
+        for sym in fromlist:
+            if not isinstance(sym, str) or sym == "*" or sym.startswith("_"):
+                raise ImportError(f"Importing '{sym}' from '{name}' is not allowed.")
+            if sym in FORBIDDEN_NAMES or sym in FORBIDDEN_ATTRS or sym in FORBIDDEN_IMPORTED_SYMBOLS:
+                raise ImportError(f"Importing '{sym}' from '{name}' is not allowed.")
+            if name in PACKAGE_ALLOWED_FROM and sym not in PACKAGE_ALLOWED_FROM[name]:
+                raise ImportError(f"Importing '{sym}' from '{name}' is not allowed.")
+            if name == "numpy" and sym in FORBIDDEN_NUMPY_SYMBOLS:
+                raise ImportError(f"Importing '{sym}' from 'numpy' is not allowed.")
+
+    # Import with empty globals/locals so loaded modules retain real builtins.
+    module = _builtins.__import__(name, {}, {}, fromlist, 0)
+
+    if fromlist:
+        for sym in fromlist:
+            val = getattr(module, sym, None)
+            if isinstance(val, _types.ModuleType):
+                sub_name = val.__name__
+                if sub_name not in ALLOWED_IMPORTS and not (
+                    name == "numpy" and sub_name in SAFE_NUMPY_SUBMODULES
+                ):
+                    raise ImportError(f"Importing submodule '{sub_name}' is not allowed.")
+
+    return module
+
+
+def _build_safe_builtins() -> dict[str, object]:
+    safe_names = (
+        "True", "False", "None", "Ellipsis", "NotImplemented",
+        "abs", "all", "any", "ascii", "bin", "bool", "bytes",
+        "callable", "chr", "complex", "dict", "divmod", "enumerate",
+        "filter", "float", "format", "frozenset", "hash", "hex",
+        "int", "isinstance", "issubclass", "iter", "len", "list",
+        "map", "max", "min", "next", "oct", "ord", "pow", "print",
+        "range", "repr", "reversed", "round", "set", "slice",
+        "sorted", "str", "sum", "tuple", "zip",
+        "Exception", "ValueError", "TypeError", "IndexError",
+        "KeyError", "ZeroDivisionError", "ArithmeticError",
+        "OverflowError", "FloatingPointError", "RuntimeError",
+        "StopIteration", "AssertionError", "LookupError",
+        "ImportError", "NameError",
+    )
+    safe: dict[str, object] = {name: getattr(_builtins, name) for name in safe_names}
+    safe["__import__"] = _safe_import
+    return safe
+
+
 def _run_child_job(job_path: str) -> int:
     with open(job_path, "r", encoding="utf-8") as fh:
         job = json.load(fh)
@@ -418,7 +611,10 @@ def _run_child_job(job_path: str) -> int:
         plt.show = lambda *args, **kwargs: None
 
     compiled = compile(code, "<plot>", "exec")
-    user_globals: dict[str, object] = {"__name__": "__main__"}
+    user_globals: dict[str, object] = {
+        "__name__": "__main__",
+        "__builtins__": _build_safe_builtins(),
+    }
     exec(compiled, user_globals)
 
     if plt is None:

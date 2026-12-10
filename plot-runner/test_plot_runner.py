@@ -45,6 +45,21 @@ class PlotRunnerAstTests(unittest.TestCase):
             ("import numpy as np\nnp.load('/etc/passwd')", "load"),
             ("def f():\n    yield 1\ng = f()\ng.gi_frame", "gi_frame"),
             ("def f():\n    yield 1\ng = f()\ng.gi_frame.f_builtins", "f_builtins"),
+            ("match ZeroDivisionError():\n    case ZeroDivisionError(__traceback__=tb):\n        pass", "__traceback__"),
+            ("import numpy as np\nmatch np.array([1]):\n    case np.ndarray(ctypes=c):\n        pass", "ctypes"),
+            ("from matplotlib import cbook", "cbook"),
+            ("from matplotlib import style", "style"),
+            ("from matplotlib import animation", "animation"),
+            ("from numpy import f2py", "f2py"),
+            ("from numpy import ctypeslib", "ctypeslib"),
+            ("from scipy import io", "io"),
+            ("from matplotlib.pyplot import time", "time"),
+            ("import matplotlib.pyplot as plt\nplt.style", "style"),
+            ("import matplotlib.pyplot as plt\nplt.style.use('default')", "use"),
+            ("import matplotlib.pyplot as plt\nfig = plt.figure()\nfig.canvas", "canvas"),
+            ("import matplotlib.pyplot as plt\nfig = plt.figure()\nfig.canvas.print_svg('/tmp/x.svg')", "print_svg"),
+            ("import matplotlib as mpl\nmpl.cbook", "cbook"),
+            ("import matplotlib as mpl\nmpl.cbook.open_file_cm('/etc/passwd')", "open_file_cm"),
         ]
         for code, expected_hint in forbidden_snippets:
             with self.subTest(code=code):
@@ -199,6 +214,79 @@ class PlotRunnerExecutionTests(unittest.TestCase):
         bad_parsed = json.loads(bad_proc.stdout.strip())
         self.assertFalse(bad_parsed["ok"])
         self.assertIn("json", bad_parsed["error"].lower())
+
+    def test_child_runtime_restricts_builtins_and_safe_import(self):
+        import subprocess
+        import tempfile
+
+        script_path = os.path.join(SCRIPT_DIR, "plot_runner.py")
+        blocked_runtime_snippets = [
+            ("open('/etc/passwd')", "NameError"),
+            ("eval('1+1')", "NameError"),
+            ("exec('x=1')", "NameError"),
+            ("getattr(1, '__class__')", "NameError"),
+            ("__import__('os')", "ImportError"),
+            ("from matplotlib import cbook", "ImportError"),
+            ("from numpy import f2py", "ImportError"),
+        ]
+
+        for snippet, expected_err in blocked_runtime_snippets:
+            with self.subTest(snippet=snippet):
+                with tempfile.TemporaryDirectory() as tmp_dir:
+                    job_path = os.path.join(tmp_dir, "job.json")
+                    out_path = os.path.join(tmp_dir, "out.svg")
+                    with open(job_path, "w", encoding="utf-8") as fh:
+                        json.dump(
+                            {
+                                "code": snippet,
+                                "outPath": out_path,
+                                "format": "svg",
+                                "widthInches": 7.0,
+                                "heightInches": 4.5,
+                                "timeoutSeconds": 5.0,
+                                "maxOutputBytes": 1000000,
+                            },
+                            fh,
+                        )
+                    proc = subprocess.run(
+                        [sys.executable, "-I", script_path, "--exec-child", job_path],
+                        text=True,
+                        capture_output=True,
+                        timeout=5,
+                        check=False,
+                    )
+                    self.assertNotEqual(proc.returncode, 0)
+                    self.assertIn(expected_err, proc.stderr)
+                    if expected_err == "ImportError":
+                        self.assertIn("not allowed", proc.stderr.lower())
+
+        # Allowed stdlib math works under restricted __builtins__
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            job_path = os.path.join(tmp_dir, "job.json")
+            out_path = os.path.join(tmp_dir, "out.svg")
+            with open(job_path, "w", encoding="utf-8") as fh:
+                json.dump(
+                    {
+                        "code": "import math\nvals = [round(math.sin(x), 3) for x in range(3)]\nassert len(vals) == 3",
+                        "outPath": out_path,
+                        "format": "svg",
+                        "widthInches": 7.0,
+                        "heightInches": 4.5,
+                        "timeoutSeconds": 5.0,
+                        "maxOutputBytes": 1000000,
+                    },
+                    fh,
+                )
+            proc = subprocess.run(
+                [sys.executable, "-I", script_path, "--exec-child", job_path],
+                text=True,
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+            self.assertNotIn("NameError", proc.stderr)
+            self.assertNotIn("ImportError", proc.stderr)
+            self.assertNotIn("AssertionError", proc.stderr)
 
     @unittest.skipUnless(HAS_MATPLOTLIB, "matplotlib not installed locally")
     def test_live_matplotlib_render_svg_and_png(self):
