@@ -171,7 +171,8 @@ public sealed partial class LearningService(AppDbContext db, TimeProvider? timeP
         db.LearningCurriculums.Add(curriculum);
         await db.SaveChangesAsync(ct);
 
-        var detail = await BuildDetailDtoAsync(userId.Value, curriculum, enforceScopes: false, canReadNotes: true, ct);
+        var (enforceScopes, canReadNotes) = GetCallerPrivacy(principal);
+        var detail = await BuildDetailDtoAsync(userId.Value, curriculum, enforceScopes, canReadNotes, ct);
         return new KnowledgeResult<LearningCurriculumDetailDto>(detail, null, StatusCodes.Status201Created);
     }
 
@@ -230,7 +231,8 @@ public sealed partial class LearningService(AppDbContext db, TimeProvider? timeP
         curriculum.UpdatedAt = _timeProvider.GetUtcNow();
         await db.SaveChangesAsync(ct);
 
-        var detail = await BuildDetailDtoAsync(userId.Value, curriculum, enforceScopes: false, canReadNotes: true, ct);
+        var (enforceScopes, canReadNotes) = GetCallerPrivacy(principal);
+        var detail = await BuildDetailDtoAsync(userId.Value, curriculum, enforceScopes, canReadNotes, ct);
         return KnowledgeResult.Ok(detail);
     }
 
@@ -386,8 +388,9 @@ public sealed partial class LearningService(AppDbContext db, TimeProvider? timeP
         module.Curriculum.UpdatedAt = now;
         await db.SaveChangesAsync(ct);
 
+        var (enforceScopes, canReadNotes) = GetCallerPrivacy(principal);
         var topicIds = module.Topics.Select(t => t.Id).ToHashSet();
-        var stats = await LoadCurriculumStatsAsync(userId.Value, [module.CurriculumId], topicIds, enforceScopes: false, canReadNotes: true, ct);
+        var stats = await LoadCurriculumStatsAsync(userId.Value, [module.CurriculumId], topicIds, enforceScopes, canReadNotes, ct);
         var topics = module.Topics
             .OrderBy(t => t.SortOrder)
             .ThenBy(t => t.CreatedAt)
@@ -630,12 +633,13 @@ public sealed partial class LearningService(AppDbContext db, TimeProvider? timeP
         topic.Curriculum.UpdatedAt = now;
         await db.SaveChangesAsync(ct);
 
+        var (enforceScopes, canReadNotes) = GetCallerPrivacy(principal);
         var stats = await LoadCurriculumStatsAsync(
             userId.Value,
             [topic.CurriculumId],
             [topic.Id],
-            enforceScopes: false,
-            canReadNotes: true,
+            enforceScopes,
+            canReadNotes,
             ct);
         return KnowledgeResult.Ok(ToTopicDto(topic, stats, now));
     }
@@ -687,7 +691,7 @@ public sealed partial class LearningService(AppDbContext db, TimeProvider? timeP
         LearningTopic topic) =>
         $"{curriculum.Title} / {module.Title} / {topic.Title}";
 
-    internal static decimal ComputeEffectiveMasteryPercent(
+    public static decimal ComputeEffectiveMasteryPercent(
         decimal rawMasteryPercent,
         DateTimeOffset? nextReviewAt,
         DateTimeOffset now)
@@ -1490,6 +1494,13 @@ public sealed partial class LearningService(AppDbContext db, TimeProvider? timeP
         }
 
         return value.Trim();
+    }
+
+    private static (bool EnforceScopes, bool CanReadNotes) GetCallerPrivacy(ClaimsPrincipal principal)
+    {
+        var enforceScopes = IsPatPrincipal(principal);
+        var canReadNotes = !enforceScopes || HasScope(principal, "notes:read");
+        return (enforceScopes, canReadNotes);
     }
 
     private static bool ShouldEnforceAgentRules(ClaimsPrincipal principal, bool enforceAgentPrivacy) =>

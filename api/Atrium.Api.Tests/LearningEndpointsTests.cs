@@ -453,6 +453,12 @@ public sealed class LearningEndpointsTests
             learningTopicId: topicPublic.Id,
             allowAgentRead: false);
 
+        // Human sees all notes and artifacts across both topics
+        var humanDetail = await client.GetFromJsonAsync<LearningCurriculumDetailDto>($"/api/learning/curriculums/{curr.Id}");
+        Assert.NotNull(humanDetail);
+        Assert.Equal(2, humanDetail.NoteCount);
+        Assert.Equal(3, humanDetail.ArtifactCount);
+
         // PAT with notes:read + learning:read
         var readPat = await (await client.PostAsJsonAsync(
             "/api/account/tokens",
@@ -462,6 +468,24 @@ public sealed class LearningEndpointsTests
 
         using var readPatClient = factory.CreateClient();
         readPatClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", readPat.Secret);
+
+        // GET /api/learning/curriculums & /api/learning/curriculums/{id} enforce AllowAgentRead privacy
+        var readPatList = await readPatClient.GetFromJsonAsync<List<LearningCurriculumSummaryDto>>("/api/learning/curriculums");
+        Assert.NotNull(readPatList);
+        var readPatSummary = Assert.Single(readPatList);
+        Assert.Equal(1, readPatSummary.NoteCount);
+        Assert.Equal(1, readPatSummary.ArtifactCount);
+
+        var readPatDetail = await readPatClient.GetFromJsonAsync<LearningCurriculumDetailDto>($"/api/learning/curriculums/{curr.Id}");
+        Assert.NotNull(readPatDetail);
+        Assert.Equal(1, readPatDetail.NoteCount);
+        Assert.Equal(1, readPatDetail.ArtifactCount);
+        var patDetailPrivateTopic = readPatDetail.Modules.Single().Topics.Single(t => t.Id == topicPrivate.Id);
+        Assert.Equal(0, patDetailPrivateTopic.NoteCount);
+        Assert.Equal(0, patDetailPrivateTopic.ArtifactCount);
+        var patDetailPublicTopic = readPatDetail.Modules.Single().Topics.Single(t => t.Id == topicPublic.Id);
+        Assert.Equal(1, patDetailPublicTopic.NoteCount);
+        Assert.Equal(1, patDetailPublicTopic.ArtifactCount);
 
         // /api/notes/tree sees ONLY the readable note in LearningCurriculums (not in general Notes, and never privateNote)
         var patTree = await readPatClient.GetFromJsonAsync<NotesTreeResponse>("/api/notes/tree");
@@ -528,11 +552,21 @@ public sealed class LearningEndpointsTests
         Assert.Empty(notesOnlyTree.LearningCurriculums);
         Assert.Empty(notesOnlyTree.Notes);
 
-        // PAT without learning:write cannot POST/PUT learning curriculums; PAT with learning:write can
+        // PAT without learning:write cannot POST/PUT learning curriculums, modules, or topics
         Assert.Equal(
             HttpStatusCode.Forbidden,
             (await readPatClient.PostAsJsonAsync("/api/learning/curriculums", new CreateCurriculumRequest("Blocked"))).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await readPatClient.PutAsJsonAsync($"/api/learning/curriculums/{curr.Id}", new UpdateCurriculumRequest(Title: "Blocked"))).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await readPatClient.PutAsJsonAsync($"/api/learning/modules/{mod.Id}", new UpdateLearningModuleRequest(Title: "Blocked"))).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await readPatClient.PutAsJsonAsync($"/api/learning/topics/{topicPublic.Id}", new UpdateLearningTopicRequest(Title: "Blocked"))).StatusCode);
 
+        // PAT with learning:read + learning:write (WITHOUT notes:read): PUT responses must hide notes (NoteCount == 0) & private artifacts
         var writePat = await (await client.PostAsJsonAsync(
             "/api/account/tokens",
             new CreateAgentTokenRequest("Learning Writer", ["learning:read", "learning:write"])))
@@ -543,6 +577,89 @@ public sealed class LearningEndpointsTests
         writePatClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", writePat.Secret);
         var patCreateRes = await writePatClient.PostAsJsonAsync("/api/learning/curriculums", new CreateCurriculumRequest("Agent Created"));
         Assert.Equal(HttpStatusCode.Created, patCreateRes.StatusCode);
+
+        var writeCurrPut = await writePatClient.PutAsJsonAsync(
+            $"/api/learning/curriculums/{curr.Id}",
+            new UpdateCurriculumRequest(Description: "Updated by agent without notes:read"));
+        Assert.Equal(HttpStatusCode.OK, writeCurrPut.StatusCode);
+        var writeCurrPutDto = await writeCurrPut.Content.ReadFromJsonAsync<LearningCurriculumDetailDto>();
+        Assert.NotNull(writeCurrPutDto);
+        Assert.Equal(0, writeCurrPutDto.NoteCount);
+        Assert.Equal(1, writeCurrPutDto.ArtifactCount);
+        Assert.Equal(0, writeCurrPutDto.Modules.Single().Topics.Single(t => t.Id == topicPrivate.Id).ArtifactCount);
+
+        var writeModPut = await writePatClient.PutAsJsonAsync(
+            $"/api/learning/modules/{mod.Id}",
+            new UpdateLearningModuleRequest(Description: "Updated module"));
+        Assert.Equal(HttpStatusCode.OK, writeModPut.StatusCode);
+        var writeModPutDto = await writeModPut.Content.ReadFromJsonAsync<LearningModuleDto>();
+        Assert.NotNull(writeModPutDto);
+        Assert.Equal(0, writeModPutDto.Topics.Single(t => t.Id == topicPrivate.Id).NoteCount);
+        Assert.Equal(0, writeModPutDto.Topics.Single(t => t.Id == topicPrivate.Id).ArtifactCount);
+        Assert.Equal(0, writeModPutDto.Topics.Single(t => t.Id == topicPublic.Id).NoteCount);
+        Assert.Equal(1, writeModPutDto.Topics.Single(t => t.Id == topicPublic.Id).ArtifactCount);
+
+        var writeTopicPublicPut = await writePatClient.PutAsJsonAsync(
+            $"/api/learning/topics/{topicPublic.Id}",
+            new UpdateLearningTopicRequest(Description: "Updated public topic"));
+        Assert.Equal(HttpStatusCode.OK, writeTopicPublicPut.StatusCode);
+        var writeTopicPublicDto = await writeTopicPublicPut.Content.ReadFromJsonAsync<LearningTopicDto>();
+        Assert.NotNull(writeTopicPublicDto);
+        Assert.Equal(0, writeTopicPublicDto.NoteCount);
+        Assert.Equal(1, writeTopicPublicDto.ArtifactCount);
+
+        var writeTopicPrivatePut = await writePatClient.PutAsJsonAsync(
+            $"/api/learning/topics/{topicPrivate.Id}",
+            new UpdateLearningTopicRequest(Description: "Updated private topic"));
+        Assert.Equal(HttpStatusCode.OK, writeTopicPrivatePut.StatusCode);
+        var writeTopicPrivateDto = await writeTopicPrivatePut.Content.ReadFromJsonAsync<LearningTopicDto>();
+        Assert.NotNull(writeTopicPrivateDto);
+        Assert.Equal(0, writeTopicPrivateDto.NoteCount);
+        Assert.Equal(0, writeTopicPrivateDto.ArtifactCount);
+
+        // PAT with notes:read + learning:read + learning:write: PUT responses must only count AllowAgentRead notes/artifacts
+        var fullPat = await (await client.PostAsJsonAsync(
+            "/api/account/tokens",
+            new CreateAgentTokenRequest("Full Learning Agent", ["notes:read", "learning:read", "learning:write"])))
+            .Content.ReadFromJsonAsync<CreateAgentTokenResponse>();
+        Assert.NotNull(fullPat);
+
+        using var fullPatClient = factory.CreateClient();
+        fullPatClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", fullPat.Secret);
+
+        var fullCurrPut = await (await fullPatClient.PutAsJsonAsync(
+            $"/api/learning/curriculums/{curr.Id}",
+            new UpdateCurriculumRequest(Description: "Updated by full agent")))
+            .Content.ReadFromJsonAsync<LearningCurriculumDetailDto>();
+        Assert.NotNull(fullCurrPut);
+        Assert.Equal(1, fullCurrPut.NoteCount);
+        Assert.Equal(1, fullCurrPut.ArtifactCount);
+
+        var fullModPut = await (await fullPatClient.PutAsJsonAsync(
+            $"/api/learning/modules/{mod.Id}",
+            new UpdateLearningModuleRequest(Description: "Updated module by full agent")))
+            .Content.ReadFromJsonAsync<LearningModuleDto>();
+        Assert.NotNull(fullModPut);
+        Assert.Equal(0, fullModPut.Topics.Single(t => t.Id == topicPrivate.Id).NoteCount);
+        Assert.Equal(0, fullModPut.Topics.Single(t => t.Id == topicPrivate.Id).ArtifactCount);
+        Assert.Equal(1, fullModPut.Topics.Single(t => t.Id == topicPublic.Id).NoteCount);
+        Assert.Equal(1, fullModPut.Topics.Single(t => t.Id == topicPublic.Id).ArtifactCount);
+
+        var fullTopicPrivatePut = await (await fullPatClient.PutAsJsonAsync(
+            $"/api/learning/topics/{topicPrivate.Id}",
+            new UpdateLearningTopicRequest(Description: "Updated private topic by full agent")))
+            .Content.ReadFromJsonAsync<LearningTopicDto>();
+        Assert.NotNull(fullTopicPrivatePut);
+        Assert.Equal(0, fullTopicPrivatePut.NoteCount);
+        Assert.Equal(0, fullTopicPrivatePut.ArtifactCount);
+
+        var fullTopicPublicPut = await (await fullPatClient.PutAsJsonAsync(
+            $"/api/learning/topics/{topicPublic.Id}",
+            new UpdateLearningTopicRequest(Description: "Updated public topic by full agent")))
+            .Content.ReadFromJsonAsync<LearningTopicDto>();
+        Assert.NotNull(fullTopicPublicPut);
+        Assert.Equal(1, fullTopicPublicPut.NoteCount);
+        Assert.Equal(1, fullTopicPublicPut.ArtifactCount);
 
         // PAT cannot DELETE (HumanJwtOnlyPolicy)
         Assert.Equal(HttpStatusCode.Unauthorized, (await writePatClient.DeleteAsync($"/api/learning/curriculums/{curr.Id}")).StatusCode);
@@ -607,5 +724,198 @@ public sealed class LearningEndpointsTests
         Assert.NotNull(tree);
         Assert.Empty(tree.LearningCurriculums);
         Assert.Equal(2, tree.Notes.Count);
+    }
+
+    [Fact]
+    public async Task NestedCreate_CrossModuleMove_DeleteModulePrereqCleanup_AndMasteryDecay()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        var owner = await SetupOwnerAsync(client);
+
+        // 1. Nested curriculum creation with TempKey & PrerequisiteTempKeys
+        var nestedCreateRes = await client.PostAsJsonAsync(
+            "/api/learning/curriculums",
+            new CreateCurriculumRequest(
+                "Compilers",
+                "From lexing to codegen",
+                Modules:
+                [
+                    new CreateCurriculumModuleInput(
+                        "Frontend",
+                        Topics:
+                        [
+                            new CreateCurriculumTopicInput("Lexing", TempKey: "lex"),
+                            new CreateCurriculumTopicInput("Parsing", TempKey: "parse", PrerequisiteTempKeys: ["lex"]),
+                        ]),
+                    new CreateCurriculumModuleInput(
+                        "Backend",
+                        Topics:
+                        [
+                            new CreateCurriculumTopicInput("IR & Codegen", TempKey: "ir", PrerequisiteTempKeys: ["parse"]),
+                        ]),
+                ]));
+        Assert.Equal(HttpStatusCode.Created, nestedCreateRes.StatusCode);
+        var created = await nestedCreateRes.Content.ReadFromJsonAsync<LearningCurriculumDetailDto>();
+        Assert.NotNull(created);
+        Assert.Equal(2, created.ModuleCount);
+        Assert.Equal(3, created.TopicCount);
+
+        var mod1 = created.Modules[0];
+        var mod2 = created.Modules[1];
+        var lexTopic = mod1.Topics[0];
+        var parseTopic = mod1.Topics[1];
+        var irTopic = mod2.Topics[0];
+        Assert.Equal([lexTopic.Id], parseTopic.PrerequisiteTopicIds);
+        Assert.Equal([parseTopic.Id], irTopic.PrerequisiteTopicIds);
+
+        // Reject cyclic & unknown TempKeys on nested creation
+        var cyclicNestedRes = await client.PostAsJsonAsync(
+            "/api/learning/curriculums",
+            new CreateCurriculumRequest(
+                "Broken Cycle",
+                Modules:
+                [
+                    new CreateCurriculumModuleInput(
+                        "M1",
+                        Topics:
+                        [
+                            new CreateCurriculumTopicInput("A", TempKey: "a", PrerequisiteTempKeys: ["b"]),
+                            new CreateCurriculumTopicInput("B", TempKey: "b", PrerequisiteTempKeys: ["a"]),
+                        ]),
+                ]));
+        Assert.Equal(HttpStatusCode.BadRequest, cyclicNestedRes.StatusCode);
+
+        var unknownKeyNestedRes = await client.PostAsJsonAsync(
+            "/api/learning/curriculums",
+            new CreateCurriculumRequest(
+                "Unknown Key",
+                Modules:
+                [
+                    new CreateCurriculumModuleInput(
+                        "M1",
+                        Topics: [new CreateCurriculumTopicInput("A", PrerequisiteTempKeys: ["missing"])]),
+                ]));
+        Assert.Equal(HttpStatusCode.BadRequest, unknownKeyNestedRes.StatusCode);
+
+        // 2. Cross-module move via UpdateLearningTopicRequest.ModuleId
+        var movedRes = await client.PutAsJsonAsync(
+            $"/api/learning/topics/{parseTopic.Id}",
+            new UpdateLearningTopicRequest(ModuleId: mod2.Id));
+        Assert.Equal(HttpStatusCode.OK, movedRes.StatusCode);
+        var movedTopic = await movedRes.Content.ReadFromJsonAsync<LearningTopicDto>();
+        Assert.NotNull(movedTopic);
+        Assert.Equal(mod2.Id, movedTopic.ModuleId);
+
+        // Reject cross-curriculum move (400) and nonexistent target module (404)
+        var otherCurr = await (await client.PostAsJsonAsync(
+            "/api/learning/curriculums",
+            new CreateCurriculumRequest("Other Curriculum")))
+            .Content.ReadFromJsonAsync<LearningCurriculumDetailDto>();
+        Assert.NotNull(otherCurr);
+        var otherMod = await (await client.PostAsJsonAsync(
+            $"/api/learning/curriculums/{otherCurr.Id}/modules",
+            new CreateLearningModuleRequest("Other Mod")))
+            .Content.ReadFromJsonAsync<LearningModuleDto>();
+        Assert.NotNull(otherMod);
+
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await client.PutAsJsonAsync($"/api/learning/topics/{parseTopic.Id}", new UpdateLearningTopicRequest(ModuleId: otherMod.Id))).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.PutAsJsonAsync($"/api/learning/topics/{parseTopic.Id}", new UpdateLearningTopicRequest(ModuleId: Guid.NewGuid()))).StatusCode);
+
+        // 3. DeleteModuleAsync cleans up deleted topic IDs from remaining topics' prerequisites
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/learning/modules/{mod1.Id}")).StatusCode);
+
+        // 4. Overdue mastery decay in GET /api/learning/curriculums/{id} and ComputeEffectiveMasteryPercent
+        var fixedNow = new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
+        Assert.Equal(90.00m, LearningService.ComputeEffectiveMasteryPercent(90.00m, fixedNow.AddDays(3), fixedNow));
+        Assert.Equal(
+            Math.Round(90.00m * (decimal)Math.Exp(-0.4), 2, MidpointRounding.AwayFromZero),
+            LearningService.ComputeEffectiveMasteryPercent(90.00m, fixedNow.AddDays(-10), fixedNow));
+        Assert.Equal(31.50m, LearningService.ComputeEffectiveMasteryPercent(90.00m, fixedNow.AddDays(-100), fixedNow));
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var now = DateTimeOffset.UtcNow;
+            db.TopicMasteryStates.Add(new TopicMasteryState
+            {
+                Id = Guid.NewGuid(),
+                UserId = owner.User.Id,
+                TargetKind = "learning_topic",
+                TargetId = parseTopic.Id,
+                MasteryPercent = 90.00m,
+                AttemptCount = 3,
+                LastAssessedAt = now.AddDays(-15),
+                NextReviewAt = now.AddDays(-10),
+                IntervalDays = 5.00m,
+                EaseFactor = 2.50m,
+                WeakConceptsJson = "[]",
+                UpdatedAt = now.AddDays(-15),
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var refreshed = await client.GetFromJsonAsync<LearningCurriculumDetailDto>($"/api/learning/curriculums/{created.Id}");
+        Assert.NotNull(refreshed);
+        var remainingMod = Assert.Single(refreshed.Modules);
+        Assert.Equal(mod2.Id, remainingMod.Id);
+        var refreshedParse = remainingMod.Topics.Single(t => t.Id == parseTopic.Id);
+        Assert.Empty(refreshedParse.PrerequisiteTopicIds);
+        Assert.Equal(90.00m, refreshedParse.MasteryPercent);
+        Assert.NotNull(refreshedParse.EffectiveMasteryPercent);
+        Assert.InRange(refreshedParse.EffectiveMasteryPercent!.Value, 58.00m, 62.00m);
+    }
+
+    [Fact]
+    public async Task LearningValidation_RejectsInvalidColorsStatusesMasteryTargetsAndLinks()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        await SetupOwnerAsync(client);
+
+        // Invalid curriculum fields
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/learning/curriculums", new CreateCurriculumRequest("   "))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/learning/curriculums", new CreateCurriculumRequest("Valid", Color: "red"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/learning/curriculums", new CreateCurriculumRequest("Valid", Color: "#12345"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/learning/curriculums", new CreateCurriculumRequest("Valid", Status: "paused"))).StatusCode);
+
+        var curr = await (await client.PostAsJsonAsync("/api/learning/curriculums", new CreateCurriculumRequest("Valid")))
+            .Content.ReadFromJsonAsync<LearningCurriculumDetailDto>();
+        Assert.NotNull(curr);
+
+        // Invalid module fields
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/learning/curriculums/{curr.Id}/modules", new CreateLearningModuleRequest("  "))).StatusCode);
+        var mod = await (await client.PostAsJsonAsync($"/api/learning/curriculums/{curr.Id}/modules", new CreateLearningModuleRequest("Mod 1")))
+            .Content.ReadFromJsonAsync<LearningModuleDto>();
+        Assert.NotNull(mod);
+
+        // Invalid topic fields
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/learning/modules/{mod.Id}/topics", new CreateLearningTopicRequest(""))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/learning/modules/{mod.Id}/topics", new CreateLearningTopicRequest("T", Status: "done"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/learning/modules/{mod.Id}/topics", new CreateLearningTopicRequest("T", TargetMasteryPercent: -1))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/learning/modules/{mod.Id}/topics", new CreateLearningTopicRequest("T", TargetMasteryPercent: 101))).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await client.PostAsJsonAsync(
+                $"/api/learning/modules/{mod.Id}/topics",
+                new CreateLearningTopicRequest("T", ExternalLinks: [new TopicExternalLinkDto("Bad", "javascript:alert(1)")]))).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await client.PostAsJsonAsync(
+                $"/api/learning/modules/{mod.Id}/topics",
+                new CreateLearningTopicRequest("T", ExternalLinks: [new TopicExternalLinkDto("Bad", "not-a-url")]))).StatusCode);
+
+        var tooManyLinks = Enumerable.Range(1, 51)
+            .Select(i => new TopicExternalLinkDto($"Link {i}", $"https://example.com/{i}"))
+            .ToList();
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await client.PostAsJsonAsync(
+                $"/api/learning/modules/{mod.Id}/topics",
+                new CreateLearningTopicRequest("T", ExternalLinks: tooManyLinks))).StatusCode);
     }
 }
