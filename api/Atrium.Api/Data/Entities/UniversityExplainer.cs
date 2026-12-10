@@ -6,6 +6,9 @@ public sealed class UniversityExplainer
     public Guid UserId { get; set; }
     public Guid? CourseId { get; set; }
     public Guid? UniversityActivityItemId { get; set; }
+    public Guid? LearningCurriculumId { get; set; }
+    public Guid? LearningTopicId { get; set; }
+    public Guid? LearnSessionId { get; set; }
     public Guid? ChatThreadId { get; set; }
     public string Title { get; set; } = string.Empty;
     public string? Description { get; set; }
@@ -18,5 +21,7 @@ public sealed class UniversityExplainer
     public User User { get; set; } = null!;
     public UniversityCourse? Course { get; set; }
     public UniversityActivityItem? ActivityItem { get; set; }
+    public LearningCurriculum? LearningCurriculum { get; set; }
+    public LearningTopic? LearningTopic { get; set; }
     public ChatThread? ChatThread { get; set; }
 }

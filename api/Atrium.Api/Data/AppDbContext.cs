@@ -18,6 +18,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<UniversityQuiz> UniversityQuizzes => Set<UniversityQuiz>();
     public DbSet<UniversityFlashcardDeck> UniversityFlashcardDecks => Set<UniversityFlashcardDeck>();
     public DbSet<UniversityExplainer> UniversityExplainers => Set<UniversityExplainer>();
+    public DbSet<LearningCurriculum> LearningCurriculums => Set<LearningCurriculum>();
+    public DbSet<LearningModule> LearningModules => Set<LearningModule>();
+    public DbSet<LearningTopic> LearningTopics => Set<LearningTopic>();
+    public DbSet<QuizAttempt> QuizAttempts => Set<QuizAttempt>();
+    public DbSet<QuizQuestionAttempt> QuizQuestionAttempts => Set<QuizQuestionAttempt>();
+    public DbSet<TopicMasteryState> TopicMasteryStates => Set<TopicMasteryState>();
     public DbSet<DailyCheckItem> DailyCheckItems => Set<DailyCheckItem>();
     public DbSet<DailyNote> DailyNotes => Set<DailyNote>();
     public DbSet<NoteFolder> NoteFolders => Set<NoteFolder>();
@@ -276,6 +282,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(c => c.FinalGradeEquation).HasColumnName("final_grade_equation").HasMaxLength(1000);
             entity.Property(c => c.GradeScaleJson).HasColumnName("grade_scale_json").HasColumnType("text");
             entity.Property(c => c.TargetGradeLabel).HasColumnName("target_grade_label").HasMaxLength(64);
+            entity.Property(c => c.TargetMasteryPercent).HasColumnName("target_mastery_percent");
             entity.Property(c => c.MetadataJson).HasColumnName("metadata_json");
             entity.Property(c => c.CreatedAt).HasColumnName("created_at");
             entity.Property(c => c.UpdatedAt).HasColumnName("updated_at");
@@ -459,6 +466,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(n => n.FolderId).HasColumnName("folder_id");
             entity.Property(n => n.UniversityCourseId).HasColumnName("university_course_id");
             entity.Property(n => n.UniversityActivityItemId).HasColumnName("university_activity_item_id");
+            entity.Property(n => n.LearningCurriculumId).HasColumnName("learning_curriculum_id");
+            entity.Property(n => n.LearningTopicId).HasColumnName("learning_topic_id");
             entity.Property(n => n.CalendarEventId).HasColumnName("calendar_event_id");
             entity.Property(n => n.CalendarOccurrenceStartAt).HasColumnName("calendar_occurrence_start_at");
             entity.Property(n => n.DailyDate).HasColumnName("daily_date").HasColumnType("date");
@@ -482,6 +491,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                 .HasDatabaseName("ix_notes_user_calendar_event");
             entity.HasIndex(n => new { n.UserId, n.UniversityActivityItemId, n.DeletedAt })
                 .HasDatabaseName("ix_notes_user_uni_item");
+            entity.HasIndex(n => new { n.UserId, n.LearningTopicId, n.DeletedAt })
+                .HasDatabaseName("ix_notes_user_learning_topic");
             entity.HasIndex(n => new { n.CalendarEventId, n.CalendarOccurrenceStartAt })
                 .IsUnique()
                 .HasDatabaseName("ix_notes_event_occurrence_unique")
@@ -515,6 +526,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                 .HasForeignKey(n => n.UniversityActivityItemId)
                 .OnDelete(DeleteBehavior.SetNull);
 
+            entity.HasOne(n => n.LearningCurriculum)
+                .WithMany()
+                .HasForeignKey(n => n.LearningCurriculumId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(n => n.LearningTopic)
+                .WithMany()
+                .HasForeignKey(n => n.LearningTopicId)
+                .OnDelete(DeleteBehavior.SetNull);
+
             entity.HasOne(n => n.CalendarEvent)
                 .WithMany()
                 .HasForeignKey(n => n.CalendarEventId)
@@ -536,6 +557,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(a => a.NoteId).HasColumnName("note_id");
             entity.Property(a => a.UniversityCourseId).HasColumnName("university_course_id");
             entity.Property(a => a.UniversityActivityItemId).HasColumnName("university_activity_item_id");
+            entity.Property(a => a.LearningCurriculumId).HasColumnName("learning_curriculum_id");
+            entity.Property(a => a.LearningTopicId).HasColumnName("learning_topic_id");
             entity.Property(a => a.CalendarEventId).HasColumnName("calendar_event_id");
             entity.Property(a => a.CalendarOccurrenceStartAt).HasColumnName("calendar_occurrence_start_at");
             entity.Property(a => a.AllowAgentRead).HasColumnName("allow_agent_read").HasDefaultValue(true);
@@ -551,6 +574,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                 .HasDatabaseName("ix_attachments_user_uni_course");
             entity.HasIndex(a => new { a.UserId, a.UniversityActivityItemId, a.DeletedAt })
                 .HasDatabaseName("ix_attachments_user_uni_item");
+            entity.HasIndex(a => new { a.UserId, a.LearningTopicId, a.DeletedAt })
+                .HasDatabaseName("ix_attachments_user_learning_topic");
             entity.HasIndex(a => new { a.UserId, a.CalendarEventId, a.DeletedAt })
                 .HasDatabaseName("ix_attachments_user_calendar_event");
 
@@ -573,6 +598,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                 .WithMany()
                 .HasForeignKey(a => a.UniversityActivityItemId)
                 .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(a => a.LearningCurriculum)
+                .WithMany()
+                .HasForeignKey(a => a.LearningCurriculumId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(a => a.LearningTopic)
+                .WithMany()
+                .HasForeignKey(a => a.LearningTopicId)
+                .OnDelete(DeleteBehavior.SetNull);
 
             entity.HasOne(a => a.CalendarEvent)
                 .WithMany()
@@ -783,6 +818,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(q => q.UserId).HasColumnName("user_id");
             entity.Property(q => q.CourseId).HasColumnName("course_id");
             entity.Property(q => q.UniversityActivityItemId).HasColumnName("university_activity_item_id");
+            entity.Property(q => q.LearningCurriculumId).HasColumnName("learning_curriculum_id");
+            entity.Property(q => q.LearningTopicId).HasColumnName("learning_topic_id");
+            entity.Property(q => q.LearnSessionId).HasColumnName("learn_session_id");
+            entity.Property(q => q.Purpose).HasColumnName("purpose").HasMaxLength(24).HasDefaultValue("practice").IsRequired();
             entity.Property(q => q.Title).HasColumnName("title").HasMaxLength(200).IsRequired();
             entity.Property(q => q.Description).HasColumnName("description").HasMaxLength(500);
             entity.Property(q => q.QuestionsJson).HasColumnName("questions_json").HasColumnType("text").IsRequired();
@@ -811,6 +850,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                 .WithMany()
                 .HasForeignKey(q => q.UniversityActivityItemId)
                 .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(q => q.LearningCurriculum)
+                .WithMany()
+                .HasForeignKey(q => q.LearningCurriculumId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(q => q.LearningTopic)
+                .WithMany()
+                .HasForeignKey(q => q.LearningTopicId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<UniversityFlashcardDeck>(entity =>
@@ -821,6 +870,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(d => d.UserId).HasColumnName("user_id");
             entity.Property(d => d.CourseId).HasColumnName("course_id");
             entity.Property(d => d.UniversityActivityItemId).HasColumnName("university_activity_item_id");
+            entity.Property(d => d.LearningCurriculumId).HasColumnName("learning_curriculum_id");
+            entity.Property(d => d.LearningTopicId).HasColumnName("learning_topic_id");
+            entity.Property(d => d.LearnSessionId).HasColumnName("learn_session_id");
             entity.Property(d => d.Title).HasColumnName("title").HasMaxLength(200).IsRequired();
             entity.Property(d => d.Description).HasColumnName("description").HasMaxLength(500);
             entity.Property(d => d.CardsJson).HasColumnName("cards_json").HasColumnType("text").IsRequired();
@@ -849,6 +901,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                 .WithMany()
                 .HasForeignKey(d => d.UniversityActivityItemId)
                 .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(d => d.LearningCurriculum)
+                .WithMany()
+                .HasForeignKey(d => d.LearningCurriculumId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(d => d.LearningTopic)
+                .WithMany()
+                .HasForeignKey(d => d.LearningTopicId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<UniversityExplainer>(entity =>
@@ -859,6 +921,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(e => e.UserId).HasColumnName("user_id");
             entity.Property(e => e.CourseId).HasColumnName("course_id");
             entity.Property(e => e.UniversityActivityItemId).HasColumnName("university_activity_item_id");
+            entity.Property(e => e.LearningCurriculumId).HasColumnName("learning_curriculum_id");
+            entity.Property(e => e.LearningTopicId).HasColumnName("learning_topic_id");
+            entity.Property(e => e.LearnSessionId).HasColumnName("learn_session_id");
             entity.Property(e => e.ChatThreadId).HasColumnName("chat_thread_id");
             entity.Property(e => e.Title).HasColumnName("title").HasMaxLength(200).IsRequired();
             entity.Property(e => e.Description).HasColumnName("description").HasMaxLength(500);
@@ -884,6 +949,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasOne(e => e.ActivityItem)
                 .WithMany()
                 .HasForeignKey(e => e.UniversityActivityItemId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(e => e.LearningCurriculum)
+                .WithMany()
+                .HasForeignKey(e => e.LearningCurriculumId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(e => e.LearningTopic)
+                .WithMany()
+                .HasForeignKey(e => e.LearningTopicId)
                 .OnDelete(DeleteBehavior.SetNull);
 
             entity.HasOne(e => e.ChatThread)
@@ -977,6 +1052,172 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                 .WithMany(i => i.RecipeIngredients)
                 .HasForeignKey(ri => ri.IngredientId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<LearningCurriculum>(entity =>
+        {
+            entity.ToTable("learning_curriculums");
+            entity.HasKey(c => c.Id);
+            entity.Property(c => c.Id).HasColumnName("id");
+            entity.Property(c => c.UserId).HasColumnName("user_id");
+            entity.Property(c => c.Title).HasColumnName("title").HasMaxLength(200).IsRequired();
+            entity.Property(c => c.Description).HasColumnName("description").HasColumnType("text");
+            entity.Property(c => c.Goal).HasColumnName("goal").HasColumnType("text");
+            entity.Property(c => c.Color).HasColumnName("color").HasMaxLength(16).HasDefaultValue("#2f7d6d").IsRequired();
+            entity.Property(c => c.Status).HasColumnName("status").HasMaxLength(16).HasDefaultValue("active").IsRequired();
+            entity.Property(c => c.CreatedAt).HasColumnName("created_at");
+            entity.Property(c => c.UpdatedAt).HasColumnName("updated_at");
+
+            entity.HasIndex(c => new { c.UserId, c.Status });
+
+            entity.HasOne(c => c.User)
+                .WithMany()
+                .HasForeignKey(c => c.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<LearningModule>(entity =>
+        {
+            entity.ToTable("learning_modules");
+            entity.HasKey(m => m.Id);
+            entity.Property(m => m.Id).HasColumnName("id");
+            entity.Property(m => m.UserId).HasColumnName("user_id");
+            entity.Property(m => m.CurriculumId).HasColumnName("curriculum_id");
+            entity.Property(m => m.Title).HasColumnName("title").HasMaxLength(200).IsRequired();
+            entity.Property(m => m.Description).HasColumnName("description").HasColumnType("text");
+            entity.Property(m => m.SortOrder).HasColumnName("sort_order").HasDefaultValue(0);
+            entity.Property(m => m.CreatedAt).HasColumnName("created_at");
+            entity.Property(m => m.UpdatedAt).HasColumnName("updated_at");
+
+            entity.HasIndex(m => new { m.CurriculumId, m.SortOrder });
+            entity.HasIndex(m => m.UserId);
+
+            entity.HasOne(m => m.User)
+                .WithMany()
+                .HasForeignKey(m => m.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(m => m.Curriculum)
+                .WithMany(c => c.Modules)
+                .HasForeignKey(m => m.CurriculumId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<LearningTopic>(entity =>
+        {
+            entity.ToTable("learning_topics");
+            entity.HasKey(t => t.Id);
+            entity.Property(t => t.Id).HasColumnName("id");
+            entity.Property(t => t.UserId).HasColumnName("user_id");
+            entity.Property(t => t.CurriculumId).HasColumnName("curriculum_id");
+            entity.Property(t => t.ModuleId).HasColumnName("module_id");
+            entity.Property(t => t.Title).HasColumnName("title").HasMaxLength(200).IsRequired();
+            entity.Property(t => t.Description).HasColumnName("description").HasColumnType("text");
+            entity.Property(t => t.SortOrder).HasColumnName("sort_order").HasDefaultValue(0);
+            entity.Property(t => t.Status).HasColumnName("status").HasMaxLength(24).HasDefaultValue("not_started").IsRequired();
+            entity.Property(t => t.PrerequisiteTopicIdsJson).HasColumnName("prerequisite_topic_ids_json").HasColumnType("text").HasDefaultValue("[]").IsRequired();
+            entity.Property(t => t.ExternalLinksJson).HasColumnName("external_links_json").HasColumnType("text").HasDefaultValue("[]").IsRequired();
+            entity.Property(t => t.TargetMasteryPercent).HasColumnName("target_mastery_percent").HasDefaultValue(80).ValueGeneratedNever();
+            entity.Property(t => t.CreatedAt).HasColumnName("created_at");
+            entity.Property(t => t.UpdatedAt).HasColumnName("updated_at");
+
+            entity.HasIndex(t => new { t.ModuleId, t.SortOrder });
+            entity.HasIndex(t => new { t.CurriculumId, t.SortOrder });
+            entity.HasIndex(t => t.UserId);
+
+            entity.HasOne(t => t.User)
+                .WithMany()
+                .HasForeignKey(t => t.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(t => t.Curriculum)
+                .WithMany()
+                .HasForeignKey(t => t.CurriculumId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(t => t.Module)
+                .WithMany(m => m.Topics)
+                .HasForeignKey(t => t.ModuleId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<QuizAttempt>(entity =>
+        {
+            entity.ToTable("quiz_attempts");
+            entity.HasKey(a => a.Id);
+            entity.Property(a => a.Id).HasColumnName("id");
+            entity.Property(a => a.UserId).HasColumnName("user_id");
+            entity.Property(a => a.QuizId).HasColumnName("quiz_id");
+            entity.Property(a => a.LearnSessionId).HasColumnName("learn_session_id");
+            entity.Property(a => a.Mode).HasColumnName("mode").HasMaxLength(24).HasDefaultValue("study").IsRequired();
+            entity.Property(a => a.Score).HasColumnName("score");
+            entity.Property(a => a.TotalQuestions).HasColumnName("total_questions");
+            entity.Property(a => a.Percent).HasColumnName("percent").HasPrecision(5, 2);
+            entity.Property(a => a.DurationSeconds).HasColumnName("duration_seconds");
+            entity.Property(a => a.CompletedAt).HasColumnName("completed_at");
+
+            entity.HasIndex(a => new { a.UserId, a.QuizId, a.CompletedAt })
+                .HasDatabaseName("ix_quiz_attempts_user_quiz_completed");
+            entity.HasIndex(a => a.QuizId);
+
+            entity.HasOne(a => a.User)
+                .WithMany()
+                .HasForeignKey(a => a.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(a => a.Quiz)
+                .WithMany()
+                .HasForeignKey(a => a.QuizId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<QuizQuestionAttempt>(entity =>
+        {
+            entity.ToTable("quiz_question_attempts");
+            entity.HasKey(q => q.Id);
+            entity.Property(q => q.Id).HasColumnName("id");
+            entity.Property(q => q.QuizAttemptId).HasColumnName("quiz_attempt_id");
+            entity.Property(q => q.QuestionIndex).HasColumnName("question_index");
+            entity.Property(q => q.SelectedOptionIndex).HasColumnName("selected_option_index");
+            entity.Property(q => q.CorrectOptionIndex).HasColumnName("correct_option_index");
+            entity.Property(q => q.IsCorrect).HasColumnName("is_correct");
+            entity.Property(q => q.ConceptLabelsJson).HasColumnName("concept_labels_json").HasColumnType("text").HasDefaultValue("[]").IsRequired();
+            entity.Property(q => q.TargetKind).HasColumnName("target_kind").HasMaxLength(32);
+            entity.Property(q => q.TargetId).HasColumnName("target_id");
+
+            entity.HasIndex(q => q.QuizAttemptId);
+
+            entity.HasOne(q => q.QuizAttempt)
+                .WithMany(a => a.QuestionAttempts)
+                .HasForeignKey(q => q.QuizAttemptId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TopicMasteryState>(entity =>
+        {
+            entity.ToTable("topic_mastery_states");
+            entity.HasKey(m => m.Id);
+            entity.Property(m => m.Id).HasColumnName("id");
+            entity.Property(m => m.UserId).HasColumnName("user_id");
+            entity.Property(m => m.TargetKind).HasColumnName("target_kind").HasMaxLength(32).IsRequired();
+            entity.Property(m => m.TargetId).HasColumnName("target_id");
+            entity.Property(m => m.MasteryPercent).HasColumnName("mastery_percent").HasPrecision(5, 2);
+            entity.Property(m => m.AttemptCount).HasColumnName("attempt_count").HasDefaultValue(0);
+            entity.Property(m => m.LastAssessedAt).HasColumnName("last_assessed_at");
+            entity.Property(m => m.NextReviewAt).HasColumnName("next_review_at");
+            entity.Property(m => m.IntervalDays).HasColumnName("interval_days").HasPrecision(6, 2);
+            entity.Property(m => m.EaseFactor).HasColumnName("ease_factor").HasPrecision(4, 2).HasDefaultValue(2.50m).ValueGeneratedNever();
+            entity.Property(m => m.WeakConceptsJson).HasColumnName("weak_concepts_json").HasColumnType("text").HasDefaultValue("[]").IsRequired();
+            entity.Property(m => m.UpdatedAt).HasColumnName("updated_at");
+
+            entity.HasIndex(m => new { m.UserId, m.TargetKind, m.TargetId })
+                .IsUnique()
+                .HasDatabaseName("ix_topic_mastery_states_user_target");
+
+            entity.HasOne(m => m.User)
+                .WithMany()
+                .HasForeignKey(m => m.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         if (string.Equals(Database.ProviderName, "Microsoft.EntityFrameworkCore.Sqlite", StringComparison.Ordinal))

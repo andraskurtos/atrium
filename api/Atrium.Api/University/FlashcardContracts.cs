@@ -9,7 +9,7 @@ public sealed record FlashcardItemDto(
 
 public sealed record UniversityFlashcardDeckSummaryDto(
     Guid Id,
-    Guid CourseId,
+    Guid? CourseId,
     Guid? UniversityActivityItemId,
     string Title,
     string? Description,
@@ -23,7 +23,7 @@ public sealed record UniversityFlashcardDeckSummaryDto(
 
 public sealed record UniversityFlashcardDeckDetailDto(
     Guid Id,
-    Guid CourseId,
+    Guid? CourseId,
     Guid? UniversityActivityItemId,
     string Title,
     string? Description,

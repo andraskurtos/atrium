@@ -13,6 +13,8 @@ public sealed class Attachment
     public Guid? NoteId { get; set; }
     public Guid? UniversityCourseId { get; set; }
     public Guid? UniversityActivityItemId { get; set; }
+    public Guid? LearningCurriculumId { get; set; }
+    public Guid? LearningTopicId { get; set; }
     public Guid? CalendarEventId { get; set; }
     public DateTimeOffset? CalendarOccurrenceStartAt { get; set; }
     public bool AllowAgentRead { get; set; } = true;
@@ -26,6 +28,8 @@ public sealed class Attachment
     public Note? Note { get; set; }
     public UniversityCourse? UniversityCourse { get; set; }
     public UniversityActivityItem? UniversityActivityItem { get; set; }
+    public LearningCurriculum? LearningCurriculum { get; set; }
+    public LearningTopic? LearningTopic { get; set; }
     public CalendarEvent? CalendarEvent { get; set; }
     public ICollection<AttachmentTextChunk> TextChunks { get; } = [];
 }

@@ -9,7 +9,7 @@ public sealed record QuizQuestionDto(
 
 public sealed record UniversityQuizSummaryDto(
     Guid Id,
-    Guid CourseId,
+    Guid? CourseId,
     Guid? UniversityActivityItemId,
     string Title,
     string? Description,
@@ -23,7 +23,7 @@ public sealed record UniversityQuizSummaryDto(
 
 public sealed record UniversityQuizDetailDto(
     Guid Id,
-    Guid CourseId,
+    Guid? CourseId,
     Guid? UniversityActivityItemId,
     string Title,
     string? Description,

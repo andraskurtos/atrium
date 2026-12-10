@@ -4,6 +4,7 @@ public static class AttachmentKinds
 {
     public const string Artifact = "artifact";
     public const string InlineImage = "inline_image";
+    public const string GeneratedPlot = "generated_plot";
 }
 
 public static class AttachmentExtractionStatuses
