@@ -15,6 +15,7 @@ namespace Atrium.Api.Learning;
 public sealed class LearnSessionService(
     AppDbContext db,
     ChatAttachmentService attachmentService,
+    KnowledgeGraphService knowledgeGraphService,
     TimeProvider? timeProvider = null)
 {
     private const int MaxSessionTitleLength = 200;
@@ -345,15 +346,21 @@ public sealed class LearnSessionService(
         bool removeGraphLinks,
         CancellationToken ct)
     {
-        // Reserved for Milestone 3 Knowledge Graph provenance cleanup.
-        _ = removeGraphLinks;
-
         var session = await db.LearnSessions
             .FirstOrDefaultAsync(s => s.Id == sessionId && s.UserId == userId, ct);
 
         if (session is null)
         {
             return KnowledgeResult.NotFound<bool>("Learn session not found.");
+        }
+
+        if (removeGraphLinks)
+        {
+            await knowledgeGraphService.RemoveSourceProvenanceAndPruneAsync(
+                userId,
+                KnowledgeGraphConstants.SourceLearnSession,
+                sessionId,
+                ct);
         }
 
         var threadId = session.ChatThreadId;

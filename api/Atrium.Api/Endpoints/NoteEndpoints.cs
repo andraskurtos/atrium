@@ -365,6 +365,7 @@ public static class NoteEndpoints
                 ParentFolderId = request.ParentFolderId,
                 Name = trimmedName,
                 AllowAgentRead = request.AllowAgentRead,
+                SyncToKnowledgeGraph = request.SyncToKnowledgeGraph,
                 SortOrder = (maxSort ?? -1) + 1,
                 CreatedAt = now,
                 UpdatedAt = now,
@@ -384,6 +385,7 @@ public static class NoteEndpoints
             UpdateNoteFolderRequest request,
             ClaimsPrincipal principal,
             AppDbContext db,
+            KnowledgeGraphService graphService,
             CancellationToken ct) =>
         {
             var userId = principal.GetUserId();
@@ -440,10 +442,26 @@ public static class NoteEndpoints
                 folder.AllowAgentRead = request.AllowAgentRead.Value;
             }
 
+            if (request.ClearSyncToKnowledgeGraph)
+            {
+                folder.SyncToKnowledgeGraph = null;
+            }
+            else if (request.SyncToKnowledgeGraph.HasValue)
+            {
+                folder.SyncToKnowledgeGraph = request.SyncToKnowledgeGraph.Value;
+            }
+
             folder.UpdatedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync(ct);
 
             var effective = ComputeEffectiveFolderAccess(folderMap).GetValueOrDefault(folder.Id, folder.AllowAgentRead);
+
+            if (request.AllowAgentRead.HasValue || request.SyncToKnowledgeGraph.HasValue || request.ClearSyncToKnowledgeGraph)
+            {
+                var subtreeIds = CollectSubtreeFolderIds(id, activeFolders, effectiveAccessFilter: null);
+                await ReconcileFolderSubtreeAsync(db, graphService, userId.Value, subtreeIds, activeFolders.ToDictionary(f => f.Id), ct);
+            }
+
             return Results.Ok(ToFolderDto(folder, effective));
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
 
@@ -451,6 +469,7 @@ public static class NoteEndpoints
             Guid id,
             ClaimsPrincipal principal,
             AppDbContext db,
+            KnowledgeGraphService graphService,
             CancellationToken ct) =>
         {
             var userId = principal.GetUserId();
@@ -494,6 +513,15 @@ public static class NoteEndpoints
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
 
+            foreach (var note in subtreeNotes)
+            {
+                await graphService.RemoveSourceProvenanceAndPruneAsync(
+                    userId.Value,
+                    KnowledgeGraphConstants.SourceNote,
+                    note.Id,
+                    ct);
+            }
+
             return Results.NoContent();
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
 
@@ -501,6 +529,7 @@ public static class NoteEndpoints
             CreateNoteRequest request,
             ClaimsPrincipal principal,
             AppDbContext db,
+            KnowledgeGraphService graphService,
             CancellationToken ct) =>
         {
             var userId = principal.GetUserId();
@@ -628,6 +657,7 @@ public static class NoteEndpoints
                 ContentHash = NoteFrontmatter.ComputeContentHash(content),
                 Version = 1,
                 AllowAgentRead = request.AllowAgentRead,
+                SyncToKnowledgeGraph = request.SyncToKnowledgeGraph,
                 CreatedAt = now,
                 UpdatedAt = now,
             };
@@ -647,6 +677,8 @@ public static class NoteEndpoints
 
             var effectiveFolderAccess = ComputeEffectiveFolderAccess(folderMap);
             var effectiveAgent = IsNoteAgentReadable(note, effectiveFolderAccess);
+
+            await ReconcileNoteGraphSyncAsync(db, graphService, userId.Value, note, folderMap, ct);
 
             return Results.Created($"/api/notes/{note.Id}", ToDetailDto(note, effectiveAgent, linkLabel));
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
@@ -955,6 +987,7 @@ public static class NoteEndpoints
             UpdateNoteRequest request,
             ClaimsPrincipal principal,
             AppDbContext db,
+            KnowledgeGraphService graphService,
             CancellationToken ct) =>
         {
             var userId = principal.GetUserId();
@@ -1020,6 +1053,15 @@ public static class NoteEndpoints
             if (request.AllowAgentRead.HasValue)
             {
                 note.AllowAgentRead = request.AllowAgentRead.Value;
+            }
+
+            if (request.ClearSyncToKnowledgeGraph)
+            {
+                note.SyncToKnowledgeGraph = null;
+            }
+            else if (request.SyncToKnowledgeGraph.HasValue)
+            {
+                note.SyncToKnowledgeGraph = request.SyncToKnowledgeGraph.Value;
             }
 
             if (request.Content is not null)
@@ -1096,6 +1138,9 @@ public static class NoteEndpoints
             }
 
             var effectiveAgent = IsNoteAgentReadable(note, effectiveFolderAccess);
+
+            await ReconcileNoteGraphSyncAsync(db, graphService, userId.Value, note, folderMap, ct);
+
             var labels = await BuildLinkLabelsAsync(db, userId.Value, [note], ct);
             return Results.Ok(ToDetailDto(note, effectiveAgent, labels.GetValueOrDefault(note.Id) ?? BuildRecipeLinkLabel(note, userId.Value)));
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
@@ -1104,6 +1149,7 @@ public static class NoteEndpoints
             Guid id,
             ClaimsPrincipal principal,
             AppDbContext db,
+            KnowledgeGraphService graphService,
             CancellationToken ct) =>
         {
             var userId = principal.GetUserId();
@@ -1130,6 +1176,13 @@ public static class NoteEndpoints
             }
 
             await db.SaveChangesAsync(ct);
+
+            await graphService.RemoveSourceProvenanceAndPruneAsync(
+                userId.Value,
+                KnowledgeGraphConstants.SourceNote,
+                note.Id,
+                ct);
+
             return Results.NoContent();
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
     }
@@ -1277,6 +1330,58 @@ public static class NoteEndpoints
         return result;
     }
 
+    private static async Task ReconcileNoteGraphSyncAsync(
+        AppDbContext db,
+        KnowledgeGraphService graphService,
+        Guid userId,
+        Note note,
+        Dictionary<Guid, NoteFolder> folderMap,
+        CancellationToken ct)
+    {
+        var prefs = await db.UserPreferences.AsNoTracking().FirstOrDefaultAsync(p => p.UserId == userId, ct);
+        var globalAutoExtract = prefs?.AutoExtractNotesToGraph ?? false;
+        var effectiveAgentRead = IsNoteAgentReadable(note, ComputeEffectiveFolderAccess(folderMap));
+        var sync = KnowledgeGraphService.ComputeEffectiveNoteGraphSync(note, folderMap, globalAutoExtract, effectiveAgentRead);
+
+        if (sync)
+        {
+            await graphService.EnqueueExtractionJobAsync(
+                userId,
+                KnowledgeGraphConstants.ExtractionSourceNote,
+                note.Id,
+                note.ContentHash,
+                ct);
+            await db.SaveChangesAsync(ct);
+        }
+        else
+        {
+            await graphService.RemoveSourceProvenanceAndPruneAsync(
+                userId,
+                KnowledgeGraphConstants.SourceNote,
+                note.Id,
+                ct);
+        }
+    }
+
+    private static async Task ReconcileFolderSubtreeAsync(
+        AppDbContext db,
+        KnowledgeGraphService graphService,
+        Guid userId,
+        HashSet<Guid> subtreeFolderIds,
+        Dictionary<Guid, NoteFolder> folderMap,
+        CancellationToken ct)
+    {
+        var folderIdList = subtreeFolderIds.ToList();
+        var notes = await db.Notes
+            .Where(n => n.UserId == userId && n.DeletedAt == null && n.FolderId != null && folderIdList.Contains(n.FolderId.Value))
+            .ToListAsync(ct);
+
+        foreach (var note in notes)
+        {
+            await ReconcileNoteGraphSyncAsync(db, graphService, userId, note, folderMap, ct);
+        }
+    }
+
     private static NoteFolderDto ToFolderDto(NoteFolder f, bool effectiveAgent) => new(
         f.Id,
         f.ParentFolderId,
@@ -1285,7 +1390,8 @@ public static class NoteEndpoints
         effectiveAgent,
         f.SortOrder,
         f.CreatedAt,
-        f.UpdatedAt);
+        f.UpdatedAt,
+        f.SyncToKnowledgeGraph);
 
     private static bool HasScope(ClaimsPrincipal principal, string scope) =>
         principal.FindAll(AuthConstants.ScopeClaim)
