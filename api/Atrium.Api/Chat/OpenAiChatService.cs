@@ -1621,6 +1621,13 @@ public sealed partial class OpenAiChatService(
         return SerializeResult(result);
     }
 
+    private static string GetExplainerMutationDomain(University.UniversityExplainerDetailDto explainer) =>
+        explainer.CourseId.HasValue
+            ? "university"
+            : (explainer.LearningCurriculumId.HasValue || explainer.LearningTopicId.HasValue)
+                ? "learning"
+                : "notes";
+
     private async Task<string> RunCreateExplainerAsync(
         ClaimsPrincipal principal,
         Guid userId,
@@ -1632,6 +1639,8 @@ public sealed partial class OpenAiChatService(
     {
         var courseId = lockedCourseId ?? GetOptionalGuid(root, "courseId");
         var itemId = GetOptionalGuid(root, "universityActivityItemId");
+        var learningCurriculumId = lockedCourseId.HasValue ? null : GetOptionalGuid(root, "learningCurriculumId");
+        var learningTopicId = lockedCourseId.HasValue ? null : GetOptionalGuid(root, "learningTopicId");
 
         if (lockedCourseId.HasValue && itemId.HasValue)
         {
@@ -1653,14 +1662,16 @@ public sealed partial class OpenAiChatService(
             GetOptionalString(root, "title"),
             GetOptionalString(root, "description"),
             GetOptionalString(root, "html"),
-            ct);
+            ct,
+            learningCurriculumId,
+            learningTopicId);
 
         if (result.IsSuccess && result.Value is not null)
         {
             await writeEventAsync(new
             {
                 type = "mutation",
-                domain = result.Value.CourseId.HasValue ? "university" : "notes",
+                domain = GetExplainerMutationDomain(result.Value),
                 id = result.Value.Id,
                 title = result.Value.Title,
             });
@@ -1670,7 +1681,13 @@ public sealed partial class OpenAiChatService(
                 id = result.Value.Id,
                 courseId = result.Value.CourseId,
                 universityActivityItemId = result.Value.UniversityActivityItemId,
-                scope = result.Value.CourseId.HasValue ? "university" : "general_notes",
+                learningCurriculumId = result.Value.LearningCurriculumId,
+                learningTopicId = result.Value.LearningTopicId,
+                scope = result.Value.CourseId.HasValue
+                    ? "university"
+                    : result.Value.LearningCurriculumId.HasValue
+                        ? "learning"
+                        : "general_notes",
                 title = result.Value.Title,
                 description = result.Value.Description,
                 version = result.Value.Version,
@@ -1750,7 +1767,7 @@ public sealed partial class OpenAiChatService(
             await writeEventAsync(new
             {
                 type = "mutation",
-                domain = result.Value.CourseId.HasValue ? "university" : "notes",
+                domain = GetExplainerMutationDomain(result.Value),
                 id = result.Value.Id,
                 title = result.Value.Title,
             });
@@ -1823,7 +1840,7 @@ public sealed partial class OpenAiChatService(
             await writeEventAsync(new
             {
                 type = "mutation",
-                domain = result.Value.CourseId.HasValue ? "university" : "notes",
+                domain = GetExplainerMutationDomain(result.Value),
                 id = result.Value.Id,
                 title = result.Value.Title,
             });
@@ -2897,17 +2914,26 @@ public sealed partial class OpenAiChatService(
             flashcardProperties,
             ["title", "cards"]));
 
+        var explainerProperties = new JsonObject
+        {
+            ["title"] = new JsonObject { ["type"] = "string", ["description"] = "Concise explainer title (e.g. 'How Transformer Attention Works' or 'Dijkstra Shortest-Path Visualizer')." },
+            ["description"] = new JsonObject { ["type"] = "string", ["description"] = "Short 1-sentence summary of what the explainer teaches and lets the user interact with." },
+            ["courseId"] = new JsonObject { ["type"] = "string", ["description"] = "Optional university course GUID (omit all parent IDs to save to General Notes)." },
+            ["universityActivityItemId"] = new JsonObject { ["type"] = "string", ["description"] = "Optional university lecture/activity item GUID (omit for a course-wide or General Notes explainer)." },
+        };
+        if (!courseScopedOnly)
+        {
+            explainerProperties["learningCurriculumId"] = new JsonObject { ["type"] = "string", ["description"] = "Optional structured learning curriculum GUID." };
+            explainerProperties["learningTopicId"] = new JsonObject { ["type"] = "string", ["description"] = "Optional structured learning topic GUID." };
+        }
+        explainerProperties["html"] = new JsonObject { ["type"] = "string", ["description"] = "Self-contained HTML body fragment (may include <style> and <script>). Vanilla JS/SVG/Canvas only, no external scripts/CDNs, mobile-responsive." };
+
         arr.Add(BuildTool(
             "create_explainer",
-            "Create a full standalone interactive HTML explainer page saved in General Notes (omit courseId and universityActivityItemId) or attached to a university course/lecture. Rendered inside Atrium's Atelier Shell (which already injects Atrium CSS tokens --bg/--surface/--surface-subtle/--border/--text/--text-muted/--accent/--accent-soft/--ok/--warn/--danger/--font-display/--font-body/--font-mono, base card/button/slider/callout classes, live light/dark theme sync, and offline KaTeX for $...$/$$...$$ math). Provide only the body HTML fragment with optional <style> and <script> (vanilla JS/SVG/Canvas only, zero external CDN URLs).",
-            new JsonObject
-            {
-                ["title"] = new JsonObject { ["type"] = "string", ["description"] = "Concise explainer title (e.g. 'How Transformer Attention Works' or 'Dijkstra Shortest-Path Visualizer')." },
-                ["description"] = new JsonObject { ["type"] = "string", ["description"] = "Short 1-sentence summary of what the explainer teaches and lets the user interact with." },
-                ["courseId"] = new JsonObject { ["type"] = "string", ["description"] = "Optional university course GUID (omit both courseId and universityActivityItemId to save to General Notes)." },
-                ["universityActivityItemId"] = new JsonObject { ["type"] = "string", ["description"] = "Optional university lecture/activity item GUID (omit for a course-wide or General Notes explainer)." },
-                ["html"] = new JsonObject { ["type"] = "string", ["description"] = "Self-contained HTML body fragment (may include <style> and <script>). Vanilla JS/SVG/Canvas only, no external scripts/CDNs, mobile-responsive." },
-            },
+            courseScopedOnly
+                ? "Create a full standalone interactive HTML explainer page saved in General Notes or attached to a university course/lecture. Rendered inside Atrium's Atelier Shell (which already injects Atrium CSS tokens --bg/--surface/--surface-subtle/--border/--text/--text-muted/--accent/--accent-soft/--ok/--warn/--danger/--font-display/--font-body/--font-mono, base card/button/slider/callout classes, live light/dark theme sync, and offline KaTeX for $...$/$$...$$ math). Provide only the body HTML fragment with optional <style> and <script> (vanilla JS/SVG/Canvas only, zero external CDN URLs)."
+                : "Create a full standalone interactive HTML explainer page saved in General Notes (omit parent IDs), attached to a university course/lecture, or attached to a structured learning curriculum/topic. Rendered inside Atrium's Atelier Shell (which already injects Atrium CSS tokens --bg/--surface/--surface-subtle/--border/--text/--text-muted/--accent/--accent-soft/--ok/--warn/--danger/--font-display/--font-body/--font-mono, base card/button/slider/callout classes, live light/dark theme sync, and offline KaTeX for $...$/$$...$$ math). Provide only the body HTML fragment with optional <style> and <script> (vanilla JS/SVG/Canvas only, zero external CDN URLs).",
+            explainerProperties,
             ["title", "html"]));
 
         arr.Add(BuildTool(

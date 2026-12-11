@@ -37,25 +37,37 @@ public static class ExplainerEndpoints
                 .AnyAsync(c => c.Id == courseId && c.UserId == userId.Value, ct);
             if (!courseExists) return Results.NotFound();
 
-            var explainers = (await db.UniversityExplainers
-                .AsNoTracking()
-                .Where(e => e.UserId == userId.Value && e.CourseId == courseId)
-                .Select(e => new UniversityExplainerSummaryDto(
-                    e.Id,
-                    e.CourseId,
-                    e.UniversityActivityItemId,
-                    e.ChatThreadId,
-                    e.Title,
-                    e.Description,
-                    e.Version,
-                    e.CreatedAt,
-                    e.UpdatedAt))
-                .ToListAsync(ct))
-                .OrderByDescending(e => e.UpdatedAt)
-                .ToList();
+            var explainers = await QuerySummaryDtosAsync(
+                db.UniversityExplainers
+                    .AsNoTracking()
+                    .Where(e => e.UserId == userId.Value && e.CourseId == courseId),
+                ct);
 
             return Results.Ok(explainers);
         });
+
+        app.MapGet("/api/learning/curriculums/{curriculumId:guid}/explainers", async (
+            Guid curriculumId,
+            ClaimsPrincipal principal,
+            AppDbContext db,
+            CancellationToken ct) =>
+        {
+            var userId = principal.GetUserId();
+            if (userId is null) return Results.Unauthorized();
+
+            var curriculumExists = await db.LearningCurriculums
+                .AsNoTracking()
+                .AnyAsync(c => c.Id == curriculumId && c.UserId == userId.Value, ct);
+            if (!curriculumExists) return Results.NotFound();
+
+            var explainers = await QuerySummaryDtosAsync(
+                db.UniversityExplainers
+                    .AsNoTracking()
+                    .Where(e => e.UserId == userId.Value && e.LearningCurriculumId == curriculumId),
+                ct);
+
+            return Results.Ok(explainers);
+        }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
 
         app.MapGet("/api/explainers/general", async (
             ClaimsPrincipal principal,
@@ -65,22 +77,15 @@ public static class ExplainerEndpoints
             var userId = principal.GetUserId();
             if (userId is null) return Results.Unauthorized();
 
-            var explainers = (await db.UniversityExplainers
-                .AsNoTracking()
-                .Where(e => e.UserId == userId.Value && e.CourseId == null)
-                .Select(e => new UniversityExplainerSummaryDto(
-                    e.Id,
-                    e.CourseId,
-                    e.UniversityActivityItemId,
-                    e.ChatThreadId,
-                    e.Title,
-                    e.Description,
-                    e.Version,
-                    e.CreatedAt,
-                    e.UpdatedAt))
-                .ToListAsync(ct))
-                .OrderByDescending(e => e.UpdatedAt)
-                .ToList();
+            var explainers = await QuerySummaryDtosAsync(
+                db.UniversityExplainers
+                    .AsNoTracking()
+                    .Where(e =>
+                        e.UserId == userId.Value
+                        && e.CourseId == null
+                        && e.LearningCurriculumId == null
+                        && e.LearningTopicId == null),
+                ct);
 
             return Results.Ok(explainers);
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
@@ -178,6 +183,28 @@ public static class ExplainerEndpoints
         }
     }
 
+    private static async Task<List<UniversityExplainerSummaryDto>> QuerySummaryDtosAsync(
+        IQueryable<UniversityExplainer> query,
+        CancellationToken ct)
+    {
+        return (await query
+            .Select(e => new UniversityExplainerSummaryDto(
+                e.Id,
+                e.CourseId,
+                e.UniversityActivityItemId,
+                e.ChatThreadId,
+                e.Title,
+                e.Description,
+                e.Version,
+                e.CreatedAt,
+                e.UpdatedAt,
+                e.LearningCurriculumId,
+                e.LearningTopicId))
+            .ToListAsync(ct))
+            .OrderByDescending(e => e.UpdatedAt)
+            .ToList();
+    }
+
     public static UniversityExplainerSummaryDto ToSummaryDto(UniversityExplainer e) => new(
         e.Id,
         e.CourseId,
@@ -187,7 +214,9 @@ public static class ExplainerEndpoints
         e.Description,
         e.Version,
         e.CreatedAt,
-        e.UpdatedAt);
+        e.UpdatedAt,
+        e.LearningCurriculumId,
+        e.LearningTopicId);
 
     public static UniversityExplainerDetailDto ToDetailDto(UniversityExplainer e)
     {
@@ -207,6 +236,8 @@ public static class ExplainerEndpoints
             e.CreatedAt,
             e.UpdatedAt,
             e.HtmlContent,
-            revisions);
+            revisions,
+            e.LearningCurriculumId,
+            e.LearningTopicId);
     }
 }

@@ -682,6 +682,9 @@ export function App() {
   const navigateTo = (view: AppView, nextLearningTab?: LearningSubTab) => {
     activeViewRef.current = view;
     setActiveView(view);
+    if (view !== 'learning') {
+      setFocusedLearningCurriculumId(null);
+    }
     const resolvedLearningTab = nextLearningTab ?? learningSubTab;
     if (nextLearningTab) {
       setLearningSubTab(nextLearningTab);
@@ -1077,6 +1080,7 @@ export function App() {
               setLearningRefreshKey((k) => k + 1);
               setQuizRefreshKey((k) => k + 1);
               setFlashcardRefreshKey((k) => k + 1);
+              setExplainerRefreshKey((k) => k + 1);
               setNotesRefreshKey((k) => k + 1);
             }
           },
@@ -1948,7 +1952,7 @@ export function App() {
         .join('\n');
 
       announce(
-        `Generating flashcards for ${topic ? topic.title : curriculum.title} in background`,
+        `Flashcards generation started for ${topic ? topic.title : curriculum.title}`,
       );
       await runBackgroundStudyJob({
         jobKey,
@@ -1971,6 +1975,86 @@ export function App() {
     },
     [announce, isAiConfigured, loadLearningCurriculums, runBackgroundStudyJob],
   );
+
+  const handleGenerateLearningExplainer = useCallback(
+    async (
+      curriculum: LearningCurriculumDetail,
+      topic: LearningTopic | null,
+      options: ExplainerGenerateOptions,
+    ) => {
+      if (!isAiConfigured) {
+        announce('Configure AI Assistant in Account settings first');
+        return;
+      }
+
+      const jobKey = topic ? `topic:${topic.id}` : `curriculum:${curriculum.id}`;
+      const targetLabel = topic
+        ? `topic "${topic.title}" in curriculum "${curriculum.title}"`
+        : `curriculum "${curriculum.title}"`;
+      const styleLabelMap: Record<ExplainerGenerateOptions['stylePreset'], string> = {
+        'interactive-deep-dive':
+          'Interactive Deep Dive (narrative intuition + interactive SVG/Canvas visualization + worked examples + quick self-check)',
+        'visual-playground':
+          'Visual Playground & Simulation (hands-on parameter sliders, live interactive SVG/Canvas lab, and concise conceptual callouts)',
+        'step-by-step':
+          'Step-by-Step Walkthrough (interactive stepper with Next/Prev/Play controls tracing the algorithm, proof, or derivation state-by-state)',
+        'exam-concept-map':
+          'Concept Map & Checks (interactive tabbed/filterable concept breakdown, comparison tables, common traps, and quick recall checks)',
+      };
+
+      const prompt = [
+        `Generate an immersive, interactive HTML explainer page for ${targetLabel}.`,
+        `Target learningCurriculumId: ${curriculum.id}`,
+        topic
+          ? `Target learningTopicId: ${topic.id}`
+          : 'Curriculum-wide explainer (leave learningTopicId empty).',
+        options.conceptFocus
+          ? `Specific concept to focus on: ${options.conceptFocus}`
+          : '',
+        `Style preset: ${styleLabelMap[options.stylePreset]}`,
+        options.customInstructions
+          ? `\nUser's custom content & visualization instructions:\n${options.customInstructions}`
+          : '',
+        '',
+        'Required steps (do not skip):',
+        `1. Call get_curriculum(curriculumId="${curriculum.id}") and search_knowledge / read_note to inspect existing notes and context.`,
+        "2. Build a polished, self-contained HTML body fragment (optional <style> + semantic HTML + vanilla <script>) designed for Atrium's Atelier Shell (no <!doctype>/<html>/<head>/<body> tags, zero external CDN URLs, use Atrium CSS tokens and window.atrium.onThemeChange, $...$ and $$...$$ for math).",
+        topic
+          ? `3. Call \`create_explainer\` with learningCurriculumId="${curriculum.id}", learningTopicId="${topic.id}", concise title, 1-sentence description, and the complete HTML fragment.`
+          : `3. Call \`create_explainer\` with learningCurriculumId="${curriculum.id}", concise title, 1-sentence description, and the complete HTML fragment.`,
+        '4. Finish with a brief summary of what the explainer covers and what the user can interact with.',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      announce(
+        `Generating interactive explainer for ${topic ? topic.title : curriculum.title} in background`,
+      );
+      await runBackgroundStudyJob({
+        jobKey,
+        setJobs: setExplainerJobs,
+        courseId: null,
+        prompt,
+        startStatusText: 'Starting explainer generation…',
+        onMutation: () => {
+          setExplainerRefreshKey((k) => k + 1);
+          setLearningRefreshKey((k) => k + 1);
+        },
+        onDoneRefresh: () => {
+          setExplainerRefreshKey((k) => k + 1);
+          setLearningRefreshKey((k) => k + 1);
+          void loadLearningCurriculums();
+        },
+        successAnnouncement: `Interactive explainer ready for ${topic ? topic.title : curriculum.title}`,
+        failurePrefix: 'Explainer generation failed',
+      });
+    },
+    [announce, isAiConfigured, loadLearningCurriculums, runBackgroundStudyJob],
+  );
+
+  const handleConsumeInitialLearningCurriculumId = useCallback(() => {
+    setFocusedLearningCurriculumId(null);
+  }, []);
 
   const handleAddReviewToChecklist = useCallback(
     async (title: string) => {
@@ -3153,7 +3237,9 @@ export function App() {
             theme={theme}
             quizJobs={quizJobs}
             flashcardJobs={flashcardJobs}
+            explainerJobs={explainerJobs}
             onRefreshCurriculums={loadLearningCurriculums}
+            onConsumeInitialCurriculumId={handleConsumeInitialLearningCurriculumId}
             onTabChange={(nextTab) => {
               setLearningSubTab(nextTab);
               if (typeof window !== 'undefined') {
@@ -3178,13 +3264,11 @@ export function App() {
                 ].join('\n'),
               )
             }
-            onAskAiForTopicExplainer={(curriculum, topic) =>
-              handleOpenLearningChat(
-                [
-                  `Build a rich, interactive HTML explainer for the topic "${topic.title}" in curriculum "${curriculum.title}" (learningCurriculumId: ${curriculum.id}, learningTopicId: ${topic.id}).`,
-                  'Use `search_knowledge` / `get_curriculum` for context, then call `create_explainer` with a self-contained Atrium HTML body fragment (no external CDNs).',
-                ].join('\n'),
-              )
+            onGenerateExplainer={(curriculum, topic, opts) =>
+              void handleGenerateLearningExplainer(curriculum, topic, opts)
+            }
+            onOpenExplainerThread={(jobKey) =>
+              void handleOpenExplainerThread(jobKey)
             }
             onIterateExplainerInChat={(explainer, errorContext) =>
               void handleIterateExplainerInChat(explainer, errorContext)

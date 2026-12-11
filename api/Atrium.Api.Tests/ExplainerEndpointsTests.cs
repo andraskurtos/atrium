@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using Atrium.Api.Auth;
 using Atrium.Api.Knowledge;
+using Atrium.Api.Learning;
 using Atrium.Api.University;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -430,5 +431,141 @@ public sealed class ExplainerEndpointsTests
             null, null, null, CancellationToken.None);
         Assert.False(batchRes.IsSuccess);
         Assert.Equal(400, batchRes.StatusCode);
+    }
+
+    [Fact]
+    public async Task LearningExplainers_CanBeListedByCurriculum_ExcludedFromGeneral_AndScopedForAgents()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        var session = await SetupOwnerAsync(client);
+
+        var c1Res = await client.PostAsJsonAsync(
+            "/api/learning/curriculums",
+            new CreateCurriculumRequest(
+                "Systems Rust",
+                Modules:
+                [
+                    new CreateCurriculumModuleInput(
+                        "Ownership",
+                        Topics: [new CreateCurriculumTopicInput("Borrow Checker")])
+                ]));
+        Assert.Equal(HttpStatusCode.Created, c1Res.StatusCode);
+        var c1 = await c1Res.Content.ReadFromJsonAsync<LearningCurriculumDetailDto>();
+        Assert.NotNull(c1);
+        var topicId = c1.Modules[0].Topics[0].Id;
+
+        var c2Res = await client.PostAsJsonAsync(
+            "/api/learning/curriculums",
+            new CreateCurriculumRequest("Linear Algebra"));
+        Assert.Equal(HttpStatusCode.Created, c2Res.StatusCode);
+        var c2 = await c2Res.Content.ReadFromJsonAsync<LearningCurriculumDetailDto>();
+        Assert.NotNull(c2);
+
+        Guid c1CurrExplainerId;
+        Guid c1TopicExplainerId;
+        Guid generalExplainerId;
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var writeService = scope.ServiceProvider.GetRequiredService<KnowledgeWriteService>();
+            var human = BuildHumanPrincipal(session.User.Id);
+            var learningAgent = BuildAgentPrincipal(session.User.Id, "learning:read", "learning:write");
+            var notesAgent = BuildAgentPrincipal(session.User.Id, "notes:read", "notes:write");
+
+            var currEx = await writeService.CreateExplainerAsync(
+                learningAgent,
+                true,
+                null,
+                null,
+                null,
+                "Memory Model Overview",
+                "Curriculum-level visual",
+                "<div>Rust memory</div>",
+                CancellationToken.None,
+                learningCurriculumId: c1.Id);
+            Assert.True(currEx.IsSuccess, currEx.Error);
+            Assert.Equal(c1.Id, currEx.Value!.LearningCurriculumId);
+            Assert.Null(currEx.Value.LearningTopicId);
+            c1CurrExplainerId = currEx.Value.Id;
+
+            var topicEx = await writeService.CreateExplainerAsync(
+                learningAgent,
+                true,
+                null,
+                null,
+                null,
+                "Lifetimes Playground",
+                "Interactive region explorer",
+                "<div>Borrow rules v1</div>",
+                CancellationToken.None,
+                learningTopicId: topicId);
+            Assert.True(topicEx.IsSuccess, topicEx.Error);
+            Assert.Equal(c1.Id, topicEx.Value!.LearningCurriculumId);
+            Assert.Equal(topicId, topicEx.Value.LearningTopicId);
+            c1TopicExplainerId = topicEx.Value.Id;
+
+            var c2Ex = await writeService.CreateExplainerAsync(
+                human,
+                false,
+                null,
+                null,
+                null,
+                "SVD Decomposition",
+                null,
+                "<div>Matrix SVD</div>",
+                CancellationToken.None,
+                learningCurriculumId: c2.Id);
+            Assert.True(c2Ex.IsSuccess, c2Ex.Error);
+
+            var genEx = await writeService.CreateExplainerAsync(
+                notesAgent,
+                true,
+                null,
+                null,
+                null,
+                "General Note Diagram",
+                null,
+                "<div>General v1</div>",
+                CancellationToken.None);
+            Assert.True(genEx.IsSuccess, genEx.Error);
+            generalExplainerId = genEx.Value!.Id;
+
+            // Scope enforcement: learningAgent can access learning explainers, not general; notesAgent cannot access learning explainers
+            Assert.True((await writeService.GetExplainerAsync(learningAgent, true, c1TopicExplainerId, CancellationToken.None)).IsSuccess);
+            Assert.True((await writeService.PatchExplainerAsync(
+                learningAgent,
+                true,
+                c1TopicExplainerId,
+                [new ExplainerPatchOperation("Borrow rules v1", "Borrow rules v2")],
+                null,
+                null,
+                null,
+                CancellationToken.None)).IsSuccess);
+            Assert.Equal(403, (await writeService.GetExplainerAsync(learningAgent, true, generalExplainerId, CancellationToken.None)).StatusCode);
+            Assert.Equal(403, (await writeService.GetExplainerAsync(notesAgent, true, c1TopicExplainerId, CancellationToken.None)).StatusCode);
+            Assert.Equal(403, (await writeService.CreateExplainerAsync(
+                notesAgent, true, null, null, null, "Blocked", null, "<div>x</div>", CancellationToken.None, learningCurriculumId: c1.Id)).StatusCode);
+        }
+
+        // Curriculum endpoint returns only explainers belonging to c1
+        var c1List = await client.GetFromJsonAsync<List<UniversityExplainerSummaryDto>>(
+            $"/api/learning/curriculums/{c1.Id}/explainers");
+        Assert.NotNull(c1List);
+        Assert.Equal(2, c1List.Count);
+        Assert.Contains(c1List, e => e.Id == c1CurrExplainerId && e.LearningCurriculumId == c1.Id && e.LearningTopicId == null);
+        Assert.Contains(c1List, e => e.Id == c1TopicExplainerId && e.LearningCurriculumId == c1.Id && e.LearningTopicId == topicId);
+
+        // /api/explainers/general must exclude learning curriculum/topic explainers
+        var generalList = await client.GetFromJsonAsync<List<UniversityExplainerSummaryDto>>(
+            "/api/explainers/general");
+        Assert.NotNull(generalList);
+        Assert.Single(generalList);
+        Assert.Equal(generalExplainerId, generalList[0].Id);
+        Assert.Null(generalList[0].LearningCurriculumId);
+        Assert.Null(generalList[0].LearningTopicId);
+
+        // Missing curriculum returns 404
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/learning/curriculums/{Guid.NewGuid()}/explainers")).StatusCode);
     }
 }

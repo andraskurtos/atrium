@@ -22,7 +22,9 @@ public sealed record UniversityExplainerSummaryDto(
     string? Description,
     int Version,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    Guid? LearningCurriculumId = null,
+    Guid? LearningTopicId = null);
 
 public sealed record UniversityExplainerDetailDto(
     Guid Id,
@@ -35,7 +37,9 @@ public sealed record UniversityExplainerDetailDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     string HtmlContent,
-    IReadOnlyList<UniversityExplainerRevisionDto> Revisions);
+    IReadOnlyList<UniversityExplainerRevisionDto> Revisions,
+    Guid? LearningCurriculumId = null,
+    Guid? LearningTopicId = null);
 
 public sealed record ExplainerPatchOperation(
     string Find,

@@ -17,6 +17,30 @@ const DEFAULT_LECTURE_INSTRUCTIONS =
 const DEFAULT_COURSE_INSTRUCTIONS =
   'Build a high-level interactive explainer connecting the major concepts, mental models, and tradeoffs across this course. Include an interactive visual explorer or comparison playground and quick sanity checks.';
 
+const DEFAULT_CURRICULUM_INSTRUCTIONS =
+  'Build a high-level interactive explainer connecting the major concepts, mental models, and tradeoffs across this learning curriculum. Include an interactive visual explorer or comparison playground and quick sanity checks.';
+
+function isAggregateScope(
+  scopeKind: ExplainerGeneratorModalProps['scopeKind'],
+): boolean {
+  return scopeKind === 'course' || scopeKind === 'curriculum';
+}
+
+function getExplainerScopeTitle(
+  scopeKind: ExplainerGeneratorModalProps['scopeKind'],
+): string {
+  switch (scopeKind) {
+    case 'course':
+      return 'Course';
+    case 'curriculum':
+      return 'Curriculum';
+    case 'topic':
+      return 'Topic';
+    default:
+      return 'Interactive';
+  }
+}
+
 export function ExplainerGeneratorModal({
   isOpen,
   targetLabel,
@@ -32,9 +56,11 @@ export function ExplainerGeneratorModal({
   const [stylePreset, setStylePreset] =
     useState<ExplainerGenerateOptions['stylePreset']>('interactive-deep-dive');
   const [customInstructions, setCustomInstructions] = useState<string>(
-    scopeKind === 'course' || scopeKind === 'curriculum'
-      ? DEFAULT_COURSE_INSTRUCTIONS
-      : DEFAULT_LECTURE_INSTRUCTIONS,
+    scopeKind === 'curriculum'
+      ? DEFAULT_CURRICULUM_INSTRUCTIONS
+      : isAggregateScope(scopeKind)
+        ? DEFAULT_COURSE_INSTRUCTIONS
+        : DEFAULT_LECTURE_INSTRUCTIONS,
   );
 
   useEffect(() => {
@@ -42,9 +68,11 @@ export function ExplainerGeneratorModal({
     setConceptFocus('');
     setStylePreset('interactive-deep-dive');
     setCustomInstructions(
-      scopeKind === 'course' || scopeKind === 'curriculum'
-        ? DEFAULT_COURSE_INSTRUCTIONS
-        : DEFAULT_LECTURE_INSTRUCTIONS,
+      scopeKind === 'curriculum'
+        ? DEFAULT_CURRICULUM_INSTRUCTIONS
+        : isAggregateScope(scopeKind)
+          ? DEFAULT_COURSE_INSTRUCTIONS
+          : DEFAULT_LECTURE_INSTRUCTIONS,
     );
   }, [isOpen, scopeKind, targetLabel]);
 
@@ -91,7 +119,7 @@ export function ExplainerGeneratorModal({
       <div className="dialog-header">
         <div>
           <h2 id="explainer-gen-title" className="dialog-title">
-            Generate {scopeKind === 'course' ? 'Course' : 'Interactive'} Explainer
+            Generate {getExplainerScopeTitle(scopeKind)} Explainer
           </h2>
           <p className="meta-text">{targetLabel}</p>
         </div>

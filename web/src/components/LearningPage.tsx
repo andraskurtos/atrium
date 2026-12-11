@@ -18,7 +18,7 @@ import { attachClosedByFallback } from '../lib/dialogDismiss';
 import {
   deleteUniversityExplainer,
   getUniversityExplainer,
-  listGeneralExplainers,
+  listCurriculumExplainers,
   restoreUniversityExplainerRevision,
 } from '../lib/explainerClient';
 import {
@@ -51,6 +51,7 @@ import {
 } from '../lib/quizClient';
 import type {
   AttachmentSummary,
+  ExplainerGenerateOptions,
   FlashcardGenerateOptions,
   LearningCurriculumDetail,
   LearningCurriculumStatus,
@@ -75,6 +76,7 @@ import type {
   UniversityQuizDetail,
   UniversityQuizSummary,
 } from '../types/atrium';
+import { ExplainerGeneratorModal } from './ExplainerGeneratorModal';
 import { ExplainerViewerModal } from './ExplainerViewerModal';
 import { FlashcardGeneratorModal } from './FlashcardGeneratorModal';
 import { FlashcardPlayerModal } from './FlashcardPlayerModal';
@@ -106,15 +108,19 @@ interface LearningPageProps {
   theme?: ThemePreference;
   quizJobs?: Record<string, StudyGuideJob>;
   flashcardJobs?: Record<string, StudyGuideJob>;
+  explainerJobs?: Record<string, StudyGuideJob>;
   onRefreshCurriculums: () => Promise<void>;
+  onConsumeInitialCurriculumId?: () => void;
   onTabChange?: (tab: LearningSubTab) => void;
   onBackToDashboard: () => void;
   onGenerateWithAi: (topicHint?: string) => void;
   onAskAboutCurriculum?: (curriculum: LearningCurriculumDetail) => void;
-  onAskAiForTopicExplainer?: (
+  onGenerateExplainer?: (
     curriculum: LearningCurriculumDetail,
-    topic: LearningTopic,
+    topic: LearningTopic | null,
+    options: ExplainerGenerateOptions,
   ) => void;
+  onOpenExplainerThread?: (jobKey: string) => void;
   onIterateExplainerInChat?: (
     explainer: UniversityExplainerDetail,
     errorContext?: string,
@@ -207,12 +213,15 @@ export function LearningPage({
   theme = 'system',
   quizJobs = {},
   flashcardJobs = {},
+  explainerJobs = {},
   onRefreshCurriculums,
+  onConsumeInitialCurriculumId,
   onTabChange,
   onBackToDashboard,
   onGenerateWithAi,
   onAskAboutCurriculum,
-  onAskAiForTopicExplainer,
+  onGenerateExplainer,
+  onOpenExplainerThread,
   onIterateExplainerInChat,
   onGenerateQuiz,
   onGenerateFlashcards,
@@ -243,7 +252,7 @@ export function LearningPage({
   const [curriculumFlashcards, setCurriculumFlashcards] = useState<
     UniversityFlashcardDeckSummary[]
   >([]);
-  const [generalExplainers, setGeneralExplainers] = useState<
+  const [curriculumExplainers, setCurriculumExplainers] = useState<
     UniversityExplainerSummary[]
   >([]);
   const [curriculumTreeNode, setCurriculumTreeNode] =
@@ -274,8 +283,16 @@ export function LearningPage({
   const [activeExplainer, setActiveExplainer] =
     useState<UniversityExplainerDetail | null>(null);
   const [loadingExplainer, setLoadingExplainer] = useState(false);
+  const [explainerGenTarget, setExplainerGenTarget] = useState<{
+    curriculum: LearningCurriculumDetail;
+    topic: LearningTopic | null;
+    label: string;
+    scopeKind: 'topic' | 'curriculum';
+  } | null>(null);
   const activeExplainerIdRef = useRef<string | null>(null);
   activeExplainerIdRef.current = activeExplainer?.id ?? null;
+  const onConsumeInitialCurriculumIdRef = useRef(onConsumeInitialCurriculumId);
+  onConsumeInitialCurriculumIdRef.current = onConsumeInitialCurriculumId;
 
   // Review Queue state
   const [recommendations, setRecommendations] = useState<
@@ -362,6 +379,7 @@ export function LearningPage({
     if (initialCurriculumId) {
       setSelectedCurriculumId(initialCurriculumId);
       setActiveTab('curriculums');
+      onConsumeInitialCurriculumIdRef.current?.();
     }
   }, [initialCurriculumId]);
 
@@ -421,14 +439,14 @@ export function LearningPage({
       listFlashcards({ curriculumId }).catch(
         () => [] as UniversityFlashcardDeckSummary[],
       ),
-      listGeneralExplainers().catch(
+      listCurriculumExplainers(curriculumId).catch(
         () => [] as UniversityExplainerSummary[],
       ),
       getNotesTree().catch(() => null),
     ]);
     setCurriculumQuizzes(quizzes);
     setCurriculumFlashcards(decks);
-    setGeneralExplainers(explainers);
+    setCurriculumExplainers(explainers);
     const matchingNode =
       tree?.learningCurriculums?.find((c) => c.id === curriculumId) ?? null;
     setCurriculumTreeNode(matchingNode);
@@ -439,6 +457,7 @@ export function LearningPage({
       setCurriculumDetail(null);
       setCurriculumQuizzes([]);
       setCurriculumFlashcards([]);
+      setCurriculumExplainers([]);
       setCurriculumTreeNode(null);
       return;
     }
@@ -554,6 +573,21 @@ export function LearningPage({
     }
     return map;
   }, [curriculumFlashcards]);
+
+  const curriculumWideExplainers = useMemo(
+    () => curriculumExplainers.filter((e) => !e.learningTopicId),
+    [curriculumExplainers],
+  );
+
+  const topicExplainersMap = useMemo(() => {
+    const map: Record<string, UniversityExplainerSummary[]> = {};
+    for (const e of curriculumExplainers) {
+      if (!e.learningTopicId) continue;
+      if (!map[e.learningTopicId]) map[e.learningTopicId] = [];
+      map[e.learningTopicId].push(e);
+    }
+    return map;
+  }, [curriculumExplainers]);
 
   const topicResourcesMap = useMemo(() => {
     const notesMap: Record<string, NoteSummary[]> = {};
@@ -713,7 +747,7 @@ export function LearningPage({
       version,
     );
     setActiveExplainer(updated);
-    setGeneralExplainers((prev) =>
+    setCurriculumExplainers((prev) =>
       prev.map((e) =>
         e.id === updated.id
           ? {
@@ -731,8 +765,16 @@ export function LearningPage({
 
   const handleDeleteExplainer = async (explainerId: string) => {
     await deleteUniversityExplainer(explainerId);
-    setGeneralExplainers((prev) => prev.filter((e) => e.id !== explainerId));
+    setCurriculumExplainers((prev) => prev.filter((e) => e.id !== explainerId));
     setActiveExplainer(null);
+    if (selectedCurriculumId) {
+      await Promise.all([
+        loadCurriculumDetail(selectedCurriculumId),
+        onRefreshCurriculums(),
+      ]);
+    } else {
+      await onRefreshCurriculums();
+    }
     onAnnounce?.('Explainer deleted');
   };
 
@@ -750,7 +792,11 @@ export function LearningPage({
         kind: 'artifact',
         learningCurriculumId: selectedCurriculumId,
       });
-      await loadCurriculumResources(selectedCurriculumId);
+      await Promise.all([
+        loadCurriculumResources(selectedCurriculumId),
+        loadCurriculumDetail(selectedCurriculumId),
+        onRefreshCurriculums(),
+      ]);
       onAnnounce?.(`Uploaded "${file.name}"`);
     } catch (err) {
       onAnnounce?.(
@@ -775,7 +821,11 @@ export function LearningPage({
         kind: 'artifact',
         learningTopicId: topicId,
       });
-      await loadCurriculumResources(selectedCurriculumId);
+      await Promise.all([
+        loadCurriculumResources(selectedCurriculumId),
+        loadCurriculumDetail(selectedCurriculumId),
+        onRefreshCurriculums(),
+      ]);
       onAnnounce?.(`Uploaded "${file.name}"`);
     } catch (err) {
       onAnnounce?.(
@@ -790,7 +840,13 @@ export function LearningPage({
     try {
       await deleteAttachment(art.id);
       if (selectedCurriculumId) {
-        await loadCurriculumResources(selectedCurriculumId);
+        await Promise.all([
+          loadCurriculumResources(selectedCurriculumId),
+          loadCurriculumDetail(selectedCurriculumId),
+          onRefreshCurriculums(),
+        ]);
+      } else {
+        await onRefreshCurriculums();
       }
       onAnnounce?.(`Removed "${art.fileName}"`);
     } catch (err) {
@@ -1204,6 +1260,7 @@ export function LearningPage({
     const currArtifacts = curriculumTreeNode?.artifacts ?? [];
     const currQuizJob = quizJobs[`curriculum:${detail.id}`];
     const currCardJob = flashcardJobs[`curriculum:${detail.id}`];
+    const currExplainerJob = explainerJobs[`curriculum:${detail.id}`];
 
     return (
       <div className="learn-detail-stack">
@@ -1212,6 +1269,7 @@ export function LearningPage({
             type="button"
             className="btn btn-ghost btn-compact"
             onClick={() => {
+              onConsumeInitialCurriculumIdRef.current?.();
               setSelectedCurriculumId(null);
               setCurriculumDetail(null);
               setConfirmDeleteCurriculumId(null);
@@ -1393,6 +1451,36 @@ export function LearningPage({
                   ? '⏳ Generating Cards…'
                   : '✨ AI Flashcards'}
               </button>
+              {onGenerateExplainer && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-xs"
+                  onClick={() => {
+                    if (currExplainerJob?.status === 'generating') {
+                      onOpenExplainerThread?.(`curriculum:${detail.id}`);
+                      return;
+                    }
+                    setExplainerGenTarget({
+                      curriculum: detail,
+                      topic: null,
+                      label: detail.title,
+                      scopeKind: 'curriculum',
+                    });
+                  }}
+                  disabled={!isAiConfigured}
+                  title={
+                    currExplainerJob?.status === 'generating'
+                      ? 'View interactive explainer progress in AI Assistant'
+                      : isAiConfigured
+                        ? 'Generate a curriculum-wide interactive explainer'
+                        : 'Configure AI Assistant in Account first'
+                  }
+                >
+                  {currExplainerJob?.status === 'generating'
+                    ? '⏳ Generating Explainer…'
+                    : '✨ AI Explainer'}
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-secondary btn-xs"
@@ -1417,7 +1505,8 @@ export function LearningPage({
           </div>
 
           {(currQuizJob?.status === 'generating' ||
-            currCardJob?.status === 'generating') && (
+            currCardJob?.status === 'generating' ||
+            currExplainerJob?.status === 'generating') && (
             <div className="learn-job-banner">
               {currQuizJob?.status === 'generating' && (
                 <button
@@ -1443,12 +1532,25 @@ export function LearningPage({
                   </span>
                 </button>
               )}
+              {currExplainerJob?.status === 'generating' && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-xs explainer-chip is-loading"
+                  onClick={() =>
+                    onOpenExplainerThread?.(`curriculum:${detail.id}`)
+                  }
+                >
+                  <span>
+                    ⏳ {currExplainerJob.statusText ?? 'Building interactive explainer…'}
+                  </span>
+                </button>
+              )}
             </div>
           )}
 
           {(curriculumWideQuizzes.length > 0 ||
             curriculumWideFlashcards.length > 0 ||
-            generalExplainers.length > 0 ||
+            curriculumWideExplainers.length > 0 ||
             currNotes.length > 0 ||
             currArtifacts.length > 0) && (
             <div className="uni-course-notes-list">
@@ -1482,7 +1584,7 @@ export function LearningPage({
                   </span>
                 </button>
               ))}
-              {generalExplainers.map((exp) => (
+              {curriculumWideExplainers.map((exp) => (
                 <button
                   key={exp.id}
                   type="button"
@@ -1659,12 +1761,16 @@ export function LearningPage({
                       {mod.topics.map((topic, topicIdx) => {
                         const topicQuizzes = topicQuizzesMap[topic.id] ?? [];
                         const topicCards = topicFlashcardsMap[topic.id] ?? [];
+                        const topicExplainers =
+                          topicExplainersMap[topic.id] ?? [];
                         const topicNotes =
                           topicResourcesMap.notesMap[topic.id] ?? [];
                         const topicArtifacts =
                           topicResourcesMap.artifactsMap[topic.id] ?? [];
                         const topicQuizJob = quizJobs[`topic:${topic.id}`];
                         const topicCardJob = flashcardJobs[`topic:${topic.id}`];
+                        const topicExplainerJob =
+                          explainerJobs[`topic:${topic.id}`];
                         const overdue = isTopicReviewOverdue(topic);
 
                         return (
@@ -1701,7 +1807,8 @@ export function LearningPage({
                                       Review due
                                     </span>
                                   )}
-                                  {topic.explainerCount > 0 && (
+                                  {topic.explainerCount >
+                                    topicExplainers.length && (
                                     <span className="pill-accent mono-num">
                                       ✨ {topic.explainerCount} explainer
                                       {topic.explainerCount === 1 ? '' : 's'}
@@ -1868,6 +1975,21 @@ export function LearningPage({
                                     </span>
                                   </button>
                                 ))}
+                                {topicExplainers.map((exp) => (
+                                  <button
+                                    key={exp.id}
+                                    type="button"
+                                    className="btn btn-ghost btn-xs explainer-chip"
+                                    onClick={() =>
+                                      void handleOpenExplainer(exp.id)
+                                    }
+                                  >
+                                    <span>✨ {exp.title}</span>
+                                    <span className="meta-text mono-num">
+                                      v{exp.version}
+                                    </span>
+                                  </button>
+                                ))}
                                 {topicNotes.map((note) => (
                                   <button
                                     key={note.id}
@@ -1963,16 +2085,32 @@ export function LearningPage({
                                     ? '⏳ Cards…'
                                     : '✨ AI Cards'}
                                 </button>
-                                {onAskAiForTopicExplainer && (
+                                {onGenerateExplainer && (
                                   <button
                                     type="button"
                                     className="btn btn-ghost btn-xs"
                                     disabled={!isAiConfigured}
-                                    onClick={() =>
-                                      onAskAiForTopicExplainer(detail, topic)
-                                    }
+                                    onClick={() => {
+                                      if (
+                                        topicExplainerJob?.status ===
+                                        'generating'
+                                      ) {
+                                        onOpenExplainerThread?.(
+                                          `topic:${topic.id}`,
+                                        );
+                                        return;
+                                      }
+                                      setExplainerGenTarget({
+                                        curriculum: detail,
+                                        topic,
+                                        label: `${detail.title} · ${topic.title}`,
+                                        scopeKind: 'topic',
+                                      });
+                                    }}
                                   >
-                                    ✨ Explainer
+                                    {topicExplainerJob?.status === 'generating'
+                                      ? '⏳ Explainer…'
+                                      : '✨ Explainer'}
                                   </button>
                                 )}
                                 <button
@@ -2931,6 +3069,21 @@ export function LearningPage({
         onClose={() => setActiveFlashcardDeck(null)}
         onRecordAttempt={handleRecordFlashcardAttempt}
         onDelete={handleDeleteFlashcardDeck}
+      />
+
+      <ExplainerGeneratorModal
+        isOpen={Boolean(explainerGenTarget)}
+        targetLabel={explainerGenTarget?.label ?? ''}
+        scopeKind={explainerGenTarget?.scopeKind ?? 'topic'}
+        onClose={() => setExplainerGenTarget(null)}
+        onSubmit={(opts) => {
+          if (!explainerGenTarget || !onGenerateExplainer) return;
+          onGenerateExplainer(
+            explainerGenTarget.curriculum,
+            explainerGenTarget.topic,
+            opts,
+          );
+        }}
       />
 
       <ExplainerViewerModal

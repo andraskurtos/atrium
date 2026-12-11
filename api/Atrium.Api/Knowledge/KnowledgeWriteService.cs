@@ -1687,17 +1687,22 @@ public sealed partial class KnowledgeWriteService(
         string? title,
         string? description,
         string? htmlContent,
-        CancellationToken ct)
+        CancellationToken ct,
+        Guid? learningCurriculumId = null,
+        Guid? learningTopicId = null)
     {
         var userId = principal.GetUserId();
         if (userId is null) return KnowledgeResult.Unauthorized<UniversityExplainerDetailDto>();
 
+        var hasAnyParent = courseId.HasValue
+            || universityActivityItemId.HasValue
+            || learningCurriculumId.HasValue
+            || learningTopicId.HasValue;
+
         var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentRules);
-        var isGeneral = !courseId.HasValue && !universityActivityItemId.HasValue;
-        var requiredScope = isGeneral ? "notes:write" : "university:write";
-        if (enforceScopes && !HasScope(principal, requiredScope))
+        if (!hasAnyParent && enforceScopes && !HasScope(principal, "notes:write"))
         {
-            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>($"Missing required scope: {requiredScope}");
+            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>("Missing required scope: notes:write");
         }
 
         var trimmedTitle = title?.Trim() ?? string.Empty;
@@ -1719,36 +1724,30 @@ public sealed partial class KnowledgeWriteService(
 
         Guid? resolvedCourseId = null;
         Guid? resolvedItemId = null;
+        Guid? resolvedLearningCurriculumId = null;
+        Guid? resolvedLearningTopicId = null;
 
-        if (universityActivityItemId.HasValue)
+        if (hasAnyParent)
         {
-            var item = await db.UniversityActivityItems
-                .AsNoTracking()
-                .FirstOrDefaultAsync(i => i.Id == universityActivityItemId.Value && i.UserId == userId.Value, ct);
-            if (item is null)
+            var parentsResult = await ResolveStudyTargetParentsAsync(
+                userId.Value,
+                principal,
+                enforceAgentRules,
+                courseId,
+                universityActivityItemId,
+                learningCurriculumId,
+                learningTopicId,
+                null,
+                ct);
+            if (!parentsResult.IsSuccess || parentsResult.Value is null)
             {
-                return KnowledgeResult.NotFound<UniversityExplainerDetailDto>("University activity item not found.");
+                return ForwardError<UniversityExplainerDetailDto, ResolvedStudyParents>(parentsResult);
             }
 
-            if (courseId.HasValue && courseId.Value != item.CourseId)
-            {
-                return KnowledgeResult.BadRequest<UniversityExplainerDetailDto>("Activity item does not belong to the specified course.");
-            }
-
-            resolvedCourseId = item.CourseId;
-            resolvedItemId = item.Id;
-        }
-        else if (courseId.HasValue)
-        {
-            var courseExists = await db.UniversityCourses
-                .AsNoTracking()
-                .AnyAsync(c => c.Id == courseId.Value && c.UserId == userId.Value, ct);
-            if (!courseExists)
-            {
-                return KnowledgeResult.NotFound<UniversityExplainerDetailDto>("University course not found.");
-            }
-
-            resolvedCourseId = courseId.Value;
+            resolvedCourseId = parentsResult.Value.CourseId;
+            resolvedItemId = parentsResult.Value.UniversityActivityItemId;
+            resolvedLearningCurriculumId = parentsResult.Value.LearningCurriculumId;
+            resolvedLearningTopicId = parentsResult.Value.LearningTopicId;
         }
 
         Guid? verifiedThreadId = null;
@@ -1770,6 +1769,8 @@ public sealed partial class KnowledgeWriteService(
             UserId = userId.Value,
             CourseId = resolvedCourseId,
             UniversityActivityItemId = resolvedItemId,
+            LearningCurriculumId = resolvedLearningCurriculumId,
+            LearningTopicId = resolvedLearningTopicId,
             ChatThreadId = verifiedThreadId,
             Title = trimmedTitle,
             Description = cleanDesc,
@@ -1786,6 +1787,13 @@ public sealed partial class KnowledgeWriteService(
         return KnowledgeResult.Ok(ExplainerEndpoints.ToDetailDto(entity));
     }
 
+    private static string GetExplainerRequiredScope(UniversityExplainer entity, string action) =>
+        entity.CourseId.HasValue
+            ? $"university:{action}"
+            : (entity.LearningCurriculumId.HasValue || entity.LearningTopicId.HasValue)
+                ? $"learning:{action}"
+                : $"notes:{action}";
+
     public async Task<KnowledgeResult<UniversityExplainerDetailDto>> GetExplainerAsync(
         ClaimsPrincipal principal,
         bool enforceAgentRules,
@@ -1796,9 +1804,12 @@ public sealed partial class KnowledgeWriteService(
         if (userId is null) return KnowledgeResult.Unauthorized<UniversityExplainerDetailDto>();
 
         var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentRules);
-        if (enforceScopes && !HasScope(principal, "university:read") && !HasScope(principal, "notes:read"))
+        if (enforceScopes
+            && !HasScope(principal, "university:read")
+            && !HasScope(principal, "notes:read")
+            && !HasScope(principal, "learning:read"))
         {
-            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>("Missing required scope: university:read or notes:read");
+            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>("Missing required scope: university:read, learning:read, or notes:read");
         }
 
         var entity = await db.UniversityExplainers
@@ -1809,7 +1820,7 @@ public sealed partial class KnowledgeWriteService(
             return KnowledgeResult.NotFound<UniversityExplainerDetailDto>("Interactive explainer not found.");
         }
 
-        var requiredScope = entity.CourseId.HasValue ? "university:read" : "notes:read";
+        var requiredScope = GetExplainerRequiredScope(entity, "read");
         if (enforceScopes && !HasScope(principal, requiredScope))
         {
             return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>($"Missing required scope: {requiredScope}");
@@ -1832,9 +1843,12 @@ public sealed partial class KnowledgeWriteService(
         if (userId is null) return KnowledgeResult.Unauthorized<UniversityExplainerDetailDto>();
 
         var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentRules);
-        if (enforceScopes && !HasScope(principal, "university:write") && !HasScope(principal, "notes:write"))
+        if (enforceScopes
+            && !HasScope(principal, "university:write")
+            && !HasScope(principal, "notes:write")
+            && !HasScope(principal, "learning:write"))
         {
-            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>("Missing required scope: university:write or notes:write");
+            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>("Missing required scope: university:write, learning:write, or notes:write");
         }
 
         var entity = await db.UniversityExplainers
@@ -1844,7 +1858,7 @@ public sealed partial class KnowledgeWriteService(
             return KnowledgeResult.NotFound<UniversityExplainerDetailDto>("Interactive explainer not found.");
         }
 
-        var requiredScope = entity.CourseId.HasValue ? "university:write" : "notes:write";
+        var requiredScope = GetExplainerRequiredScope(entity, "write");
         if (enforceScopes && !HasScope(principal, requiredScope))
         {
             return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>($"Missing required scope: {requiredScope}");
@@ -1905,9 +1919,12 @@ public sealed partial class KnowledgeWriteService(
         if (userId is null) return KnowledgeResult.Unauthorized<UniversityExplainerDetailDto>();
 
         var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentRules);
-        if (enforceScopes && !HasScope(principal, "university:write") && !HasScope(principal, "notes:write"))
+        if (enforceScopes
+            && !HasScope(principal, "university:write")
+            && !HasScope(principal, "notes:write")
+            && !HasScope(principal, "learning:write"))
         {
-            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>("Missing required scope: university:write or notes:write");
+            return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>("Missing required scope: university:write, learning:write, or notes:write");
         }
 
         if (patches is null || patches.Count == 0)
@@ -1927,7 +1944,7 @@ public sealed partial class KnowledgeWriteService(
             return KnowledgeResult.NotFound<UniversityExplainerDetailDto>("Interactive explainer not found.");
         }
 
-        var requiredScope = entity.CourseId.HasValue ? "university:write" : "notes:write";
+        var requiredScope = GetExplainerRequiredScope(entity, "write");
         if (enforceScopes && !HasScope(principal, requiredScope))
         {
             return KnowledgeResult.Forbidden<UniversityExplainerDetailDto>($"Missing required scope: {requiredScope}");

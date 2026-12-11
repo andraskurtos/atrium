@@ -888,6 +888,8 @@ export interface UniversityExplainerSummary {
   id: string;
   courseId: string | null;
   universityActivityItemId: string | null;
+  learningCurriculumId?: string | null;
+  learningTopicId?: string | null;
   chatThreadId: string | null;
   title: string;
   description: string | null;
