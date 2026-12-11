@@ -391,6 +391,7 @@ public sealed partial class KnowledgeGraphExtractor(
         // Resolve concepts.
         var resolvedConceptIds = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
         var newConceptNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var touchedConceptIds = new HashSet<Guid>();
 
         foreach (var extracted in concepts)
         {
@@ -401,6 +402,7 @@ public sealed partial class KnowledgeGraphExtractor(
             if (conceptBySlug.TryGetValue(slug, out var existing))
             {
                 resolvedConceptIds[slug] = existing.Id;
+                touchedConceptIds.Add(existing.Id);
                 ApplyNonManualPreservation(existing, extracted, slug, now);
                 continue;
             }
@@ -408,6 +410,8 @@ public sealed partial class KnowledgeGraphExtractor(
             if (conceptByAlias.TryGetValue(slug, out var aliased))
             {
                 resolvedConceptIds[slug] = aliased.Id;
+                touchedConceptIds.Add(aliased.Id);
+                ApplyNonManualPreservation(aliased, extracted, slug, now);
                 continue;
             }
 
@@ -425,6 +429,7 @@ public sealed partial class KnowledgeGraphExtractor(
             db.KnowledgeConcepts.Add(created);
             conceptBySlug[slug] = created;
             resolvedConceptIds[slug] = created.Id;
+            touchedConceptIds.Add(created.Id);
             newConceptNames.Add(slug);
         }
 
@@ -440,6 +445,7 @@ public sealed partial class KnowledgeGraphExtractor(
                 conceptId = existingSignalConcept.Id;
             }
 
+            touchedConceptIds.Add(conceptId);
             var concept = conceptBySlug.Values.First(c => c.Id == conceptId);
             var isNew = newConceptNames.Contains(slug);
             var signalKind = (signal.Source ?? string.Empty).Trim().ToLowerInvariant() switch
@@ -466,6 +472,8 @@ public sealed partial class KnowledgeGraphExtractor(
             var targetId = ResolveConceptId(extracted.Target, resolvedConceptIds, conceptBySlug, conceptByAlias, tombstoneSet);
             if (sourceId is null || targetId is null || sourceId == targetId) continue;
 
+            touchedConceptIds.Add(sourceId.Value);
+            touchedConceptIds.Add(targetId.Value);
             await UpsertEdgeAsync(job.UserId, sourceId.Value, targetId.Value, relation, extracted.Rationale, isManual: false, upsertedEdgeKeys, now, ct);
         }
 
@@ -475,15 +483,17 @@ public sealed partial class KnowledgeGraphExtractor(
             var targetId = ResolveConceptId(targetName, resolvedConceptIds, conceptBySlug, conceptByAlias, tombstoneSet);
             if (sourceId is null || targetId is null || sourceId == targetId) continue;
 
+            touchedConceptIds.Add(sourceId.Value);
+            touchedConceptIds.Add(targetId.Value);
             await UpsertEdgeAsync(job.UserId, sourceId.Value, targetId.Value, KnowledgeGraphConstants.RelationRelated, null, isManual: false, upsertedEdgeKeys, now, ct);
         }
 
-        // Upsert source provenance.
-        var sourceLabel = BuildSourceLabel(job);
-        foreach (var concept in conceptBySlug.Values.Where(c => c.UserId == job.UserId))
+        // Upsert source provenance — only for concepts actually touched by this job.
+        var sourceLabel = await ResolveSourceLabelAsync(job, ct);
+        foreach (var conceptId in touchedConceptIds)
         {
             var exists = await db.KnowledgeSourceLinks.AnyAsync(
-                l => l.UserId == job.UserId && l.ConceptId == concept.Id && l.SourceKind == job.SourceKind && l.SourceId == job.SourceId,
+                l => l.UserId == job.UserId && l.ConceptId == conceptId && l.SourceKind == job.SourceKind && l.SourceId == job.SourceId,
                 ct);
             if (!exists)
             {
@@ -491,7 +501,7 @@ public sealed partial class KnowledgeGraphExtractor(
                 {
                     Id = Guid.NewGuid(),
                     UserId = job.UserId,
-                    ConceptId = concept.Id,
+                    ConceptId = conceptId,
                     SourceKind = job.SourceKind,
                     SourceId = job.SourceId,
                     SourceLabel = sourceLabel,
@@ -620,13 +630,39 @@ public sealed partial class KnowledgeGraphExtractor(
         }
     }
 
-    private static string BuildSourceLabel(KnowledgeExtractionJob job) => job.SourceKind switch
+    private async Task<string> ResolveSourceLabelAsync(KnowledgeExtractionJob job, CancellationToken ct)
     {
-        KnowledgeGraphConstants.ExtractionSourceNote => "Note",
-        KnowledgeGraphConstants.ExtractionSourceLearnSession => "Learn session",
-        KnowledgeGraphConstants.ExtractionSourceQuizAttempt => "Quiz attempt",
-        _ => "Source",
-    };
+        var fallback = job.SourceKind switch
+        {
+            KnowledgeGraphConstants.ExtractionSourceNote => "Note",
+            KnowledgeGraphConstants.ExtractionSourceLearnSession => "Learn session",
+            KnowledgeGraphConstants.ExtractionSourceQuizAttempt => "Quiz attempt",
+            _ => "Source",
+        };
+
+        string? title = job.SourceKind switch
+        {
+            KnowledgeGraphConstants.ExtractionSourceNote => (await db.Notes.AsNoTracking().FirstOrDefaultAsync(n => n.Id == job.SourceId, ct))?.Title,
+            KnowledgeGraphConstants.ExtractionSourceLearnSession => (await db.LearnSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == job.SourceId, ct))?.Title,
+            KnowledgeGraphConstants.ExtractionSourceQuizAttempt => await ResolveQuizTitleAsync(job.SourceId, ct),
+            _ => null,
+        };
+
+        var label = string.IsNullOrWhiteSpace(title) ? fallback : title.Trim();
+        return Truncate(label, 240);
+    }
+
+    private async Task<string?> ResolveQuizTitleAsync(Guid attemptId, CancellationToken ct)
+    {
+        var attempt = await db.QuizAttempts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == attemptId, ct);
+        if (attempt is null)
+        {
+            return null;
+        }
+
+        var quiz = await db.UniversityQuizzes.AsNoTracking().FirstOrDefaultAsync(q => q.Id == attempt.QuizId, ct);
+        return quiz?.Title;
+    }
 
     private async Task HandleFailureAsync(KnowledgeExtractionJob job, Exception ex, CancellationToken ct)
     {

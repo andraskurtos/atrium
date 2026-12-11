@@ -130,6 +130,7 @@ export function KnowledgeMapView({
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
   const themeColorsRef = useRef<Record<string, string>>({});
+  const renderRef = useRef<(() => void) | null>(null);
   const pointerStateRef = useRef<
     | { kind: 'idle' }
     | { kind: 'panning'; startX: number; startY: number; camX: number; camY: number }
@@ -172,6 +173,7 @@ export function KnowledgeMapView({
       danger: colors.getPropertyValue('--danger').trim() || '#dc2626',
       surface: colors.getPropertyValue('--surface').trim() || '#ffffff',
     };
+    renderRef.current?.();
   }, [theme]);
 
   const filtered = useMemo(() => {
@@ -381,6 +383,7 @@ export function KnowledgeMapView({
       positionsRef.current = next;
     };
 
+    renderRef.current = render;
     sim.on('tick', render);
 
     const getSimNode = (id: string) => simNodes.find((n) => n.id === id);
@@ -492,6 +495,7 @@ export function KnowledgeMapView({
 
     return () => {
       sim.stop();
+      renderRef.current = null;
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
@@ -532,9 +536,15 @@ export function KnowledgeMapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialConceptId, snapshot]);
 
+  // Repaint a settled graph whenever the selection changes.
+  useEffect(() => {
+    renderRef.current?.();
+  }, [selectedId]);
+
   const resetCamera = () => {
     cameraRef.current = { x: 0, y: 0, k: 1 };
     setZoom(1);
+    renderRef.current?.();
   };
 
   const zoomBy = (factor: number) => {
@@ -546,6 +556,7 @@ export function KnowledgeMapView({
     const wy = (cy - cam.y) / cam.k;
     cameraRef.current = { x: cx - wx * newK, y: cy - wy * newK, k: newK };
     setZoom(newK);
+    renderRef.current?.();
   };
 
   const handleSourceClick = (link: { sourceKind: string; sourceId: string }) => {
@@ -700,7 +711,9 @@ export function KnowledgeMapView({
             {detailLoading && <div className="kg-inspector-loading">Loading…</div>}
             {!detailLoading && detail && (
               <ConceptInspector
+                key={detail.concept.id}
                 detail={detail}
+                allConcepts={snapshot?.nodes ?? []}
                 onClose={() => setSelectedId(null)}
                 onStartLearn={onStartLearn}
                 onSelectConcept={selectConcept}
@@ -750,6 +763,7 @@ export function KnowledgeMapView({
 
 function ConceptInspector({
   detail,
+  allConcepts,
   onClose,
   onStartLearn,
   onSelectConcept,
@@ -757,6 +771,7 @@ function ConceptInspector({
   onMutate,
 }: {
   detail: KnowledgeConceptDetail;
+  allConcepts: KnowledgeConceptSummary[];
   onClose: () => void;
   onStartLearn?: (scope: LearnScope, title?: string, autoPrompt?: string) => void;
   onSelectConcept: (id: string) => void;
@@ -934,7 +949,17 @@ function ConceptInspector({
         </div>
         {showAddConn && (
           <form className="kg-add-conn" onSubmit={handleAddConn}>
-            <input className="input-control" placeholder="Target concept ID" value={connTarget} onChange={(e) => setConnTarget(e.target.value)} />
+            <select className="input-control" value={connTarget} onChange={(e) => setConnTarget(e.target.value)}>
+              <option value="">Select a target concept…</option>
+              {allConcepts
+                .filter((c) => c.id !== concept.id)
+                .sort((a, b) => a.canonicalName.localeCompare(b.canonicalName))
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.canonicalName} ({c.domain})
+                  </option>
+                ))}
+            </select>
             <select className="input-control" value={connType} onChange={(e) => setConnType(e.target.value as KnowledgeRelationType)}>
               {RELATION_OPTIONS.map((r) => (
                 <option key={r} value={r}>{RELATION_LABELS[r]}</option>
@@ -985,6 +1010,7 @@ function ConceptInspector({
       {mergeOpen && (
         <MergeControl
           conceptId={concept.id}
+          allConcepts={allConcepts}
           onMerged={async (targetId) => {
             setMergeOpen(false);
             onSelectConcept(targetId);
@@ -1019,10 +1045,12 @@ function ConceptInspector({
 
 function MergeControl({
   conceptId,
+  allConcepts,
   onMerged,
   onCancel,
 }: {
   conceptId: string;
+  allConcepts: KnowledgeConceptSummary[];
   onMerged: (targetId: string) => Promise<void>;
   onCancel: () => void;
 }) {
@@ -1046,12 +1074,21 @@ function MergeControl({
 
   return (
     <form className="kg-merge" onSubmit={submit}>
-      <input
+      <select
         className="input-control"
-        placeholder="Target concept ID (surviving)"
         value={targetId}
         onChange={(e) => setTargetId(e.target.value)}
-      />
+      >
+        <option value="">Select surviving concept…</option>
+        {allConcepts
+          .filter((c) => c.id !== conceptId)
+          .sort((a, b) => a.canonicalName.localeCompare(b.canonicalName))
+          .map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.canonicalName} ({c.domain})
+            </option>
+          ))}
+      </select>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="kg-edit-actions">
         <button type="button" className="btn btn-secondary btn-xs" onClick={onCancel}>

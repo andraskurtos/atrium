@@ -38,6 +38,7 @@ public static class NoteEndpoints
 
             var folderMap = activeFolders.ToDictionary(f => f.Id);
             var effectiveFolderAccess = ComputeEffectiveFolderAccess(folderMap);
+            var globalAutoExtract = await GetGlobalAutoExtractAsync(db, userId, ct);
 
             var activeNotes = await db.Notes
                 .AsNoTracking()
@@ -50,7 +51,10 @@ public static class NoteEndpoints
                 .Where(f => !isPat || effectiveFolderAccess.GetValueOrDefault(f.Id, true))
                 .OrderBy(f => f.SortOrder)
                 .ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(f => ToFolderDto(f, effectiveFolderAccess.GetValueOrDefault(f.Id, true)))
+                .Select(f => ToFolderDto(
+                    f,
+                    effectiveFolderAccess.GetValueOrDefault(f.Id, true),
+                    ComputeEffectiveFolderGraphSync(f, folderMap, effectiveFolderAccess.GetValueOrDefault(f.Id, true), globalAutoExtract)))
                 .ToList();
 
             var canReadUni = !isPat || HasScope(principal, "university:read");
@@ -62,7 +66,10 @@ public static class NoteEndpoints
                 .Select(n => (Note: n, EffectiveAgent: IsNoteAgentReadable(n, effectiveFolderAccess)))
                 .Where(x => !isPat || x.EffectiveAgent)
                 .OrderByDescending(x => x.Note.UpdatedAt)
-                .Select(x => ToSummaryDto(x.Note, x.EffectiveAgent))
+                .Select(x => ToSummaryDto(
+                    x.Note,
+                    x.EffectiveAgent,
+                    effectiveSync: KnowledgeGraphService.ComputeEffectiveNoteGraphSync(x.Note, folderMap, globalAutoExtract, x.EffectiveAgent)))
                 .ToList();
 
             var allVisibleNotesForTags = activeNotes
@@ -94,15 +101,16 @@ public static class NoteEndpoints
                     x.Note,
                     x.EffectiveAgent,
                     null,
-                    BuildDailyLinkLabel(x.Note.DailyDate!.Value)))
+                    BuildDailyLinkLabel(x.Note.DailyDate!.Value),
+                    KnowledgeGraphService.ComputeEffectiveNoteGraphSync(x.Note, folderMap, globalAutoExtract, x.EffectiveAgent)))
                 .ToList();
 
             var universityTree = canReadUni
-                ? await BuildUniversityTreeAsync(db, userId, isPat, activeNotes, effectiveFolderAccess, ct)
+                ? await BuildUniversityTreeAsync(db, userId, isPat, activeNotes, effectiveFolderAccess, globalAutoExtract, ct)
                 : [];
 
             var eventsTree = canReadCal
-                ? await BuildEventsTreeAsync(db, userId, isPat, activeNotes, effectiveFolderAccess, ct)
+                ? await BuildEventsTreeAsync(db, userId, isPat, activeNotes, effectiveFolderAccess, globalAutoExtract, ct)
                 : [];
 
             var recipes = await recipeService.ListRecipesAsync(userId, isPat, ct: ct);
@@ -114,7 +122,12 @@ public static class NoteEndpoints
                     isPat,
                     activeNotes,
                     n => IsNoteAgentReadable(n, effectiveFolderAccess),
-                    (n, eff, label) => ToSummaryDto(n, eff, null, label),
+                    (n, eff, label) => ToSummaryDto(
+                        n,
+                        eff,
+                        null,
+                        label,
+                        KnowledgeGraphService.ComputeEffectiveNoteGraphSync(n, folderMap, globalAutoExtract, eff)),
                     ct)
                 : [];
 
@@ -149,6 +162,7 @@ public static class NoteEndpoints
 
             var folderMap = activeFolders.ToDictionary(f => f.Id);
             var effectiveFolderAccess = ComputeEffectiveFolderAccess(folderMap);
+            var globalAutoExtract = await GetGlobalAutoExtractAsync(db, userId, ct);
 
             HashSet<Guid>? allowedFolderFilter = null;
             var filterRootOnly = false;
@@ -265,7 +279,8 @@ public static class NoteEndpoints
                     x.Note,
                     x.EffectiveAgent,
                     normalizedSearchIn == "content" ? searchTerm : null,
-                    linkLabels.GetValueOrDefault(x.Note.Id) ?? BuildRecipeLinkLabel(x.Note, userId)))
+                    linkLabels.GetValueOrDefault(x.Note.Id) ?? BuildRecipeLinkLabel(x.Note, userId),
+                    KnowledgeGraphService.ComputeEffectiveNoteGraphSync(x.Note, folderMap, globalAutoExtract, x.EffectiveAgent)))
                 .ToList();
 
             return Results.Ok(results);
@@ -324,7 +339,12 @@ public static class NoteEndpoints
                 ? await BuildLinkLabelsAsync(db, userId, [note], ct)
                 : new Dictionary<Guid, string>();
             var resolvedLabel = labels.GetValueOrDefault(note.Id) ?? BuildRecipeLinkLabel(note, userId);
-            return Results.Ok(ToDetailDto(note, effectiveAgent, resolvedLabel));
+            var globalAutoExtract = note.UserId == userId
+                ? await GetGlobalAutoExtractAsync(db, userId, ct)
+                : false;
+            var effectiveSync = KnowledgeGraphService.ComputeEffectiveNoteGraphSync(
+                note, activeFolders.ToDictionary(f => f.Id), globalAutoExtract, effectiveAgent);
+            return Results.Ok(ToDetailDto(note, effectiveAgent, resolvedLabel, effectiveSync));
         }).RequireAuthorization(AuthConstants.HumanOrAgentPolicy);
 
         group.MapPost("/folders", async (
@@ -376,8 +396,12 @@ public static class NoteEndpoints
 
             folderMap[folder.Id] = folder;
             var effective = ComputeEffectiveFolderAccess(folderMap).GetValueOrDefault(folder.Id, folder.AllowAgentRead);
+            var globalAutoExtract = await GetGlobalAutoExtractAsync(db, userId.Value, ct);
 
-            return Results.Created($"/api/notes/folders/{folder.Id}", ToFolderDto(folder, effective));
+            return Results.Created($"/api/notes/folders/{folder.Id}", ToFolderDto(
+                folder,
+                effective,
+                ComputeEffectiveFolderGraphSync(folder, folderMap, effective, globalAutoExtract)));
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
 
         group.MapPut("/folders/{id:guid}", async (
@@ -455,14 +479,22 @@ public static class NoteEndpoints
             await db.SaveChangesAsync(ct);
 
             var effective = ComputeEffectiveFolderAccess(folderMap).GetValueOrDefault(folder.Id, folder.AllowAgentRead);
+            var globalAutoExtract = await GetGlobalAutoExtractAsync(db, userId.Value, ct);
 
-            if (request.AllowAgentRead.HasValue || request.SyncToKnowledgeGraph.HasValue || request.ClearSyncToKnowledgeGraph)
+            if (request.AllowAgentRead.HasValue
+                || request.SyncToKnowledgeGraph.HasValue
+                || request.ClearSyncToKnowledgeGraph
+                || request.ParentFolderId.HasValue
+                || request.MoveToRoot)
             {
                 var subtreeIds = CollectSubtreeFolderIds(id, activeFolders, effectiveAccessFilter: null);
                 await ReconcileFolderSubtreeAsync(db, graphService, userId.Value, subtreeIds, activeFolders.ToDictionary(f => f.Id), ct);
             }
 
-            return Results.Ok(ToFolderDto(folder, effective));
+            return Results.Ok(ToFolderDto(
+                folder,
+                effective,
+                ComputeEffectiveFolderGraphSync(folder, folderMap, effective, globalAutoExtract)));
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
 
         group.MapDelete("/folders/{id:guid}", async (
@@ -680,7 +712,12 @@ public static class NoteEndpoints
 
             await ReconcileNoteGraphSyncAsync(db, graphService, userId.Value, note, folderMap, ct);
 
-            return Results.Created($"/api/notes/{note.Id}", ToDetailDto(note, effectiveAgent, linkLabel));
+            var globalAutoExtract = await GetGlobalAutoExtractAsync(db, userId.Value, ct);
+            return Results.Created($"/api/notes/{note.Id}", ToDetailDto(
+                note,
+                effectiveAgent,
+                linkLabel,
+                KnowledgeGraphService.ComputeEffectiveNoteGraphSync(note, folderMap, globalAutoExtract, effectiveAgent)));
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
 
         group.MapPost("/linked", async (
@@ -1007,12 +1044,16 @@ public static class NoteEndpoints
                 .ToListAsync(ct);
             var folderMap = activeFolders.ToDictionary(f => f.Id);
             var effectiveFolderAccess = ComputeEffectiveFolderAccess(folderMap);
+            var globalAutoExtract = await GetGlobalAutoExtractAsync(db, userId.Value, ct);
 
             if (request.ExpectedVersion.HasValue && request.ExpectedVersion.Value != note.Version)
             {
                 return Results.Conflict(new NoteConflictResponse(
                     "Note was modified by another session.",
-                    ToDetailDto(note, IsNoteAgentReadable(note, effectiveFolderAccess))));
+                    ToDetailDto(
+                        note,
+                        IsNoteAgentReadable(note, effectiveFolderAccess),
+                        effectiveSync: KnowledgeGraphService.ComputeEffectiveNoteGraphSync(note, folderMap, globalAutoExtract, IsNoteAgentReadable(note, effectiveFolderAccess)))));
             }
 
             if (request.Content is not null && request.Content.Length > MaxNoteContentLength)
@@ -1134,7 +1175,10 @@ public static class NoteEndpoints
 
                 return Results.Conflict(new NoteConflictResponse(
                     "Note was modified by another session.",
-                    ToDetailDto(latest, IsNoteAgentReadable(latest, effectiveFolderAccess))));
+                    ToDetailDto(
+                        latest,
+                        IsNoteAgentReadable(latest, effectiveFolderAccess),
+                        effectiveSync: KnowledgeGraphService.ComputeEffectiveNoteGraphSync(latest, folderMap, globalAutoExtract, IsNoteAgentReadable(latest, effectiveFolderAccess)))));
             }
 
             var effectiveAgent = IsNoteAgentReadable(note, effectiveFolderAccess);
@@ -1142,7 +1186,11 @@ public static class NoteEndpoints
             await ReconcileNoteGraphSyncAsync(db, graphService, userId.Value, note, folderMap, ct);
 
             var labels = await BuildLinkLabelsAsync(db, userId.Value, [note], ct);
-            return Results.Ok(ToDetailDto(note, effectiveAgent, labels.GetValueOrDefault(note.Id) ?? BuildRecipeLinkLabel(note, userId.Value)));
+            return Results.Ok(ToDetailDto(
+                note,
+                effectiveAgent,
+                labels.GetValueOrDefault(note.Id) ?? BuildRecipeLinkLabel(note, userId.Value),
+                KnowledgeGraphService.ComputeEffectiveNoteGraphSync(note, folderMap, globalAutoExtract, effectiveAgent)));
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
 
         group.MapDelete("/{id:guid}", async (
@@ -1228,6 +1276,48 @@ public static class NoteEndpoints
         }
 
         return result;
+    }
+
+    private static async Task<bool> GetGlobalAutoExtractAsync(AppDbContext db, Guid userId, CancellationToken ct)
+    {
+        var prefs = await db.UserPreferences.AsNoTracking().FirstOrDefaultAsync(p => p.UserId == userId, ct);
+        return prefs?.AutoExtractNotesToGraph ?? false;
+    }
+
+    private static bool ComputeEffectiveFolderGraphSync(
+        NoteFolder folder,
+        Dictionary<Guid, NoteFolder> folderMap,
+        bool effectiveFolderAccess,
+        bool globalAutoExtract)
+    {
+        if (!effectiveFolderAccess)
+        {
+            return false;
+        }
+
+        if (folder.SyncToKnowledgeGraph.HasValue)
+        {
+            return folder.SyncToKnowledgeGraph.Value;
+        }
+
+        var visited = new HashSet<Guid>();
+        Guid? cursor = folder.ParentFolderId;
+        while (cursor.HasValue && visited.Add(cursor.Value))
+        {
+            if (!folderMap.TryGetValue(cursor.Value, out var parent))
+            {
+                break;
+            }
+
+            if (parent.SyncToKnowledgeGraph.HasValue)
+            {
+                return parent.SyncToKnowledgeGraph.Value;
+            }
+
+            cursor = parent.ParentFolderId;
+        }
+
+        return globalAutoExtract;
     }
 
     private static bool ResolveFolderAccess(
@@ -1381,7 +1471,7 @@ public static class NoteEndpoints
         }
     }
 
-    private static NoteFolderDto ToFolderDto(NoteFolder f, bool effectiveAgent) => new(
+    private static NoteFolderDto ToFolderDto(NoteFolder f, bool effectiveAgent, bool effectiveSync) => new(
         f.Id,
         f.ParentFolderId,
         f.Name,
@@ -1390,7 +1480,8 @@ public static class NoteEndpoints
         f.SortOrder,
         f.CreatedAt,
         f.UpdatedAt,
-        f.SyncToKnowledgeGraph);
+        f.SyncToKnowledgeGraph,
+        effectiveSync);
 
     private static bool HasScope(ClaimsPrincipal principal, string scope) =>
         principal.FindAll(AuthConstants.ScopeClaim)
@@ -1594,6 +1685,7 @@ public static class NoteEndpoints
         bool isPat,
         IReadOnlyList<Note> activeNotes,
         Dictionary<Guid, bool> effectiveFolderAccess,
+        bool globalAutoExtract,
         CancellationToken ct)
     {
         var courses = await db.UniversityCourses
@@ -1653,7 +1745,7 @@ public static class NoteEndpoints
                         var freeformNotes = courseNotesLookup.TryGetValue(c.Id, out var cNotes)
                             ? cNotes
                                 .OrderByDescending(x => x.Note.UpdatedAt)
-                                .Select(x => ToSummaryDto(x.Note, x.EffectiveAgent, null, courseLabel))
+                                .Select(x => ToSummaryDto(x.Note, x.EffectiveAgent, null, courseLabel, x.EffectiveAgent && (x.Note.SyncToKnowledgeGraph ?? globalAutoExtract)))
                                 .ToList()
                             : [];
 
@@ -1684,7 +1776,7 @@ public static class NoteEndpoints
                                                 if (!eff) itemHiddenFromAgent = true;
                                                 if (!isPat || eff)
                                                 {
-                                                    itemNotes.Add(ToSummaryDto(linkedNote, eff, null, label));
+                                                    itemNotes.Add(ToSummaryDto(linkedNote, eff, null, label, eff && (linkedNote.SyncToKnowledgeGraph ?? globalAutoExtract)));
                                                 }
                                             }
                                         }
@@ -1735,6 +1827,7 @@ public static class NoteEndpoints
         bool isPat,
         IReadOnlyList<Note> activeNotes,
         Dictionary<Guid, bool> effectiveFolderAccess,
+        bool globalAutoExtract,
         CancellationToken ct)
     {
         var eventNotes = activeNotes
@@ -1798,7 +1891,8 @@ public static class NoteEndpoints
                         sharedNoteRaw,
                         eff,
                         null,
-                        BuildEventLinkLabel(evt.Title, null, isRecurring));
+                        BuildEventLinkLabel(evt.Title, null, isRecurring),
+                        eff && (sharedNoteRaw.SyncToKnowledgeGraph ?? globalAutoExtract));
                 }
             }
 
@@ -1837,7 +1931,8 @@ public static class NoteEndpoints
                             occNoteRaw,
                             eff,
                             null,
-                            BuildEventLinkLabel(evt.Title, occStart, isRecurring));
+                            BuildEventLinkLabel(evt.Title, occStart, isRecurring),
+                            eff && (occNoteRaw.SyncToKnowledgeGraph ?? globalAutoExtract));
                     }
                 }
 
@@ -1877,9 +1972,11 @@ public static class NoteEndpoints
         Note n,
         bool effectiveAgent,
         string? highlightTerm = null,
-        string? linkLabel = null)
+        string? linkLabel = null,
+        bool? effectiveSync = null)
     {
         var parsed = NoteFrontmatter.Parse(n.Content);
+        var effSync = effectiveSync ?? (effectiveAgent && (n.SyncToKnowledgeGraph ?? false));
         return new NoteSummaryDto(
             n.Id,
             n.FolderId,
@@ -1900,30 +1997,35 @@ public static class NoteEndpoints
             n.DailyDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             n.Recipe is { DeletedAt: null } ? n.Recipe.Id : null,
             n.LearningCurriculumId,
-            n.LearningTopicId);
+            n.LearningTopicId,
+            n.SyncToKnowledgeGraph,
+            effSync);
     }
 
-    private static NoteDetailDto ToDetailDto(Note n, bool effectiveAgent, string? linkLabel = null) => new(
-        n.Id,
-        n.FolderId,
-        n.Title,
-        n.Content,
-        n.Tags.Select(t => t.Tag).OrderBy(t => t, StringComparer.Ordinal).ToList(),
-        n.ContentHash,
-        n.Version,
-        n.AllowAgentRead,
-        effectiveAgent,
-        n.CreatedAt,
-        n.UpdatedAt,
-        n.UniversityCourseId,
-        n.UniversityActivityItemId,
-        n.CalendarEventId,
-        n.CalendarOccurrenceStartAt,
-        GetLinkKind(n),
-        linkLabel,
-        n.DailyDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-        n.Recipe is { DeletedAt: null } ? n.Recipe.Id : null,
-        n.LearningCurriculumId,
-        n.LearningTopicId);
+    private static NoteDetailDto ToDetailDto(Note n, bool effectiveAgent, string? linkLabel = null, bool? effectiveSync = null) =>
+        new(
+            n.Id,
+            n.FolderId,
+            n.Title,
+            n.Content,
+            n.Tags.Select(t => t.Tag).OrderBy(t => t, StringComparer.Ordinal).ToList(),
+            n.ContentHash,
+            n.Version,
+            n.AllowAgentRead,
+            effectiveAgent,
+            n.CreatedAt,
+            n.UpdatedAt,
+            n.UniversityCourseId,
+            n.UniversityActivityItemId,
+            n.CalendarEventId,
+            n.CalendarOccurrenceStartAt,
+            GetLinkKind(n),
+            linkLabel,
+            n.DailyDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            n.Recipe is { DeletedAt: null } ? n.Recipe.Id : null,
+            n.LearningCurriculumId,
+            n.LearningTopicId,
+            n.SyncToKnowledgeGraph,
+            effectiveSync ?? (effectiveAgent && (n.SyncToKnowledgeGraph ?? false)));
 }
 

@@ -367,6 +367,16 @@ public sealed class KnowledgeGraphService(
             return KnowledgeResult.BadRequest<KnowledgeConceptDetailDto>("A concept with this name already exists.");
         }
 
+        // Clear any tombstone for this slug so a manual re-create never collides on
+        // the (userId, slug) unique index later.
+        var existingTombstones = await db.KnowledgeConceptTombstones
+            .Where(t => t.UserId == userId.Value && t.Slug == slug)
+            .ToListAsync(ct);
+        if (existingTombstones.Count > 0)
+        {
+            db.KnowledgeConceptTombstones.RemoveRange(existingTombstones);
+        }
+
         var domain = string.IsNullOrWhiteSpace(request.Domain) ? "General" : request.Domain.Trim();
         if (domain.Length > 120)
         {
@@ -518,6 +528,8 @@ public sealed class KnowledgeGraphService(
 
         var now = _timeProvider.GetUtcNow();
 
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
         // Merge aliases.
         var aliases = DeserializeJsonList<string>(target.AliasesJson);
         foreach (var alias in DeserializeJsonList<string>(source.AliasesJson).Append(source.Slug).Append(source.CanonicalName))
@@ -587,7 +599,7 @@ public sealed class KnowledgeGraphService(
                 Rationale = edge.Rationale,
                 Weight = edge.Weight,
                 IsManual = edge.IsManual,
-                IsSuppressed = false,
+                IsSuppressed = edge.IsSuppressed,
                 CreatedAt = now,
                 UpdatedAt = now,
             });
@@ -619,6 +631,7 @@ public sealed class KnowledgeGraphService(
         }
 
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         var detail = await BuildDetailDtoAsync(userId.Value, target, ct);
         return KnowledgeResult.Ok(detail);
@@ -641,14 +654,19 @@ public sealed class KnowledgeGraphService(
             return KnowledgeResult.NotFound<bool>("Knowledge concept not found.");
         }
 
-        db.KnowledgeConceptTombstones.Add(new KnowledgeConceptTombstone
+        var existingTombstone = await db.KnowledgeConceptTombstones
+            .FirstOrDefaultAsync(t => t.UserId == userId.Value && t.Slug == concept.Slug, ct);
+        if (existingTombstone is null)
         {
-            Id = Guid.NewGuid(),
-            UserId = userId.Value,
-            Slug = concept.Slug,
-            CanonicalName = concept.CanonicalName,
-            DeletedAt = _timeProvider.GetUtcNow(),
-        });
+            db.KnowledgeConceptTombstones.Add(new KnowledgeConceptTombstone
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId.Value,
+                Slug = concept.Slug,
+                CanonicalName = concept.CanonicalName,
+                DeletedAt = _timeProvider.GetUtcNow(),
+            });
+        }
 
         db.KnowledgeConcepts.Remove(concept);
         await db.SaveChangesAsync(ct);
@@ -694,16 +712,22 @@ public sealed class KnowledgeGraphService(
         }
 
         var now = _timeProvider.GetUtcNow();
-        db.KnowledgeConcepts.Add(new KnowledgeConcept
+        var existingConcept = await db.KnowledgeConcepts
+            .FirstOrDefaultAsync(c => c.UserId == userId.Value && c.Slug == tombstone.Slug, ct);
+
+        if (existingConcept is null)
         {
-            Id = Guid.NewGuid(),
-            UserId = userId.Value,
-            CanonicalName = tombstone.CanonicalName,
-            Slug = tombstone.Slug,
-            IsManual = true,
-            CreatedAt = now,
-            UpdatedAt = now,
-        });
+            db.KnowledgeConcepts.Add(new KnowledgeConcept
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId.Value,
+                CanonicalName = tombstone.CanonicalName,
+                Slug = tombstone.Slug,
+                IsManual = true,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+        }
 
         db.KnowledgeConceptTombstones.Remove(tombstone);
         await db.SaveChangesAsync(ct);
@@ -755,8 +779,14 @@ public sealed class KnowledgeGraphService(
             existing.Weight = request.Weight;
             existing.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
+
+            var existingNames = await db.KnowledgeConcepts
+                .AsNoTracking()
+                .Where(c => c.UserId == userId.Value && (c.Id == existing.SourceConceptId || c.Id == existing.TargetConceptId))
+                .ToDictionaryAsync(c => c.Id, c => c.CanonicalName, ct);
+
             return new KnowledgeResult<KnowledgeEdgeDto>(
-                ToEdgeDto(existing, existing.SourceConceptId.ToString(), existing.TargetConceptId.ToString()),
+                ToEdgeDto(existing, existingNames.GetValueOrDefault(existing.SourceConceptId, string.Empty), existingNames.GetValueOrDefault(existing.TargetConceptId, string.Empty)),
                 null,
                 StatusCodes.Status200OK);
         }
@@ -1094,10 +1124,16 @@ public sealed class KnowledgeGraphService(
         var seedDomains = seedConcepts.Select(c => c.Domain).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var terms = Tokenize(topic);
 
-        var analogyEdgeTargets = edges
-            .Where(e => e.RelationType == KnowledgeGraphConstants.RelationAnalogyTo && seedIds.Contains(e.TargetConceptId))
-            .GroupBy(e => e.SourceConceptId)
-            .ToDictionary(g => g.Key, g => g.Select(e => e.TargetConceptId).ToList());
+        var analogyLinkedCandidates = edges
+            .Where(e => e.RelationType == KnowledgeGraphConstants.RelationAnalogyTo)
+            .SelectMany(e => new[]
+            {
+                (Concept: e.SourceConceptId, Seed: e.TargetConceptId),
+                (Concept: e.TargetConceptId, Seed: e.SourceConceptId),
+            })
+            .Where(x => seedIds.Contains(x.Seed))
+            .Select(x => x.Concept)
+            .ToHashSet();
 
         var relationByCandidate = new Dictionary<Guid, List<string>>();
         foreach (var edge in edges)
@@ -1119,14 +1155,14 @@ public sealed class KnowledgeGraphService(
             {
                 Concept = c,
                 Effective = effectiveById.GetValueOrDefault(c.Id),
-                Score = RankAnalogy(c, effectiveById.GetValueOrDefault(c.Id), terms, analogyEdgeTargets),
+                Score = RankAnalogy(c, effectiveById.GetValueOrDefault(c.Id), terms, analogyLinkedCandidates),
                 ConnectedVia = relationByCandidate.GetValueOrDefault(c.Id, []),
             })
             .Where(x =>
                 x.Effective >= KnowledgeGraphConstants.AnalogyMinMastery
                 && !seedIds.Contains(x.Concept.Id)
                 && !seedDomains.Contains(x.Concept.Domain)
-                && !string.Equals(x.Concept.Domain, currentDomain, StringComparison.OrdinalIgnoreCase))
+                && !string.Equals(x.Concept.Domain, currentDomain?.Trim(), StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(x => x.Score)
             .ThenByDescending(x => x.Effective + x.Concept.Confidence)
             .Take(limit)
@@ -1152,10 +1188,10 @@ public sealed class KnowledgeGraphService(
         KnowledgeConcept c,
         decimal effective,
         List<string> terms,
-        Dictionary<Guid, List<Guid>> analogyEdgeTargets)
+        HashSet<Guid> analogyLinkedCandidates)
     {
         var score = 0m;
-        if (analogyEdgeTargets.ContainsKey(c.Id))
+        if (analogyLinkedCandidates.Contains(c.Id))
         {
             score += 100m;
         }

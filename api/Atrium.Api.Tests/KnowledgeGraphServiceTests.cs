@@ -523,4 +523,250 @@ public sealed class KnowledgeGraphServiceTests
             Assert.Equal(HttpStatusCode.Unauthorized, mutRes.StatusCode);
         }
     }
+
+    [Fact]
+    public async Task TombstoneLifecycle_ManualRecreateAndRestore_NoUniqueConstraint()
+    {
+        await using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        var owner = await SetupOwnerAsync(client);
+
+        // Delete -> Create -> Delete again (all 2xx, no unique-constraint 500).
+        var a = await CreateConceptAsync(client, "Recursion");
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/learning/graph/concepts/{a.Concept.Id}")).StatusCode);
+        var b = await CreateConceptAsync(client, "Recursion");
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/learning/graph/concepts/{b.Concept.Id}")).StatusCode);
+
+        // Re-create once more, then seed a coexisting tombstone to exercise the restore guard.
+        await CreateConceptAsync(client, "Recursion");
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.KnowledgeConceptTombstones.Add(new KnowledgeConceptTombstone
+            {
+                Id = Guid.NewGuid(),
+                UserId = owner.User.Id,
+                Slug = "recursion",
+                CanonicalName = "Recursion",
+                DeletedAt = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var tombstonesRes = await client.GetAsync("/api/learning/graph/tombstones");
+        Assert.Equal(HttpStatusCode.OK, tombstonesRes.StatusCode);
+        var tombstones = await tombstonesRes.Content.ReadFromJsonAsync<List<KnowledgeConceptTombstoneDto>>();
+        Assert.NotNull(tombstones);
+        var tombstone = Assert.Single(tombstones);
+
+        // Restore: concept already exists -> just drop the tombstone, no duplicate, no 500.
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/learning/graph/tombstones/{tombstone.Id}")).StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Single(await db.KnowledgeConcepts.Where(c => c.Slug == "recursion").ToListAsync());
+            Assert.False(await db.KnowledgeConceptTombstones.AnyAsync(t => t.Slug == "recursion"));
+        }
+    }
+
+    [Fact]
+    public async Task MergeConcepts_PreservesSuppressedEdges()
+    {
+        await using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        var owner = await SetupOwnerAsync(client);
+
+        var source = await CreateConceptAsync(client, "Source");
+        var target = await CreateConceptAsync(client, "Target");
+        var other = await CreateConceptAsync(client, "Other");
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var now = DateTimeOffset.UtcNow;
+            db.KnowledgeEdges.Add(new KnowledgeEdge
+            {
+                Id = Guid.NewGuid(),
+                UserId = owner.User.Id,
+                SourceConceptId = source.Concept.Id,
+                TargetConceptId = other.Concept.Id,
+                RelationType = KnowledgeGraphConstants.RelationRelated,
+                IsSuppressed = true,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var mergeRes = await client.PostAsync($"/api/learning/graph/concepts/{source.Concept.Id}/merge/{target.Concept.Id}", null);
+        Assert.Equal(HttpStatusCode.OK, mergeRes.StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var repointed = await db.KnowledgeEdges.SingleAsync(e =>
+                e.UserId == owner.User.Id && e.SourceConceptId == target.Concept.Id && e.TargetConceptId == other.Concept.Id);
+            Assert.True(repointed.IsSuppressed);
+        }
+
+        // Suppressed edge stays invisible in the snapshot.
+        var snapRes = await client.GetAsync("/api/learning/graph");
+        Assert.Equal(HttpStatusCode.OK, snapRes.StatusCode);
+        var snap = await snapRes.Content.ReadFromJsonAsync<KnowledgeGraphSnapshotDto>();
+        Assert.NotNull(snap);
+        Assert.DoesNotContain(snap.Edges, e => e.SourceConceptId == target.Concept.Id && e.TargetConceptId == other.Concept.Id);
+    }
+
+    [Fact]
+    public async Task CreateEdge_UnsuppressingExistingEdge_ReturnsRealConceptNames()
+    {
+        await using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        var owner = await SetupOwnerAsync(client);
+
+        var a = await CreateConceptAsync(client, "Alpha");
+        var b = await CreateConceptAsync(client, "Beta");
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var now = DateTimeOffset.UtcNow;
+            db.KnowledgeEdges.Add(new KnowledgeEdge
+            {
+                Id = Guid.NewGuid(),
+                UserId = owner.User.Id,
+                SourceConceptId = a.Concept.Id,
+                TargetConceptId = b.Concept.Id,
+                RelationType = KnowledgeGraphConstants.RelationRelated,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        Guid aiEdgeId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            aiEdgeId = (await db.KnowledgeEdges.FirstAsync(e => !e.IsManual)).Id;
+        }
+
+        // Suppress the AI edge via DELETE.
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/learning/graph/edges/{aiEdgeId}")).StatusCode);
+
+        // Re-create the same edge via POST -> un-suppresses and returns real names, not GUIDs.
+        var res = await client.PostAsJsonAsync(
+            "/api/learning/graph/edges",
+            new CreateKnowledgeEdgeRequest(a.Concept.Id, b.Concept.Id, KnowledgeGraphConstants.RelationRelated, null));
+        Assert.True(res.IsSuccessStatusCode);
+        var edge = await res.Content.ReadFromJsonAsync<KnowledgeEdgeDto>();
+        Assert.NotNull(edge);
+        Assert.Equal("Alpha", edge.SourceName);
+        Assert.Equal("Beta", edge.TargetName);
+    }
+
+    [Fact]
+    public async Task NoteSync_DtosExposeSyncState_ToggleOnToInherit_AndFolderMovePrunes()
+    {
+        await using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        var owner = await SetupOwnerAsync(client);
+
+        // Folder opted in to sync.
+        var folderRes = await client.PostAsJsonAsync(
+            "/api/notes/folders",
+            new CreateNoteFolderRequest("SyncFolder", null, AllowAgentRead: true, SyncToKnowledgeGraph: true));
+        Assert.Equal(HttpStatusCode.Created, folderRes.StatusCode);
+        var folder = await folderRes.Content.ReadFromJsonAsync<NoteFolderDto>();
+        Assert.NotNull(folder);
+        Assert.True(folder.SyncToKnowledgeGraph);
+        Assert.True(folder.EffectiveSyncToKnowledgeGraph);
+
+        // Note inherits folder sync.
+        var noteRes = await client.PostAsJsonAsync(
+            "/api/notes",
+            new CreateNoteRequest(Title: "Inherited", FolderId: folder.Id, Content: "body", AllowAgentRead: true));
+        Assert.Equal(HttpStatusCode.Created, noteRes.StatusCode);
+        var note = await noteRes.Content.ReadFromJsonAsync<NoteDetailDto>();
+        Assert.NotNull(note);
+        Assert.Null(note.SyncToKnowledgeGraph);
+        Assert.True(note.EffectiveSyncToKnowledgeGraph);
+
+        // Toggle note On.
+        var onRes = await client.PutAsJsonAsync($"/api/notes/{note.Id}", new UpdateNoteRequest(SyncToKnowledgeGraph: true));
+        var onNote = await onRes.Content.ReadFromJsonAsync<NoteDetailDto>();
+        Assert.NotNull(onNote);
+        Assert.True(onNote.SyncToKnowledgeGraph);
+        Assert.True(onNote.EffectiveSyncToKnowledgeGraph);
+
+        // Toggle note back to Inherit (null) via clearSyncToKnowledgeGraph.
+        var inheritRes = await client.PutAsJsonAsync($"/api/notes/{note.Id}", new UpdateNoteRequest(SyncToKnowledgeGraph: null, ClearSyncToKnowledgeGraph: true));
+        Assert.Equal(HttpStatusCode.OK, inheritRes.StatusCode);
+        var inheritNote = await inheritRes.Content.ReadFromJsonAsync<NoteDetailDto>();
+        Assert.NotNull(inheritNote);
+        Assert.Null(inheritNote.SyncToKnowledgeGraph);
+        Assert.True(inheritNote.EffectiveSyncToKnowledgeGraph);
+
+        // GET by id reflects the same state.
+        var getNote = await (await client.GetAsync($"/api/notes/{note.Id}")).Content.ReadFromJsonAsync<NoteDetailDto>();
+        Assert.NotNull(getNote);
+        Assert.Null(getNote.SyncToKnowledgeGraph);
+        Assert.True(getNote.EffectiveSyncToKnowledgeGraph);
+
+        // Tree reflects folder + note sync state.
+        var tree = await (await client.GetAsync("/api/notes/tree")).Content.ReadFromJsonAsync<NotesTreeResponse>();
+        Assert.NotNull(tree);
+        var treeFolder = Assert.Single(tree.Folders);
+        Assert.True(treeFolder.EffectiveSyncToKnowledgeGraph);
+        var treeNote = Assert.Single(tree.Notes);
+        Assert.Null(treeNote.SyncToKnowledgeGraph);
+        Assert.True(treeNote.EffectiveSyncToKnowledgeGraph);
+
+        // Moving the synced folder under a private folder prunes its notes' graph links.
+        var privateFolderRes = await client.PostAsJsonAsync(
+            "/api/notes/folders",
+            new CreateNoteFolderRequest("Private", null, AllowAgentRead: false));
+        Assert.Equal(HttpStatusCode.Created, privateFolderRes.StatusCode);
+        var privateFolder = await privateFolderRes.Content.ReadFromJsonAsync<NoteFolderDto>();
+        Assert.NotNull(privateFolder);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var now = DateTimeOffset.UtcNow;
+            var concept = new KnowledgeConcept
+            {
+                Id = Guid.NewGuid(),
+                UserId = owner.User.Id,
+                CanonicalName = "Prune",
+                Slug = "prune",
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            db.KnowledgeConcepts.Add(concept);
+            db.KnowledgeSourceLinks.Add(new KnowledgeSourceLink
+            {
+                Id = Guid.NewGuid(),
+                UserId = owner.User.Id,
+                ConceptId = concept.Id,
+                SourceKind = KnowledgeGraphConstants.SourceNote,
+                SourceId = note.Id,
+                SourceLabel = "Inherited",
+                CreatedAt = now,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var moveRes = await client.PutAsJsonAsync(
+            $"/api/notes/folders/{folder.Id}",
+            new UpdateNoteFolderRequest(ParentFolderId: privateFolder.Id));
+        Assert.Equal(HttpStatusCode.OK, moveRes.StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.False(await db.KnowledgeConcepts.AnyAsync(c => c.Slug == "prune"));
+        }
+    }
 }

@@ -74,7 +74,10 @@ export async function updateNoteFolder(
 ): Promise<NoteFolder> {
   return apiFetch<NoteFolder>(`/api/notes/folders/${encodeURIComponent(id)}`, {
     method: 'PUT',
-    body: JSON.stringify(input),
+    body: JSON.stringify({
+      ...input,
+      clearSyncToKnowledgeGraph: input.syncToKnowledgeGraph === null,
+    }),
   });
 }
 
@@ -142,7 +145,10 @@ export async function updateNote(
   try {
     return await apiFetch<NoteDetail>(`/api/notes/${encodeURIComponent(id)}`, {
       method: 'PUT',
-      body: JSON.stringify(input),
+      body: JSON.stringify({
+        ...input,
+        clearSyncToKnowledgeGraph: input.syncToKnowledgeGraph === null,
+      }),
     });
   } catch (err) {
     if (err instanceof ApiError && err.status === 409) {

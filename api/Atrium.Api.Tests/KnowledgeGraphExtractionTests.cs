@@ -336,6 +336,61 @@ public sealed class KnowledgeGraphExtractionTests
     }
 
     [Fact]
+    public async Task Extraction_OnlyLinksTouchedConcepts_AndUsesRealNoteTitleAsSourceLabel()
+    {
+        var handler = new FakeOpenAiHandler((_, _, idx) => idx == 0
+            ? JsonChatCompletion("""{"concepts":[{"name":"Concept A","domain":"Physics","summary":"a"}],"edges":[],"masterySignals":[]}""")
+            : JsonChatCompletion("""{"concepts":[{"name":"Concept B","domain":"Math","summary":"b"}],"edges":[],"masterySignals":[]}"""));
+        await using var factory = new TestAppFactory().WithWebHostBuilder(builder =>
+            builder.ConfigureServices(services =>
+                services.AddHttpClient(OpenAiChatService.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => handler)));
+        using var client = factory.CreateClient();
+        var owner = await SetupOwnerAsync(client);
+        await SeedAiConfigAsync(factory, owner.User.Id);
+
+        var note1Res = await client.PostAsJsonAsync("/api/notes", new CreateNoteRequest(Title: "Note One", Content: "alpha", AllowAgentRead: true, SyncToKnowledgeGraph: true));
+        var note1 = await note1Res.Content.ReadFromJsonAsync<NoteDetailDto>();
+        Assert.NotNull(note1);
+
+        var note2Res = await client.PostAsJsonAsync("/api/notes", new CreateNoteRequest(Title: "Note Two", Content: "beta", AllowAgentRead: true, SyncToKnowledgeGraph: true));
+        var note2 = await note2Res.Content.ReadFromJsonAsync<NoteDetailDto>();
+        Assert.NotNull(note2);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var extractor = scope.ServiceProvider.GetRequiredService<KnowledgeGraphExtractor>();
+            Assert.Equal(2, await extractor.ProcessNextPendingJobsAsync(10, CancellationToken.None));
+        }
+
+        Guid conceptAId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var conceptA = await db.KnowledgeConcepts.SingleAsync(c => c.Slug == "concept-a");
+            var conceptB = await db.KnowledgeConcepts.SingleAsync(c => c.Slug == "concept-b");
+            conceptAId = conceptA.Id;
+
+            Assert.True(await db.KnowledgeSourceLinks.AnyAsync(l => l.ConceptId == conceptA.Id && l.SourceId == note1.Id));
+            Assert.True(await db.KnowledgeSourceLinks.AnyAsync(l => l.ConceptId == conceptB.Id && l.SourceId == note2.Id));
+            Assert.False(await db.KnowledgeSourceLinks.AnyAsync(l => l.ConceptId == conceptA.Id && l.SourceId == note2.Id));
+
+            var linkB = await db.KnowledgeSourceLinks.SingleAsync(l => l.ConceptId == conceptB.Id && l.SourceId == note2.Id);
+            Assert.Equal("Note Two", linkB.SourceLabel);
+        }
+
+        // Revoking Note 1 prunes orphaned non-manual Concept A but keeps Concept B.
+        var revokeRes = await client.PutAsJsonAsync($"/api/notes/{note1.Id}", new UpdateNoteRequest(SyncToKnowledgeGraph: false));
+        Assert.Equal(HttpStatusCode.OK, revokeRes.StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.False(await db.KnowledgeConcepts.AnyAsync(c => c.Id == conceptAId));
+            Assert.True(await db.KnowledgeConcepts.AnyAsync(c => c.Slug == "concept-b"));
+        }
+    }
+
+    [Fact]
     public async Task DuplicateContentHash_IsDedupedWithoutSecondLlmCall()
     {
         var handler = new FakeOpenAiHandler((_, _, _) => JsonChatCompletion("""{"concepts":[],"edges":[],"masterySignals":[]}"""));
