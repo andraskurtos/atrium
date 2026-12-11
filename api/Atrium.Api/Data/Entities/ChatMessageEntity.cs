@@ -9,6 +9,8 @@ public sealed class ChatMessageEntity
     public string Content { get; set; } = string.Empty;
     public string? Reasoning { get; set; }
     public string? CitationsJson { get; set; }
+    public int? LearnPageIndex { get; set; }
+    public string? LearnEventKind { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 
     public ChatThread Thread { get; set; } = null!;

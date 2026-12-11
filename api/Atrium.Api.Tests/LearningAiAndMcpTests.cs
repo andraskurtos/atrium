@@ -8,6 +8,7 @@ using Atrium.Api.Attachments;
 using Atrium.Api.Auth;
 using Atrium.Api.Chat;
 using Atrium.Api.Data;
+using Atrium.Api.Data.Entities;
 using Atrium.Api.Knowledge;
 using Atrium.Api.Learning;
 using Atrium.Api.Notes;
@@ -892,6 +893,28 @@ public sealed class LearningAiAndMcpTests
         Assert.Equal(400, orphanRes.StatusCode);
 
         var sessionId = Guid.NewGuid();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var threadId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        db.ChatThreads.Add(new ChatThread
+        {
+            Id = threadId,
+            UserId = owner.User.Id,
+            Title = "Session Thread",
+            CreatedAt = now,
+            UpdatedAt = now,
+        });
+        db.LearnSessions.Add(new LearnSession
+        {
+            Id = sessionId,
+            UserId = owner.User.Id,
+            ChatThreadId = threadId,
+            Title = "Session Thread",
+            CreatedAt = now,
+            UpdatedAt = now,
+        });
+        await db.SaveChangesAsync();
+
         var standaloneRes = await writeService.CreateQuizAsync(
             ownerLearnWritePat, true, null, null, "Session Quiz", null,
             [new QuizQuestionDto("Q1", ["A", "B"], 0, "Exp")],

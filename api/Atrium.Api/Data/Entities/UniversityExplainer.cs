@@ -23,5 +23,6 @@ public sealed class UniversityExplainer
     public UniversityActivityItem? ActivityItem { get; set; }
     public LearningCurriculum? LearningCurriculum { get; set; }
     public LearningTopic? LearningTopic { get; set; }
+    public LearnSession? LearnSession { get; set; }
     public ChatThread? ChatThread { get; set; }
 }
