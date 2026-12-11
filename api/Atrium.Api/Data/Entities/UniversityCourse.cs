@@ -16,6 +16,7 @@ public sealed class UniversityCourse
     public string? FinalGradeEquation { get; set; }
     public string? GradeScaleJson { get; set; }
     public string? TargetGradeLabel { get; set; }
+    public int? TargetMasteryPercent { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 

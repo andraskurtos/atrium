@@ -6,7 +6,7 @@ import { CloseIcon } from './Icons';
 interface FlashcardGeneratorModalProps {
   isOpen: boolean;
   targetLabel: string;
-  scopeKind: 'lecture' | 'course';
+  scopeKind: 'lecture' | 'course' | 'topic' | 'curriculum';
   onClose: () => void;
   onSubmit: (options: FlashcardGenerateOptions) => void;
 }
@@ -16,6 +16,44 @@ const DEFAULT_LECTURE_INSTRUCTIONS =
 
 const DEFAULT_COURSE_INSTRUCTIONS =
   'Build a comprehensive study deck of key concepts, glossary terminology, theorems, formulas, and comparisons spanning the entire course so I can drill and memorize everything for the exam.';
+
+const DEFAULT_TOPIC_INSTRUCTIONS =
+  'Extract the most important concepts, glossary terms, definitions, formulas, and key distinctions from this topic. Keep fronts concise and backs clear and memorable, with helpful hints where useful.';
+
+const DEFAULT_CURRICULUM_INSTRUCTIONS =
+  'Build a comprehensive study deck of key concepts, glossary terminology, theorems, formulas, and comparisons spanning this curriculum so I can retain and review everything cleanly.';
+
+function isAggregateScope(scopeKind: FlashcardGeneratorModalProps['scopeKind']): boolean {
+  return scopeKind === 'course' || scopeKind === 'curriculum';
+}
+
+function getDefaultFlashcardInstructions(
+  scopeKind: FlashcardGeneratorModalProps['scopeKind'],
+): string {
+  switch (scopeKind) {
+    case 'course':
+      return DEFAULT_COURSE_INSTRUCTIONS;
+    case 'curriculum':
+      return DEFAULT_CURRICULUM_INSTRUCTIONS;
+    case 'topic':
+      return DEFAULT_TOPIC_INSTRUCTIONS;
+    default:
+      return DEFAULT_LECTURE_INSTRUCTIONS;
+  }
+}
+
+function getFlashcardScopeTitle(scopeKind: FlashcardGeneratorModalProps['scopeKind']): string {
+  switch (scopeKind) {
+    case 'course':
+      return 'Course';
+    case 'curriculum':
+      return 'Curriculum';
+    case 'topic':
+      return 'Topic';
+    default:
+      return 'Lecture';
+  }
+}
 
 export function FlashcardGeneratorModal({
   isOpen,
@@ -29,25 +67,19 @@ export function FlashcardGeneratorModal({
   onCloseRef.current = onClose;
 
   const [cardCount, setCardCount] = useState<number>(
-    scopeKind === 'course' ? 25 : 15,
+    isAggregateScope(scopeKind) ? 25 : 15,
   );
   const [focus, setFocus] =
     useState<FlashcardGenerateOptions['focus']>('balanced');
-  const [customInstructions, setCustomInstructions] = useState<string>(
-    scopeKind === 'course'
-      ? DEFAULT_COURSE_INSTRUCTIONS
-      : DEFAULT_LECTURE_INSTRUCTIONS,
+  const [customInstructions, setCustomInstructions] = useState<string>(() =>
+    getDefaultFlashcardInstructions(scopeKind),
   );
 
   useEffect(() => {
     if (!isOpen) return;
-    setCardCount(scopeKind === 'course' ? 25 : 15);
+    setCardCount(isAggregateScope(scopeKind) ? 25 : 15);
     setFocus('balanced');
-    setCustomInstructions(
-      scopeKind === 'course'
-        ? DEFAULT_COURSE_INSTRUCTIONS
-        : DEFAULT_LECTURE_INSTRUCTIONS,
-    );
+    setCustomInstructions(getDefaultFlashcardInstructions(scopeKind));
   }, [isOpen, scopeKind, targetLabel]);
 
   useEffect(() => {
@@ -93,7 +125,7 @@ export function FlashcardGeneratorModal({
       <div className="dialog-header">
         <div>
           <h2 id="flashcard-gen-title" className="dialog-title">
-            Generate {scopeKind === 'course' ? 'Course' : 'Lecture'} Flashcards
+            Generate {getFlashcardScopeTitle(scopeKind)} Flashcards
           </h2>
           <p className="meta-text">{targetLabel}</p>
         </div>

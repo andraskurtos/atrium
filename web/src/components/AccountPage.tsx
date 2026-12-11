@@ -105,6 +105,8 @@ const AVAILABLE_SCOPES = [
   'notes:write',
   'university:read',
   'university:write',
+  'learning:read',
+  'learning:write',
   'vault:read',
 ];
 

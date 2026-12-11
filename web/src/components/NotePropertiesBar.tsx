@@ -11,6 +11,7 @@ interface NotePropertiesBarProps {
   linkKind?: NoteLinkKind;
   linkLabel?: string | null;
   universityCourseId?: string | null;
+  learningCurriculumId?: string | null;
   allowAgentRead: boolean;
   effectiveAllowAgentRead: boolean;
   readOnly: boolean;
@@ -20,6 +21,7 @@ interface NotePropertiesBarProps {
   onFolderChange: (nextFolderId: string | null) => void;
   onToggleAgentRead: () => void;
   onJumpToUniversityCourse?: (courseId: string) => void;
+  onJumpToLearningCurriculum?: (curriculumId: string) => void;
 }
 
 export function NotePropertiesBar({
@@ -30,6 +32,7 @@ export function NotePropertiesBar({
   linkKind = 'general',
   linkLabel = null,
   universityCourseId = null,
+  learningCurriculumId = null,
   allowAgentRead,
   effectiveAllowAgentRead,
   readOnly,
@@ -39,6 +42,7 @@ export function NotePropertiesBar({
   onFolderChange,
   onToggleAgentRead,
   onJumpToUniversityCourse,
+  onJumpToLearningCurriculum,
 }: NotePropertiesBarProps) {
   const [tagDraft, setTagDraft] = useState('');
 
@@ -73,7 +77,10 @@ export function NotePropertiesBar({
                 ? 'Daily'
                 : linkKind === 'recipe'
                   ? 'Recipe'
-                  : 'University'}
+                  : linkKind === 'learning_curriculum' ||
+                      linkKind === 'learning_topic'
+                    ? 'Learning'
+                    : 'University'}
           </span>
           <span className="meta-text notes-link-path">{linkLabel}</span>
           {universityCourseId && onJumpToUniversityCourse && (
@@ -83,6 +90,15 @@ export function NotePropertiesBar({
               onClick={() => onJumpToUniversityCourse(universityCourseId)}
             >
               Open course →
+            </button>
+          )}
+          {learningCurriculumId && onJumpToLearningCurriculum && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-xs"
+              onClick={() => onJumpToLearningCurriculum(learningCurriculumId)}
+            >
+              Open curriculum →
             </button>
           )}
         </div>

@@ -175,6 +175,7 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.Property<string>("Semester").HasMaxLength(64).HasColumnType("character varying(64)").HasColumnName("semester");
             b.Property<string>("Status").IsRequired().ValueGeneratedOnAdd().HasMaxLength(16).HasColumnType("character varying(16)").HasDefaultValue("active").HasColumnName("status");
             b.Property<string>("TargetGradeLabel").HasMaxLength(64).HasColumnType("character varying(64)").HasColumnName("target_grade_label");
+            b.Property<int?>("TargetMasteryPercent").HasColumnType("integer").HasColumnName("target_mastery_percent");
             b.Property<DateTimeOffset>("UpdatedAt").HasColumnType("timestamp with time zone").HasColumnName("updated_at");
             b.Property<Guid>("UserId").HasColumnType("uuid").HasColumnName("user_id");
 
@@ -299,6 +300,8 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.Property<int?>("ExtractedPageCount").HasColumnType("integer").HasColumnName("extracted_page_count");
             b.Property<string>("FileName").IsRequired().HasMaxLength(255).HasColumnType("character varying(255)").HasColumnName("file_name");
             b.Property<string>("Kind").IsRequired().HasMaxLength(24).HasColumnType("character varying(24)").HasColumnName("kind");
+            b.Property<Guid?>("LearningCurriculumId").HasColumnType("uuid").HasColumnName("learning_curriculum_id");
+            b.Property<Guid?>("LearningTopicId").HasColumnType("uuid").HasColumnName("learning_topic_id");
             b.Property<Guid?>("NoteId").HasColumnType("uuid").HasColumnName("note_id");
             b.Property<string>("Sha256").IsRequired().HasMaxLength(64).HasColumnType("character varying(64)").HasColumnName("sha256");
             b.Property<long>("SizeBytes").HasColumnType("bigint").HasColumnName("size_bytes");
@@ -311,10 +314,13 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
 
             b.HasKey("Id");
             b.HasIndex("CalendarEventId");
+            b.HasIndex("LearningCurriculumId");
+            b.HasIndex("LearningTopicId");
             b.HasIndex("NoteId");
             b.HasIndex("UniversityActivityItemId");
             b.HasIndex("UniversityCourseId");
             b.HasIndex("UserId", "CalendarEventId", "DeletedAt").HasDatabaseName("ix_attachments_user_calendar_event");
+            b.HasIndex("UserId", "LearningTopicId", "DeletedAt").HasDatabaseName("ix_attachments_user_learning_topic");
             b.HasIndex("UserId", "NoteId", "DeletedAt").HasDatabaseName("ix_attachments_user_note");
             b.HasIndex("UserId", "UniversityActivityItemId", "DeletedAt").HasDatabaseName("ix_attachments_user_uni_item");
             b.HasIndex("UserId", "UniversityCourseId", "DeletedAt").HasDatabaseName("ix_attachments_user_uni_course");
@@ -350,6 +356,8 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.Property<DateOnly?>("DailyDate").HasColumnType("date").HasColumnName("daily_date");
             b.Property<DateTimeOffset?>("DeletedAt").HasColumnType("timestamp with time zone").HasColumnName("deleted_at");
             b.Property<Guid?>("FolderId").HasColumnType("uuid").HasColumnName("folder_id");
+            b.Property<Guid?>("LearningCurriculumId").HasColumnType("uuid").HasColumnName("learning_curriculum_id");
+            b.Property<Guid?>("LearningTopicId").HasColumnType("uuid").HasColumnName("learning_topic_id");
             b.Property<string>("Title").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)").HasColumnName("title");
             b.Property<Guid?>("UniversityActivityItemId").HasColumnType("uuid").HasColumnName("university_activity_item_id");
             b.Property<Guid?>("UniversityCourseId").HasColumnType("uuid").HasColumnName("university_course_id");
@@ -363,6 +371,8 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
                 .HasDatabaseName("ix_notes_event_shared_unique")
                 .HasFilter("\"calendar_event_id\" IS NOT NULL AND \"calendar_occurrence_start_at\" IS NULL AND \"deleted_at\" IS NULL");
             b.HasIndex("FolderId");
+            b.HasIndex("LearningCurriculumId");
+            b.HasIndex("LearningTopicId");
             b.HasIndex("UniversityActivityItemId");
             b.HasIndex("UniversityCourseId");
             b.HasIndex("CalendarEventId", "CalendarOccurrenceStartAt")
@@ -376,6 +386,7 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
                 .HasDatabaseName("ix_notes_daily_date_unique")
                 .HasFilter("\"daily_date\" IS NOT NULL AND \"deleted_at\" IS NULL");
             b.HasIndex("UserId", "FolderId", "DeletedAt").HasDatabaseName("ix_notes_user_folder_deleted");
+            b.HasIndex("UserId", "LearningTopicId", "DeletedAt").HasDatabaseName("ix_notes_user_learning_topic");
             b.HasIndex("UserId", "UniversityActivityItemId", "DeletedAt").HasDatabaseName("ix_notes_user_uni_item");
             b.HasIndex("UserId", "UniversityCourseId", "DeletedAt").HasDatabaseName("ix_notes_user_uni_course");
             b.ToTable("notes", (string?)null);
@@ -467,6 +478,14 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
                 .WithMany()
                 .HasForeignKey("CalendarEventId")
                 .OnDelete(DeleteBehavior.Cascade);
+            b.HasOne("Atrium.Api.Data.Entities.LearningCurriculum", "LearningCurriculum")
+                .WithMany()
+                .HasForeignKey("LearningCurriculumId")
+                .OnDelete(DeleteBehavior.SetNull);
+            b.HasOne("Atrium.Api.Data.Entities.LearningTopic", "LearningTopic")
+                .WithMany()
+                .HasForeignKey("LearningTopicId")
+                .OnDelete(DeleteBehavior.SetNull);
             b.HasOne("Atrium.Api.Data.Entities.Note", "Note")
                 .WithMany()
                 .HasForeignKey("NoteId")
@@ -485,6 +504,8 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
                 .OnDelete(DeleteBehavior.Cascade)
                 .IsRequired();
             b.Navigation("CalendarEvent");
+            b.Navigation("LearningCurriculum");
+            b.Navigation("LearningTopic");
             b.Navigation("Note");
             b.Navigation("UniversityActivityItem");
             b.Navigation("UniversityCourse");
@@ -517,6 +538,14 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
                 .WithMany("Notes")
                 .HasForeignKey("FolderId")
                 .OnDelete(DeleteBehavior.SetNull);
+            b.HasOne("Atrium.Api.Data.Entities.LearningCurriculum", "LearningCurriculum")
+                .WithMany()
+                .HasForeignKey("LearningCurriculumId")
+                .OnDelete(DeleteBehavior.SetNull);
+            b.HasOne("Atrium.Api.Data.Entities.LearningTopic", "LearningTopic")
+                .WithMany()
+                .HasForeignKey("LearningTopicId")
+                .OnDelete(DeleteBehavior.SetNull);
             b.HasOne("Atrium.Api.Data.Entities.UniversityActivityItem", "UniversityActivityItem")
                 .WithMany()
                 .HasForeignKey("UniversityActivityItemId")
@@ -532,6 +561,8 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
                 .IsRequired();
             b.Navigation("CalendarEvent");
             b.Navigation("Folder");
+            b.Navigation("LearningCurriculum");
+            b.Navigation("LearningTopic");
             b.Navigation("UniversityActivityItem");
             b.Navigation("UniversityCourse");
             b.Navigation("User");
@@ -750,11 +781,15 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid").HasColumnName("id");
             b.Property<int>("AttemptCount").ValueGeneratedOnAdd().HasColumnType("integer").HasDefaultValue(0).HasColumnName("attempt_count");
             b.Property<int?>("BestScore").HasColumnType("integer").HasColumnName("best_score");
-            b.Property<Guid>("CourseId").HasColumnType("uuid").HasColumnName("course_id");
+            b.Property<Guid?>("CourseId").HasColumnType("uuid").HasColumnName("course_id");
             b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone").HasColumnName("created_at");
             b.Property<string>("Description").HasMaxLength(500).HasColumnType("character varying(500)").HasColumnName("description");
             b.Property<DateTimeOffset?>("LastPlayedAt").HasColumnType("timestamp with time zone").HasColumnName("last_played_at");
             b.Property<int?>("LastScore").HasColumnType("integer").HasColumnName("last_score");
+            b.Property<Guid?>("LearnSessionId").HasColumnType("uuid").HasColumnName("learn_session_id");
+            b.Property<Guid?>("LearningCurriculumId").HasColumnType("uuid").HasColumnName("learning_curriculum_id");
+            b.Property<Guid?>("LearningTopicId").HasColumnType("uuid").HasColumnName("learning_topic_id");
+            b.Property<string>("Purpose").IsRequired().ValueGeneratedOnAdd().HasMaxLength(24).HasColumnType("character varying(24)").HasDefaultValue("practice").HasColumnName("purpose");
             b.Property<int>("QuestionCount").HasColumnType("integer").HasColumnName("question_count");
             b.Property<string>("QuestionsJson").IsRequired().HasColumnType("text").HasColumnName("questions_json");
             b.Property<string>("Title").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)").HasColumnName("title");
@@ -764,6 +799,8 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
 
             b.HasKey("Id");
             b.HasIndex("CourseId");
+            b.HasIndex("LearningCurriculumId");
+            b.HasIndex("LearningTopicId");
             b.HasIndex("UniversityActivityItemId");
             b.HasIndex("UserId", "CourseId", "UniversityActivityItemId").HasDatabaseName("ix_university_quizzes_user_course_item");
             b.ToTable("university_quizzes", (string?)null);
@@ -776,11 +813,14 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.Property<int?>("BestMasteredCount").HasColumnType("integer").HasColumnName("best_mastered_count");
             b.Property<int>("CardCount").HasColumnType("integer").HasColumnName("card_count");
             b.Property<string>("CardsJson").IsRequired().HasColumnType("text").HasColumnName("cards_json");
-            b.Property<Guid>("CourseId").HasColumnType("uuid").HasColumnName("course_id");
+            b.Property<Guid?>("CourseId").HasColumnType("uuid").HasColumnName("course_id");
             b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone").HasColumnName("created_at");
             b.Property<string>("Description").HasMaxLength(500).HasColumnType("character varying(500)").HasColumnName("description");
             b.Property<int?>("LastMasteredCount").HasColumnType("integer").HasColumnName("last_mastered_count");
             b.Property<DateTimeOffset?>("LastPlayedAt").HasColumnType("timestamp with time zone").HasColumnName("last_played_at");
+            b.Property<Guid?>("LearnSessionId").HasColumnType("uuid").HasColumnName("learn_session_id");
+            b.Property<Guid?>("LearningCurriculumId").HasColumnType("uuid").HasColumnName("learning_curriculum_id");
+            b.Property<Guid?>("LearningTopicId").HasColumnType("uuid").HasColumnName("learning_topic_id");
             b.Property<string>("Title").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)").HasColumnName("title");
             b.Property<Guid?>("UniversityActivityItemId").HasColumnType("uuid").HasColumnName("university_activity_item_id");
             b.Property<DateTimeOffset>("UpdatedAt").HasColumnType("timestamp with time zone").HasColumnName("updated_at");
@@ -788,6 +828,8 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
 
             b.HasKey("Id");
             b.HasIndex("CourseId");
+            b.HasIndex("LearningCurriculumId");
+            b.HasIndex("LearningTopicId");
             b.HasIndex("UniversityActivityItemId");
             b.HasIndex("UserId", "CourseId", "UniversityActivityItemId").HasDatabaseName("ix_university_flashcard_decks_user_course_item");
             b.ToTable("university_flashcard_decks", (string?)null);
@@ -801,6 +843,9 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone").HasColumnName("created_at");
             b.Property<string>("Description").HasMaxLength(500).HasColumnType("character varying(500)").HasColumnName("description");
             b.Property<string>("HtmlContent").IsRequired().HasColumnType("text").HasColumnName("html_content");
+            b.Property<Guid?>("LearnSessionId").HasColumnType("uuid").HasColumnName("learn_session_id");
+            b.Property<Guid?>("LearningCurriculumId").HasColumnType("uuid").HasColumnName("learning_curriculum_id");
+            b.Property<Guid?>("LearningTopicId").HasColumnType("uuid").HasColumnName("learning_topic_id");
             b.Property<string>("RevisionsJson").IsRequired().ValueGeneratedOnAdd().HasColumnType("text").HasDefaultValue("[]").HasColumnName("revisions_json");
             b.Property<string>("Title").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)").HasColumnName("title");
             b.Property<Guid?>("UniversityActivityItemId").HasColumnType("uuid").HasColumnName("university_activity_item_id");
@@ -811,6 +856,8 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.HasKey("Id");
             b.HasIndex("ChatThreadId");
             b.HasIndex("CourseId");
+            b.HasIndex("LearningCurriculumId");
+            b.HasIndex("LearningTopicId");
             b.HasIndex("UniversityActivityItemId");
             b.HasIndex("UserId", "CourseId", "UniversityActivityItemId").HasDatabaseName("ix_university_explainers_user_course_item");
             b.ToTable("university_explainers", (string?)null);
@@ -869,6 +916,119 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.HasIndex("IngredientId").HasDatabaseName("ix_recipe_ingredients_ingredient");
             b.HasIndex("RecipeId", "SortOrder").HasDatabaseName("ix_recipe_ingredients_recipe_sort");
             b.ToTable("recipe_ingredients", (string?)null);
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.LearningCurriculum", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid").HasColumnName("id");
+            b.Property<string>("Color").IsRequired().ValueGeneratedOnAdd().HasMaxLength(16).HasColumnType("character varying(16)").HasDefaultValue("#2f7d6d").HasColumnName("color");
+            b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone").HasColumnName("created_at");
+            b.Property<string>("Description").HasColumnType("text").HasColumnName("description");
+            b.Property<string>("Goal").HasColumnType("text").HasColumnName("goal");
+            b.Property<string>("Status").IsRequired().ValueGeneratedOnAdd().HasMaxLength(16).HasColumnType("character varying(16)").HasDefaultValue("active").HasColumnName("status");
+            b.Property<string>("Title").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)").HasColumnName("title");
+            b.Property<DateTimeOffset>("UpdatedAt").HasColumnType("timestamp with time zone").HasColumnName("updated_at");
+            b.Property<Guid>("UserId").HasColumnType("uuid").HasColumnName("user_id");
+
+            b.HasKey("Id");
+            b.HasIndex("UserId", "Status");
+            b.ToTable("learning_curriculums", (string?)null);
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.LearningModule", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid").HasColumnName("id");
+            b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone").HasColumnName("created_at");
+            b.Property<Guid>("CurriculumId").HasColumnType("uuid").HasColumnName("curriculum_id");
+            b.Property<string>("Description").HasColumnType("text").HasColumnName("description");
+            b.Property<int>("SortOrder").ValueGeneratedOnAdd().HasColumnType("integer").HasDefaultValue(0).HasColumnName("sort_order");
+            b.Property<string>("Title").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)").HasColumnName("title");
+            b.Property<DateTimeOffset>("UpdatedAt").HasColumnType("timestamp with time zone").HasColumnName("updated_at");
+            b.Property<Guid>("UserId").HasColumnType("uuid").HasColumnName("user_id");
+
+            b.HasKey("Id");
+            b.HasIndex("UserId");
+            b.HasIndex("CurriculumId", "SortOrder");
+            b.ToTable("learning_modules", (string?)null);
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.LearningTopic", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid").HasColumnName("id");
+            b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone").HasColumnName("created_at");
+            b.Property<Guid>("CurriculumId").HasColumnType("uuid").HasColumnName("curriculum_id");
+            b.Property<string>("Description").HasColumnType("text").HasColumnName("description");
+            b.Property<string>("ExternalLinksJson").IsRequired().ValueGeneratedOnAdd().HasColumnType("text").HasDefaultValue("[]").HasColumnName("external_links_json");
+            b.Property<Guid>("ModuleId").HasColumnType("uuid").HasColumnName("module_id");
+            b.Property<string>("PrerequisiteTopicIdsJson").IsRequired().ValueGeneratedOnAdd().HasColumnType("text").HasDefaultValue("[]").HasColumnName("prerequisite_topic_ids_json");
+            b.Property<int>("SortOrder").ValueGeneratedOnAdd().HasColumnType("integer").HasDefaultValue(0).HasColumnName("sort_order");
+            b.Property<string>("Status").IsRequired().ValueGeneratedOnAdd().HasMaxLength(24).HasColumnType("character varying(24)").HasDefaultValue("not_started").HasColumnName("status");
+            b.Property<int>("TargetMasteryPercent").HasColumnType("integer").HasDefaultValue(80).HasColumnName("target_mastery_percent");
+            b.Property<string>("Title").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)").HasColumnName("title");
+            b.Property<DateTimeOffset>("UpdatedAt").HasColumnType("timestamp with time zone").HasColumnName("updated_at");
+            b.Property<Guid>("UserId").HasColumnType("uuid").HasColumnName("user_id");
+
+            b.HasKey("Id");
+            b.HasIndex("UserId");
+            b.HasIndex("CurriculumId", "SortOrder");
+            b.HasIndex("ModuleId", "SortOrder");
+            b.ToTable("learning_topics", (string?)null);
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.QuizAttempt", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid").HasColumnName("id");
+            b.Property<DateTimeOffset>("CompletedAt").HasColumnType("timestamp with time zone").HasColumnName("completed_at");
+            b.Property<int?>("DurationSeconds").HasColumnType("integer").HasColumnName("duration_seconds");
+            b.Property<Guid?>("LearnSessionId").HasColumnType("uuid").HasColumnName("learn_session_id");
+            b.Property<string>("Mode").IsRequired().ValueGeneratedOnAdd().HasMaxLength(24).HasColumnType("character varying(24)").HasDefaultValue("study").HasColumnName("mode");
+            b.Property<decimal>("Percent").HasPrecision(5, 2).HasColumnType("numeric(5,2)").HasColumnName("percent");
+            b.Property<Guid>("QuizId").HasColumnType("uuid").HasColumnName("quiz_id");
+            b.Property<int>("Score").HasColumnType("integer").HasColumnName("score");
+            b.Property<int>("TotalQuestions").HasColumnType("integer").HasColumnName("total_questions");
+            b.Property<Guid>("UserId").HasColumnType("uuid").HasColumnName("user_id");
+
+            b.HasKey("Id");
+            b.HasIndex("QuizId");
+            b.HasIndex("UserId", "QuizId", "CompletedAt").HasDatabaseName("ix_quiz_attempts_user_quiz_completed");
+            b.ToTable("quiz_attempts", (string?)null);
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.QuizQuestionAttempt", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid").HasColumnName("id");
+            b.Property<string>("ConceptLabelsJson").IsRequired().ValueGeneratedOnAdd().HasColumnType("text").HasDefaultValue("[]").HasColumnName("concept_labels_json");
+            b.Property<int>("CorrectOptionIndex").HasColumnType("integer").HasColumnName("correct_option_index");
+            b.Property<bool>("IsCorrect").HasColumnType("boolean").HasColumnName("is_correct");
+            b.Property<int>("QuestionIndex").HasColumnType("integer").HasColumnName("question_index");
+            b.Property<Guid>("QuizAttemptId").HasColumnType("uuid").HasColumnName("quiz_attempt_id");
+            b.Property<int>("SelectedOptionIndex").HasColumnType("integer").HasColumnName("selected_option_index");
+            b.Property<Guid?>("TargetId").HasColumnType("uuid").HasColumnName("target_id");
+            b.Property<string>("TargetKind").HasMaxLength(32).HasColumnType("character varying(32)").HasColumnName("target_kind");
+
+            b.HasKey("Id");
+            b.HasIndex("QuizAttemptId");
+            b.ToTable("quiz_question_attempts", (string?)null);
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.TopicMasteryState", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid").HasColumnName("id");
+            b.Property<int>("AttemptCount").ValueGeneratedOnAdd().HasColumnType("integer").HasDefaultValue(0).HasColumnName("attempt_count");
+            b.Property<decimal>("EaseFactor").HasPrecision(4, 2).HasColumnType("numeric(4,2)").HasDefaultValue(2.50m).HasColumnName("ease_factor");
+            b.Property<decimal>("IntervalDays").HasPrecision(6, 2).HasColumnType("numeric(6,2)").HasColumnName("interval_days");
+            b.Property<DateTimeOffset?>("LastAssessedAt").HasColumnType("timestamp with time zone").HasColumnName("last_assessed_at");
+            b.Property<decimal>("MasteryPercent").HasPrecision(5, 2).HasColumnType("numeric(5,2)").HasColumnName("mastery_percent");
+            b.Property<DateTimeOffset?>("NextReviewAt").HasColumnType("timestamp with time zone").HasColumnName("next_review_at");
+            b.Property<Guid>("TargetId").HasColumnType("uuid").HasColumnName("target_id");
+            b.Property<string>("TargetKind").IsRequired().HasMaxLength(32).HasColumnType("character varying(32)").HasColumnName("target_kind");
+            b.Property<DateTimeOffset>("UpdatedAt").HasColumnType("timestamp with time zone").HasColumnName("updated_at");
+            b.Property<Guid>("UserId").HasColumnType("uuid").HasColumnName("user_id");
+            b.Property<string>("WeakConceptsJson").IsRequired().ValueGeneratedOnAdd().HasColumnType("text").HasDefaultValue("[]").HasColumnName("weak_concepts_json");
+
+            b.HasKey("Id");
+            b.HasIndex("UserId", "TargetKind", "TargetId").IsUnique().HasDatabaseName("ix_topic_mastery_states_user_target");
+            b.ToTable("topic_mastery_states", (string?)null);
         });
 
         modelBuilder.Entity("Atrium.Api.Data.Entities.UserPreferences", b =>
@@ -942,8 +1102,15 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.HasOne("Atrium.Api.Data.Entities.UniversityCourse", "Course")
                 .WithMany()
                 .HasForeignKey("CourseId")
-                .OnDelete(DeleteBehavior.Cascade)
-                .IsRequired();
+                .OnDelete(DeleteBehavior.Cascade);
+            b.HasOne("Atrium.Api.Data.Entities.LearningCurriculum", "LearningCurriculum")
+                .WithMany()
+                .HasForeignKey("LearningCurriculumId")
+                .OnDelete(DeleteBehavior.SetNull);
+            b.HasOne("Atrium.Api.Data.Entities.LearningTopic", "LearningTopic")
+                .WithMany()
+                .HasForeignKey("LearningTopicId")
+                .OnDelete(DeleteBehavior.SetNull);
             b.HasOne("Atrium.Api.Data.Entities.UniversityActivityItem", "ActivityItem")
                 .WithMany()
                 .HasForeignKey("UniversityActivityItemId")
@@ -955,6 +1122,8 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
                 .IsRequired();
             b.Navigation("ActivityItem");
             b.Navigation("Course");
+            b.Navigation("LearningCurriculum");
+            b.Navigation("LearningTopic");
             b.Navigation("User");
         });
 
@@ -963,8 +1132,15 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.HasOne("Atrium.Api.Data.Entities.UniversityCourse", "Course")
                 .WithMany()
                 .HasForeignKey("CourseId")
-                .OnDelete(DeleteBehavior.Cascade)
-                .IsRequired();
+                .OnDelete(DeleteBehavior.Cascade);
+            b.HasOne("Atrium.Api.Data.Entities.LearningCurriculum", "LearningCurriculum")
+                .WithMany()
+                .HasForeignKey("LearningCurriculumId")
+                .OnDelete(DeleteBehavior.SetNull);
+            b.HasOne("Atrium.Api.Data.Entities.LearningTopic", "LearningTopic")
+                .WithMany()
+                .HasForeignKey("LearningTopicId")
+                .OnDelete(DeleteBehavior.SetNull);
             b.HasOne("Atrium.Api.Data.Entities.UniversityActivityItem", "ActivityItem")
                 .WithMany()
                 .HasForeignKey("UniversityActivityItemId")
@@ -976,6 +1152,8 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
                 .IsRequired();
             b.Navigation("ActivityItem");
             b.Navigation("Course");
+            b.Navigation("LearningCurriculum");
+            b.Navigation("LearningTopic");
             b.Navigation("User");
         });
 
@@ -989,6 +1167,14 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
                 .WithMany()
                 .HasForeignKey("CourseId")
                 .OnDelete(DeleteBehavior.Cascade);
+            b.HasOne("Atrium.Api.Data.Entities.LearningCurriculum", "LearningCurriculum")
+                .WithMany()
+                .HasForeignKey("LearningCurriculumId")
+                .OnDelete(DeleteBehavior.SetNull);
+            b.HasOne("Atrium.Api.Data.Entities.LearningTopic", "LearningTopic")
+                .WithMany()
+                .HasForeignKey("LearningTopicId")
+                .OnDelete(DeleteBehavior.SetNull);
             b.HasOne("Atrium.Api.Data.Entities.UniversityActivityItem", "ActivityItem")
                 .WithMany()
                 .HasForeignKey("UniversityActivityItemId")
@@ -1001,6 +1187,92 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.Navigation("ActivityItem");
             b.Navigation("ChatThread");
             b.Navigation("Course");
+            b.Navigation("LearningCurriculum");
+            b.Navigation("LearningTopic");
+            b.Navigation("User");
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.LearningCurriculum", b =>
+        {
+            b.HasOne("Atrium.Api.Data.Entities.User", "User")
+                .WithMany()
+                .HasForeignKey("UserId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
+            b.Navigation("User");
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.LearningModule", b =>
+        {
+            b.HasOne("Atrium.Api.Data.Entities.LearningCurriculum", "Curriculum")
+                .WithMany("Modules")
+                .HasForeignKey("CurriculumId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
+            b.HasOne("Atrium.Api.Data.Entities.User", "User")
+                .WithMany()
+                .HasForeignKey("UserId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
+            b.Navigation("Curriculum");
+            b.Navigation("User");
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.LearningTopic", b =>
+        {
+            b.HasOne("Atrium.Api.Data.Entities.LearningCurriculum", "Curriculum")
+                .WithMany()
+                .HasForeignKey("CurriculumId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
+            b.HasOne("Atrium.Api.Data.Entities.LearningModule", "Module")
+                .WithMany("Topics")
+                .HasForeignKey("ModuleId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
+            b.HasOne("Atrium.Api.Data.Entities.User", "User")
+                .WithMany()
+                .HasForeignKey("UserId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
+            b.Navigation("Curriculum");
+            b.Navigation("Module");
+            b.Navigation("User");
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.QuizAttempt", b =>
+        {
+            b.HasOne("Atrium.Api.Data.Entities.UniversityQuiz", "Quiz")
+                .WithMany()
+                .HasForeignKey("QuizId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
+            b.HasOne("Atrium.Api.Data.Entities.User", "User")
+                .WithMany()
+                .HasForeignKey("UserId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
+            b.Navigation("Quiz");
+            b.Navigation("User");
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.QuizQuestionAttempt", b =>
+        {
+            b.HasOne("Atrium.Api.Data.Entities.QuizAttempt", "QuizAttempt")
+                .WithMany("QuestionAttempts")
+                .HasForeignKey("QuizAttemptId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
+            b.Navigation("QuizAttempt");
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.TopicMasteryState", b =>
+        {
+            b.HasOne("Atrium.Api.Data.Entities.User", "User")
+                .WithMany()
+                .HasForeignKey("UserId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
             b.Navigation("User");
         });
 
@@ -1151,6 +1423,21 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Atrium.Api.Data.Entities.UserCalendar", b =>
         {
             b.Navigation("Events");
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.LearningCurriculum", b =>
+        {
+            b.Navigation("Modules");
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.LearningModule", b =>
+        {
+            b.Navigation("Topics");
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.QuizAttempt", b =>
+        {
+            b.Navigation("QuestionAttempts");
         });
     }
 }

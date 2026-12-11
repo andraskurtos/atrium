@@ -104,9 +104,18 @@ public static class AttachmentEndpoints
             if (!TryParseOptionalGuid(form["noteId"].ToString(), out var noteId) ||
                 !TryParseOptionalGuid(form["universityCourseId"].ToString(), out var courseId) ||
                 !TryParseOptionalGuid(form["universityActivityItemId"].ToString(), out var itemId) ||
+                !TryParseOptionalGuid(form["learningCurriculumId"].ToString(), out var learningCurriculumId) ||
+                !TryParseOptionalGuid(form["learningTopicId"].ToString(), out var learningTopicId) ||
                 !TryParseOptionalGuid(form["calendarEventId"].ToString(), out var eventId))
             {
                 return Results.BadRequest(new { error = "Invalid owner identifier." });
+            }
+
+            var allowAgentRead = true;
+            var allowAgentRaw = form["allowAgentRead"].ToString().Trim();
+            if (!string.IsNullOrEmpty(allowAgentRaw) && !bool.TryParse(allowAgentRaw, out allowAgentRead))
+            {
+                return Results.BadRequest(new { error = "Invalid allowAgentRead boolean value." });
             }
 
             DateTimeOffset? occurrenceStartAt = null;
@@ -128,12 +137,14 @@ public static class AttachmentEndpoints
             Guid? resolvedNoteId = null;
             Guid? resolvedCourseId = null;
             Guid? resolvedItemId = null;
+            Guid? resolvedLearningCurriculumId = null;
+            Guid? resolvedLearningTopicId = null;
             Guid? resolvedEventId = null;
             DateTimeOffset? resolvedOccurrence = null;
 
             if (kind == AttachmentKinds.InlineImage)
             {
-                if (noteId is null || courseId is not null || itemId is not null || eventId is not null)
+                if (noteId is null || courseId is not null || itemId is not null || learningCurriculumId is not null || learningTopicId is not null || eventId is not null)
                 {
                     return Results.BadRequest(new { error = "Inline images must belong exclusively to a note." });
                 }
@@ -154,13 +165,15 @@ public static class AttachmentEndpoints
                     (noteId.HasValue ? 1 : 0) +
                     (courseId.HasValue ? 1 : 0) +
                     (itemId.HasValue ? 1 : 0) +
+                    (learningCurriculumId.HasValue ? 1 : 0) +
+                    (learningTopicId.HasValue ? 1 : 0) +
                     (eventId.HasValue ? 1 : 0);
 
                 if (ownerCount != 1)
                 {
                     return Results.BadRequest(new
                     {
-                        error = "Artifacts must specify exactly one owner: noteId, universityCourseId, universityActivityItemId, or calendarEventId.",
+                        error = "Artifacts must specify exactly one owner: noteId, universityCourseId, universityActivityItemId, learningCurriculumId, learningTopicId, or calendarEventId.",
                     });
                 }
 
@@ -188,6 +201,23 @@ public static class AttachmentEndpoints
                     if (item is null) return Results.NotFound(new { error = "Target university item not found." });
                     resolvedItemId = item.Id;
                     resolvedCourseId = item.CourseId;
+                }
+                else if (learningCurriculumId.HasValue)
+                {
+                    var curriculumExists = await db.LearningCurriculums.AnyAsync(
+                        c => c.Id == learningCurriculumId.Value && c.UserId == userId.Value,
+                        ct);
+                    if (!curriculumExists) return Results.NotFound(new { error = "Target learning curriculum not found." });
+                    resolvedLearningCurriculumId = learningCurriculumId.Value;
+                }
+                else if (learningTopicId.HasValue)
+                {
+                    var topic = await db.LearningTopics
+                        .AsNoTracking()
+                        .FirstOrDefaultAsync(t => t.Id == learningTopicId.Value && t.UserId == userId.Value, ct);
+                    if (topic is null) return Results.NotFound(new { error = "Target learning topic not found." });
+                    resolvedLearningTopicId = topic.Id;
+                    resolvedLearningCurriculumId = topic.CurriculumId;
                 }
                 else if (eventId.HasValue)
                 {
@@ -263,9 +293,11 @@ public static class AttachmentEndpoints
                 NoteId = resolvedNoteId,
                 UniversityCourseId = resolvedCourseId,
                 UniversityActivityItemId = resolvedItemId,
+                LearningCurriculumId = resolvedLearningCurriculumId,
+                LearningTopicId = resolvedLearningTopicId,
                 CalendarEventId = resolvedEventId,
                 CalendarOccurrenceStartAt = resolvedOccurrence,
-                AllowAgentRead = true,
+                AllowAgentRead = allowAgentRead,
                 CreatedAt = DateTimeOffset.UtcNow,
             };
 
@@ -304,6 +336,8 @@ public static class AttachmentEndpoints
             Guid? noteId,
             Guid? universityCourseId,
             Guid? universityActivityItemId,
+            Guid? learningCurriculumId,
+            Guid? learningTopicId,
             Guid? calendarEventId,
             DateTimeOffset? occurrenceStartAt,
             ClaimsPrincipal principal,
@@ -317,13 +351,15 @@ public static class AttachmentEndpoints
                 (noteId.HasValue ? 1 : 0) +
                 (universityCourseId.HasValue ? 1 : 0) +
                 (universityActivityItemId.HasValue ? 1 : 0) +
+                (learningCurriculumId.HasValue ? 1 : 0) +
+                (learningTopicId.HasValue ? 1 : 0) +
                 (calendarEventId.HasValue ? 1 : 0);
 
             if (ownerCount != 1)
             {
                 return Results.BadRequest(new
                 {
-                    error = "Specify exactly one filter: noteId, universityCourseId, universityActivityItemId, or calendarEventId.",
+                    error = "Specify exactly one filter: noteId, universityCourseId, universityActivityItemId, learningCurriculumId, learningTopicId, or calendarEventId.",
                 });
             }
 
@@ -334,7 +370,9 @@ public static class AttachmentEndpoints
                     ? "notes:read"
                     : calendarEventId.HasValue
                         ? "calendar:read"
-                        : "university:read";
+                        : (learningCurriculumId.HasValue || learningTopicId.HasValue)
+                            ? "learning:read"
+                            : "university:read";
                 if (!HasScope(principal, requiredScope))
                 {
                     return Results.Forbid();
@@ -356,6 +394,14 @@ public static class AttachmentEndpoints
             else if (universityActivityItemId.HasValue)
             {
                 query = query.Where(a => a.UniversityActivityItemId == universityActivityItemId.Value);
+            }
+            else if (learningCurriculumId.HasValue)
+            {
+                query = query.Where(a => a.LearningCurriculumId == learningCurriculumId.Value && a.LearningTopicId == null);
+            }
+            else if (learningTopicId.HasValue)
+            {
+                query = query.Where(a => a.LearningTopicId == learningTopicId.Value);
             }
             else if (calendarEventId.HasValue)
             {
@@ -417,15 +463,15 @@ public static class AttachmentEndpoints
 
             if (IsPatPrincipal(principal))
             {
+                if (!await IsAttachmentAgentReadableAsync(db, userId.Value, attachment, ct))
+                {
+                    return Results.NotFound();
+                }
+
                 var requiredScope = GetRequiredAgentScope(attachment);
                 if (!HasScope(principal, requiredScope))
                 {
                     return Results.Forbid();
-                }
-
-                if (!await IsAttachmentAgentReadableAsync(db, userId.Value, attachment, ct))
-                {
-                    return Results.NotFound();
                 }
             }
 
@@ -434,10 +480,17 @@ public static class AttachmentEndpoints
 
             httpContext.Response.Headers.XContentTypeOptions = "nosniff";
 
-            if (attachment.Kind == AttachmentKinds.InlineImage)
+            if (attachment.Kind is AttachmentKinds.InlineImage or AttachmentKinds.GeneratedPlot)
             {
                 httpContext.Response.Headers.CacheControl = "private, max-age=3600";
                 httpContext.Response.Headers.ContentDisposition = "inline";
+                if (attachment.Kind == AttachmentKinds.GeneratedPlot
+                    && string.Equals(attachment.ContentType, "image/svg+xml", StringComparison.OrdinalIgnoreCase))
+                {
+                    httpContext.Response.Headers.ContentSecurityPolicy =
+                        "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+                }
+
                 return Results.Stream(stream, contentType: attachment.ContentType);
             }
 
@@ -486,7 +539,10 @@ public static class AttachmentEndpoints
             $"/api/attachments/{attachment.Id}",
             attachment.CreatedAt,
             attachment.TextExtractionStatus,
-            attachment.ExtractedPageCount);
+            attachment.ExtractedPageCount,
+            attachment.LearningCurriculumId,
+            attachment.LearningTopicId,
+            attachment.AllowAgentRead);
     }
 
     public static string SanitizeFileName(string? rawFileName)
@@ -533,6 +589,7 @@ public static class AttachmentEndpoints
     {
         if (attachment.NoteId.HasValue) return "notes:read";
         if (attachment.CalendarEventId.HasValue) return "calendar:read";
+        if (attachment.LearningCurriculumId.HasValue || attachment.LearningTopicId.HasValue) return "learning:read";
         return "university:read";
     }
 
@@ -567,14 +624,30 @@ public static class AttachmentEndpoints
 
         if (attachment.UniversityActivityItemId.HasValue)
         {
-            var linkedNote = await db.Notes
+            var hasPrivateNote = await db.Notes
                 .AsNoTracking()
-                .FirstOrDefaultAsync(
+                .AnyAsync(
                     n => n.UserId == userId
                         && n.UniversityActivityItemId == attachment.UniversityActivityItemId.Value
-                        && n.DeletedAt == null,
+                        && n.DeletedAt == null
+                        && !n.AllowAgentRead,
                     ct);
-            if (linkedNote is not null && !linkedNote.AllowAgentRead)
+            if (hasPrivateNote)
+            {
+                return false;
+            }
+        }
+        else if (attachment.LearningTopicId.HasValue)
+        {
+            var hasPrivateNote = await db.Notes
+                .AsNoTracking()
+                .AnyAsync(
+                    n => n.UserId == userId
+                        && n.LearningTopicId == attachment.LearningTopicId.Value
+                        && n.DeletedAt == null
+                        && !n.AllowAgentRead,
+                    ct);
+            if (hasPrivateNote)
             {
                 return false;
             }

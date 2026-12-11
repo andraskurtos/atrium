@@ -7,6 +7,8 @@ public sealed class Note
     public Guid? FolderId { get; set; }
     public Guid? UniversityCourseId { get; set; }
     public Guid? UniversityActivityItemId { get; set; }
+    public Guid? LearningCurriculumId { get; set; }
+    public Guid? LearningTopicId { get; set; }
     public Guid? CalendarEventId { get; set; }
     public DateTimeOffset? CalendarOccurrenceStartAt { get; set; }
     public DateOnly? DailyDate { get; set; }
@@ -23,6 +25,8 @@ public sealed class Note
     public NoteFolder? Folder { get; set; }
     public UniversityCourse? UniversityCourse { get; set; }
     public UniversityActivityItem? UniversityActivityItem { get; set; }
+    public LearningCurriculum? LearningCurriculum { get; set; }
+    public LearningTopic? LearningTopic { get; set; }
     public CalendarEvent? CalendarEvent { get; set; }
     public Recipe? Recipe { get; set; }
     public ICollection<NoteTag> Tags { get; } = [];

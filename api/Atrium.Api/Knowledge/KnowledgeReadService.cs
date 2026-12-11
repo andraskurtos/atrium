@@ -7,6 +7,7 @@ using Atrium.Api.Data;
 using Atrium.Api.Data.Entities;
 using Atrium.Api.Days;
 using Atrium.Api.Endpoints;
+using Atrium.Api.Learning;
 using Atrium.Api.Notes;
 using Atrium.Api.University;
 using Microsoft.EntityFrameworkCore;
@@ -600,6 +601,7 @@ public sealed class KnowledgeReadService(
             .ToList();
 
         var canReadUni = !enforceScopes || HasScope(principal, "university:read");
+        var canReadLearning = !enforceScopes || HasScope(principal, "learning:read");
         var canReadCal = !enforceScopes || HasScope(principal, "calendar:read");
 
         var generalNotes = activeNotes
@@ -615,6 +617,7 @@ public sealed class KnowledgeReadService(
                 IsGeneralNote(n)
                 || (includeDaily && IsDailyNote(n))
                 || (includeUniversity && IsUniversityNote(n) && canReadUni)
+                || (IsLearningNote(n) && canReadLearning)
                 || (includeEvents && IsEventNote(n) && canReadCal))
             .Select(n => (Note: n, EffectiveAgent: IsNoteAgentReadable(n, effectiveFolderAccess)))
             .Where(x => !enforceScopes || x.EffectiveAgent)
@@ -646,13 +649,26 @@ public sealed class KnowledgeReadService(
             ? await BuildEventsTreeAsync(userId.Value, enforceScopes, activeNotes, effectiveFolderAccess, ct)
             : [];
 
+        var learningTree = canReadLearning
+            ? await LearningService.BuildLearningNotesTreeAsync(
+                db,
+                userId.Value,
+                enforceScopes,
+                activeNotes,
+                n => IsNoteAgentReadable(n, effectiveFolderAccess),
+                (n, eff, label) => ToNoteSummaryDto(n, eff, null, label),
+                ct)
+            : [];
+
         return KnowledgeResult.Ok<NotesTreeResponse>(new NotesTreeResponse(
             visibleFolders,
             generalNotes,
             tagCounts,
             universityTree,
             eventsTree,
-            dailyNotes));
+            dailyNotes,
+            Recipes: null,
+            LearningCurriculums: learningTree));
     }
 
     public async Task<KnowledgeResult<KnowledgeNoteDetailDto>> ReadNoteAsync(
@@ -696,6 +712,11 @@ public sealed class KnowledgeReadService(
             return KnowledgeResult.Forbidden<KnowledgeNoteDetailDto>("Missing required scope: university:read");
         }
 
+        if (enforceScopes && IsLearningNote(note) && !HasScope(principal, "learning:read"))
+        {
+            return KnowledgeResult.Forbidden<KnowledgeNoteDetailDto>("Missing required scope: learning:read");
+        }
+
         if (enforceScopes && IsEventNote(note) && !HasScope(principal, "calendar:read"))
         {
             return KnowledgeResult.Forbidden<KnowledgeNoteDetailDto>("Missing required scope: calendar:read");
@@ -720,7 +741,10 @@ public sealed class KnowledgeReadService(
             note.CalendarOccurrenceStartAt,
             GetLinkKind(note),
             labels.GetValueOrDefault(note.Id),
-            note.DailyDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            note.DailyDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            RecipeId: note.Recipe is { DeletedAt: null } ? note.Recipe.Id : null,
+            LearningCurriculumId: note.LearningCurriculumId,
+            LearningTopicId: note.LearningTopicId);
 
         var artifactsRaw = await db.Attachments
             .AsNoTracking()
@@ -747,7 +771,9 @@ public sealed class KnowledgeReadService(
         Guid? universityActivityItemId,
         Guid? calendarEventId,
         DateTimeOffset? occurrenceStartAt,
-        CancellationToken ct)
+        CancellationToken ct,
+        Guid? learningCurriculumId = null,
+        Guid? learningTopicId = null)
     {
         var userId = principal.GetUserId();
         if (userId is null) return KnowledgeResult.Unauthorized<IReadOnlyList<AttachmentDto>>();
@@ -756,12 +782,14 @@ public sealed class KnowledgeReadService(
             (noteId.HasValue ? 1 : 0) +
             (universityCourseId.HasValue ? 1 : 0) +
             (universityActivityItemId.HasValue ? 1 : 0) +
+            (learningCurriculumId.HasValue ? 1 : 0) +
+            (learningTopicId.HasValue ? 1 : 0) +
             (calendarEventId.HasValue ? 1 : 0);
 
         if (ownerCount != 1)
         {
             return KnowledgeResult.BadRequest<IReadOnlyList<AttachmentDto>>(
-                "Specify exactly one owner: noteId, universityCourseId, universityActivityItemId, or calendarEventId.");
+                "Specify exactly one owner: noteId, universityCourseId, universityActivityItemId, learningCurriculumId, learningTopicId, or calendarEventId.");
         }
 
         var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentPrivacy);
@@ -771,7 +799,9 @@ public sealed class KnowledgeReadService(
                 ? "notes:read"
                 : calendarEventId.HasValue
                     ? "calendar:read"
-                    : "university:read";
+                    : (learningCurriculumId.HasValue || learningTopicId.HasValue)
+                        ? "learning:read"
+                        : "university:read";
             if (!HasScope(principal, requiredScope))
             {
                 return KnowledgeResult.Forbidden<IReadOnlyList<AttachmentDto>>($"Missing required scope: {requiredScope}");
@@ -793,6 +823,14 @@ public sealed class KnowledgeReadService(
         else if (universityActivityItemId.HasValue)
         {
             query = query.Where(a => a.UniversityActivityItemId == universityActivityItemId.Value);
+        }
+        else if (learningCurriculumId.HasValue)
+        {
+            query = query.Where(a => a.LearningCurriculumId == learningCurriculumId.Value && a.LearningTopicId == null);
+        }
+        else if (learningTopicId.HasValue)
+        {
+            query = query.Where(a => a.LearningTopicId == learningTopicId.Value);
         }
         else if (calendarEventId.HasValue)
         {
@@ -948,12 +986,13 @@ public sealed class KnowledgeReadService(
         var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentPrivacy);
         var canReadNotes = !enforceScopes || HasScope(principal, "notes:read");
         var canReadUni = !enforceScopes || HasScope(principal, "university:read");
+        var canReadLearning = !enforceScopes || HasScope(principal, "learning:read");
         var canReadCal = !enforceScopes || HasScope(principal, "calendar:read");
 
-        if (enforceScopes && !canReadNotes && !canReadUni && !canReadCal)
+        if (enforceScopes && !canReadNotes && !canReadUni && !canReadLearning && !canReadCal)
         {
             return KnowledgeResult.Forbidden<KnowledgeSearchResponse>(
-                "Missing required scope: at least one of notes:read, university:read, or calendar:read is required.");
+                "Missing required scope: at least one of notes:read, university:read, learning:read, or calendar:read is required.");
         }
 
         var privacyContext = enforceScopes
@@ -990,6 +1029,11 @@ public sealed class KnowledgeReadService(
                 noteQuery = noteQuery.Where(n => n.UniversityCourseId == null && n.UniversityActivityItemId == null);
             }
 
+            if (!canReadLearning)
+            {
+                noteQuery = noteQuery.Where(n => n.LearningCurriculumId == null && n.LearningTopicId == null);
+            }
+
             if (!canReadCal)
             {
                 noteQuery = noteQuery.Where(n => n.CalendarEventId == null);
@@ -1021,6 +1065,7 @@ public sealed class KnowledgeReadService(
                     IsGeneralNote(n)
                     || IsDailyNote(n)
                     || (IsUniversityNote(n) && canReadUni)
+                    || (IsLearningNote(n) && canReadLearning)
                     || (IsEventNote(n) && canReadCal))
                 .Where(n => privacyContext is null || IsNoteAgentReadable(n, privacyContext.EffectiveFolderAccess))
                 .ToList();
@@ -1071,6 +1116,14 @@ public sealed class KnowledgeReadService(
                         || !hiddenItems.Contains(c.Attachment.UniversityActivityItemId.Value));
                 }
 
+                if (privacyContext.HiddenLearningTopicIds.Count > 0)
+                {
+                    var hiddenTopics = privacyContext.HiddenLearningTopicIds.ToList();
+                    chunkQuery = chunkQuery.Where(c =>
+                        c.Attachment.LearningTopicId == null
+                        || !hiddenTopics.Contains(c.Attachment.LearningTopicId.Value));
+                }
+
                 var readableNoteIds = privacyContext.NotesById.Values
                     .Where(n => IsNoteAgentReadable(n, privacyContext.EffectiveFolderAccess))
                     .Select(n => n.Id)
@@ -1092,7 +1145,12 @@ public sealed class KnowledgeReadService(
 
             if (!canReadUni)
             {
-                chunkQuery = chunkQuery.Where(c => c.Attachment.NoteId != null || c.Attachment.CalendarEventId != null);
+                chunkQuery = chunkQuery.Where(c => c.Attachment.UniversityCourseId == null && c.Attachment.UniversityActivityItemId == null);
+            }
+
+            if (!canReadLearning)
+            {
+                chunkQuery = chunkQuery.Where(c => c.Attachment.LearningCurriculumId == null && c.Attachment.LearningTopicId == null);
             }
 
             List<AttachmentTextChunk> candidateChunks;
@@ -1117,7 +1175,7 @@ public sealed class KnowledgeReadService(
             }
 
             var allowedChunks = candidateChunks
-                .Where(c => HasArtifactScope(c.Attachment, canReadNotes, canReadUni, canReadCal))
+                .Where(c => HasArtifactScope(c.Attachment, canReadNotes, canReadUni, canReadLearning, canReadCal))
                 .Where(c => privacyContext is null || IsAttachmentAgentReadable(c.Attachment, privacyContext))
                 .ToList();
 
@@ -1181,6 +1239,7 @@ public sealed class KnowledgeReadService(
         Dictionary<Guid, bool> EffectiveFolderAccess,
         Dictionary<Guid, Note> NotesById,
         HashSet<Guid> HiddenUniItemIds,
+        HashSet<Guid> HiddenLearningTopicIds,
         HashSet<(Guid EventId, DateTimeOffset? OccurrenceStartAt)> HiddenEventTargets);
 
     private async Task<PrivacyContext> LoadPrivacyContextAsync(Guid userId, CancellationToken ct)
@@ -1202,12 +1261,17 @@ public sealed class KnowledgeReadService(
             .Select(n => n.UniversityActivityItemId!.Value)
             .ToHashSet();
 
+        var hiddenLearningTopicIds = notes
+            .Where(n => n.LearningTopicId.HasValue && !IsNoteAgentReadable(n, effectiveFolderAccess))
+            .Select(n => n.LearningTopicId!.Value)
+            .ToHashSet();
+
         var hiddenEventTargets = notes
             .Where(n => n.CalendarEventId.HasValue && !IsNoteAgentReadable(n, effectiveFolderAccess))
             .Select(n => (n.CalendarEventId!.Value, n.CalendarOccurrenceStartAt?.ToUniversalTime()))
             .ToHashSet();
 
-        return new PrivacyContext(effectiveFolderAccess, notesById, hiddenUniItemIds, hiddenEventTargets);
+        return new PrivacyContext(effectiveFolderAccess, notesById, hiddenUniItemIds, hiddenLearningTopicIds, hiddenEventTargets);
     }
 
     private static bool IsAttachmentAgentReadable(Attachment attachment, PrivacyContext ctx)
@@ -1226,6 +1290,11 @@ public sealed class KnowledgeReadService(
         if (attachment.UniversityActivityItemId.HasValue)
         {
             return !ctx.HiddenUniItemIds.Contains(attachment.UniversityActivityItemId.Value);
+        }
+
+        if (attachment.LearningTopicId.HasValue)
+        {
+            return !ctx.HiddenLearningTopicIds.Contains(attachment.LearningTopicId.Value);
         }
 
         if (attachment.CalendarEventId.HasValue)
@@ -1252,13 +1321,15 @@ public sealed class KnowledgeReadService(
     {
         if (attachment.NoteId.HasValue) return "notes:read";
         if (attachment.CalendarEventId.HasValue) return "calendar:read";
+        if (attachment.LearningCurriculumId.HasValue || attachment.LearningTopicId.HasValue) return "learning:read";
         return "university:read";
     }
 
-    private static bool HasArtifactScope(Attachment attachment, bool canReadNotes, bool canReadUni, bool canReadCal)
+    private static bool HasArtifactScope(Attachment attachment, bool canReadNotes, bool canReadUni, bool canReadLearning, bool canReadCal)
     {
         if (attachment.NoteId.HasValue) return canReadNotes;
         if (attachment.CalendarEventId.HasValue) return canReadCal;
+        if (attachment.LearningCurriculumId.HasValue || attachment.LearningTopicId.HasValue) return canReadLearning;
         return canReadUni;
     }
 
@@ -1305,6 +1376,8 @@ public sealed class KnowledgeReadService(
     private static bool IsGeneralNote(Note n) =>
         !n.UniversityCourseId.HasValue
         && !n.UniversityActivityItemId.HasValue
+        && !n.LearningCurriculumId.HasValue
+        && !n.LearningTopicId.HasValue
         && !n.CalendarEventId.HasValue
         && !n.DailyDate.HasValue;
 
@@ -1313,6 +1386,9 @@ public sealed class KnowledgeReadService(
     private static bool IsUniversityNote(Note n) =>
         n.UniversityCourseId.HasValue || n.UniversityActivityItemId.HasValue;
 
+    private static bool IsLearningNote(Note n) =>
+        n.LearningCurriculumId.HasValue || n.LearningTopicId.HasValue;
+
     private static bool IsEventNote(Note n) => n.CalendarEventId.HasValue;
 
     private static string GetLinkKind(Note n)
@@ -1320,6 +1396,8 @@ public sealed class KnowledgeReadService(
         if (n.DailyDate.HasValue) return NoteLinkKinds.Daily;
         if (n.UniversityActivityItemId.HasValue) return NoteLinkKinds.UniversityItem;
         if (n.UniversityCourseId.HasValue) return NoteLinkKinds.UniversityCourse;
+        if (n.LearningTopicId.HasValue) return NoteLinkKinds.LearningTopic;
+        if (n.LearningCurriculumId.HasValue) return NoteLinkKinds.LearningCurriculum;
         if (n.CalendarEventId.HasValue) return NoteLinkKinds.CalendarEvent;
         return NoteLinkKinds.General;
     }
@@ -1382,7 +1460,10 @@ public sealed class KnowledgeReadService(
             n.CalendarOccurrenceStartAt,
             GetLinkKind(n),
             linkLabel,
-            n.DailyDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            n.DailyDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            RecipeId: n.Recipe is { DeletedAt: null } ? n.Recipe.Id : null,
+            LearningCurriculumId: n.LearningCurriculumId,
+            LearningTopicId: n.LearningTopicId);
     }
 
     private async Task<Dictionary<Guid, string>> BuildLinkLabelsAsync(
@@ -1401,6 +1482,16 @@ public sealed class KnowledgeReadService(
             .Select(n => n.UniversityActivityItemId!.Value)
             .Distinct()
             .ToList();
+        var curriculumIds = notes
+            .Where(n => n.LearningCurriculumId.HasValue && !n.LearningTopicId.HasValue)
+            .Select(n => n.LearningCurriculumId!.Value)
+            .Distinct()
+            .ToList();
+        var topicIds = notes
+            .Where(n => n.LearningTopicId.HasValue)
+            .Select(n => n.LearningTopicId!.Value)
+            .Distinct()
+            .ToList();
         var eventIds = notes
             .Where(n => n.CalendarEventId.HasValue)
             .Select(n => n.CalendarEventId!.Value)
@@ -1414,6 +1505,14 @@ public sealed class KnowledgeReadService(
         var items = itemIds.Count > 0
             ? await db.UniversityActivityItems.AsNoTracking().Include(i => i.Course).Include(i => i.Activity).Where(i => i.UserId == userId && itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, ct)
             : new Dictionary<Guid, UniversityActivityItem>();
+
+        var curriculums = curriculumIds.Count > 0
+            ? await db.LearningCurriculums.AsNoTracking().Where(c => c.UserId == userId && curriculumIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct)
+            : new Dictionary<Guid, LearningCurriculum>();
+
+        var topics = topicIds.Count > 0
+            ? await db.LearningTopics.AsNoTracking().Include(t => t.Curriculum).Include(t => t.Module).Where(t => t.UserId == userId && topicIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct)
+            : new Dictionary<Guid, LearningTopic>();
 
         var events = eventIds.Count > 0
             ? await db.CalendarEvents.AsNoTracking().Where(e => e.UserId == userId && eventIds.Contains(e.Id)).ToDictionaryAsync(e => e.Id, ct)
@@ -1432,6 +1531,14 @@ public sealed class KnowledgeReadService(
             else if (note.UniversityCourseId.HasValue && courses.TryGetValue(note.UniversityCourseId.Value, out var course))
             {
                 labels[note.Id] = BuildCourseLinkLabel(course);
+            }
+            else if (note.LearningTopicId.HasValue && topics.TryGetValue(note.LearningTopicId.Value, out var topic))
+            {
+                labels[note.Id] = LearningService.BuildTopicLinkLabel(topic.Curriculum, topic.Module, topic);
+            }
+            else if (note.LearningCurriculumId.HasValue && curriculums.TryGetValue(note.LearningCurriculumId.Value, out var curriculum))
+            {
+                labels[note.Id] = LearningService.BuildCurriculumLinkLabel(curriculum);
             }
             else if (note.CalendarEventId.HasValue && events.TryGetValue(note.CalendarEventId.Value, out var evt))
             {
@@ -1452,6 +1559,8 @@ public sealed class KnowledgeReadService(
         var noteIds = attachments.Where(a => a.NoteId.HasValue).Select(a => a.NoteId!.Value).Distinct().ToList();
         var courseIds = attachments.Where(a => a.UniversityCourseId.HasValue && !a.UniversityActivityItemId.HasValue).Select(a => a.UniversityCourseId!.Value).Distinct().ToList();
         var itemIds = attachments.Where(a => a.UniversityActivityItemId.HasValue).Select(a => a.UniversityActivityItemId!.Value).Distinct().ToList();
+        var curriculumIds = attachments.Where(a => a.LearningCurriculumId.HasValue && !a.LearningTopicId.HasValue).Select(a => a.LearningCurriculumId!.Value).Distinct().ToList();
+        var topicIds = attachments.Where(a => a.LearningTopicId.HasValue).Select(a => a.LearningTopicId!.Value).Distinct().ToList();
         var eventIds = attachments.Where(a => a.CalendarEventId.HasValue).Select(a => a.CalendarEventId!.Value).Distinct().ToList();
 
         var notes = noteIds.Count > 0
@@ -1463,6 +1572,12 @@ public sealed class KnowledgeReadService(
         var items = itemIds.Count > 0
             ? await db.UniversityActivityItems.AsNoTracking().Include(i => i.Course).Include(i => i.Activity).Where(i => i.UserId == userId && itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, ct)
             : new Dictionary<Guid, UniversityActivityItem>();
+        var curriculums = curriculumIds.Count > 0
+            ? await db.LearningCurriculums.AsNoTracking().Where(c => c.UserId == userId && curriculumIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct)
+            : new Dictionary<Guid, LearningCurriculum>();
+        var topics = topicIds.Count > 0
+            ? await db.LearningTopics.AsNoTracking().Include(t => t.Curriculum).Include(t => t.Module).Where(t => t.UserId == userId && topicIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct)
+            : new Dictionary<Guid, LearningTopic>();
         var events = eventIds.Count > 0
             ? await db.CalendarEvents.AsNoTracking().Where(e => e.UserId == userId && eventIds.Contains(e.Id)).ToDictionaryAsync(e => e.Id, ct)
             : new Dictionary<Guid, CalendarEvent>();
@@ -1480,6 +1595,14 @@ public sealed class KnowledgeReadService(
             else if (att.UniversityCourseId.HasValue && courses.TryGetValue(att.UniversityCourseId.Value, out var course))
             {
                 labels[att.Id] = BuildCourseLinkLabel(course);
+            }
+            else if (att.LearningTopicId.HasValue && topics.TryGetValue(att.LearningTopicId.Value, out var topic))
+            {
+                labels[att.Id] = LearningService.BuildTopicLinkLabel(topic.Curriculum, topic.Module, topic);
+            }
+            else if (att.LearningCurriculumId.HasValue && curriculums.TryGetValue(att.LearningCurriculumId.Value, out var curriculum))
+            {
+                labels[att.Id] = LearningService.BuildCurriculumLinkLabel(curriculum);
             }
             else if (att.CalendarEventId.HasValue && events.TryGetValue(att.CalendarEventId.Value, out var evt))
             {

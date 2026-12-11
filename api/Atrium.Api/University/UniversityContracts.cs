@@ -195,7 +195,8 @@ public sealed record UniversityCourseDto(
     string? FinalGradeEquation = null,
     IReadOnlyList<GradeScaleBandDto>? GradeScale = null,
     string? TargetGradeLabel = null,
-    CourseGradeSummaryDto? GradeSummary = null);
+    CourseGradeSummaryDto? GradeSummary = null,
+    int? TargetMasteryPercent = null);
 
 public sealed record UniversityWorkspaceResponse(
     CalendarDto Calendar,
@@ -215,7 +216,8 @@ public sealed record CreateCourseRequest(
     IReadOnlyList<CreateActivityRequest>? Activities = null,
     string? FinalGradeEquation = null,
     IReadOnlyList<GradeScaleBandDto>? GradeScale = null,
-    string? TargetGradeLabel = null);
+    string? TargetGradeLabel = null,
+    int? TargetMasteryPercent = null);
 
 public sealed record UpdateCourseRequest(
     string Name,
@@ -229,7 +231,9 @@ public sealed record UpdateCourseRequest(
     string? MetadataJson = null,
     string? FinalGradeEquation = null,
     IReadOnlyList<GradeScaleBandDto>? GradeScale = null,
-    string? TargetGradeLabel = null);
+    string? TargetGradeLabel = null,
+    int? TargetMasteryPercent = null,
+    bool ClearTargetMasteryPercent = false);
 
 public sealed record UpdateCourseGradingRequest(
     string? FinalGradeEquation = null,

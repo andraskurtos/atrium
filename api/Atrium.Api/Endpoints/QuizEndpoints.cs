@@ -4,6 +4,8 @@ using System.Text.Json;
 using Atrium.Api.Auth;
 using Atrium.Api.Data;
 using Atrium.Api.Data.Entities;
+using Atrium.Api.Knowledge;
+using Atrium.Api.Learning;
 using Atrium.Api.University;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,10 +20,10 @@ public static class QuizEndpoints
 
     public static void MapQuizEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/university")
+        var uniGroup = app.MapGroup("/api/university")
             .RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
 
-        group.MapGet("/courses/{courseId:guid}/quizzes", async (
+        uniGroup.MapGet("/courses/{courseId:guid}/quizzes", async (
             Guid courseId,
             ClaimsPrincipal principal,
             AppDbContext db,
@@ -46,28 +48,14 @@ public static class QuizEndpoints
             return Results.Ok(quizzes);
         });
 
-        group.MapGet("/quizzes/{id:guid}", async (
-            Guid id,
-            ClaimsPrincipal principal,
-            AppDbContext db,
-            CancellationToken ct) =>
-        {
-            var userId = principal.GetUserId();
-            if (userId is null) return Results.Unauthorized();
+        uniGroup.MapGet("/quizzes/{id:guid}", GetQuizDetailCoreAsync);
 
-            var quiz = await db.UniversityQuizzes
-                .AsNoTracking()
-                .FirstOrDefaultAsync(q => q.Id == id && q.UserId == userId.Value, ct);
-            if (quiz is null) return Results.NotFound();
-
-            return Results.Ok(ToDetailDto(quiz));
-        });
-
-        group.MapPost("/quizzes/{id:guid}/attempt", async (
+        uniGroup.MapPost("/quizzes/{id:guid}/attempt", async (
             Guid id,
             RecordQuizAttemptRequest request,
             ClaimsPrincipal principal,
             AppDbContext db,
+            MasteryService mastery,
             CancellationToken ct) =>
         {
             var userId = principal.GetUserId();
@@ -77,25 +65,92 @@ public static class QuizEndpoints
                 .FirstOrDefaultAsync(q => q.Id == id && q.UserId == userId.Value, ct);
             if (quiz is null) return Results.NotFound();
 
-            if (request.Score < 0 || request.Score > quiz.QuestionCount)
-            {
-                return Results.BadRequest(new { error = $"Score must be between 0 and {quiz.QuestionCount}." });
-            }
-
-            var now = DateTimeOffset.UtcNow;
-            quiz.AttemptCount += 1;
-            quiz.LastScore = request.Score;
-            quiz.BestScore = quiz.BestScore.HasValue
-                ? Math.Max(quiz.BestScore.Value, request.Score)
-                : request.Score;
-            quiz.LastPlayedAt = now;
-            quiz.UpdatedAt = now;
-            await db.SaveChangesAsync(ct);
-
-            return Results.Ok(ToSummaryDto(quiz));
+            var result = await mastery.RecordQuizAttemptAsync(userId.Value, quiz, request, ct);
+            return result.IsSuccess
+                ? Results.Ok(ToSummaryDto(quiz))
+                : ToErrorResult(result);
         });
 
-        group.MapDelete("/quizzes/{id:guid}", async (
+        uniGroup.MapDelete("/quizzes/{id:guid}", DeleteQuizCoreAsync);
+
+        // Generalized /api/quizzes routes (University, Structured Learning, Learn Sessions, standalone)
+        var group = app.MapGroup("/api/quizzes")
+            .RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
+
+        group.MapGet("/", async (
+            Guid? courseId,
+            Guid? activityItemId,
+            Guid? curriculumId,
+            Guid? topicId,
+            Guid? learnSessionId,
+            ClaimsPrincipal principal,
+            AppDbContext db,
+            CancellationToken ct) =>
+        {
+            var userId = principal.GetUserId();
+            if (userId is null) return Results.Unauthorized();
+
+            var query = db.UniversityQuizzes
+                .AsNoTracking()
+                .Where(q => q.UserId == userId.Value);
+
+            if (courseId.HasValue)
+            {
+                query = query.Where(q => q.CourseId == courseId.Value);
+            }
+
+            if (activityItemId.HasValue)
+            {
+                query = query.Where(q => q.UniversityActivityItemId == activityItemId.Value);
+            }
+
+            if (curriculumId.HasValue)
+            {
+                query = query.Where(q => q.LearningCurriculumId == curriculumId.Value);
+            }
+
+            if (topicId.HasValue)
+            {
+                query = query.Where(q => q.LearningTopicId == topicId.Value);
+            }
+
+            if (learnSessionId.HasValue)
+            {
+                query = query.Where(q => q.LearnSessionId == learnSessionId.Value);
+            }
+
+            var quizzes = (await query.ToListAsync(ct))
+                .OrderByDescending(q => q.CreatedAt)
+                .Select(ToSummaryDto)
+                .ToList();
+
+            return Results.Ok(quizzes);
+        });
+
+        group.MapGet("/{id:guid}", GetQuizDetailCoreAsync);
+
+        group.MapPost("/{id:guid}/attempt", async (
+            Guid id,
+            RecordQuizAttemptRequest request,
+            ClaimsPrincipal principal,
+            AppDbContext db,
+            MasteryService mastery,
+            CancellationToken ct) =>
+        {
+            var userId = principal.GetUserId();
+            if (userId is null) return Results.Unauthorized();
+
+            var quiz = await db.UniversityQuizzes
+                .FirstOrDefaultAsync(q => q.Id == id && q.UserId == userId.Value, ct);
+            if (quiz is null) return Results.NotFound();
+
+            var result = await mastery.RecordQuizAttemptAsync(userId.Value, quiz, request, ct);
+            return result.IsSuccess && result.Value is not null
+                ? Results.Ok(result.Value)
+                : ToErrorResult(result);
+        });
+
+        group.MapGet("/{id:guid}/attempts", async (
             Guid id,
             ClaimsPrincipal principal,
             AppDbContext db,
@@ -104,14 +159,73 @@ public static class QuizEndpoints
             var userId = principal.GetUserId();
             if (userId is null) return Results.Unauthorized();
 
-            var quiz = await db.UniversityQuizzes
-                .FirstOrDefaultAsync(q => q.Id == id && q.UserId == userId.Value, ct);
-            if (quiz is null) return Results.NotFound();
+            var quizExists = await db.UniversityQuizzes
+                .AsNoTracking()
+                .AnyAsync(q => q.Id == id && q.UserId == userId.Value, ct);
+            if (!quizExists) return Results.NotFound();
 
-            db.UniversityQuizzes.Remove(quiz);
-            await db.SaveChangesAsync(ct);
-            return Results.NoContent();
+            var attempts = (await db.QuizAttempts
+                .AsNoTracking()
+                .Include(a => a.QuestionAttempts)
+                .Where(a => a.UserId == userId.Value && a.QuizId == id)
+                .ToListAsync(ct))
+                .OrderByDescending(a => a.CompletedAt)
+                .Select(MasteryService.ToAttemptDetailDto)
+                .ToList();
+
+            return Results.Ok(attempts);
         });
+
+        group.MapPost("/{id:guid}/attempts/{attemptId:guid}/flashcards-from-misses", async (
+            Guid id,
+            Guid attemptId,
+            ClaimsPrincipal principal,
+            MasteryService mastery,
+            CancellationToken ct) =>
+        {
+            var userId = principal.GetUserId();
+            if (userId is null) return Results.Unauthorized();
+
+            var result = await mastery.CreateFlashcardsFromMissedAttemptAsync(userId.Value, id, attemptId, ct);
+            return result.IsSuccess && result.Value is not null
+                ? Results.Created($"/api/flashcards/{result.Value.Id}", result.Value)
+                : ToErrorResult(result);
+        });
+
+        group.MapDelete("/{id:guid}", DeleteQuizCoreAsync);
+    }
+
+    private static async Task<IResult> GetQuizDetailCoreAsync(
+        Guid id,
+        ClaimsPrincipal principal,
+        AppDbContext db,
+        CancellationToken ct)
+    {
+        var userId = principal.GetUserId();
+        if (userId is null) return Results.Unauthorized();
+
+        var quiz = await db.UniversityQuizzes
+            .AsNoTracking()
+            .FirstOrDefaultAsync(q => q.Id == id && q.UserId == userId.Value, ct);
+        return quiz is null ? Results.NotFound() : Results.Ok(ToDetailDto(quiz));
+    }
+
+    private static async Task<IResult> DeleteQuizCoreAsync(
+        Guid id,
+        ClaimsPrincipal principal,
+        AppDbContext db,
+        CancellationToken ct)
+    {
+        var userId = principal.GetUserId();
+        if (userId is null) return Results.Unauthorized();
+
+        var quiz = await db.UniversityQuizzes
+            .FirstOrDefaultAsync(q => q.Id == id && q.UserId == userId.Value, ct);
+        if (quiz is null) return Results.NotFound();
+
+        db.UniversityQuizzes.Remove(quiz);
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
     }
 
     public static UniversityQuizSummaryDto ToSummaryDto(UniversityQuiz q) => new(
@@ -126,7 +240,11 @@ public static class QuizEndpoints
         q.BestScore,
         q.LastPlayedAt,
         q.CreatedAt,
-        q.UpdatedAt);
+        q.UpdatedAt,
+        q.LearningCurriculumId,
+        q.LearningTopicId,
+        q.LearnSessionId,
+        q.Purpose);
 
     public static UniversityQuizDetailDto ToDetailDto(UniversityQuiz q)
     {
@@ -153,7 +271,19 @@ public static class QuizEndpoints
             q.LastPlayedAt,
             q.CreatedAt,
             q.UpdatedAt,
-            questions);
+            questions,
+            q.LearningCurriculumId,
+            q.LearningTopicId,
+            q.LearnSessionId,
+            q.Purpose);
     }
-}
 
+    private static IResult ToErrorResult<T>(KnowledgeResult<T> result) => result.StatusCode switch
+    {
+        StatusCodes.Status400BadRequest => Results.BadRequest(new { error = result.Error }),
+        StatusCodes.Status401Unauthorized => Results.Unauthorized(),
+        StatusCodes.Status403Forbidden => Results.Forbid(),
+        StatusCodes.Status404NotFound => Results.NotFound(new { error = result.Error }),
+        _ => Results.Json(new { error = result.Error ?? "Unexpected error." }, statusCode: result.StatusCode),
+    };
+}

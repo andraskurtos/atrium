@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Atrium.Api.Auth;
 using Atrium.Api.Data;
 using Atrium.Api.Data.Entities;
+using Atrium.Api.Learning;
 using Atrium.Api.University;
 using Microsoft.EntityFrameworkCore;
 
@@ -87,6 +88,19 @@ public static partial class UniversityEndpoints
             return course is null ? Results.NotFound() : Results.Ok(ToCourseDto(course));
         }).RequireAuthorization(AuthConstants.HumanOrAgentPolicy);
 
+        group.MapGet("/courses/{courseId:guid}/exam-readiness", async (
+            Guid courseId,
+            ClaimsPrincipal principal,
+            MasteryService mastery,
+            CancellationToken ct) =>
+        {
+            var accessError = CheckUniversityReadAccess(principal, out var userId);
+            if (accessError is not null) return accessError;
+
+            var readiness = await mastery.GetCourseExamReadinessAsync(userId, courseId, ct);
+            return readiness is null ? Results.NotFound() : Results.Ok(readiness);
+        }).RequireAuthorization(AuthConstants.HumanOrAgentPolicy);
+
         group.MapPost("/courses", async (
             CreateCourseRequest request,
             ClaimsPrincipal principal,
@@ -111,6 +125,7 @@ public static partial class UniversityEndpoints
                 request.FinalGradeEquation,
                 request.GradeScale,
                 request.TargetGradeLabel,
+                request.TargetMasteryPercent,
                 out var normalizedColor,
                 out var normalizedStatus,
                 out var serializedGradeScale);
@@ -158,6 +173,7 @@ public static partial class UniversityEndpoints
                 FinalGradeEquation = TrimOrNull(request.FinalGradeEquation),
                 GradeScaleJson = serializedGradeScale,
                 TargetGradeLabel = TrimOrNull(request.TargetGradeLabel),
+                TargetMasteryPercent = request.TargetMasteryPercent,
                 MetadataJson = TrimOrNull(request.MetadataJson),
                 CreatedAt = now,
                 UpdatedAt = now,
@@ -228,6 +244,7 @@ public static partial class UniversityEndpoints
                 request.FinalGradeEquation ?? course.FinalGradeEquation,
                 request.GradeScale,
                 request.TargetGradeLabel ?? course.TargetGradeLabel,
+                request.ClearTargetMasteryPercent ? null : (request.TargetMasteryPercent ?? course.TargetMasteryPercent),
                 out var normalizedColor,
                 out var normalizedStatus,
                 out var serializedGradeScale);
@@ -258,6 +275,15 @@ public static partial class UniversityEndpoints
             if (request.TargetGradeLabel is not null)
             {
                 course.TargetGradeLabel = TrimOrNull(request.TargetGradeLabel);
+            }
+
+            if (request.ClearTargetMasteryPercent)
+            {
+                course.TargetMasteryPercent = null;
+            }
+            else if (request.TargetMasteryPercent.HasValue)
+            {
+                course.TargetMasteryPercent = request.TargetMasteryPercent.Value;
             }
 
             course.MetadataJson = TrimOrNull(request.MetadataJson);
@@ -1176,6 +1202,7 @@ public static partial class UniversityEndpoints
         string? finalGradeEquation,
         IReadOnlyList<GradeScaleBandDto>? gradeScale,
         string? targetGradeLabel,
+        int? targetMasteryPercent,
         out string normalizedColor,
         out string normalizedStatus,
         out string? serializedGradeScale)
@@ -1241,6 +1268,11 @@ public static partial class UniversityEndpoints
         if (targetGradeLabel is not null && targetGradeLabel.Trim().Length > 64)
         {
             return "Target grade label must be 64 characters or fewer.";
+        }
+
+        if (targetMasteryPercent.HasValue && (targetMasteryPercent.Value < 0 || targetMasteryPercent.Value > 100))
+        {
+            return "Target mastery percent must be between 0 and 100.";
         }
 
         return ValidateMetadataJson(metadataJson);
@@ -1574,7 +1606,8 @@ public static partial class UniversityEndpoints
             c.FinalGradeEquation,
             gradeScale,
             c.TargetGradeLabel,
-            gradeSummary);
+            gradeSummary,
+            c.TargetMasteryPercent);
     }
 
     private static UniversityCourseActivityDto ToActivityDto(UniversityCourseActivity a) =>

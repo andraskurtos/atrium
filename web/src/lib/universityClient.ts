@@ -164,6 +164,7 @@ export interface CreateCourseInput {
   finalGradeEquation?: string | null;
   gradeScale?: GradeScaleBand[] | null;
   targetGradeLabel?: string | null;
+  targetMasteryPercent?: number | null;
 }
 
 export interface UpdateCourseInput {
@@ -179,6 +180,8 @@ export interface UpdateCourseInput {
   finalGradeEquation?: string | null;
   gradeScale?: GradeScaleBand[] | null;
   targetGradeLabel?: string | null;
+  targetMasteryPercent?: number | null;
+  clearTargetMasteryPercent?: boolean;
 }
 
 export interface UpdateCourseGradingInput {

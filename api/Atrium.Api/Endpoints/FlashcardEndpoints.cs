@@ -18,10 +18,10 @@ public static class FlashcardEndpoints
 
     public static void MapFlashcardEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/university")
+        var uniGroup = app.MapGroup("/api/university")
             .RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
 
-        group.MapGet("/courses/{courseId:guid}/flashcards", async (
+        uniGroup.MapGet("/courses/{courseId:guid}/flashcards", async (
             Guid courseId,
             ClaimsPrincipal principal,
             AppDbContext db,
@@ -46,8 +46,20 @@ public static class FlashcardEndpoints
             return Results.Ok(decks);
         });
 
-        group.MapGet("/flashcards/{id:guid}", async (
-            Guid id,
+        uniGroup.MapGet("/flashcards/{id:guid}", GetDeckDetailCoreAsync);
+        uniGroup.MapPost("/flashcards/{id:guid}/attempt", RecordAttemptCoreAsync);
+        uniGroup.MapDelete("/flashcards/{id:guid}", DeleteDeckCoreAsync);
+
+        // Generalized /api/flashcards routes
+        var group = app.MapGroup("/api/flashcards")
+            .RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
+
+        group.MapGet("/", async (
+            Guid? courseId,
+            Guid? activityItemId,
+            Guid? curriculumId,
+            Guid? topicId,
+            Guid? learnSessionId,
             ClaimsPrincipal principal,
             AppDbContext db,
             CancellationToken ct) =>
@@ -55,63 +67,112 @@ public static class FlashcardEndpoints
             var userId = principal.GetUserId();
             if (userId is null) return Results.Unauthorized();
 
-            var deck = await db.UniversityFlashcardDecks
+            var query = db.UniversityFlashcardDecks
                 .AsNoTracking()
-                .FirstOrDefaultAsync(d => d.Id == id && d.UserId == userId.Value, ct);
-            if (deck is null) return Results.NotFound();
+                .Where(d => d.UserId == userId.Value);
 
-            return Results.Ok(ToDetailDto(deck));
-        });
-
-        group.MapPost("/flashcards/{id:guid}/attempt", async (
-            Guid id,
-            RecordFlashcardAttemptRequest request,
-            ClaimsPrincipal principal,
-            AppDbContext db,
-            CancellationToken ct) =>
-        {
-            var userId = principal.GetUserId();
-            if (userId is null) return Results.Unauthorized();
-
-            var deck = await db.UniversityFlashcardDecks
-                .FirstOrDefaultAsync(d => d.Id == id && d.UserId == userId.Value, ct);
-            if (deck is null) return Results.NotFound();
-
-            if (request.MasteredCount < 0 || request.MasteredCount > deck.CardCount)
+            if (courseId.HasValue)
             {
-                return Results.BadRequest(new { error = $"MasteredCount must be between 0 and {deck.CardCount}." });
+                query = query.Where(d => d.CourseId == courseId.Value);
             }
 
-            var now = DateTimeOffset.UtcNow;
-            deck.AttemptCount += 1;
-            deck.LastMasteredCount = request.MasteredCount;
-            deck.BestMasteredCount = deck.BestMasteredCount.HasValue
-                ? Math.Max(deck.BestMasteredCount.Value, request.MasteredCount)
-                : request.MasteredCount;
-            deck.LastPlayedAt = now;
-            deck.UpdatedAt = now;
-            await db.SaveChangesAsync(ct);
+            if (activityItemId.HasValue)
+            {
+                query = query.Where(d => d.UniversityActivityItemId == activityItemId.Value);
+            }
 
-            return Results.Ok(ToSummaryDto(deck));
+            if (curriculumId.HasValue)
+            {
+                query = query.Where(d => d.LearningCurriculumId == curriculumId.Value);
+            }
+
+            if (topicId.HasValue)
+            {
+                query = query.Where(d => d.LearningTopicId == topicId.Value);
+            }
+
+            if (learnSessionId.HasValue)
+            {
+                query = query.Where(d => d.LearnSessionId == learnSessionId.Value);
+            }
+
+            var decks = (await query.ToListAsync(ct))
+                .OrderByDescending(d => d.CreatedAt)
+                .Select(ToSummaryDto)
+                .ToList();
+
+            return Results.Ok(decks);
         });
 
-        group.MapDelete("/flashcards/{id:guid}", async (
-            Guid id,
-            ClaimsPrincipal principal,
-            AppDbContext db,
-            CancellationToken ct) =>
+        group.MapGet("/{id:guid}", GetDeckDetailCoreAsync);
+        group.MapPost("/{id:guid}/attempt", RecordAttemptCoreAsync);
+        group.MapDelete("/{id:guid}", DeleteDeckCoreAsync);
+    }
+
+    private static async Task<IResult> GetDeckDetailCoreAsync(
+        Guid id,
+        ClaimsPrincipal principal,
+        AppDbContext db,
+        CancellationToken ct)
+    {
+        var userId = principal.GetUserId();
+        if (userId is null) return Results.Unauthorized();
+
+        var deck = await db.UniversityFlashcardDecks
+            .AsNoTracking()
+            .FirstOrDefaultAsync(d => d.Id == id && d.UserId == userId.Value, ct);
+        return deck is null ? Results.NotFound() : Results.Ok(ToDetailDto(deck));
+    }
+
+    private static async Task<IResult> RecordAttemptCoreAsync(
+        Guid id,
+        RecordFlashcardAttemptRequest request,
+        ClaimsPrincipal principal,
+        AppDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken ct)
+    {
+        var userId = principal.GetUserId();
+        if (userId is null) return Results.Unauthorized();
+
+        var deck = await db.UniversityFlashcardDecks
+            .FirstOrDefaultAsync(d => d.Id == id && d.UserId == userId.Value, ct);
+        if (deck is null) return Results.NotFound();
+
+        if (request.MasteredCount < 0 || request.MasteredCount > deck.CardCount)
         {
-            var userId = principal.GetUserId();
-            if (userId is null) return Results.Unauthorized();
+            return Results.BadRequest(new { error = $"MasteredCount must be between 0 and {deck.CardCount}." });
+        }
 
-            var deck = await db.UniversityFlashcardDecks
-                .FirstOrDefaultAsync(d => d.Id == id && d.UserId == userId.Value, ct);
-            if (deck is null) return Results.NotFound();
+        var now = timeProvider.GetUtcNow();
+        deck.AttemptCount += 1;
+        deck.LastMasteredCount = request.MasteredCount;
+        deck.BestMasteredCount = deck.BestMasteredCount.HasValue
+            ? Math.Max(deck.BestMasteredCount.Value, request.MasteredCount)
+            : request.MasteredCount;
+        deck.LastPlayedAt = now;
+        deck.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
 
-            db.UniversityFlashcardDecks.Remove(deck);
-            await db.SaveChangesAsync(ct);
-            return Results.NoContent();
-        });
+        return Results.Ok(ToSummaryDto(deck));
+    }
+
+    private static async Task<IResult> DeleteDeckCoreAsync(
+        Guid id,
+        ClaimsPrincipal principal,
+        AppDbContext db,
+        CancellationToken ct)
+    {
+        var userId = principal.GetUserId();
+        if (userId is null) return Results.Unauthorized();
+
+        var deck = await db.UniversityFlashcardDecks
+            .FirstOrDefaultAsync(d => d.Id == id && d.UserId == userId.Value, ct);
+        if (deck is null) return Results.NotFound();
+
+        db.UniversityFlashcardDecks.Remove(deck);
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
     }
 
     public static UniversityFlashcardDeckSummaryDto ToSummaryDto(UniversityFlashcardDeck d) => new(
@@ -126,7 +187,10 @@ public static class FlashcardEndpoints
         d.BestMasteredCount,
         d.LastPlayedAt,
         d.CreatedAt,
-        d.UpdatedAt);
+        d.UpdatedAt,
+        d.LearningCurriculumId,
+        d.LearningTopicId,
+        d.LearnSessionId);
 
     public static UniversityFlashcardDeckDetailDto ToDetailDto(UniversityFlashcardDeck d)
     {
@@ -153,6 +217,9 @@ public static class FlashcardEndpoints
             d.LastPlayedAt,
             d.CreatedAt,
             d.UpdatedAt,
-            cards);
+            cards,
+            d.LearningCurriculumId,
+            d.LearningTopicId,
+            d.LearnSessionId);
     }
 }

@@ -7,6 +7,7 @@ using Atrium.Api.Data.Entities;
 using Atrium.Api.Endpoints;
 using Atrium.Api.Health;
 using Atrium.Api.Knowledge;
+using Atrium.Api.Learning;
 using Atrium.Api.Mcp;
 using Atrium.Api.Recipes;
 using Atrium.Api.Storage;
@@ -35,6 +36,7 @@ builder.Configuration.GetSection(AuthOptions.SectionName).Bind(authOptions);
 authOptions.ValidateForEnvironment(builder.Environment.IsDevelopment());
 builder.Services.Configure<AuthOptions>(builder.Configuration.GetSection(AuthOptions.SectionName));
 builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection(StorageOptions.SectionName));
+builder.Services.Configure<PlotRunnerOptions>(builder.Configuration.GetSection(PlotRunnerOptions.SectionName));
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(connectionString));
@@ -49,11 +51,19 @@ builder.Services.AddScoped<ArtifactTextService>();
 builder.Services.AddScoped<KnowledgeReadService>();
 builder.Services.AddScoped<KnowledgeWriteService>();
 builder.Services.AddScoped<RecipeService>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<LearningService>();
+builder.Services.AddScoped<MasteryService>();
 builder.Services.AddScoped<AiConfigService>();
 builder.Services.AddScoped<ChatAttachmentService>();
 builder.Services.AddSingleton<SafeHttpFetcher>();
 builder.Services.AddScoped<WebToolsService>();
+builder.Services.AddScoped<PlotRunnerService>();
 builder.Services.AddScoped<OpenAiChatService>();
+builder.Services.AddHttpClient(PlotRunnerService.HttpClientName, client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(70);
+});
 builder.Services.AddHttpClient(OpenAiChatService.HttpClientName, client =>
 {
     client.Timeout = TimeSpan.FromMinutes(2);
@@ -252,6 +262,7 @@ app.MapTokenEndpoints();
 app.MapHouseholdEndpoints();
 app.MapCalendarEndpoints();
 app.MapUniversityEndpoints();
+app.MapLearningEndpoints();
 app.MapQuizEndpoints();
 app.MapFlashcardEndpoints();
 app.MapExplainerEndpoints();

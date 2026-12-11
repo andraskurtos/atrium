@@ -16,6 +16,7 @@ import type { NoteSearchMode } from '../lib/notesClient';
 import type {
   AttachmentSummary,
   EventNotesGroup,
+  LearningCurriculumNotesTree,
   NoteFolder,
   NoteSummary,
   NoteTagCount,
@@ -35,6 +36,7 @@ import {
 } from './Icons';
 
 const SHOW_UNI_KEY = 'atrium.notes.sidebar.showUni';
+const SHOW_LEARNING_KEY = 'atrium.notes.sidebar.showLearning';
 const SHOW_EVENTS_KEY = 'atrium.notes.sidebar.showEvents';
 const SHOW_DAILY_KEY = 'atrium.notes.sidebar.showDaily';
 const SHOW_RECIPES_KEY = 'atrium.notes.sidebar.showRecipes';
@@ -65,6 +67,7 @@ interface NotesSidebarProps {
   notes: NoteSummary[];
   generalExplainers?: UniversityExplainerSummary[];
   university: UniversitySemesterNotesTree[];
+  learningCurriculums?: LearningCurriculumNotesTree[];
   events: EventNotesGroup[];
   daily: NoteSummary[];
   recipes: RecipeSummary[];
@@ -83,6 +86,8 @@ interface NotesSidebarProps {
   onOpenExplainer?: (explainerId: string) => void;
   onSelectSearchResult: (noteId: string) => void;
   onCreateUniversityItemNote: (itemId: string) => Promise<void>;
+  onCreateLearningCurriculumNote?: (curriculumId: string) => Promise<void>;
+  onCreateLearningTopicNote?: (topicId: string) => Promise<void>;
   onViewPdf: (artifact: AttachmentSummary) => void;
   onOpenNoteSplit: (noteId: string) => void;
   onCreateCourseNote: (courseId: string) => Promise<void>;
@@ -105,6 +110,7 @@ export function NotesSidebar({
   notes,
   generalExplainers = [],
   university,
+  learningCurriculums = [],
   events,
   daily,
   recipes,
@@ -123,6 +129,8 @@ export function NotesSidebar({
   onOpenExplainer,
   onSelectSearchResult,
   onCreateUniversityItemNote,
+  onCreateLearningCurriculumNote,
+  onCreateLearningTopicNote,
   onViewPdf,
   onOpenNoteSplit,
   onCreateCourseNote,
@@ -137,6 +145,9 @@ export function NotesSidebar({
 }: NotesSidebarProps) {
   const [showUni, setShowUni] = useState<boolean>(() =>
     readBoolPref(SHOW_UNI_KEY, true),
+  );
+  const [showLearning, setShowLearning] = useState<boolean>(() =>
+    readBoolPref(SHOW_LEARNING_KEY, true),
   );
   const [showEvents, setShowEvents] = useState<boolean>(() =>
     readBoolPref(SHOW_EVENTS_KEY, false),
@@ -171,6 +182,8 @@ export function NotesSidebar({
     | { kind: 'folder'; folderId: string; label: string }
     | { kind: 'course'; courseId: string; label: string }
     | { kind: 'university_item'; itemId: string; label: string }
+    | { kind: 'learning_curriculum'; curriculumId: string; label: string }
+    | { kind: 'learning_topic'; topicId: string; label: string }
     | null
   >(null);
 
@@ -188,12 +201,32 @@ export function NotesSidebar({
         [`uni:course:${selectedContainer.courseId}`]: true,
       }));
       void onCreateCourseNote(selectedContainer.courseId);
-    } else {
+    } else if (selectedContainer.kind === 'university_item') {
       setExpandedNodes((prev) => ({
         ...prev,
         [`uni:item:${selectedContainer.itemId}`]: true,
       }));
       void onCreateUniversityItemNote(selectedContainer.itemId);
+    } else if (
+      selectedContainer.kind === 'learning_curriculum' &&
+      onCreateLearningCurriculumNote
+    ) {
+      setExpandedNodes((prev) => ({
+        ...prev,
+        [`learn:curr:${selectedContainer.curriculumId}`]: true,
+      }));
+      void onCreateLearningCurriculumNote(selectedContainer.curriculumId);
+    } else if (
+      selectedContainer.kind === 'learning_topic' &&
+      onCreateLearningTopicNote
+    ) {
+      setExpandedNodes((prev) => ({
+        ...prev,
+        [`learn:topic:${selectedContainer.topicId}`]: true,
+      }));
+      void onCreateLearningTopicNote(selectedContainer.topicId);
+    } else {
+      void onCreateNote(null);
     }
   };
 
@@ -208,6 +241,18 @@ export function NotesSidebar({
       const next = !prev;
       try {
         window.localStorage.setItem(SHOW_UNI_KEY, String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const toggleShowLearning = () => {
+    setShowLearning((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SHOW_LEARNING_KEY, String(next));
       } catch {
         // ignore
       }
@@ -276,6 +321,7 @@ export function NotesSidebar({
 
   const sectionToggleOptions = [
     { id: 'university', label: 'University', checked: showUni, onToggle: toggleShowUni },
+    { id: 'learning', label: 'Learning', checked: showLearning, onToggle: toggleShowLearning },
     { id: 'events', label: 'Events', checked: showEvents, onToggle: toggleShowEvents },
     { id: 'daily', label: 'Daily', checked: showDaily, onToggle: toggleShowDaily },
     { id: 'recipes', label: 'Recipes', checked: showRecipes, onToggle: toggleShowRecipes },
@@ -1511,6 +1557,310 @@ export function NotesSidebar({
                                     </div>
                                   );
                                 })}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* Structured Learning Section */}
+              {showLearning && (
+                <section className="notes-sidebar-section">
+                  <button
+                    type="button"
+                    className="notes-sidebar-section-header"
+                    onClick={() => toggleExpand('section:learning', true)}
+                    aria-expanded={isNodeExpanded('section:learning', true)}
+                  >
+                    <ChevronRightIcon
+                      className={`notes-tree-chevron ${
+                        isNodeExpanded('section:learning', true)
+                          ? 'is-expanded'
+                          : ''
+                      }`}
+                    />
+                    <span>Structured Learning</span>
+                  </button>
+
+                  {isNodeExpanded('section:learning', true) && (
+                    <div className="notes-tree-list">
+                      {learningCurriculums.length === 0 ? (
+                        <p className="meta-text empty-state">
+                          No learning curriculums yet.
+                        </p>
+                      ) : (
+                        learningCurriculums.map((curr) => {
+                          const cKey = `learn:curr:${curr.id}`;
+                          const cOpen = isNodeExpanded(cKey, false);
+                          const isCurrSelected =
+                            selectedContainer?.kind === 'learning_curriculum' &&
+                            selectedContainer.curriculumId === curr.id;
+                          return (
+                            <div key={cKey} className="notes-tree-branch">
+                              <div
+                                className={`notes-tree-folder-row ${
+                                  isCurrSelected ? 'is-selected-container' : ''
+                                }`}
+                                style={{ paddingLeft: '8px' }}
+                                {...fileDropProps(`learn-curr:${curr.id}`, {
+                                  learningCurriculumId: curr.id,
+                                })}
+                              >
+                                <button
+                                  type="button"
+                                  className={`notes-tree-chevron ${
+                                    cOpen ? 'is-expanded' : ''
+                                  }`}
+                                  onClick={() => toggleExpand(cKey, false)}
+                                  aria-label={`Toggle ${curr.title}`}
+                                >
+                                  <ChevronRightIcon />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="notes-tree-folder-name"
+                                  onClick={() => {
+                                    setSelectedContainer({
+                                      kind: 'learning_curriculum',
+                                      curriculumId: curr.id,
+                                      label: curr.title,
+                                    });
+                                    toggleExpand(cKey, false);
+                                  }}
+                                  title={curr.title}
+                                >
+                                  <span
+                                    className="notes-course-dot"
+                                    style={{ backgroundColor: curr.color }}
+                                    aria-hidden="true"
+                                  />
+                                  <span>{curr.title}</span>
+                                </button>
+                                <div className="notes-tree-folder-actions">
+                                  {onCreateLearningCurriculumNote && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-icon-sm"
+                                      title={`New note in ${curr.title}`}
+                                      aria-label={`New note in ${curr.title}`}
+                                      onClick={() => {
+                                        setExpandedNodes((prev) => ({
+                                          ...prev,
+                                          [cKey]: true,
+                                        }));
+                                        void onCreateLearningCurriculumNote(
+                                          curr.id,
+                                        );
+                                      }}
+                                    >
+                                      <PlusIcon />
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-icon-sm"
+                                    title={`Upload file to ${curr.title}`}
+                                    aria-label={`Upload file to ${curr.title}`}
+                                    onClick={() => {
+                                      setExpandedNodes((prev) => ({
+                                        ...prev,
+                                        [cKey]: true,
+                                      }));
+                                      triggerArtifactUpload({
+                                        learningCurriculumId: curr.id,
+                                      });
+                                    }}
+                                  >
+                                    <UploadIcon />
+                                  </button>
+                                </div>
+                              </div>
+
+                              {cOpen && (
+                                <div className="notes-tree-children">
+                                  {curr.notes.map((n) =>
+                                    renderNoteButton(n, 1, false),
+                                  )}
+                                  {curr.artifacts.map((a) =>
+                                    renderArtifactButton(a, 1),
+                                  )}
+                                  {curr.modules.map((mod) => {
+                                    const mKey = `learn:mod:${mod.id}`;
+                                    const mOpen = isNodeExpanded(mKey, false);
+                                    return (
+                                      <div
+                                        key={mKey}
+                                        className="notes-tree-branch"
+                                      >
+                                        <div
+                                          className="notes-tree-folder-row"
+                                          style={{ paddingLeft: '20px' }}
+                                        >
+                                          <button
+                                            type="button"
+                                            className={`notes-tree-chevron ${
+                                              mOpen ? 'is-expanded' : ''
+                                            }`}
+                                            onClick={() =>
+                                              toggleExpand(mKey, false)
+                                            }
+                                            aria-label={`Toggle ${mod.title}`}
+                                          >
+                                            <ChevronRightIcon />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className="notes-tree-folder-name"
+                                            onClick={() =>
+                                              toggleExpand(mKey, false)
+                                            }
+                                          >
+                                            <span>{mod.title}</span>
+                                          </button>
+                                        </div>
+
+                                        {mOpen &&
+                                          mod.topics.map((topic) => {
+                                            const tKey = `learn:topic:${topic.id}`;
+                                            const tOpen = isNodeExpanded(
+                                              tKey,
+                                              false,
+                                            );
+                                            const hasChildren =
+                                              topic.notes.length > 0 ||
+                                              topic.artifacts.length > 0;
+                                            const isTopicSelected =
+                                              selectedContainer?.kind ===
+                                                'learning_topic' &&
+                                              selectedContainer.topicId ===
+                                                topic.id;
+                                            return (
+                                              <div
+                                                key={tKey}
+                                                className="notes-tree-branch"
+                                              >
+                                                <div
+                                                  className={`notes-tree-folder-row ${
+                                                    isTopicSelected
+                                                      ? 'is-selected-container'
+                                                      : ''
+                                                  }`}
+                                                  style={{
+                                                    paddingLeft: '32px',
+                                                  }}
+                                                  {...fileDropProps(
+                                                    `learn-topic:${topic.id}`,
+                                                    {
+                                                      learningTopicId: topic.id,
+                                                    },
+                                                  )}
+                                                >
+                                                  <button
+                                                    type="button"
+                                                    className={`notes-tree-chevron ${
+                                                      tOpen ? 'is-expanded' : ''
+                                                    }`}
+                                                    onClick={() =>
+                                                      toggleExpand(tKey, false)
+                                                    }
+                                                    aria-label={`Toggle ${topic.title}`}
+                                                  >
+                                                    <ChevronRightIcon />
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    className="notes-tree-folder-name"
+                                                    onClick={() => {
+                                                      setSelectedContainer({
+                                                        kind: 'learning_topic',
+                                                        topicId: topic.id,
+                                                        label: topic.title,
+                                                      });
+                                                      toggleExpand(tKey, false);
+                                                    }}
+                                                    title={`${topic.title} (${topic.notes.length} notes, ${topic.artifacts.length} files)`}
+                                                  >
+                                                    <span>{topic.title}</span>
+                                                  </button>
+                                                  <div className="notes-tree-folder-actions">
+                                                    {onCreateLearningTopicNote && (
+                                                      <button
+                                                        type="button"
+                                                        className="btn btn-ghost btn-icon-sm"
+                                                        title={`New note in ${topic.title}`}
+                                                        aria-label={`New note in ${topic.title}`}
+                                                        onClick={() => {
+                                                          setSelectedContainer({
+                                                            kind: 'learning_topic',
+                                                            topicId: topic.id,
+                                                            label: topic.title,
+                                                          });
+                                                          setExpandedNodes(
+                                                            (prev) => ({
+                                                              ...prev,
+                                                              [tKey]: true,
+                                                            }),
+                                                          );
+                                                          void onCreateLearningTopicNote(
+                                                            topic.id,
+                                                          );
+                                                        }}
+                                                      >
+                                                        <PlusIcon />
+                                                      </button>
+                                                    )}
+                                                    <button
+                                                      type="button"
+                                                      className="btn btn-ghost btn-icon-sm"
+                                                      title={`Upload file to ${topic.title}`}
+                                                      aria-label={`Upload file to ${topic.title}`}
+                                                      onClick={() => {
+                                                        setExpandedNodes(
+                                                          (prev) => ({
+                                                            ...prev,
+                                                            [tKey]: true,
+                                                          }),
+                                                        );
+                                                        triggerArtifactUpload({
+                                                          learningTopicId:
+                                                            topic.id,
+                                                        });
+                                                      }}
+                                                    >
+                                                      <UploadIcon />
+                                                    </button>
+                                                  </div>
+                                                </div>
+
+                                                {tOpen && hasChildren && (
+                                                  <div className="notes-tree-children">
+                                                    {topic.notes.map((n) =>
+                                                      renderNoteButton(
+                                                        n,
+                                                        3,
+                                                        false,
+                                                      ),
+                                                    )}
+                                                    {topic.artifacts.map(
+                                                      (art) =>
+                                                        renderArtifactButton(
+                                                          art,
+                                                          3,
+                                                        ),
+                                                    )}
+                                                  </div>
+                                                )}
+                                              </div>
+                                            );
+                                          })}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
                             </div>
                           );
                         })

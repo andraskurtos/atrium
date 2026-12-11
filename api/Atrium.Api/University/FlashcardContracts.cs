@@ -9,21 +9,7 @@ public sealed record FlashcardItemDto(
 
 public sealed record UniversityFlashcardDeckSummaryDto(
     Guid Id,
-    Guid CourseId,
-    Guid? UniversityActivityItemId,
-    string Title,
-    string? Description,
-    int CardCount,
-    int AttemptCount,
-    int? LastMasteredCount,
-    int? BestMasteredCount,
-    DateTimeOffset? LastPlayedAt,
-    DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
-
-public sealed record UniversityFlashcardDeckDetailDto(
-    Guid Id,
-    Guid CourseId,
+    Guid? CourseId,
     Guid? UniversityActivityItemId,
     string Title,
     string? Description,
@@ -34,7 +20,27 @@ public sealed record UniversityFlashcardDeckDetailDto(
     DateTimeOffset? LastPlayedAt,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    IReadOnlyList<FlashcardItemDto> Cards);
+    Guid? LearningCurriculumId = null,
+    Guid? LearningTopicId = null,
+    Guid? LearnSessionId = null);
+
+public sealed record UniversityFlashcardDeckDetailDto(
+    Guid Id,
+    Guid? CourseId,
+    Guid? UniversityActivityItemId,
+    string Title,
+    string? Description,
+    int CardCount,
+    int AttemptCount,
+    int? LastMasteredCount,
+    int? BestMasteredCount,
+    DateTimeOffset? LastPlayedAt,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    IReadOnlyList<FlashcardItemDto> Cards,
+    Guid? LearningCurriculumId = null,
+    Guid? LearningTopicId = null,
+    Guid? LearnSessionId = null);
 
 public sealed record RecordFlashcardAttemptRequest(
     int MasteredCount);
