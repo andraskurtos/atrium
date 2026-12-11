@@ -19,7 +19,15 @@ import {
   dateToKey,
   localDateTimeToIso,
 } from '../lib/calendarClient';
+import { attachClosedByFallback } from '../lib/dialogDismiss';
 import { getNotesTree } from '../lib/notesClient';
+import {
+  getCourseExamReadiness,
+} from '../lib/learningClient';
+import {
+  buildPreExamReviewPrompt,
+  formatExamReadinessSummary,
+} from '../lib/learningHelpers';
 import {
   defaultRequiredForSignature,
   formatAttendanceCompact,
@@ -53,6 +61,7 @@ import {
   recordFlashcardAttempt,
 } from '../lib/flashcardClient';
 import {
+  createFlashcardsFromMissedAttempt,
   deleteUniversityQuiz,
   getUniversityQuiz,
   listCourseQuizzes,
@@ -61,6 +70,7 @@ import {
 import type {
   AttachmentSummary,
   AttendanceSummary,
+  CourseExamReadiness,
   ExplainerGenerateOptions,
   FlashcardGenerateOptions,
   NoteSummary,
@@ -160,7 +170,7 @@ interface UniversityPageProps {
   onToggleCalendarVisibility: (calendar: UserCalendar) => Promise<void>;
   onExportIcs: (calendar: UserCalendar) => Promise<void>;
   onOpenLinkedNote?: (target: PendingNoteTarget) => void;
-  onAskAboutCourse?: (course: UniversityCourse) => void;
+  onAskAboutCourse?: (course: UniversityCourse, prefillPrompt?: string) => void;
   notesRefreshKey?: number;
   isAiConfigured?: boolean;
   studyGuideJobs?: Record<string, StudyGuideJob>;
@@ -690,6 +700,7 @@ export function UniversityPage({
   const [courseSemester, setCourseSemester] = useState('');
   const [courseInstructor, setCourseInstructor] = useState('');
   const [courseCredits, setCourseCredits] = useState('');
+  const [courseTargetMastery, setCourseTargetMastery] = useState('');
   const [courseColor, setCourseColor] = useState<string>(
     CALENDAR_COLOR_PALETTE[2],
   );
@@ -698,6 +709,12 @@ export function UniversityPage({
   const [courseDescription, setCourseDescription] = useState('');
   const [courseError, setCourseError] = useState<string | null>(null);
   const [courseSaving, setCourseSaving] = useState(false);
+
+  // Pre-exam readiness state
+  const [examReadiness, setExamReadiness] = useState<CourseExamReadiness | null>(
+    null,
+  );
+  const [readinessNonce, setReadinessNonce] = useState(0);
 
   // Grading modals state
   const [gradingModalOpen, setGradingModalOpen] = useState(false);
@@ -856,6 +873,19 @@ export function UniversityPage({
     setCourseQuizzes((prev) => prev.filter((q) => q.id !== quizId));
     setActiveQuiz(null);
     onAnnounce?.('Quiz deleted');
+  };
+
+  const handleCreateFlashcardsFromMisses = async (
+    quizId: string,
+    attemptId: string,
+  ) => {
+    const deck = await createFlashcardsFromMissedAttempt(quizId, attemptId);
+    setCourseFlashcards((prev) => [deck, ...prev]);
+    setActiveQuiz(null);
+    setActiveFlashcardDeck(deck);
+    onAnnounce?.(
+      `Created flashcard deck "${deck.title}" from missed questions`,
+    );
   };
 
   // Flashcards state & handlers
@@ -1120,6 +1150,36 @@ export function UniversityPage({
   );
 
   useEffect(() => {
+    if (!selectedCourseId) {
+      setExamReadiness(null);
+      return;
+    }
+    let active = true;
+    void getCourseExamReadiness(selectedCourseId)
+      .then((summary) => {
+        if (active) setExamReadiness(summary);
+      })
+      .catch(() => {
+        if (active) setExamReadiness(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    selectedCourseId,
+    selectedCourse?.targetMasteryPercent,
+    selectedCourse?.activities,
+    quizRefreshKey,
+    readinessNonce,
+  ]);
+
+  useEffect(() => {
+    const dialog = courseDialogRef.current;
+    if (!dialog || !courseModalOpen) return;
+    return attachClosedByFallback(dialog, () => setCourseModalOpen(false));
+  }, [courseModalOpen]);
+
+  useEffect(() => {
     if (selectedCourseId && !selectedCourse) {
       setSelectedCourseId(null);
     }
@@ -1159,6 +1219,7 @@ export function UniversityPage({
     );
     setCourseInstructor('');
     setCourseCredits('');
+    setCourseTargetMastery('');
     setCourseColor(
       CALENDAR_COLOR_PALETTE[courses.length % CALENDAR_COLOR_PALETTE.length],
     );
@@ -1175,6 +1236,12 @@ export function UniversityPage({
     setCourseSemester(course.semester ?? '');
     setCourseInstructor(course.instructor ?? '');
     setCourseCredits(course.credits !== null ? String(course.credits) : '');
+    setCourseTargetMastery(
+      course.targetMasteryPercent !== undefined &&
+        course.targetMasteryPercent !== null
+        ? String(course.targetMasteryPercent)
+        : '',
+    );
     setCourseColor(course.color);
     setCourseStatus(course.status);
     setCourseDescription(course.description ?? '');
@@ -1201,7 +1268,24 @@ export function UniversityPage({
       parsedCredits = val;
     }
 
-    const payload = {
+    let parsedTargetMastery: number | null = null;
+    if (courseTargetMastery.trim()) {
+      const parsed = Number.parseInt(courseTargetMastery.trim(), 10);
+      if (
+        !Number.isFinite(parsed) ||
+        String(parsed) !== courseTargetMastery.trim() ||
+        parsed < 0 ||
+        parsed > 100
+      ) {
+        setCourseError(
+          'Target mastery must be a whole percentage from 0 to 100.',
+        );
+        return;
+      }
+      parsedTargetMastery = parsed;
+    }
+
+    const basePayload = {
       name: trimmedName,
       code: courseCode.trim() || null,
       semester: courseSemester.trim() || null,
@@ -1210,14 +1294,21 @@ export function UniversityPage({
       color: courseColor,
       status: courseStatus,
       description: courseDescription.trim() || null,
+      targetMasteryPercent: parsedTargetMastery,
     };
 
     setCourseSaving(true);
     try {
       if (editingCourse) {
-        await onUpdateCourse(editingCourse.id, payload);
+        await onUpdateCourse(editingCourse.id, {
+          ...basePayload,
+          clearTargetMasteryPercent:
+            parsedTargetMastery === null &&
+            editingCourse.targetMasteryPercent !== null &&
+            editingCourse.targetMasteryPercent !== undefined,
+        });
       } else {
-        const created = await onCreateCourse(payload);
+        const created = await onCreateCourse(basePayload);
         setSelectedCourseId(created.id);
       }
       setCourseModalOpen(false);
@@ -2816,6 +2907,72 @@ export function UniversityPage({
               </div>
             </section>
 
+            {examReadiness &&
+              examReadiness.hasUpcomingExam &&
+              examReadiness.belowTargetCount > 0 && (
+                <section
+                  className="card uni-exam-readiness-banner"
+                  aria-label="Pre-exam readiness"
+                >
+                  <div className="uni-exam-readiness-head">
+                    <div className="uni-exam-readiness-title-group">
+                      <div className="uni-course-badges">
+                        <span className="pill-accent">Pre-Exam Readiness</span>
+                        {examReadiness.nextExamTitle && (
+                          <span className="pill-neutral">
+                            {examReadiness.nextExamTitle}
+                          </span>
+                        )}
+                      </div>
+                      <h2 className="card-title">
+                        {formatExamReadinessSummary(examReadiness)}
+                      </h2>
+                    </div>
+
+                    {onAskAboutCourse && (
+                      <button
+                        id="uni-exam-readiness-cta"
+                        type="button"
+                        className="btn btn-primary btn-compact"
+                        onClick={() => {
+                          const label = selectedCourse.code
+                            ? `${selectedCourse.code} · ${selectedCourse.name}`
+                            : selectedCourse.name;
+                          onAskAboutCourse(
+                            selectedCourse,
+                            buildPreExamReviewPrompt(examReadiness, label),
+                          );
+                        }}
+                      >
+                        <ChatIcon />
+                        <span>Prepare weak items with AI</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {examReadiness.weakItems.length > 0 && (
+                    <div className="uni-exam-weak-list">
+                      {examReadiness.weakItems.slice(0, 5).map((weak) => (
+                        <span key={weak.itemId} className="uni-exam-weak-chip">
+                          <span>{weak.title}</span>
+                          <span className="meta-text mono-num">
+                            {weak.isAssessed &&
+                            weak.effectiveMasteryPercent !== null
+                              ? `${Math.round(weak.effectiveMasteryPercent)}%`
+                              : 'Unassessed'}
+                          </span>
+                        </span>
+                      ))}
+                      {examReadiness.weakItems.length > 5 && (
+                        <span className="meta-text">
+                          +{examReadiness.weakItems.length - 5} more
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </section>
+              )}
+
             <CourseGradingCard
               course={selectedCourse}
               onConfigureGrading={() => setGradingModalOpen(true)}
@@ -3737,6 +3894,11 @@ export function UniversityPage({
       <dialog
         ref={courseDialogRef}
         className="atrium-dialog"
+        {...({ closedby: 'any' } as Record<string, string>)}
+        onCancel={(e) => {
+          e.preventDefault();
+          setCourseModalOpen(false);
+        }}
         onClose={() => setCourseModalOpen(false)}
         aria-labelledby="uni-course-dialog-title"
       >
@@ -3845,6 +4007,22 @@ export function UniversityPage({
               </select>
             </label>
           </div>
+
+          <label className="field-group">
+            <span className="field-label">
+              Target mastery % (optional, defaults to 80%)
+            </span>
+            <input
+              type="number"
+              min="0"
+              max="100"
+              step="1"
+              className="input-control mono-num"
+              value={courseTargetMastery}
+              onChange={(e) => setCourseTargetMastery(e.target.value)}
+              placeholder="80"
+            />
+          </label>
 
           <div className="field-group">
             <span className="field-label">Color</span>
@@ -4639,6 +4817,8 @@ export function UniversityPage({
         loading={loadingQuiz}
         onClose={() => setActiveQuiz(null)}
         onRecordAttempt={handleRecordQuizAttempt}
+        onAttemptCompleted={() => setReadinessNonce((n) => n + 1)}
+        onCreateFlashcardsFromMisses={handleCreateFlashcardsFromMisses}
         onDelete={handleDeleteQuiz}
       />
 

@@ -89,6 +89,7 @@ import {
 import type {
   AttachmentSummary,
   EventNotesGroup,
+  LearningCurriculumNotesTree,
   NoteDetail,
   NoteFolder,
   NoteSummary,
@@ -143,6 +144,7 @@ interface NotesPageProps {
   initialTarget?: PendingNoteTarget | null;
   onConsumeInitialTarget?: () => void;
   onJumpToUniversityCourse?: (courseId: string) => void;
+  onJumpToLearningCurriculum?: (curriculumId: string) => void;
   theme?: ThemePreference;
   explainerRefreshKey?: number;
   onIterateExplainerInChat?: (
@@ -195,6 +197,7 @@ export function NotesPage({
   initialTarget = null,
   onConsumeInitialTarget,
   onJumpToUniversityCourse,
+  onJumpToLearningCurriculum,
   theme = 'system',
   explainerRefreshKey = 0,
   onIterateExplainerInChat,
@@ -316,6 +319,9 @@ export function NotesPage({
   const [universityTree, setUniversityTree] = useState<
     UniversitySemesterNotesTree[]
   >([]);
+  const [learningTree, setLearningTree] = useState<
+    LearningCurriculumNotesTree[]
+  >([]);
   const [eventsTree, setEventsTree] = useState<EventNotesGroup[]>([]);
   const [dailyNotes, setDailyNotes] = useState<NoteSummary[]>([]);
   const [recipes, setRecipes] = useState<RecipeSummary[]>([]);
@@ -400,6 +406,7 @@ export function NotesPage({
     setFolders(data.folders);
     setNotes(data.notes);
     setUniversityTree(data.university ?? []);
+    setLearningTree(data.learningCurriculums ?? []);
     setEventsTree(data.events ?? []);
     setDailyNotes(data.daily ?? []);
     setRecipes(data.recipes ?? []);
@@ -936,6 +943,29 @@ export function NotesPage({
           latestVersionByNoteRef.current.set(created.id, created.version);
           await refreshTree();
           await openNote(created.id);
+        } else if (initialTarget.kind === 'new_learning_curriculum_note') {
+          flushCurrentNote(false);
+          const created = await createNote({
+            title: initialTarget.defaultTitle ?? 'Untitled',
+            learningCurriculumId: initialTarget.learningCurriculumId,
+            content: '',
+          });
+          if (cancelled) return;
+          latestVersionByNoteRef.current.set(created.id, created.version);
+          await refreshTree();
+          await openNote(created.id);
+        } else if (initialTarget.kind === 'new_learning_topic_note') {
+          flushCurrentNote(false);
+          const created = await createNote({
+            title: initialTarget.defaultTitle ?? 'Untitled',
+            learningCurriculumId: initialTarget.learningCurriculumId,
+            learningTopicId: initialTarget.learningTopicId,
+            content: '',
+          });
+          if (cancelled) return;
+          latestVersionByNoteRef.current.set(created.id, created.version);
+          await refreshTree();
+          await openNote(created.id);
         } else if (initialTarget.kind === 'university_item') {
           flushCurrentNote(false);
           const detail = await openLinkedNote({
@@ -1271,6 +1301,54 @@ export function NotesPage({
     } catch (err) {
       onAnnounce(
         err instanceof Error ? err.message : 'Could not create course note',
+      );
+    }
+  };
+
+  const handleCreateLearningCurriculumNote = async (
+    learningCurriculumId: string,
+  ) => {
+    flushCurrentNote(false);
+    try {
+      const created = await createNote({
+        title: 'Untitled',
+        learningCurriculumId,
+        content: '',
+      });
+      latestVersionByNoteRef.current.set(created.id, created.version);
+      await refreshTree();
+      await openNote(created.id);
+      if (modeRef.current === 'reading') {
+        switchMode('live');
+      }
+      closeMobileSidebar();
+      onAnnounce('Created curriculum note');
+    } catch (err) {
+      onAnnounce(
+        err instanceof Error ? err.message : 'Could not create curriculum note',
+      );
+    }
+  };
+
+  const handleCreateLearningTopicNote = async (learningTopicId: string) => {
+    flushCurrentNote(false);
+    try {
+      const created = await createNote({
+        title: 'Untitled',
+        learningTopicId,
+        content: '',
+      });
+      latestVersionByNoteRef.current.set(created.id, created.version);
+      await refreshTree();
+      await openNote(created.id);
+      if (modeRef.current === 'reading') {
+        switchMode('live');
+      }
+      closeMobileSidebar();
+      onAnnounce('Created topic note');
+    } catch (err) {
+      onAnnounce(
+        err instanceof Error ? err.message : 'Could not create topic note',
       );
     }
   };
@@ -1779,6 +1857,25 @@ export function NotesPage({
         }
       }
     }
+    for (const curr of learningTree) {
+      for (const n of curr.notes) {
+        noteOpts.push({ id: n.id, label: `${curr.title} · ${n.title}` });
+      }
+      for (const a of curr.artifacts) addPdf(a, curr.title);
+      for (const mod of curr.modules) {
+        for (const topic of mod.topics) {
+          for (const n of topic.notes) {
+            noteOpts.push({
+              id: n.id,
+              label: `${curr.title} › ${topic.title} · ${n.title}`,
+            });
+          }
+          for (const a of topic.artifacts) {
+            addPdf(a, `${curr.title} › ${topic.title}`);
+          }
+        }
+      }
+    }
     for (const evt of eventsTree) {
       if (evt.sharedNote) {
         noteOpts.push({ id: evt.sharedNote.id, label: evt.sharedNote.title });
@@ -1797,7 +1894,7 @@ export function NotesPage({
       notes: noteOpts,
       pdfs: Array.from(pdfMap.values()),
     };
-  }, [dailyNotes, eventsTree, noteArtifacts, notes, universityTree]);
+  }, [dailyNotes, eventsTree, learningTree, noteArtifacts, notes, universityTree]);
 
   const citationReqIdRef = useRef(0);
 
@@ -2345,6 +2442,7 @@ export function NotesPage({
           notes={notes}
           generalExplainers={generalExplainers}
           university={universityTree}
+          learningCurriculums={learningTree}
           events={eventsTree}
           daily={dailyNotes}
           recipes={recipes}
@@ -2365,6 +2463,8 @@ export function NotesPage({
           onOpenExplainer={(id) => void handleOpenExplainer(id)}
           onSelectSearchResult={handleSelectSearchResult}
           onCreateUniversityItemNote={handleCreateUniversityItemNote}
+          onCreateLearningCurriculumNote={handleCreateLearningCurriculumNote}
+          onCreateLearningTopicNote={handleCreateLearningTopicNote}
           onViewPdf={handleViewPdf}
           onOpenNoteSplit={handleOpenNoteSplit}
           onCreateCourseNote={handleCreateCourseNote}
@@ -2632,6 +2732,7 @@ export function NotesPage({
                   linkKind={activeNote.linkKind}
                   linkLabel={activeNote.linkLabel}
                   universityCourseId={activeNote.universityCourseId}
+                  learningCurriculumId={activeNote.learningCurriculumId}
                   allowAgentRead={activeNote.allowAgentRead}
                   effectiveAllowAgentRead={activeNote.effectiveAllowAgentRead}
                   readOnly={
@@ -2644,6 +2745,7 @@ export function NotesPage({
                   onFolderChange={(fid) => void handleMoveNoteFolder(fid)}
                   onToggleAgentRead={() => void handleToggleNoteAgentRead()}
                   onJumpToUniversityCourse={onJumpToUniversityCourse}
+                  onJumpToLearningCurriculum={onJumpToLearningCurriculum}
                 />
 
                 {activeRecipe && activeRecipe.noteId === activeNote.id && (

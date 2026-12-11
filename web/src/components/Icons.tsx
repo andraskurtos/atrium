@@ -232,6 +232,20 @@ export function GraduationCapIcon(props: IconProps) {
   );
 }
 
+export function LearningIcon(props: IconProps) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M2.25 3.25C4.2 3.25 6.3 3.7 8 4.85C9.7 3.7 11.8 3.25 13.75 3.25V12.5C11.8 12.5 9.7 12.95 8 14C6.3 12.95 4.2 12.5 2.25 12.5V3.25Z"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+      <path d="M8 4.85V14" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function NoteIcon(props: IconProps) {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>

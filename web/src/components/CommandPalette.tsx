@@ -8,6 +8,7 @@ export interface CommandItem {
   label: string;
   hint: string;
   group: string;
+  keywords?: string[];
   onSelect: () => void;
 }
 
@@ -55,7 +56,8 @@ export function CommandPalette({
       (cmd) =>
         cmd.label.toLowerCase().includes(q) ||
         cmd.group.toLowerCase().includes(q) ||
-        cmd.hint.toLowerCase().includes(q),
+        cmd.hint.toLowerCase().includes(q) ||
+        Boolean(cmd.keywords?.some((kw) => kw.toLowerCase().includes(q))),
     );
   }, [commands, query]);
 

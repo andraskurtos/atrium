@@ -301,6 +301,17 @@ export type PendingNoteTarget =
       occurrenceStartAt?: string | null;
     }
   | { kind: 'new_course_note'; universityCourseId: string }
+  | {
+      kind: 'new_learning_curriculum_note';
+      learningCurriculumId: string;
+      defaultTitle?: string;
+    }
+  | {
+      kind: 'new_learning_topic_note';
+      learningCurriculumId: string;
+      learningTopicId: string;
+      defaultTitle?: string;
+    }
   | { kind: 'daily'; dailyDate: string };
 
 export type UniversityActivityType =

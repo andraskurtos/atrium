@@ -15,6 +15,7 @@ import { ChecklistCard } from './components/ChecklistCard';
 import { CommandPalette, type CommandItem } from './components/CommandPalette';
 import { DailyNoteCard } from './components/DailyNoteCard';
 import { ChevronLeftIcon, ChevronRightIcon } from './components/Icons';
+import { LearningPage, type LearningSubTab } from './components/LearningPage';
 import { LocalStatusCard } from './components/LocalStatusCard';
 import { MobileTabBar } from './components/MobileTabBar';
 import { QuickCapture } from './components/QuickCapture';
@@ -110,6 +111,11 @@ import {
   type UpdateItemGradeInput,
 } from './lib/universityClient';
 import { clearNotesDraft } from './lib/markdownUtils';
+import { listCurriculums } from './lib/learningClient';
+import {
+  buildCurriculumBuilderPrompt,
+  computeNextReviewEventWindow,
+} from './lib/learningHelpers';
 import {
   deleteChatThread,
   getChatThread,
@@ -133,10 +139,14 @@ import type {
   FlashcardGenerateOptions,
   HouseholdMember,
   InviteItem,
+  LearningCurriculumDetail,
+  LearningCurriculumSummary,
+  LearningTopic,
   MobileTab,
   PendingNoteTarget,
   QuizGenerateOptions,
   RecurrenceScope,
+  ReviewRecommendation,
   SessionItem,
   StudyGuideJob,
   UniversityAttendanceStatus,
@@ -163,8 +173,19 @@ function readInitialView(): AppView {
   if (typeof window === 'undefined') return 'dashboard';
   if (window.location.hash === '#account') return 'account';
   if (window.location.hash === '#university') return 'university';
+  if (
+    window.location.hash === '#learning' ||
+    window.location.hash === '#learning/review'
+  ) {
+    return 'learning';
+  }
   if (window.location.hash === '#notes') return 'notes';
   return 'dashboard';
+}
+
+function readInitialLearningTab(): LearningSubTab {
+  if (typeof window === 'undefined') return 'curriculums';
+  return window.location.hash === '#learning/review' ? 'review' : 'curriculums';
 }
 
 function readDateKeyFromHash(): string | null {
@@ -253,6 +274,11 @@ export function App() {
   const [universityCourses, setUniversityCourses] = useState<UniversityCourse[]>([]);
   const [universityLoading, setUniversityLoading] = useState(false);
   const [focusedUniversityCourseId, setFocusedUniversityCourseId] = useState<string | null>(null);
+  const [learningCurriculums, setLearningCurriculums] = useState<LearningCurriculumSummary[]>([]);
+  const [learningLoading, setLearningLoading] = useState(false);
+  const [learningRefreshKey, setLearningRefreshKey] = useState(0);
+  const [learningSubTab, setLearningSubTab] = useState<LearningSubTab>(readInitialLearningTab);
+  const [focusedLearningCurriculumId, setFocusedLearningCurriculumId] = useState<string | null>(null);
   const [pendingNoteTarget, setPendingNoteTarget] = useState<PendingNoteTarget | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [dismissedSuggestionKey, setDismissedSuggestionKey] = useState<string | null>(null);
@@ -304,6 +330,8 @@ export function App() {
     setUniversitySemesters([]);
     setUniversityCourses([]);
     setFocusedUniversityCourseId(null);
+    setLearningCurriculums([]);
+    setFocusedLearningCurriculumId(null);
     setIsCommandOpen(false);
   }, []);
 
@@ -438,6 +466,16 @@ export function App() {
     }
   }, []);
 
+  const loadLearningCurriculums = useCallback(async () => {
+    setLearningLoading(true);
+    try {
+      const list = await listCurriculums('all');
+      setLearningCurriculums(list);
+    } finally {
+      setLearningLoading(false);
+    }
+  }, []);
+
   const loadAccountSecurityData = useCallback(async (role: UserProfile['role']) => {
     const [nextSessions, nextTokens] = await Promise.all([
       listSessions(),
@@ -485,6 +523,7 @@ export function App() {
               loadUniversityData()
                 .catch(() => undefined)
                 .then(() => loadCalendarData()),
+              loadLearningCurriculums().catch(() => undefined),
             ]);
           }
         }
@@ -498,7 +537,13 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [loadAccountSecurityData, loadCalendarData, loadUniversityData, setTheme]);
+  }, [
+    loadAccountSecurityData,
+    loadCalendarData,
+    loadLearningCurriculums,
+    loadUniversityData,
+    setTheme,
+  ]);
 
   useEffect(() => {
     if (!announcement) return;
@@ -518,6 +563,9 @@ export function App() {
         setActiveView('account');
       } else if (hash === '#university') {
         setActiveView('university');
+      } else if (hash === '#learning' || hash === '#learning/review') {
+        setLearningSubTab(hash === '#learning/review' ? 'review' : 'curriculums');
+        setActiveView('learning');
       } else if (hash === '#notes') {
         setActiveView('notes');
       } else {
@@ -605,6 +653,7 @@ export function App() {
         loadUniversityData()
           .catch(() => undefined)
           .then(() => loadCalendarData()),
+        loadLearningCurriculums().catch(() => undefined),
       ]);
     } catch {
       // Non-fatal; individual views can refresh
@@ -630,13 +679,19 @@ export function App() {
     announce('Signed out');
   };
 
-  const navigateTo = (view: AppView) => {
+  const navigateTo = (view: AppView, nextLearningTab?: LearningSubTab) => {
     activeViewRef.current = view;
     setActiveView(view);
+    const resolvedLearningTab = nextLearningTab ?? learningSubTab;
+    if (nextLearningTab) {
+      setLearningSubTab(nextLearningTab);
+    }
     if (view === 'account' && profile) {
       void loadAccountSecurityData(profile.role);
     } else if (view === 'university' && profile) {
       void loadUniversityData();
+    } else if (view === 'learning' && profile) {
+      void loadLearningCurriculums();
     }
     if (typeof window !== 'undefined') {
       const nextHash =
@@ -644,11 +699,15 @@ export function App() {
           ? '#account'
           : view === 'university'
             ? '#university'
-            : view === 'notes'
-              ? '#notes'
-              : selectedDateKeyRef.current === todayKey
-                ? ''
-                : `#day/${selectedDateKeyRef.current}`;
+            : view === 'learning'
+              ? resolvedLearningTab === 'review'
+                ? '#learning/review'
+                : '#learning'
+              : view === 'notes'
+                ? '#notes'
+                : selectedDateKeyRef.current === todayKey
+                  ? ''
+                  : `#day/${selectedDateKeyRef.current}`;
       window.history.replaceState(
         null,
         '',
@@ -662,6 +721,11 @@ export function App() {
   const openUniversityView = (courseId?: string) => {
     setFocusedUniversityCourseId(courseId ?? null);
     navigateTo('university');
+  };
+
+  const openLearningView = (curriculumId?: string, tab?: LearningSubTab) => {
+    setFocusedLearningCurriculumId(curriculumId ?? null);
+    navigateTo('learning', tab);
   };
 
   const handleSelectMobileTab = (tab: MobileTab) => {
@@ -838,11 +902,29 @@ export function App() {
     setChatMessages([]);
   }, []);
 
-  const handleOpenCourseChat = useCallback((course: UniversityCourse) => {
-    const label = course.code ? `${course.code} · ${course.name}` : course.name;
-    setChatScope({ courseId: course.id, courseLabel: label });
+  const handleOpenCourseChat = useCallback(
+    (course: UniversityCourse, prefillPrompt?: string) => {
+      const label = course.code ? `${course.code} · ${course.name}` : course.name;
+      setChatScope({ courseId: course.id, courseLabel: label });
+      setActiveChatThreadId(null);
+      setChatMessages([]);
+      if (prefillPrompt) {
+        setChatAllowWriteTools(true);
+        setChatPrefillDraft({ text: prefillPrompt, nonce: Date.now() });
+      } else {
+        setChatPrefillDraft(null);
+      }
+      setIsChatOpen(true);
+    },
+    [],
+  );
+
+  const handleOpenLearningChat = useCallback((prefillPrompt: string) => {
+    setChatScope({ courseId: null, courseLabel: null });
+    setChatAllowWriteTools(true);
     setActiveChatThreadId(null);
     setChatMessages([]);
+    setChatPrefillDraft({ text: prefillPrompt, nonce: Date.now() });
     setIsChatOpen(true);
   }, []);
 
@@ -990,6 +1072,12 @@ export function App() {
               setQuizRefreshKey((k) => k + 1);
               setFlashcardRefreshKey((k) => k + 1);
               setExplainerRefreshKey((k) => k + 1);
+            } else if (mutation.domain === 'learning') {
+              void loadLearningCurriculums();
+              setLearningRefreshKey((k) => k + 1);
+              setQuizRefreshKey((k) => k + 1);
+              setFlashcardRefreshKey((k) => k + 1);
+              setNotesRefreshKey((k) => k + 1);
             }
           },
           onError: (message) => {
@@ -1032,6 +1120,7 @@ export function App() {
       chatStreaming,
       loadCalendarData,
       loadDayData,
+      loadLearningCurriculums,
       loadUniversityData,
       refreshChatThreads,
       selectedChatModelId,
@@ -1606,6 +1695,333 @@ export function App() {
       }
     },
     [handleSelectChatThread, flashcardJobs],
+  );
+
+  const runBackgroundStudyJob = useCallback(
+    async ({
+      jobKey,
+      setJobs,
+      courseId,
+      prompt,
+      startStatusText,
+      onMutation,
+      onDoneRefresh,
+      successAnnouncement,
+      failurePrefix,
+    }: {
+      jobKey: string;
+      setJobs: React.Dispatch<React.SetStateAction<Record<string, StudyGuideJob>>>;
+      courseId: string | null;
+      prompt: string;
+      startStatusText: string;
+      onMutation: () => void;
+      onDoneRefresh: () => void;
+      successAnnouncement: string;
+      failurePrefix: string;
+    }) => {
+      setJobs((prev) => ({
+        ...prev,
+        [jobKey]: {
+          threadId: null,
+          status: 'generating',
+          statusText: startStatusText,
+        },
+      }));
+      let liveThreadId: string | null = null;
+      const bgAssistantId = `bg_lrn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+      try {
+        await streamChat({
+          messages: [{ role: 'user', content: prompt }],
+          courseId,
+          modelId: selectedChatModelId,
+          allowWriteTools: true,
+          enableWebSearch: false,
+          onThread: (thread) => {
+            liveThreadId = thread.id;
+            bgStreamsRef.current[thread.id] = {
+              assistantId: bgAssistantId,
+              content: '',
+              reasoning: '',
+              statusText: startStatusText,
+              streaming: true,
+            };
+            setJobs((prev) => ({
+              ...prev,
+              [jobKey]: {
+                ...(prev[jobKey] ?? { status: 'generating' }),
+                threadId: thread.id,
+              },
+            }));
+            setChatThreads((prev) => [
+              thread,
+              ...prev.filter((t) => t.id !== thread.id),
+            ]);
+            syncBgStreamToChat(thread.id);
+          },
+          onStatus: (status) => {
+            setJobs((prev) => ({
+              ...prev,
+              [jobKey]: {
+                ...(prev[jobKey] ?? { threadId: null, status: 'generating' }),
+                statusText: status,
+              },
+            }));
+            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+              bgStreamsRef.current[liveThreadId].statusText = status;
+              syncBgStreamToChat(liveThreadId);
+            }
+          },
+          onReasoning: (delta) => {
+            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+              bgStreamsRef.current[liveThreadId].reasoning += delta;
+              syncBgStreamToChat(liveThreadId);
+            }
+          },
+          onDelta: (delta) => {
+            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+              bgStreamsRef.current[liveThreadId].statusText = null;
+              bgStreamsRef.current[liveThreadId].content += delta;
+              syncBgStreamToChat(liveThreadId);
+            }
+          },
+          onMutation,
+          onError: (message) => {
+            setJobs((prev) => ({
+              ...prev,
+              [jobKey]: {
+                ...(prev[jobKey] ?? { threadId: null }),
+                status: 'error',
+                error: message,
+              },
+            }));
+            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+              bgStreamsRef.current[liveThreadId].streaming = false;
+              bgStreamsRef.current[liveThreadId].statusText = null;
+              bgStreamsRef.current[liveThreadId].error = true;
+              if (!bgStreamsRef.current[liveThreadId].content) {
+                bgStreamsRef.current[liveThreadId].content = message;
+              }
+              syncBgStreamToChat(liveThreadId);
+            }
+            announce(`${failurePrefix}: ${message}`);
+          },
+          onDone: () => {
+            setJobs((prev) => {
+              const current = prev[jobKey];
+              if (current?.status === 'error') return prev;
+              return {
+                ...prev,
+                [jobKey]: {
+                  ...(current ?? { threadId: null }),
+                  status: 'done',
+                  statusText: null,
+                },
+              };
+            });
+            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+              bgStreamsRef.current[liveThreadId].streaming = false;
+              bgStreamsRef.current[liveThreadId].statusText = null;
+              syncBgStreamToChat(liveThreadId);
+              delete bgStreamsRef.current[liveThreadId];
+            }
+            onDoneRefresh();
+            void refreshChatThreads();
+            announce(successAnnouncement);
+          },
+        });
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : `${failurePrefix} failed.`;
+        if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+          delete bgStreamsRef.current[liveThreadId];
+        }
+        setJobs((prev) => ({
+          ...prev,
+          [jobKey]: {
+            ...(prev[jobKey] ?? { threadId: null }),
+            status: 'error',
+            error: message,
+          },
+        }));
+        announce(`${failurePrefix}: ${message}`);
+      }
+    },
+    [announce, refreshChatThreads, selectedChatModelId, syncBgStreamToChat],
+  );
+
+  const handleGenerateLearningQuiz = useCallback(
+    async (
+      curriculum: LearningCurriculumDetail,
+      topic: LearningTopic | null,
+      options: QuizGenerateOptions,
+    ) => {
+      if (!isAiConfigured) {
+        announce('Configure AI Assistant in Account settings first');
+        return;
+      }
+
+      const jobKey = topic ? `topic:${topic.id}` : `curriculum:${curriculum.id}`;
+      const targetLabel = topic
+        ? `topic "${topic.title}" in curriculum "${curriculum.title}"`
+        : `curriculum "${curriculum.title}"`;
+      const prompt = [
+        `Generate a playable multiple-choice quiz for ${targetLabel}.`,
+        `Target learningCurriculumId: ${curriculum.id}`,
+        topic
+          ? `Target learningTopicId: ${topic.id}`
+          : 'Curriculum-wide quiz (leave learningTopicId empty).',
+        `Requested question count: ${options.questionCount}`,
+        `Requested difficulty: ${options.difficulty}`,
+        options.customInstructions
+          ? `\nUser's custom instructions:\n${options.customInstructions}`
+          : '',
+        '',
+        'Required steps:',
+        `1. Call get_curriculum(curriculumId="${curriculum.id}") and search_knowledge / read_note to inspect existing notes and materials for this curriculum/topic.`,
+        topic
+          ? `2. Call create_quiz with learningCurriculumId="${curriculum.id}", learningTopicId="${topic.id}", 4 options per question, clear explanations, and set targetKind="learning_topic" + targetId="${topic.id}" on each question so attempts track topic mastery.`
+          : `2. Call create_quiz with learningCurriculumId="${curriculum.id}", 4 options per question, clear explanations, and set targetKind="learning_topic" + targetId matching the relevant topic GUID for each question when applicable.`,
+        '3. Briefly confirm the quiz title and question count.',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      announce(`Generating quiz for ${topic ? topic.title : curriculum.title} in background`);
+      await runBackgroundStudyJob({
+        jobKey,
+        setJobs: setQuizJobs,
+        courseId: null,
+        prompt,
+        startStatusText: 'Starting topic quiz generation…',
+        onMutation: () => {
+          setQuizRefreshKey((k) => k + 1);
+          setLearningRefreshKey((k) => k + 1);
+        },
+        onDoneRefresh: () => {
+          setQuizRefreshKey((k) => k + 1);
+          setLearningRefreshKey((k) => k + 1);
+          void loadLearningCurriculums();
+        },
+        successAnnouncement: `Quiz ready for ${topic ? topic.title : curriculum.title}`,
+        failurePrefix: 'Quiz generation failed',
+      });
+    },
+    [announce, isAiConfigured, loadLearningCurriculums, runBackgroundStudyJob],
+  );
+
+  const handleGenerateLearningFlashcards = useCallback(
+    async (
+      curriculum: LearningCurriculumDetail,
+      topic: LearningTopic | null,
+      options: FlashcardGenerateOptions,
+    ) => {
+      if (!isAiConfigured) {
+        announce('Configure AI Assistant in Account settings first');
+        return;
+      }
+
+      const jobKey = topic ? `topic:${topic.id}` : `curriculum:${curriculum.id}`;
+      const targetLabel = topic
+        ? `topic "${topic.title}" in curriculum "${curriculum.title}"`
+        : `curriculum "${curriculum.title}"`;
+      const prompt = [
+        `Generate a playable flashcard deck for ${targetLabel}.`,
+        `Target learningCurriculumId: ${curriculum.id}`,
+        topic
+          ? `Target learningTopicId: ${topic.id}`
+          : 'Curriculum-wide deck (leave learningTopicId empty).',
+        `Requested card count: ${options.cardCount}`,
+        `Focus: ${options.focus}`,
+        options.customInstructions
+          ? `\nUser's custom instructions:\n${options.customInstructions}`
+          : '',
+        '',
+        'Required steps:',
+        `1. Call get_curriculum(curriculumId="${curriculum.id}") and search_knowledge / read_note to review existing notes and material.`,
+        topic
+          ? `2. Call create_flashcards with learningCurriculumId="${curriculum.id}", learningTopicId="${topic.id}", concise front/back cards (with Markdown/LaTeX where helpful), optional hints, and categories.`
+          : `2. Call create_flashcards with learningCurriculumId="${curriculum.id}", concise front/back cards covering the curriculum's key concepts.`,
+        '3. Briefly confirm the deck title and card count.',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      announce(
+        `Generating flashcards for ${topic ? topic.title : curriculum.title} in background`,
+      );
+      await runBackgroundStudyJob({
+        jobKey,
+        setJobs: setFlashcardJobs,
+        courseId: null,
+        prompt,
+        startStatusText: 'Starting flashcard generation…',
+        onMutation: () => {
+          setFlashcardRefreshKey((k) => k + 1);
+          setLearningRefreshKey((k) => k + 1);
+        },
+        onDoneRefresh: () => {
+          setFlashcardRefreshKey((k) => k + 1);
+          setLearningRefreshKey((k) => k + 1);
+          void loadLearningCurriculums();
+        },
+        successAnnouncement: `Flashcards ready for ${topic ? topic.title : curriculum.title}`,
+        failurePrefix: 'Flashcard generation failed',
+      });
+    },
+    [announce, isAiConfigured, loadLearningCurriculums, runBackgroundStudyJob],
+  );
+
+  const handleAddReviewToChecklist = useCallback(
+    async (title: string) => {
+      try {
+        const created = await createDailyCheckItem(todayKey, { title });
+        if (selectedDateKeyRef.current === todayKey) {
+          setDayItems((prev) => [...prev, created]);
+        }
+        announce(`Added "${title}" to today's checklist`);
+      } catch (err) {
+        announce(
+          err instanceof Error
+            ? err.message
+            : "Could not add review item to today's checklist",
+        );
+        throw err;
+      }
+    },
+    [announce, todayKey],
+  );
+
+  const handleScheduleReview = useCallback(
+    async (rec: ReviewRecommendation): Promise<string> => {
+      const slot = computeNextReviewEventWindow();
+      try {
+        const created = await createEvent({
+          title: `Review: ${rec.title}`,
+          description: rec.parentTitle
+            ? `Spaced review for ${rec.parentTitle} (${Math.round(rec.effectiveMasteryPercent)}% effective mastery)`
+            : `Spaced review (${Math.round(rec.effectiveMasteryPercent)}% effective mastery)`,
+          startAt: slot.startAt,
+          endAt: slot.endAt,
+          isAllDay: false,
+          source: 'Learning Review Queue',
+        });
+        setEvents((prev) => [...prev, created]);
+        if (eventOccursOnDateKey(created, todayKey)) {
+          setTodayEvents((prev) => [...prev, created]);
+        }
+        announce(`Scheduled review for ${slot.label}`);
+        return slot.label;
+      } catch (err) {
+        announce(
+          err instanceof Error
+            ? err.message
+            : 'Could not schedule review event',
+        );
+        throw err;
+      }
+    },
+    [announce, todayKey],
   );
 
   const handleGenerateExplainer = useCallback(
@@ -2479,6 +2895,22 @@ export function App() {
       onSelect: () => openUniversityView(),
     },
     {
+      id: 'cmd-learning',
+      label: 'Go to Learning',
+      keywords: ['structured learning', 'curriculums', 'self-paced', 'roadmap'],
+      hint: `${learningCurriculums.filter((c) => c.status === 'active').length} curriculums`,
+      group: 'Navigation',
+      onSelect: () => openLearningView(undefined, 'curriculums'),
+    },
+    {
+      id: 'cmd-learning-review',
+      label: 'Review Queue',
+      keywords: ['spaced repetition', 'due reviews', 'weak topics', 'learning'],
+      hint: 'Due & Weak',
+      group: 'Navigation',
+      onSelect: () => openLearningView(undefined, 'review'),
+    },
+    {
       id: 'cmd-notes',
       label: 'Open Markdown Notes Editor',
       hint: 'Notes',
@@ -2564,15 +2996,17 @@ export function App() {
       ? 'Account'
       : activeView === 'university'
         ? 'University'
-        : activeView === 'notes'
-          ? 'Notes'
-          : mobileTab === 'calendar'
-            ? 'Calendar'
-            : 'Today';
+        : activeView === 'learning'
+          ? 'Learning'
+          : activeView === 'notes'
+            ? 'Notes'
+            : mobileTab === 'calendar'
+              ? 'Calendar'
+              : 'Today';
   const resolvedMobileTab: MobileTab | null =
     activeView === 'account'
       ? null
-      : activeView === 'university'
+      : activeView === 'university' || activeView === 'learning'
         ? 'university'
         : activeView === 'notes'
           ? 'notes'
@@ -2704,6 +3138,76 @@ export function App() {
             }
             onAnnounce={announce}
           />
+        ) : activeView === 'learning' ? (
+          <LearningPage
+            curriculums={learningCurriculums}
+            loading={learningLoading}
+            initialCurriculumId={focusedLearningCurriculumId}
+            initialTab={learningSubTab}
+            refreshKey={learningRefreshKey}
+            notesRefreshKey={notesRefreshKey}
+            quizRefreshKey={quizRefreshKey}
+            flashcardRefreshKey={flashcardRefreshKey}
+            explainerRefreshKey={explainerRefreshKey}
+            isAiConfigured={isAiConfigured}
+            theme={theme}
+            quizJobs={quizJobs}
+            flashcardJobs={flashcardJobs}
+            onRefreshCurriculums={loadLearningCurriculums}
+            onTabChange={(nextTab) => {
+              setLearningSubTab(nextTab);
+              if (typeof window !== 'undefined') {
+                const nextHash =
+                  nextTab === 'review' ? '#learning/review' : '#learning';
+                window.history.replaceState(
+                  null,
+                  '',
+                  `${window.location.pathname}${nextHash}`,
+                );
+              }
+            }}
+            onBackToDashboard={() => navigateTo('dashboard')}
+            onGenerateWithAi={(topicHint) =>
+              handleOpenLearningChat(buildCurriculumBuilderPrompt(topicHint))
+            }
+            onAskAboutCurriculum={(curriculum) =>
+              handleOpenLearningChat(
+                [
+                  `Let's study the curriculum "${curriculum.title}" (learningCurriculumId: ${curriculum.id}).`,
+                  'Use `get_curriculum` and `search_knowledge` to inspect the roadmap, prerequisites, and notes, and help me review or update the curriculum.',
+                ].join('\n'),
+              )
+            }
+            onAskAiForTopicExplainer={(curriculum, topic) =>
+              handleOpenLearningChat(
+                [
+                  `Build a rich, interactive HTML explainer for the topic "${topic.title}" in curriculum "${curriculum.title}" (learningCurriculumId: ${curriculum.id}, learningTopicId: ${topic.id}).`,
+                  'Use `search_knowledge` / `get_curriculum` for context, then call `create_explainer` with a self-contained Atrium HTML body fragment (no external CDNs).',
+                ].join('\n'),
+              )
+            }
+            onIterateExplainerInChat={(explainer, errorContext) =>
+              void handleIterateExplainerInChat(explainer, errorContext)
+            }
+            onGenerateQuiz={(curriculum, topic, opts) =>
+              void handleGenerateLearningQuiz(curriculum, topic, opts)
+            }
+            onGenerateFlashcards={(curriculum, topic, opts) =>
+              void handleGenerateLearningFlashcards(curriculum, topic, opts)
+            }
+            onOpenQuizThread={(jobKey) => void handleOpenQuizThread(jobKey)}
+            onOpenFlashcardThread={(jobKey) =>
+              void handleOpenFlashcardThread(jobKey)
+            }
+            onOpenLinkedNote={(target) => {
+              setPendingNoteTarget(target);
+              navigateTo('notes');
+            }}
+            onOpenUniversityCourse={(courseId) => openUniversityView(courseId)}
+            onAddToTodayChecklist={handleAddReviewToChecklist}
+            onScheduleReview={handleScheduleReview}
+            onAnnounce={announce}
+          />
         ) : activeView === 'notes' ? (
           <Suspense
             fallback={
@@ -2727,6 +3231,9 @@ export function App() {
                 setFocusedUniversityCourseId(courseId);
                 navigateTo('university');
               }}
+              onJumpToLearningCurriculum={(curriculumId) =>
+                openLearningView(curriculumId, 'curriculums')
+              }
               theme={theme}
               explainerRefreshKey={explainerRefreshKey}
               onIterateExplainerInChat={(explainer, errorContext) =>

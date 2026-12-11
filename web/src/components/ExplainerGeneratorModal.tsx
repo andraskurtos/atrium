@@ -6,7 +6,7 @@ import { CloseIcon } from './Icons';
 interface ExplainerGeneratorModalProps {
   isOpen: boolean;
   targetLabel: string;
-  scopeKind: 'lecture' | 'course';
+  scopeKind: 'lecture' | 'course' | 'topic' | 'curriculum';
   onClose: () => void;
   onSubmit: (options: ExplainerGenerateOptions) => void;
 }
@@ -32,7 +32,7 @@ export function ExplainerGeneratorModal({
   const [stylePreset, setStylePreset] =
     useState<ExplainerGenerateOptions['stylePreset']>('interactive-deep-dive');
   const [customInstructions, setCustomInstructions] = useState<string>(
-    scopeKind === 'course'
+    scopeKind === 'course' || scopeKind === 'curriculum'
       ? DEFAULT_COURSE_INSTRUCTIONS
       : DEFAULT_LECTURE_INSTRUCTIONS,
   );
@@ -42,7 +42,7 @@ export function ExplainerGeneratorModal({
     setConceptFocus('');
     setStylePreset('interactive-deep-dive');
     setCustomInstructions(
-      scopeKind === 'course'
+      scopeKind === 'course' || scopeKind === 'curriculum'
         ? DEFAULT_COURSE_INSTRUCTIONS
         : DEFAULT_LECTURE_INSTRUCTIONS,
     );

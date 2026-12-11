@@ -6,7 +6,7 @@ import { CloseIcon } from './Icons';
 interface QuizGeneratorModalProps {
   isOpen: boolean;
   targetLabel: string;
-  scopeKind: 'lecture' | 'course';
+  scopeKind: 'lecture' | 'course' | 'topic' | 'curriculum';
   onClose: () => void;
   onSubmit: (options: QuizGenerateOptions) => void;
 }
@@ -16,6 +16,42 @@ const DEFAULT_LECTURE_INSTRUCTIONS =
 
 const DEFAULT_COURSE_INSTRUCTIONS =
   'Create a comprehensive exam-prep quiz spanning all major lectures, topics, and concepts in this course. Balance conceptual understanding, comparisons, and applied problem-solving.';
+
+const DEFAULT_TOPIC_INSTRUCTIONS =
+  'Test deep understanding of the key concepts, definitions, formulas, and practical examples from this topic. Include plausible distractors and clear explanations for every answer.';
+
+const DEFAULT_CURRICULUM_INSTRUCTIONS =
+  'Create a comprehensive quiz spanning the modules and topics in this learning curriculum. Balance conceptual understanding, comparisons, and applied problem-solving.';
+
+function isAggregateScope(scopeKind: QuizGeneratorModalProps['scopeKind']): boolean {
+  return scopeKind === 'course' || scopeKind === 'curriculum';
+}
+
+function getDefaultQuizInstructions(scopeKind: QuizGeneratorModalProps['scopeKind']): string {
+  switch (scopeKind) {
+    case 'course':
+      return DEFAULT_COURSE_INSTRUCTIONS;
+    case 'curriculum':
+      return DEFAULT_CURRICULUM_INSTRUCTIONS;
+    case 'topic':
+      return DEFAULT_TOPIC_INSTRUCTIONS;
+    default:
+      return DEFAULT_LECTURE_INSTRUCTIONS;
+  }
+}
+
+function getQuizScopeTitle(scopeKind: QuizGeneratorModalProps['scopeKind']): string {
+  switch (scopeKind) {
+    case 'course':
+      return 'Course';
+    case 'curriculum':
+      return 'Curriculum';
+    case 'topic':
+      return 'Topic';
+    default:
+      return 'Lecture';
+  }
+}
 
 export function QuizGeneratorModal({
   isOpen,
@@ -28,25 +64,19 @@ export function QuizGeneratorModal({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const [questionCount, setQuestionCount] = useState<number>(
-    scopeKind === 'course' ? 15 : 8,
+    isAggregateScope(scopeKind) ? 15 : 8,
   );
   const [difficulty, setDifficulty] =
     useState<QuizGenerateOptions['difficulty']>('mixed');
-  const [customInstructions, setCustomInstructions] = useState<string>(
-    scopeKind === 'course'
-      ? DEFAULT_COURSE_INSTRUCTIONS
-      : DEFAULT_LECTURE_INSTRUCTIONS,
+  const [customInstructions, setCustomInstructions] = useState<string>(() =>
+    getDefaultQuizInstructions(scopeKind),
   );
 
   useEffect(() => {
     if (!isOpen) return;
-    setQuestionCount(scopeKind === 'course' ? 15 : 8);
+    setQuestionCount(isAggregateScope(scopeKind) ? 15 : 8);
     setDifficulty('mixed');
-    setCustomInstructions(
-      scopeKind === 'course'
-        ? DEFAULT_COURSE_INSTRUCTIONS
-        : DEFAULT_LECTURE_INSTRUCTIONS,
-    );
+    setCustomInstructions(getDefaultQuizInstructions(scopeKind));
   }, [isOpen, scopeKind, targetLabel]);
 
   useEffect(() => {
@@ -92,7 +122,7 @@ export function QuizGeneratorModal({
       <div className="dialog-header">
         <div>
           <h2 id="quiz-gen-title" className="dialog-title">
-            Generate {scopeKind === 'course' ? 'Course' : 'Lecture'} Quiz
+            Generate {getQuizScopeTitle(scopeKind)} Quiz
           </h2>
           <p className="meta-text">{targetLabel}</p>
         </div>

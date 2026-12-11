@@ -1,9 +1,11 @@
 import { getInitials } from '../data/mockData';
+import { shouldShowUniLearnSwitcher } from '../lib/learningHelpers';
 import type { AppView, ThemePreference, UserProfile } from '../types/atrium';
 import {
   ArrowLeftIcon,
   ChatIcon,
   GraduationCapIcon,
+  LearningIcon,
   MoonIcon,
   NoteIcon,
   SearchIcon,
@@ -51,10 +53,13 @@ export function TopBar({
       ? 'Account'
       : activeView === 'university'
         ? 'University'
-        : activeView === 'notes'
-          ? 'Notes'
-          : 'Today';
+        : activeView === 'learning'
+          ? 'Learning'
+          : activeView === 'notes'
+            ? 'Notes'
+            : 'Today';
   const resolvedMobileTitle = mobileTitle ?? breadcrumbLabel;
+  const showUniLearnSwitcher = shouldShowUniLearnSwitcher(activeView);
 
   return (
     <header className="topbar">
@@ -91,7 +96,43 @@ export function TopBar({
             /
           </span>
           <span className="breadcrumb-current">{breadcrumbLabel}</span>
-          <span className="topbar-mobile-title">{resolvedMobileTitle}</span>
+          <span
+            className={`topbar-mobile-title ${
+              showUniLearnSwitcher ? 'is-hidden-for-switcher' : ''
+            }`}
+          >
+            {resolvedMobileTitle}
+          </span>
+          {showUniLearnSwitcher && (
+            <div
+              className="topbar-uni-learn-switcher"
+              role="group"
+              aria-label="Switch between University and Structured Learning"
+            >
+              <button
+                id="topbar-mobile-uni-switch"
+                type="button"
+                className={`topbar-uni-learn-btn ${
+                  activeView === 'university' ? 'is-active' : ''
+                }`}
+                aria-pressed={activeView === 'university'}
+                onClick={() => onNavigate('university')}
+              >
+                Uni
+              </button>
+              <button
+                id="topbar-mobile-learn-switch"
+                type="button"
+                className={`topbar-uni-learn-btn ${
+                  activeView === 'learning' ? 'is-active' : ''
+                }`}
+                aria-pressed={activeView === 'learning'}
+                onClick={() => onNavigate('learning')}
+              >
+                Learn
+              </button>
+            </div>
+          )}
         </div>
 
         <nav className="topbar-actions" aria-label="Global actions">
@@ -109,6 +150,22 @@ export function TopBar({
           >
             <GraduationCapIcon />
             <span className="topbar-nav-pill-label">University</span>
+          </button>
+
+          <button
+            id="topbar-learning-btn"
+            type="button"
+            className={`btn btn-compact topbar-nav-pill ${
+              activeView === 'learning' ? 'is-active' : 'btn-ghost'
+            }`}
+            onClick={() =>
+              onNavigate(activeView === 'learning' ? 'dashboard' : 'learning')
+            }
+            aria-current={activeView === 'learning' ? 'page' : undefined}
+            title="Structured Learning & Review Queue"
+          >
+            <LearningIcon />
+            <span className="topbar-nav-pill-label">Learning</span>
           </button>
 
           <button

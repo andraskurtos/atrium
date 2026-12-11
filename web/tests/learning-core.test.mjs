@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildCurriculumBuilderPrompt,
+  buildPreExamReviewPrompt,
   buildQuizAttemptAnswers,
+  computeNextReviewEventWindow,
   extractInternalAttachmentId,
   formatExamReadinessSummary,
+  groupTopicsByModule,
+  shouldShowUniLearnSwitcher,
 } from '../src/lib/learningHelpers.ts';
 
 const SAMPLE_QUESTIONS = [
@@ -127,4 +132,118 @@ test('formatExamReadinessSummary formats plural, singular, today, all-on-target,
     }),
     '',
   );
+});
+
+test('shouldShowUniLearnSwitcher returns true only for university and learning views', () => {
+  assert.equal(shouldShowUniLearnSwitcher('university'), true);
+  assert.equal(shouldShowUniLearnSwitcher('learning'), true);
+  assert.equal(shouldShowUniLearnSwitcher('dashboard'), false);
+  assert.equal(shouldShowUniLearnSwitcher('notes'), false);
+  assert.equal(shouldShowUniLearnSwitcher('account'), false);
+});
+
+test('groupTopicsByModule preserves sortOrder and resolves prerequisite topic titles cleanly', () => {
+  const modules = [
+    { id: 'mod-2', title: 'Concurrency', sortOrder: 2 },
+    { id: 'mod-1', title: 'Ownership', sortOrder: 1 },
+  ];
+  const topics = [
+    {
+      id: 'top-3',
+      moduleId: 'mod-2',
+      title: 'Send & Sync',
+      sortOrder: 1,
+      prerequisiteTopicIds: ['top-2', 'missing-id'],
+    },
+    {
+      id: 'top-2',
+      moduleId: 'mod-1',
+      title: 'Lifetimes',
+      sortOrder: 2,
+      prerequisiteTopicIds: ['top-1'],
+    },
+    {
+      id: 'top-1',
+      moduleId: 'mod-1',
+      title: 'Move Semantics',
+      sortOrder: 1,
+      prerequisiteTopicIds: [],
+    },
+  ];
+
+  const grouped = groupTopicsByModule(modules, topics);
+
+  assert.deepEqual(
+    grouped.map((m) => m.id),
+    ['mod-1', 'mod-2'],
+  );
+  assert.deepEqual(
+    grouped[0].topics.map((t) => t.id),
+    ['top-1', 'top-2'],
+  );
+  assert.deepEqual(grouped[0].topics[0].prerequisiteTitles, []);
+  assert.deepEqual(grouped[0].topics[1].prerequisiteTitles, ['Move Semantics']);
+  assert.deepEqual(
+    grouped[1].topics.map((t) => t.id),
+    ['top-3'],
+  );
+  assert.deepEqual(grouped[1].topics[0].prerequisiteTitles, ['Lifetimes']);
+});
+
+test('computeNextReviewEventWindow returns a valid 30-minute future window', () => {
+  const base = new Date('2026-12-10T10:10:00.000Z');
+  const win = computeNextReviewEventWindow(base);
+  const startMs = Date.parse(win.startAt);
+  const endMs = Date.parse(win.endAt);
+
+  assert.ok(startMs >= base.getTime() + 15 * 60_000 - 60_000);
+  assert.equal(endMs - startMs, 30 * 60_000);
+  assert.ok(win.label.length > 0);
+});
+
+test('buildPreExamReviewPrompt includes weak item ids and create_quiz instruction', () => {
+  const prompt = buildPreExamReviewPrompt(
+    {
+      courseId: 'course-1',
+      courseName: 'Distributed Systems',
+      targetMasteryPercent: 80,
+      hasUpcomingExam: true,
+      nextExamItemId: 'exam-1',
+      nextExamTitle: 'Midterm Exam',
+      nextExamActivityType: 'midterm',
+      nextExamAt: '2026-12-14T09:00:00Z',
+      daysUntilExam: 4,
+      totalWindowItemCount: 3,
+      belowTargetCount: 1,
+      unassessedCount: 0,
+      weakItems: [
+        {
+          itemId: 'item-42',
+          activityId: 'act-1',
+          activityType: 'lecture',
+          title: 'Lecture 4',
+          theme: 'Paxos & Raft',
+          startAt: '2026-12-01T10:00:00Z',
+          masteryPercent: 52,
+          effectiveMasteryPercent: 48,
+          isAssessed: true,
+          isBelowTarget: true,
+        },
+      ],
+    },
+    'CS-301 · Distributed Systems',
+  );
+
+  assert.match(prompt, /Midterm Exam/);
+  assert.match(prompt, /in 4 days/);
+  assert.match(prompt, /item-42/);
+  assert.match(prompt, /48% effective mastery/);
+  assert.match(prompt, /create_quiz/);
+});
+
+test('buildCurriculumBuilderPrompt guides AI to call create_curriculum', () => {
+  const prompt = buildCurriculumBuilderPrompt('Rust Async Runtime');
+  assert.match(prompt, /Rust Async Runtime/);
+  assert.match(prompt, /create_curriculum/);
+  assert.match(prompt, /prerequisiteTempKeys/);
 });
