@@ -29,10 +29,15 @@ public static class ChatEndpoints
             var userId = principal.GetUserId();
             if (userId is null) return Results.Unauthorized();
 
+            var learnThreadIds = db.LearnSessions
+                .AsNoTracking()
+                .Where(s => s.UserId == userId.Value)
+                .Select(s => s.ChatThreadId);
+
             var threads = await db.ChatThreads
                 .AsNoTracking()
                 .Include(t => t.Course)
-                .Where(t => t.UserId == userId.Value)
+                .Where(t => t.UserId == userId.Value && !learnThreadIds.Contains(t.Id))
                 .ToListAsync(ct);
 
             var threadIds = threads.Select(t => t.Id).ToList();
@@ -102,6 +107,17 @@ public static class ChatEndpoints
                 .FirstOrDefaultAsync(t => t.Id == id && t.UserId == userId.Value, ct);
 
             if (thread is null) return Results.NotFound();
+
+            var isLearnOwned = await db.LearnSessions
+                .AsNoTracking()
+                .AnyAsync(s => s.ChatThreadId == thread.Id && s.UserId == userId.Value, ct);
+            if (isLearnOwned)
+            {
+                return Results.Conflict(new
+                {
+                    error = "This thread belongs to a Learn session. Delete it via DELETE /api/learn/sessions/{id} instead.",
+                });
+            }
 
             await attachmentService.DeleteThreadFilesAsync(userId.Value, thread.Id, ct);
             db.ChatThreads.Remove(thread);
@@ -238,6 +254,17 @@ public static class ChatEndpoints
                 if (thread is null)
                 {
                     return Results.NotFound(new { error = "Chat thread not found." });
+                }
+
+                var isLearnOwned = await db.LearnSessions
+                    .AsNoTracking()
+                    .AnyAsync(s => s.ChatThreadId == thread.Id && s.UserId == userId.Value, ct);
+                if (isLearnOwned)
+                {
+                    return Results.Conflict(new
+                    {
+                        error = "This thread belongs to a Learn session. Stream turns via POST /api/learn/sessions/{id}/stream instead.",
+                    });
                 }
 
                 effectiveCourseId = thread.CourseId;
@@ -410,7 +437,7 @@ public static class ChatEndpoints
         t.UpdatedAt,
         messageCount);
 
-    private static ChatMessageDto ToMessageDto(ChatMessageEntity m)
+    public static ChatMessageDto ToMessageDto(ChatMessageEntity m)
     {
         IReadOnlyList<ChatCitationDto> citations = [];
         if (!string.IsNullOrWhiteSpace(m.CitationsJson))
@@ -430,6 +457,15 @@ public static class ChatEndpoints
             .Select(ChatAttachmentService.ToDto)
             .ToList();
 
-        return new ChatMessageDto(m.Id, m.Role, m.Content, m.Reasoning, citations, m.CreatedAt, attachments);
+        return new ChatMessageDto(
+            m.Id,
+            m.Role,
+            m.Content,
+            m.Reasoning,
+            citations,
+            m.CreatedAt,
+            attachments,
+            m.LearnPageIndex,
+            m.LearnEventKind);
     }
 }
