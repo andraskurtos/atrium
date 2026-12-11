@@ -491,6 +491,7 @@ public sealed class LearningEndpointsTests
         var patTree = await readPatClient.GetFromJsonAsync<NotesTreeResponse>("/api/notes/tree");
         Assert.NotNull(patTree);
         Assert.Empty(patTree.Notes);
+        Assert.NotNull(patTree.LearningCurriculums);
         var treeCurr = Assert.Single(patTree.LearningCurriculums);
         var treeMod = Assert.Single(treeCurr.Modules);
         Assert.Equal(2, treeMod.Topics.Count);
@@ -549,6 +550,7 @@ public sealed class LearningEndpointsTests
 
         var notesOnlyTree = await notesOnlyClient.GetFromJsonAsync<NotesTreeResponse>("/api/notes/tree");
         Assert.NotNull(notesOnlyTree);
+        Assert.NotNull(notesOnlyTree.LearningCurriculums);
         Assert.Empty(notesOnlyTree.LearningCurriculums);
         Assert.Empty(notesOnlyTree.Notes);
 
@@ -722,6 +724,7 @@ public sealed class LearningEndpointsTests
 
         var tree = await client.GetFromJsonAsync<NotesTreeResponse>("/api/notes/tree");
         Assert.NotNull(tree);
+        Assert.NotNull(tree.LearningCurriculums);
         Assert.Empty(tree.LearningCurriculums);
         Assert.Equal(2, tree.Notes.Count);
     }
