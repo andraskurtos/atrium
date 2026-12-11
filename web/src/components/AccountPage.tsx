@@ -186,6 +186,9 @@ export function AccountPage({
   const [defaultVisionModelId, setDefaultVisionModelId] = useState<string>(
     aiConfig?.defaultVisionModelId ?? '',
   );
+  const [defaultFastModelId, setDefaultFastModelId] = useState<string>(
+    aiConfig?.defaultFastModelId ?? '',
+  );
   const [webSearchProvider, setWebSearchProvider] = useState<WebSearchProviderKind>(
     aiConfig?.webSearch.provider ?? 'duckduckgo',
   );
@@ -197,6 +200,7 @@ export function AccountPage({
     if (!aiConfig) return;
     setDefaultModelId(aiConfig.defaultModelId ?? '');
     setDefaultVisionModelId(aiConfig.defaultVisionModelId ?? '');
+    setDefaultFastModelId(aiConfig.defaultFastModelId ?? '');
     setWebSearchProvider(aiConfig.webSearch.provider ?? 'duckduckgo');
     setWebSearchUrl(aiConfig.webSearch.url ?? '');
   }, [aiConfig]);
@@ -427,6 +431,7 @@ export function AccountPage({
       const updated = await updateAiDefaults({
         defaultModelId: defaultModelId || null,
         defaultVisionModelId: defaultVisionModelId || null,
+        defaultFastModelId: defaultFastModelId || null,
         webSearchProvider,
         webSearchUrl: webSearchUrl.trim() || null,
         webSearchApiKey: clearWebKey ? undefined : webSearchApiKey.trim() || undefined,
@@ -1824,6 +1829,32 @@ export function AccountPage({
                       </option>
                     ))}
                 </select>
+              </div>
+              <div className="form-field">
+                <label className="field-label" htmlFor="ai-default-fast-model">
+                  Fast / Background Model (optional)
+                </label>
+                <select
+                  id="ai-default-fast-model"
+                  className="input"
+                  value={defaultFastModelId}
+                  onChange={(e) => setDefaultFastModelId(e.target.value)}
+                >
+                  <option value="">
+                    {usingOwnerAiConfig
+                      ? "Use owner's default"
+                      : 'Fall back to Default Model'}
+                  </option>
+                  {(aiConfig?.models ?? []).map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.displayName} ({m.providerName})
+                    </option>
+                  ))}
+                </select>
+                <p className="meta-text">
+                  Used for background Knowledge Graph extraction; falls back to
+                  Default Model when unset.
+                </p>
               </div>
             </div>
 

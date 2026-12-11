@@ -11111,3 +11111,95 @@ select {
     font-size: 16px;
   }
 }
+
+/* ===== Learn analogy pills ===== */
+
+.learn-analogy-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+}
+
+.learn-analogy-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.learn-analogy-pill-wrap {
+  position: relative;
+}
+
+.learn-analogy-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.learn-analogy-popover {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 260px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.learn-analogy-summary {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text);
+}
+
+/* ===== Note/folder Knowledge Map sync ===== */
+
+.notes-graph-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.notes-graph-sync-select {
+  min-width: 76px;
+  padding: 4px 6px;
+  font-size: 0.78rem;
+}
+
+.notes-folder-sync-select {
+  min-width: 0;
+  max-width: 84px;
+  padding: 2px 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+
+@media (max-width: 767px) {
+  .notes-graph-sync-select,
+  .notes-folder-sync-select {
+    font-size: 16px;
+  }
+}

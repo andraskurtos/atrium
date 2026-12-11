@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent } from 'react';
 import { normalizeTag } from '../lib/frontmatter';
+import { formatNoteSyncStateLabel } from '../lib/knowledgeGraphHelpers';
 import type { NoteFolder, NoteLinkKind } from '../types/atrium';
 import { CloseIcon, EyeIcon, EyeOffIcon } from './Icons';
 
@@ -14,12 +15,15 @@ interface NotePropertiesBarProps {
   learningCurriculumId?: string | null;
   allowAgentRead: boolean;
   effectiveAllowAgentRead: boolean;
+  syncToKnowledgeGraph: boolean | null;
+  effectiveSyncToKnowledgeGraph: boolean;
   readOnly: boolean;
   onTitleChange: (nextTitle: string) => void;
   onAddTag: (tag: string) => void;
   onRemoveTag: (tag: string) => void;
   onFolderChange: (nextFolderId: string | null) => void;
   onToggleAgentRead: () => void;
+  onSyncChange: (value: boolean | null) => void;
   onJumpToUniversityCourse?: (courseId: string) => void;
   onJumpToLearningCurriculum?: (curriculumId: string) => void;
 }
@@ -35,12 +39,15 @@ export function NotePropertiesBar({
   learningCurriculumId = null,
   allowAgentRead,
   effectiveAllowAgentRead,
+  syncToKnowledgeGraph,
+  effectiveSyncToKnowledgeGraph,
   readOnly,
   onTitleChange,
   onAddTag,
   onRemoveTag,
   onFolderChange,
   onToggleAgentRead,
+  onSyncChange,
   onJumpToUniversityCourse,
   onJumpToLearningCurriculum,
 }: NotePropertiesBarProps) {
@@ -194,6 +201,33 @@ export function NotePropertiesBar({
                   : 'Agents: Hidden'}
             </span>
           </button>
+
+          <label
+            className="notes-graph-sync"
+            title={
+              effectiveAllowAgentRead
+                ? undefined
+                : 'Enable AI agent access first'
+            }
+          >
+            <span className="notes-graph-sync-label">
+              Graph Sync: {formatNoteSyncStateLabel(syncToKnowledgeGraph, effectiveSyncToKnowledgeGraph, effectiveAllowAgentRead)}
+            </span>
+            <select
+              className="input notes-graph-sync-select"
+              value={syncToKnowledgeGraph === null ? '' : String(syncToKnowledgeGraph)}
+              disabled={readOnly || !effectiveAllowAgentRead}
+              aria-label="Knowledge Map sync"
+              onChange={(e) => {
+                const v = e.target.value;
+                onSyncChange(v === '' ? null : v === 'true');
+              }}
+            >
+              <option value="">Inherit</option>
+              <option value="true">On</option>
+              <option value="false">Off</option>
+            </select>
+          </label>
         </div>
       </div>
     </div>

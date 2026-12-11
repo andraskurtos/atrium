@@ -1651,6 +1651,38 @@ export function NotesPage({
     });
   };
 
+  const handleChangeNoteSync = async (value: boolean | null) => {
+    const note = activeNoteRef.current;
+    if (!note) return;
+    flushCurrentNote(false);
+    await enqueueNoteTask(note.id, async () => {
+      try {
+        const updated = await updateNote(note.id, {
+          syncToKnowledgeGraph: value,
+        });
+        latestVersionByNoteRef.current.set(updated.id, updated.version);
+        if (selectedNoteIdRef.current === updated.id) {
+          setActiveNote(updated);
+          activeNoteRef.current = updated;
+        }
+        await refreshTree();
+        onAnnounce(
+          value === null
+            ? 'Knowledge Map sync inherited'
+            : value
+              ? 'This note will sync to the Knowledge Map'
+              : 'This note is excluded from the Knowledge Map',
+        );
+      } catch (err) {
+        onAnnounce(
+          err instanceof Error
+            ? err.message
+            : 'Could not update Knowledge Map sync',
+        );
+      }
+    });
+  };
+
   const handleCreateFolder = async (
     name: string,
     parentFolderId: string | null,
@@ -1697,6 +1729,27 @@ export function NotesPage({
     } catch (err) {
       onAnnounce(
         err instanceof Error ? err.message : 'Could not update folder access',
+      );
+    }
+  };
+
+  const handleUpdateFolderSync = async (
+    folder: NoteFolder,
+    value: boolean | null,
+  ) => {
+    try {
+      await updateNoteFolder(folder.id, { syncToKnowledgeGraph: value });
+      await refreshTree();
+      onAnnounce(
+        value === null
+          ? `"${folder.name}" Knowledge Map sync inherited`
+          : value
+            ? `"${folder.name}" will sync to the Knowledge Map`
+            : `"${folder.name}" excluded from the Knowledge Map`,
+      );
+    } catch (err) {
+      onAnnounce(
+        err instanceof Error ? err.message : 'Could not update folder sync',
       );
     }
   };
@@ -2489,6 +2542,7 @@ export function NotesPage({
           onCreateFolder={handleCreateFolder}
           onRenameFolder={handleRenameFolder}
           onToggleFolderAgent={handleToggleFolderAgent}
+          onUpdateFolderSync={handleUpdateFolderSync}
           onDeleteFolder={handleDeleteFolder}
         />
 
@@ -2735,6 +2789,10 @@ export function NotesPage({
                   learningCurriculumId={activeNote.learningCurriculumId}
                   allowAgentRead={activeNote.allowAgentRead}
                   effectiveAllowAgentRead={activeNote.effectiveAllowAgentRead}
+                  syncToKnowledgeGraph={activeNote.syncToKnowledgeGraph ?? null}
+                  effectiveSyncToKnowledgeGraph={
+                    activeNote.effectiveSyncToKnowledgeGraph ?? false
+                  }
                   readOnly={
                     mode === 'reading' ||
                     (activeRecipe !== null && !activeRecipe.isOwner)
@@ -2744,6 +2802,7 @@ export function NotesPage({
                   onRemoveTag={handleRemoveTag}
                   onFolderChange={(fid) => void handleMoveNoteFolder(fid)}
                   onToggleAgentRead={() => void handleToggleNoteAgentRead()}
+                  onSyncChange={(v) => void handleChangeNoteSync(v)}
                   onJumpToUniversityCourse={onJumpToUniversityCourse}
                   onJumpToLearningCurriculum={onJumpToLearningCurriculum}
                 />
