@@ -298,13 +298,15 @@ public sealed class LearnHarnessService(
             LearnConstants.StagePlanning => """
                 STAGE: planning
                 - Inspect the scoped notes, PDF chunks, and/or web search results (if enabled) plus any diagnostic summary.
+                - Call `query_knowledge_graph(mode="mastery" or "prerequisites", topic=...)` to surface what the learner already knows and any missing foundations.
                 - Call `save_study_plan` with 3–8 dependency-ordered pages (`title`, `objective`, acyclic `prerequisitePageIndices`, and optional `targetSourceRefs`).
                 - After saving the plan, concisely present the outline for confirmation (or immediately publish Page 0 with `publish_textbook_page` if the learner asked to start right away).
                 """,
             LearnConstants.StageTeaching => $"""
                 STAGE: teaching (Active Page Index: {session.CurrentPageIndex})
                 - Teach page by page in the Split-View Textbook!
-                - To render or update a textbook page, ALWAYS call `publish_textbook_page(pageIndex, markdownContent, checkInPrompt?)` — put the rich lesson content inside `markdownContent`, and keep your right-pane chat reply concise (1–3 sentences guiding the learner or answering their side question).
+                - Before explaining a tough or abstract concept, call `query_knowledge_graph(mode="analogies", topic="<concept>", currentDomain="<this lesson's domain>")` to find high-mastery concepts from OTHER domains, then pass their `conceptId`s to `publish_textbook_page(..., analogyConceptIds: [...])` so the learner sees "Connects to what you know" pills.
+                - To render or update a textbook page, ALWAYS call `publish_textbook_page(pageIndex, markdownContent, checkInPrompt?, analogyConceptIds?)` — put the rich lesson content inside `markdownContent`, and keep your right-pane chat reply concise (1–3 sentences guiding the learner or answering their side question).
                 - Do NOT overwrite an already-published textbook page unless the learner asks to revise it; answer side Q&A directly in the right chat pane.
                 - If a surprise knowledge gap appears, call `update_study_plan` to append remedial pages without wiping published pages.
                 - When writing `markdownContent`, use crisp structure, LaTeX (`$...$` / `$$...$$`), GFM tables, `atrium://` citations, static ```svg diagrams, inline ```explainer simulations when genuinely clarifying interactive dynamics{(enablePlotRunner ? ", and `render_plot` for quantitative Matplotlib figures" : string.Empty)}.
@@ -456,6 +458,21 @@ public sealed class LearnHarnessService(
             }, ["url"]));
         }
 
+        if (session.Stage is LearnConstants.StageDiagnostic or LearnConstants.StagePlanning or LearnConstants.StageTeaching)
+        {
+            arr.Add(BuildTool(
+                "query_knowledge_graph",
+                "Query the learner's personal knowledge graph: mastery of known concepts, missing prerequisites, or high-mastery cross-domain analogies (use mode='analogies' before explaining a tough concept).",
+                new JsonObject
+                {
+                    ["topic"] = new JsonObject { ["type"] = "string" },
+                    ["mode"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("analogies", "prerequisites", "mastery") },
+                    ["currentDomain"] = new JsonObject { ["type"] = "string" },
+                    ["maxResults"] = new JsonObject { ["type"] = "integer" },
+                },
+                ["topic"]));
+        }
+
         // Stage-filtered Learn tools
         switch (session.Stage)
         {
@@ -603,8 +620,39 @@ public sealed class LearnHarnessService(
             "complete_teaching_phase" => await ExecuteCompleteTeachingPhaseAsync(userId, session, scope, root, writeEventAsync, ct),
             "save_reference_note" => await ExecuteSaveReferenceNoteAsync(principal, userId, session, scope, root, citations, writeEventAsync, ct),
             "complete_learn_session" => await ExecuteCompleteLearnSessionAsync(userId, session, scope, root, writeEventAsync, ct),
+            "query_knowledge_graph" => await ExecuteQueryKnowledgeGraphAsync(principal, userId, root, ct),
             _ => new LearnToolExecutionResult(ErrorJson($"Unknown Learn tool: {toolName}")),
         };
+    }
+
+    private async Task<LearnToolExecutionResult> ExecuteQueryKnowledgeGraphAsync(
+        ClaimsPrincipal principal,
+        Guid userId,
+        JsonElement root,
+        CancellationToken ct)
+    {
+        var topic = GetOptionalString(root, "topic")?.Trim() ?? string.Empty;
+        if (topic.Length == 0)
+        {
+            return new LearnToolExecutionResult(ErrorJson("topic is required."));
+        }
+
+        var mode = GetOptionalString(root, "mode")?.Trim().ToLowerInvariant() ?? "mastery";
+        var currentDomain = GetOptionalString(root, "currentDomain")?.Trim();
+        var maxResults = GetNullableInt(root, "maxResults") ?? 8;
+
+        var result = await graphService.QueryGraphAsync(
+            principal,
+            enforceAgentPrivacy: false,
+            topic,
+            mode,
+            currentDomain,
+            maxResults,
+            ct);
+
+        return result.IsSuccess
+            ? new LearnToolExecutionResult(JsonSerializer.Serialize(result.Value, JsonOptions))
+            : new LearnToolExecutionResult(ErrorJson(result.Error ?? "Knowledge graph query failed."));
     }
 
     private async Task<LearnToolExecutionResult> ExecuteSetLearnProfileAsync(
@@ -1184,6 +1232,16 @@ public sealed class LearnHarnessService(
                     analogyIds.Add(g);
                 }
             }
+        }
+
+        if (analogyIds.Count > 0)
+        {
+            var ownedIds = await db.KnowledgeConcepts
+                .AsNoTracking()
+                .Where(c => c.UserId == userId && analogyIds.Contains(c.Id))
+                .Select(c => c.Id)
+                .ToListAsync(ct);
+            analogyIds = analogyIds.Where(ownedIds.Contains).ToList();
         }
 
         var now = _timeProvider.GetUtcNow();

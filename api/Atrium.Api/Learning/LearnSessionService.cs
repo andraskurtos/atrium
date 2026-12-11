@@ -451,6 +451,30 @@ public sealed class LearnSessionService(
             .Select(p => ToPageDto(p))
             .ToList();
 
+        var analogyConceptIds = orderedPages.SelectMany(p => p.AnalogyConceptIds).Distinct().ToList();
+        if (analogyConceptIds.Count > 0)
+        {
+            var now = _timeProvider.GetUtcNow();
+            var analogies = await db.KnowledgeConcepts
+                .AsNoTracking()
+                .Where(c => c.UserId == userId && analogyConceptIds.Contains(c.Id))
+                .ToListAsync(ct);
+            var analogyById = analogies.ToDictionary(c => c.Id, c => new LearnPageAnalogyDto(
+                c.Id,
+                c.CanonicalName,
+                c.Domain,
+                KnowledgeGraphService.ComputeEffectiveConceptMastery(c, now),
+                c.Summary));
+
+            orderedPages = orderedPages.Select(p => p with
+            {
+                AnalogyConcepts = p.AnalogyConceptIds
+                    .Where(analogyById.ContainsKey)
+                    .Select(id => analogyById[id])
+                    .ToList(),
+            }).ToList();
+        }
+
         var orderedMessages = (session.ChatThread?.Messages ?? [])
             .OrderBy(m => m.CreatedAt)
             .Select(ChatEndpoints.ToMessageDto)

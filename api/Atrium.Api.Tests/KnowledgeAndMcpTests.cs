@@ -165,6 +165,7 @@ public sealed class KnowledgeAndMcpTests
             "list_curriculums",
             "get_curriculum",
             "get_review_recommendations",
+            "query_knowledge_graph",
             "list_notes_tree",
             "read_note",
             "list_artifacts",
