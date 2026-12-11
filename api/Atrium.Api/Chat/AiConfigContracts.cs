@@ -53,7 +53,8 @@ public sealed record AiConfigResponse(
     Guid? DefaultModelId,
     Guid? DefaultVisionModelId,
     WebSearchConfigDto WebSearch,
-    HouseholdAiSharingDto Sharing);
+    HouseholdAiSharingDto Sharing,
+    Guid? DefaultFastModelId = null);
 
 public sealed record UpdateAiSharingRequest(
     bool? ShareWithHousehold = null,
@@ -89,7 +90,8 @@ public sealed record UpdateAiDefaultsRequest(
     string? WebSearchProvider,
     string? WebSearchUrl,
     string? WebSearchApiKey = null,
-    bool ClearWebSearchApiKey = false);
+    bool ClearWebSearchApiKey = false,
+    Guid? DefaultFastModelId = null);
 
 public sealed record DiscoverProviderModelsResponse(
     IReadOnlyList<string> Models,
