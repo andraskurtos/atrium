@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -24,6 +25,7 @@ public sealed class LearnHarnessService(
     LearnSessionService sessionService,
     KnowledgeWriteService writeService,
     MasteryService masteryService,
+    KnowledgeGraphService graphService,
     TimeProvider? timeProvider = null)
 {
     private const int MaxPlanPages = 12;
@@ -1207,6 +1209,8 @@ public sealed class LearnHarnessService(
         session.UpdatedAt = now;
         await db.SaveChangesAsync(ct);
 
+        await EnqueueSessionExtractionAsync(userId, session, ct);
+
         await EmitLearnStateAsync(userId, session, writeEventAsync, ct);
         return new LearnToolExecutionResult(
             JsonSerializer.Serialize(new
@@ -1410,11 +1414,35 @@ public sealed class LearnHarnessService(
         session.UpdatedAt = now;
         await db.SaveChangesAsync(ct);
 
+        await EnqueueSessionExtractionAsync(userId, session, ct);
+
         await EmitLearnStateAsync(userId, session, writeEventAsync, ct);
         return new LearnToolExecutionResult(
             JsonSerializer.Serialize(new { ok = true, stage = session.Stage }, JsonOptions),
             PauseAfterTurn: false,
             RefreshPromptAndTools: true);
+    }
+
+    private async Task EnqueueSessionExtractionAsync(Guid userId, LearnSession session, CancellationToken ct)
+    {
+        var hash = ComputePagesHash(session);
+        await graphService.EnqueueExtractionJobAsync(
+            userId,
+            KnowledgeGraphConstants.ExtractionSourceLearnSession,
+            session.Id,
+            hash,
+            ct);
+    }
+
+    private static string ComputePagesHash(LearnSession session)
+    {
+        var sb = new StringBuilder();
+        foreach (var page in session.Pages.OrderBy(p => p.PageIndex))
+        {
+            sb.Append(page.PageIndex).Append(':').Append(page.Title).Append(':').Append(page.MarkdownContent ?? string.Empty).Append('\n');
+        }
+
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
     }
 
     private async Task ApplyPassiveMasteryForSessionAsync(

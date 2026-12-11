@@ -9,7 +9,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Atrium.Api.Learning;
 
-public sealed class KnowledgeGraphService(AppDbContext db, TimeProvider? timeProvider = null)
+public sealed class KnowledgeGraphService(
+    AppDbContext db,
+    KnowledgeGraphExtractionSignal? signal = null,
+    TimeProvider? timeProvider = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -988,6 +991,8 @@ public sealed class KnowledgeGraphService(AppDbContext db, TimeProvider? timePro
         {
             pending.ContentHash = contentHash;
             pending.UpdatedAt = _timeProvider.GetUtcNow();
+            await db.SaveChangesAsync(ct);
+            signal?.Signal();
             return;
         }
 
@@ -1003,6 +1008,9 @@ public sealed class KnowledgeGraphService(AppDbContext db, TimeProvider? timePro
             CreatedAt = now,
             UpdatedAt = now,
         });
+
+        await db.SaveChangesAsync(ct);
+        signal?.Signal();
     }
 
     // ---------------------------------------------------------------------

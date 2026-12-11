@@ -1351,7 +1351,6 @@ public static class NoteEndpoints
                 note.Id,
                 note.ContentHash,
                 ct);
-            await db.SaveChangesAsync(ct);
         }
         else
         {

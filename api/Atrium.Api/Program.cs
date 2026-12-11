@@ -57,6 +57,8 @@ builder.Services.AddScoped<LearnSessionService>();
 builder.Services.AddScoped<LearnHarnessService>();
 builder.Services.AddScoped<MasteryService>();
 builder.Services.AddScoped<KnowledgeGraphService>();
+builder.Services.AddSingleton<KnowledgeGraphExtractionSignal>();
+builder.Services.AddScoped<KnowledgeGraphExtractor>();
 builder.Services.AddScoped<AiConfigService>();
 builder.Services.AddScoped<ChatAttachmentService>();
 builder.Services.AddSingleton<SafeHttpFetcher>();
@@ -79,6 +81,7 @@ builder.Services.AddHttpClient(SafeHttpFetcher.HttpClientName, client =>
     AllowAutoRedirect = false,
 });
 builder.Services.AddHostedService<ArtifactTextBackfillService>();
+builder.Services.AddHostedService<KnowledgeGraphExtractionWorker>();
 builder.Services.AddHttpContextAccessor();
 builder.Services
     .AddMcpServer()
