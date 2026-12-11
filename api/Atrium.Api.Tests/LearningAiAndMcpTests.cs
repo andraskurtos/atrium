@@ -187,13 +187,15 @@ public sealed class LearningAiAndMcpTests
         string fileName,
         string content,
         Guid? learningTopicId = null,
-        bool? allowAgentRead = null)
+        bool? allowAgentRead = null,
+        Guid? learningCurriculumId = null)
     {
         using var form = new MultipartFormDataContent();
         var file = new ByteArrayContent(Encoding.UTF8.GetBytes(content));
         file.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
         form.Add(file, "file", fileName);
         form.Add(new StringContent(AttachmentKinds.Artifact), "kind");
+        if (learningCurriculumId.HasValue) form.Add(new StringContent(learningCurriculumId.Value.ToString()), "learningCurriculumId");
         if (learningTopicId.HasValue) form.Add(new StringContent(learningTopicId.Value.ToString()), "learningTopicId");
         if (allowAgentRead.HasValue) form.Add(new StringContent(allowAgentRead.Value ? "true" : "false"), "allowAgentRead");
 
@@ -1072,5 +1074,393 @@ public sealed class LearningAiAndMcpTests
         Assert.Null(deck.CourseId);
         Assert.Equal(curriculumId, deck.LearningCurriculumId);
         Assert.Equal(topicId, deck.LearningTopicId);
+    }
+
+    [Fact]
+    public async Task Recommendations_LearningReadOnlyPat_OmitsUniItems_OnHttpAndMcp_UntilUniversityReadGranted()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        var owner = await SetupOwnerAsync(client);
+
+        var course = await (await client.PostAsJsonAsync(
+            "/api/university/courses",
+            new CreateCourseRequest(
+                "Operating Systems",
+                Code: "CS320",
+                Activities: [new CreateActivityRequest("lecture", "Lectures")])))
+            .Content.ReadFromJsonAsync<UniversityCourseDto>();
+        Assert.NotNull(course);
+        var lectureActivity = Assert.Single(course.Activities);
+        var lectureItem = await (await client.PostAsJsonAsync(
+            $"/api/university/activities/{lectureActivity.Id}/items",
+            new CreateActivityItemRequest("Virtual Memory")))
+            .Content.ReadFromJsonAsync<UniversityActivityItemDto>();
+        Assert.NotNull(lectureItem);
+
+        var curr = await (await client.PostAsJsonAsync(
+            "/api/learning/curriculums",
+            new CreateCurriculumRequest(
+                "Rust Systems",
+                Modules: [new CreateCurriculumModuleInput("Foundations", Topics: [new CreateCurriculumTopicInput("Ownership")])])))
+            .Content.ReadFromJsonAsync<LearningCurriculumDetailDto>();
+        Assert.NotNull(curr);
+        var topic = curr.Modules[0].Topics[0];
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var writeSvc = scope.ServiceProvider.GetRequiredService<KnowledgeWriteService>();
+            var masterySvc = scope.ServiceProvider.GetRequiredService<MasteryService>();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var humanPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim("sub", owner.User.Id.ToString()), new Claim(AuthConstants.AuthTypeClaim, AuthConstants.JwtAuthType)],
+                AuthConstants.JwtScheme));
+
+            // Uni item scored 0% -> higher PriorityScore than learning topic scored 50%
+            var uniQuizRes = await writeSvc.CreateQuizAsync(
+                humanPrincipal,
+                false,
+                course.Id,
+                lectureItem.Id,
+                "VM Quiz",
+                null,
+                [
+                    new QuizQuestionDto("Q1", ["A", "B"], 0, "Exp", Concepts: ["Page Tables"]),
+                    new QuizQuestionDto("Q2", ["A", "B"], 0, "Exp", Concepts: ["TLB"]),
+                ],
+                CancellationToken.None);
+            Assert.True(uniQuizRes.IsSuccess);
+            var uniQuiz = await db.UniversityQuizzes.SingleAsync(q => q.Id == uniQuizRes.Value!.Id);
+            Assert.True((await masterySvc.RecordQuizAttemptAsync(
+                owner.User.Id,
+                uniQuiz,
+                new RecordQuizAttemptRequest(0, "study", Answers: [new QuizQuestionAnswerInput(0, 1), new QuizQuestionAnswerInput(1, 1)]),
+                CancellationToken.None)).IsSuccess);
+
+            var topicQuizRes = await writeSvc.CreateQuizAsync(
+                humanPrincipal,
+                false,
+                null,
+                null,
+                "Ownership Quiz",
+                null,
+                [
+                    new QuizQuestionDto("Q1", ["A", "B"], 0, "Exp"),
+                    new QuizQuestionDto("Q2", ["A", "B"], 0, "Exp"),
+                ],
+                CancellationToken.None,
+                learningTopicId: topic.Id);
+            Assert.True(topicQuizRes.IsSuccess);
+            var topicQuiz = await db.UniversityQuizzes.SingleAsync(q => q.Id == topicQuizRes.Value!.Id);
+            Assert.True((await masterySvc.RecordQuizAttemptAsync(
+                owner.User.Id,
+                topicQuiz,
+                new RecordQuizAttemptRequest(1, "study", Answers: [new QuizQuestionAnswerInput(0, 0), new QuizQuestionAnswerInput(1, 1)]),
+                CancellationToken.None)).IsSuccess);
+        }
+
+        // Human JWT sees both, with uni_item ranked first due to 0% vs 50% mastery
+        var humanRecs = await client.GetFromJsonAsync<List<ReviewRecommendationDto>>("/api/learning/recommendations");
+        Assert.NotNull(humanRecs);
+        Assert.Equal(2, humanRecs.Count);
+        Assert.Equal(LearningConstants.MasteryTargetUniItem, humanRecs[0].TargetKind);
+        Assert.Equal(lectureItem.Id, humanRecs[0].TargetId);
+        Assert.Equal(LearningConstants.MasteryTargetLearningTopic, humanRecs[1].TargetKind);
+        Assert.Equal(topic.Id, humanRecs[1].TargetId);
+
+        // learning:read-only PAT omits uni_item on BOTH HTTP and MCP (even when limit=1 and uni_item ranks higher)
+        var learnOnlyPat = await CreatePatAsync(client, "LearnOnlyRecs", "learning:read");
+        using var learnOnlyClient = factory.CreateClient();
+        learnOnlyClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", learnOnlyPat);
+
+        var httpLearnOnly = await learnOnlyClient.GetFromJsonAsync<List<ReviewRecommendationDto>>("/api/learning/recommendations");
+        Assert.NotNull(httpLearnOnly);
+        var singleHttpLearnOnly = Assert.Single(httpLearnOnly);
+        Assert.Equal(LearningConstants.MasteryTargetLearningTopic, singleHttpLearnOnly.TargetKind);
+        Assert.Equal(topic.Id, singleHttpLearnOnly.TargetId);
+
+        var httpLearnOnlyLimit1 = await learnOnlyClient.GetFromJsonAsync<List<ReviewRecommendationDto>>("/api/learning/recommendations?limit=1");
+        Assert.NotNull(httpLearnOnlyLimit1);
+        Assert.Equal(topic.Id, Assert.Single(httpLearnOnlyLimit1).TargetId);
+
+        var (mcpLearnErr, mcpLearnJson) = await CallMcpToolAsync(client, learnOnlyPat, "get_review_recommendations", new { limit = 20 });
+        Assert.False(mcpLearnErr, mcpLearnJson);
+        var mcpLearnRecs = JsonSerializer.Deserialize<List<ReviewRecommendationDto>>(mcpLearnJson, JsonOptions);
+        Assert.NotNull(mcpLearnRecs);
+        var singleMcpLearn = Assert.Single(mcpLearnRecs);
+        Assert.Equal(LearningConstants.MasteryTargetLearningTopic, singleMcpLearn.TargetKind);
+        Assert.Equal(topic.Id, singleMcpLearn.TargetId);
+
+        var (mcpLearnLimErr, mcpLearnLimJson) = await CallMcpToolAsync(client, learnOnlyPat, "get_review_recommendations", new { limit = 1 });
+        Assert.False(mcpLearnLimErr, mcpLearnLimJson);
+        var mcpLearnLimRecs = JsonSerializer.Deserialize<List<ReviewRecommendationDto>>(mcpLearnLimJson, JsonOptions);
+        Assert.NotNull(mcpLearnLimRecs);
+        Assert.Equal(topic.Id, Assert.Single(mcpLearnLimRecs).TargetId);
+
+        // PAT with both learning:read + university:read receives uni_item entries on BOTH HTTP and MCP
+        var learnAndUniPat = await CreatePatAsync(client, "LearnAndUniRecs", "learning:read", "university:read");
+        using var learnAndUniClient = factory.CreateClient();
+        learnAndUniClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", learnAndUniPat);
+
+        var httpBoth = await learnAndUniClient.GetFromJsonAsync<List<ReviewRecommendationDto>>("/api/learning/recommendations");
+        Assert.NotNull(httpBoth);
+        Assert.Equal(2, httpBoth.Count);
+        Assert.Contains(httpBoth, r => r.TargetKind == LearningConstants.MasteryTargetUniItem && r.TargetId == lectureItem.Id);
+        Assert.Contains(httpBoth, r => r.TargetKind == LearningConstants.MasteryTargetLearningTopic && r.TargetId == topic.Id);
+
+        var (mcpBothErr, mcpBothJson) = await CallMcpToolAsync(client, learnAndUniPat, "get_review_recommendations", new { limit = 20 });
+        Assert.False(mcpBothErr, mcpBothJson);
+        var mcpBothRecs = JsonSerializer.Deserialize<List<ReviewRecommendationDto>>(mcpBothJson, JsonOptions);
+        Assert.NotNull(mcpBothRecs);
+        Assert.Equal(2, mcpBothRecs.Count);
+        Assert.Contains(mcpBothRecs, r => r.TargetKind == LearningConstants.MasteryTargetUniItem && r.TargetId == lectureItem.Id);
+        Assert.Contains(mcpBothRecs, r => r.TargetKind == LearningConstants.MasteryTargetLearningTopic && r.TargetId == topic.Id);
+    }
+
+    [Fact]
+    public async Task ListArtifacts_ChatAndMcp_SupportLearningCurriculumAndTopic_AndEnforceScopeAndPrivacy()
+    {
+        Guid curriculumId = Guid.Empty;
+        Guid publicTopicId = Guid.Empty;
+
+        using var handler = new FakeOpenAiHandler((_, _, round) =>
+        {
+            if (round == 0)
+            {
+                var callJson = JsonSerializer.Serialize(new
+                {
+                    choices = new[]
+                    {
+                        new
+                        {
+                            delta = new
+                            {
+                                tool_calls = new object[]
+                                {
+                                    new
+                                    {
+                                        index = 0,
+                                        id = "la_curr",
+                                        type = "function",
+                                        function = new
+                                        {
+                                            name = "list_artifacts",
+                                            arguments = JsonSerializer.Serialize(new { learningCurriculumId = curriculumId }),
+                                        },
+                                    },
+                                    new
+                                    {
+                                        index = 1,
+                                        id = "la_topic",
+                                        type = "function",
+                                        function = new
+                                        {
+                                            name = "list_artifacts",
+                                            arguments = JsonSerializer.Serialize(new { learningTopicId = publicTopicId }),
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                });
+                return SseResponse(callJson);
+            }
+
+            if (round == 1)
+            {
+                return SseResponse("""{"choices":[{"delta":{"content":"Listed learning artifacts."}}]}""");
+            }
+
+            if (round == 2)
+            {
+                var callJson = JsonSerializer.Serialize(new
+                {
+                    choices = new[]
+                    {
+                        new
+                        {
+                            delta = new
+                            {
+                                tool_calls = new object[]
+                                {
+                                    new
+                                    {
+                                        index = 0,
+                                        id = "la_scoped_curr",
+                                        type = "function",
+                                        function = new
+                                        {
+                                            name = "list_artifacts",
+                                            arguments = JsonSerializer.Serialize(new { learningCurriculumId = curriculumId }),
+                                        },
+                                    },
+                                    new
+                                    {
+                                        index = 1,
+                                        id = "la_scoped_topic",
+                                        type = "function",
+                                        function = new
+                                        {
+                                            name = "list_artifacts",
+                                            arguments = JsonSerializer.Serialize(new { learningTopicId = publicTopicId }),
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                });
+                return SseResponse(callJson);
+            }
+
+            return SseResponse("""{"choices":[{"delta":{"content":"Blocked out-of-scope artifacts."}}]}""");
+        });
+
+        await using var baseFactory = new TestAppFactory();
+        using var client = CreateChatClient(baseFactory, handler);
+        await SetupOwnerAsync(client);
+        await ConfigureAiAsync(client);
+
+        var course = await (await client.PostAsJsonAsync(
+            "/api/university/courses",
+            new CreateCourseRequest("Physics", "PHY101")))
+            .Content.ReadFromJsonAsync<UniversityCourseDto>();
+        Assert.NotNull(course);
+
+        var curr = await (await client.PostAsJsonAsync(
+            "/api/learning/curriculums",
+            new CreateCurriculumRequest(
+                "Linear Algebra",
+                Modules:
+                [
+                    new CreateCurriculumModuleInput(
+                        "Foundations",
+                        Topics:
+                        [
+                            new CreateCurriculumTopicInput("Eigenvalues"),
+                            new CreateCurriculumTopicInput("Private Topic"),
+                        ]),
+                ])))
+            .Content.ReadFromJsonAsync<LearningCurriculumDetailDto>();
+        Assert.NotNull(curr);
+        curriculumId = curr.Id;
+        publicTopicId = curr.Modules[0].Topics[0].Id;
+        var privateTopicId = curr.Modules[0].Topics[1].Id;
+
+        // Private note on privateTopic hides its artifacts from agents
+        var privateNoteRes = await client.PostAsJsonAsync(
+            "/api/notes",
+            new CreateNoteRequest("Private Reflection", null, "Secret", AllowAgentRead: false, LearningTopicId: privateTopicId));
+        Assert.Equal(HttpStatusCode.Created, privateNoteRes.StatusCode);
+
+        var currVisible = await UploadTextArtifactAsync(client, "curr-overview.txt", "Curriculum syllabus.", learningCurriculumId: curriculumId, allowAgentRead: true);
+        var currHidden = await UploadTextArtifactAsync(client, "curr-secret.txt", "Hidden curriculum file.", learningCurriculumId: curriculumId, allowAgentRead: false);
+        var topicVisible = await UploadTextArtifactAsync(client, "topic-public.txt", "Eigenvalues notes.", learningTopicId: publicTopicId, allowAgentRead: true);
+        var topicHidden = await UploadTextArtifactAsync(client, "topic-secret.txt", "Hidden topic file.", learningTopicId: publicTopicId, allowAgentRead: false);
+        var privateTopicArt = await UploadTextArtifactAsync(client, "topic-private-note.txt", "Under hidden note topic.", learningTopicId: privateTopicId, allowAgentRead: true);
+
+        // 1. MCP scope & AllowAgentRead privacy checks
+        var uniOnlyPat = await CreatePatAsync(client, "UniOnlyArtifacts", "university:read");
+        var (uniCurrErr, uniCurrText) = await CallMcpToolAsync(client, uniOnlyPat, "list_artifacts", new { learningCurriculumId = curriculumId });
+        Assert.True(uniCurrErr);
+        Assert.Contains("learning:read", uniCurrText, StringComparison.Ordinal);
+
+        var (uniTopicErr, uniTopicText) = await CallMcpToolAsync(client, uniOnlyPat, "list_artifacts", new { learningTopicId = publicTopicId });
+        Assert.True(uniTopicErr);
+        Assert.Contains("learning:read", uniTopicText, StringComparison.Ordinal);
+
+        var learnPat = await CreatePatAsync(client, "LearnArtifacts", "learning:read");
+        var (mcpCurrErr, mcpCurrJson) = await CallMcpToolAsync(client, learnPat, "list_artifacts", new { learningCurriculumId = curriculumId });
+        Assert.False(mcpCurrErr, mcpCurrJson);
+        var mcpCurrList = JsonSerializer.Deserialize<List<AttachmentDto>>(mcpCurrJson, JsonOptions);
+        Assert.NotNull(mcpCurrList);
+        Assert.Equal(currVisible.Id, Assert.Single(mcpCurrList).Id);
+        Assert.DoesNotContain(mcpCurrList, a => a.Id == currHidden.Id || a.Id == topicVisible.Id);
+
+        var (mcpTopicErr, mcpTopicJson) = await CallMcpToolAsync(client, learnPat, "list_artifacts", new { learningTopicId = publicTopicId });
+        Assert.False(mcpTopicErr, mcpTopicJson);
+        var mcpTopicList = JsonSerializer.Deserialize<List<AttachmentDto>>(mcpTopicJson, JsonOptions);
+        Assert.NotNull(mcpTopicList);
+        Assert.Equal(topicVisible.Id, Assert.Single(mcpTopicList).Id);
+        Assert.DoesNotContain(mcpTopicList, a => a.Id == topicHidden.Id);
+
+        var (mcpPrivErr, mcpPrivJson) = await CallMcpToolAsync(client, learnPat, "list_artifacts", new { learningTopicId = privateTopicId });
+        Assert.False(mcpPrivErr, mcpPrivJson);
+        var mcpPrivList = JsonSerializer.Deserialize<List<AttachmentDto>>(mcpPrivJson, JsonOptions);
+        Assert.NotNull(mcpPrivList);
+        Assert.Empty(mcpPrivList);
+        Assert.DoesNotContain(mcpPrivList, a => a.Id == privateTopicArt.Id);
+
+        // 2. Unscoped AI chat advertises & executes learningCurriculumId and learningTopicId
+        var unscopedRes = await client.PostAsJsonAsync(
+            "/api/chat/stream",
+            new ChatStreamRequest([new ChatMessageInput("user", "List my curriculum and topic artifacts")]));
+        Assert.Equal(HttpStatusCode.OK, unscopedRes.StatusCode);
+        Assert.Contains("Listed learning artifacts.", await unscopedRes.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+        using (var unscopedReqDoc = JsonDocument.Parse(handler.RecordedBodies[0]))
+        {
+            var listArtifactsProps = unscopedReqDoc.RootElement
+                .GetProperty("tools")
+                .EnumerateArray()
+                .Single(t => t.GetProperty("function").GetProperty("name").GetString() == "list_artifacts")
+                .GetProperty("function")
+                .GetProperty("parameters")
+                .GetProperty("properties");
+            Assert.True(listArtifactsProps.TryGetProperty("learningCurriculumId", out _));
+            Assert.True(listArtifactsProps.TryGetProperty("learningTopicId", out _));
+        }
+
+        using (var unscopedToolDoc = JsonDocument.Parse(handler.RecordedBodies[1]))
+        {
+            var toolOutputs = unscopedToolDoc.RootElement
+                .GetProperty("messages")
+                .EnumerateArray()
+                .Where(m => m.GetProperty("role").GetString() == "tool")
+                .Select(m => m.GetProperty("content").GetString() ?? string.Empty)
+                .ToList();
+            Assert.Equal(2, toolOutputs.Count);
+            var chatCurrArtifacts = JsonSerializer.Deserialize<List<AttachmentDto>>(toolOutputs[0], JsonOptions);
+            Assert.NotNull(chatCurrArtifacts);
+            Assert.Contains(chatCurrArtifacts, a => a.Id == currVisible.Id);
+            Assert.DoesNotContain(chatCurrArtifacts, a => a.Id == topicVisible.Id);
+
+            var chatTopicArtifacts = JsonSerializer.Deserialize<List<AttachmentDto>>(toolOutputs[1], JsonOptions);
+            Assert.NotNull(chatTopicArtifacts);
+            Assert.Contains(chatTopicArtifacts, a => a.Id == topicVisible.Id);
+        }
+
+        // 3. Course-scoped AI chat hides learningCurriculumId/learningTopicId from schema & rejects them at execution
+        var scopedRes = await client.PostAsJsonAsync(
+            "/api/chat/stream",
+            new ChatStreamRequest([new ChatMessageInput("user", "List learning artifacts from course chat")], CourseId: course.Id));
+        Assert.Equal(HttpStatusCode.OK, scopedRes.StatusCode);
+        Assert.Contains("Blocked out-of-scope artifacts.", await scopedRes.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+        using (var scopedReqDoc = JsonDocument.Parse(handler.RecordedBodies[2]))
+        {
+            var listArtifactsProps = scopedReqDoc.RootElement
+                .GetProperty("tools")
+                .EnumerateArray()
+                .Single(t => t.GetProperty("function").GetProperty("name").GetString() == "list_artifacts")
+                .GetProperty("function")
+                .GetProperty("parameters")
+                .GetProperty("properties");
+            Assert.False(listArtifactsProps.TryGetProperty("learningCurriculumId", out _));
+            Assert.False(listArtifactsProps.TryGetProperty("learningTopicId", out _));
+        }
+
+        using (var scopedToolDoc = JsonDocument.Parse(handler.RecordedBodies[3]))
+        {
+            var toolOutputs = scopedToolDoc.RootElement
+                .GetProperty("messages")
+                .EnumerateArray()
+                .Where(m => m.GetProperty("role").GetString() == "tool")
+                .Select(m => m.GetProperty("content").GetString() ?? string.Empty)
+                .ToList();
+            Assert.Equal(2, toolOutputs.Count);
+            Assert.All(toolOutputs, o => Assert.Contains("Access denied", o, StringComparison.Ordinal));
+        }
     }
 }

@@ -2087,10 +2087,16 @@ public sealed partial class OpenAiChatService(
         Guid? lockedCourseId,
         CancellationToken ct)
     {
-        var noteId = GetOptionalGuid(root, "noteId");
-        var courseId = GetOptionalGuid(root, "universityCourseId");
-        var itemId = GetOptionalGuid(root, "universityActivityItemId");
-        var eventId = GetOptionalGuid(root, "calendarEventId");
+        if (!TryGetOptionalGuid(root, "noteId", out var noteId, out var idErr)
+            || !TryGetOptionalGuid(root, "universityCourseId", out var courseId, out idErr)
+            || !TryGetOptionalGuid(root, "universityActivityItemId", out var itemId, out idErr)
+            || !TryGetOptionalGuid(root, "learningCurriculumId", out var learningCurriculumId, out idErr)
+            || !TryGetOptionalGuid(root, "learningTopicId", out var learningTopicId, out idErr)
+            || !TryGetOptionalGuid(root, "calendarEventId", out var eventId, out idErr))
+        {
+            return JsonSerializer.Serialize(new { error = idErr ?? "Invalid GUID argument." }, JsonOptions);
+        }
+
         var occStart = GetOptionalDateTimeOffset(root, "occurrenceStartAt");
 
         if (lockedCourseId.HasValue)
@@ -2098,6 +2104,11 @@ public sealed partial class OpenAiChatService(
             if (eventId.HasValue)
             {
                 return JsonSerializer.Serialize(new { error = "Access denied: calendar events are outside this course scope." }, JsonOptions);
+            }
+
+            if (learningCurriculumId.HasValue || learningTopicId.HasValue)
+            {
+                return JsonSerializer.Serialize(new { error = "Access denied: learning curriculums and topics are outside this course scope." }, JsonOptions);
             }
 
             if (courseId.HasValue && courseId.Value != lockedCourseId.Value)
@@ -2131,7 +2142,17 @@ public sealed partial class OpenAiChatService(
             }
         }
 
-        return SerializeResult(await knowledge.ListArtifactsAsync(principal, false, noteId, courseId, itemId, eventId, occStart, ct));
+        return SerializeResult(await knowledge.ListArtifactsAsync(
+            principal,
+            false,
+            noteId,
+            courseId,
+            itemId,
+            eventId,
+            occStart,
+            ct,
+            learningCurriculumId,
+            learningTopicId));
     }
 
     private async Task<string> RunReadArtifactTextAsync(
@@ -2564,15 +2585,24 @@ public sealed partial class OpenAiChatService(
             },
             ["noteId"]));
 
+        var listArtifactsProperties = new JsonObject
+        {
+            ["noteId"] = new JsonObject { ["type"] = "string" },
+            ["universityCourseId"] = new JsonObject { ["type"] = "string" },
+            ["universityActivityItemId"] = new JsonObject { ["type"] = "string" },
+        };
+        if (!courseScopedOnly)
+        {
+            listArtifactsProperties["learningCurriculumId"] = new JsonObject { ["type"] = "string", ["description"] = "Structured learning curriculum GUID." };
+            listArtifactsProperties["learningTopicId"] = new JsonObject { ["type"] = "string", ["description"] = "Structured learning topic GUID." };
+        }
+
         arr.Add(BuildTool(
             "list_artifacts",
-            "List uploaded artifacts attached to a course, lecture/activity item, or note.",
-            new JsonObject
-            {
-                ["noteId"] = new JsonObject { ["type"] = "string" },
-                ["universityCourseId"] = new JsonObject { ["type"] = "string" },
-                ["universityActivityItemId"] = new JsonObject { ["type"] = "string" },
-            }));
+            courseScopedOnly
+                ? "List uploaded artifacts attached to a course, lecture/activity item, or note."
+                : "List uploaded artifacts attached to a course, lecture/activity item, structured learning curriculum/topic, or note.",
+            listArtifactsProperties));
 
         arr.Add(BuildTool(
             "read_artifact_text",

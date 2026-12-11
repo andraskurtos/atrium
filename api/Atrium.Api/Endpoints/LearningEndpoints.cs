@@ -138,21 +138,8 @@ public static class LearningEndpoints
             MasteryService mastery,
             CancellationToken ct) =>
         {
-            var userId = principal.GetUserId();
-            if (userId is null) return Results.Unauthorized();
-
-            var isPat = string.Equals(
-                principal.FindFirstValue(AuthConstants.AuthTypeClaim),
-                AuthConstants.PatAuthType,
-                StringComparison.Ordinal);
-            if (isPat && !principal.FindAll(AuthConstants.ScopeClaim)
-                .Any(c => string.Equals(c.Value, "learning:read", StringComparison.Ordinal)))
-            {
-                return Results.Forbid();
-            }
-
-            var items = await mastery.GetRecommendationsAsync(userId.Value, limit ?? 20, ct);
-            return Results.Ok(items);
+            var result = await mastery.GetRecommendationsAsync(principal, enforceAgentPrivacy: false, limit ?? 20, ct);
+            return ToHttpResult(result);
         }).RequireAuthorization(AuthConstants.HumanOrAgentPolicy);
     }
 

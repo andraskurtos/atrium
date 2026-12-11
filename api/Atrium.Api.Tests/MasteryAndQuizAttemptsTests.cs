@@ -464,8 +464,24 @@ public sealed class MasteryAndQuizAttemptsTests
         using var learnPatClient = factory.CreateClient();
         learnPatClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", learnPat.Secret);
 
-        Assert.Equal(HttpStatusCode.OK, (await learnPatClient.GetAsync("/api/learning/recommendations")).StatusCode);
+        var learnPatRecsRes = await learnPatClient.GetAsync("/api/learning/recommendations");
+        Assert.Equal(HttpStatusCode.OK, learnPatRecsRes.StatusCode);
+        var learnPatRecs = await learnPatRecsRes.Content.ReadFromJsonAsync<List<ReviewRecommendationDto>>();
+        Assert.NotNull(learnPatRecs);
+        Assert.Empty(learnPatRecs);
         Assert.Equal(HttpStatusCode.Forbidden, (await learnPatClient.GetAsync($"/api/university/courses/{course.Id}/exam-readiness")).StatusCode);
+
+        var learnAndUniPat = await (await ownerClient.PostAsJsonAsync(
+            "/api/account/tokens",
+            new CreateAgentTokenRequest("Learn & Uni Agent", ["learning:read", "university:read"])))
+            .Content.ReadFromJsonAsync<CreateAgentTokenResponse>();
+        Assert.NotNull(learnAndUniPat);
+        using var learnAndUniPatClient = factory.CreateClient();
+        learnAndUniPatClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", learnAndUniPat.Secret);
+
+        var learnAndUniRecs = await learnAndUniPatClient.GetFromJsonAsync<List<ReviewRecommendationDto>>("/api/learning/recommendations");
+        Assert.NotNull(learnAndUniRecs);
+        Assert.Contains(learnAndUniRecs, r => r.TargetKind == LearningConstants.MasteryTargetUniItem && r.TargetId == lec3.Id);
 
         var uniPat = await (await ownerClient.PostAsJsonAsync(
             "/api/account/tokens",

@@ -156,7 +156,10 @@ export async function downloadAttachment(
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
 }
 
-export async function fetchAttachmentObjectUrl(id: string): Promise<string> {
+export async function fetchAttachmentObjectUrl(
+  id: string,
+  fetcher: (path: string, options?: RequestInit) => Promise<Response> = authenticatedRawFetch,
+): Promise<string> {
   const path = `/api/attachments/${encodeURIComponent(id.trim())}`;
   const cached = blobUrlCache.get(path);
   if (cached) {
@@ -173,7 +176,10 @@ export async function fetchAttachmentObjectUrl(id: string): Promise<string> {
   }
 
   const loadPromise = (async () => {
-    const res = await authenticatedRawFetch(path, { method: 'GET' });
+    const res = await fetcher(path, { method: 'GET' });
+    if (!res.ok) {
+      throw new ApiError(res.status, 'Could not load attachment.');
+    }
     const blob = await res.blob();
     const objectUrl = URL.createObjectURL(blob);
     blobUrlCache.set(path, objectUrl);

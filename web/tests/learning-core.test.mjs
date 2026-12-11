@@ -10,6 +10,8 @@ import {
   groupTopicsByModule,
   shouldShowUniLearnSwitcher,
 } from '../src/lib/learningHelpers.ts';
+import { fetchAttachmentObjectUrl } from '../src/lib/attachmentsClient.ts';
+import { ApiError } from '../src/lib/authClient.ts';
 
 const SAMPLE_QUESTIONS = [
   { options: ['A', 'B', 'C', 'D'], correctIndex: 1 },
@@ -246,4 +248,100 @@ test('buildCurriculumBuilderPrompt guides AI to call create_curriculum', () => {
   assert.match(prompt, /Rust Async Runtime/);
   assert.match(prompt, /create_curriculum/);
   assert.match(prompt, /prerequisiteTempKeys/);
+});
+
+test('fetchAttachmentObjectUrl does not cache failed HTTP responses in blobUrlCache and retries cleanly', async () => {
+  const originalCreateObjectUrl = URL.createObjectURL;
+  let fetchCalls = 0;
+  let createCalls = 0;
+  let blobCallsOnFailure = 0;
+
+  URL.createObjectURL = () => {
+    createCalls += 1;
+    return `blob:mock-${createCalls}`;
+  };
+
+  try {
+    const fetcher = async () => {
+      fetchCalls += 1;
+      if (fetchCalls === 1) {
+        return {
+          ok: false,
+          status: 503,
+          blob: async () => {
+            blobCallsOnFailure += 1;
+            return new Blob(['fail']);
+          },
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        blob: async () => new Blob(['<svg/>'], { type: 'image/svg+xml' }),
+      };
+    };
+
+    const id = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+    await assert.rejects(
+      () => fetchAttachmentObjectUrl(id, fetcher),
+      (err) => err instanceof ApiError && err.status === 503,
+    );
+    assert.equal(blobCallsOnFailure, 0);
+    assert.equal(createCalls, 0);
+
+    const url1 = await fetchAttachmentObjectUrl(id, fetcher);
+    const url2 = await fetchAttachmentObjectUrl(id, fetcher);
+    assert.equal(url1, 'blob:mock-1');
+    assert.equal(url2, 'blob:mock-1');
+    assert.equal(fetchCalls, 2);
+    assert.equal(createCalls, 1);
+  } finally {
+    URL.createObjectURL = originalCreateObjectUrl;
+  }
+});
+
+test('fetchAttachmentObjectUrl cleans up inFlightBlobLoads when concurrent callers fail', async () => {
+  const originalCreateObjectUrl = URL.createObjectURL;
+  let fetchCalls = 0;
+  let createCalls = 0;
+  let releaseFirst;
+  const firstGate = new Promise((resolve) => {
+    releaseFirst = resolve;
+  });
+
+  URL.createObjectURL = () => {
+    createCalls += 1;
+    return `blob:concurrent-${createCalls}`;
+  };
+
+  try {
+    const fetcher = async () => {
+      fetchCalls += 1;
+      if (fetchCalls === 1) {
+        await firstGate;
+        return { ok: false, status: 404, blob: async () => new Blob([]) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        blob: async () => new Blob(['ok']),
+      };
+    };
+
+    const id = '12121212-3434-5656-7878-909090909090';
+    const p1 = fetchAttachmentObjectUrl(id, fetcher);
+    const p2 = fetchAttachmentObjectUrl(id, fetcher);
+    releaseFirst();
+
+    await assert.rejects(p1, (err) => err instanceof ApiError && err.status === 404);
+    await assert.rejects(p2, (err) => err instanceof ApiError && err.status === 500);
+    assert.equal(createCalls, 0);
+
+    const recoveredUrl = await fetchAttachmentObjectUrl(id, fetcher);
+    assert.equal(recoveredUrl, 'blob:concurrent-1');
+    assert.equal(fetchCalls, 2);
+    assert.equal(createCalls, 1);
+  } finally {
+    URL.createObjectURL = originalCreateObjectUrl;
+  }
 });

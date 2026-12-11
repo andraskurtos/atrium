@@ -163,41 +163,49 @@ public sealed class MasteryService(AppDbContext db, TimeProvider? timeProvider =
         var userId = principal.GetUserId();
         if (userId is null) return KnowledgeResult.Unauthorized<IReadOnlyList<ReviewRecommendationDto>>();
 
-        var enforceScopes = enforceAgentPrivacy
-            || string.Equals(principal.FindFirstValue(AuthConstants.AuthTypeClaim), AuthConstants.PatAuthType, StringComparison.Ordinal);
-        if (enforceScopes && !principal.FindAll(AuthConstants.ScopeClaim).Any(c => string.Equals(c.Value, "learning:read", StringComparison.Ordinal)))
+        var enforceScopes = enforceAgentPrivacy || IsPatPrincipal(principal);
+        if (enforceScopes && !HasScope(principal, "learning:read"))
         {
             return KnowledgeResult.Forbidden<IReadOnlyList<ReviewRecommendationDto>>("Missing required scope: learning:read");
         }
 
-        var items = await GetRecommendationsAsync(userId.Value, limit, ct);
+        var includeUniversityItems = !enforceScopes || HasScope(principal, "university:read");
+        var items = await GetRecommendationsAsync(userId.Value, limit, ct, includeUniversityItems);
         return KnowledgeResult.Ok(items);
     }
 
     public async Task<IReadOnlyList<ReviewRecommendationDto>> GetRecommendationsAsync(
         Guid userId,
         int limit,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool includeUniversityItems = true)
     {
         var clampedLimit = Math.Clamp(limit <= 0 ? 20 : limit, 1, 100);
         var now = _timeProvider.GetUtcNow();
 
         // Strictly exclude unassessed items (AttemptCount == 0 && LastAssessedAt == null)
-        var assessedStates = await db.TopicMasteryStates
+        var statesQuery = db.TopicMasteryStates
             .AsNoTracking()
-            .Where(s => s.UserId == userId && (s.AttemptCount > 0 || s.LastAssessedAt != null))
-            .ToListAsync(ct);
+            .Where(s => s.UserId == userId && (s.AttemptCount > 0 || s.LastAssessedAt != null));
+        if (!includeUniversityItems)
+        {
+            statesQuery = statesQuery.Where(s => s.TargetKind != LearningConstants.MasteryTargetUniItem);
+        }
+
+        var assessedStates = await statesQuery.ToListAsync(ct);
 
         if (assessedStates.Count == 0)
         {
             return [];
         }
 
-        var uniTargetIds = assessedStates
-            .Where(s => s.TargetKind == LearningConstants.MasteryTargetUniItem)
-            .Select(s => s.TargetId)
-            .Distinct()
-            .ToList();
+        var uniTargetIds = includeUniversityItems
+            ? assessedStates
+                .Where(s => s.TargetKind == LearningConstants.MasteryTargetUniItem)
+                .Select(s => s.TargetId)
+                .Distinct()
+                .ToList()
+            : [];
 
         var topicTargetIds = assessedStates
             .Where(s => s.TargetKind == LearningConstants.MasteryTargetLearningTopic)
@@ -224,7 +232,8 @@ public sealed class MasteryService(AppDbContext db, TimeProvider? timeProvider =
                 windowItemExamLookup,
                 courseExamLookup,
                 quizLookup,
-                now);
+                now,
+                includeUniversityItems);
             if (recommendation is not null)
             {
                 recommendations.Add(recommendation);
@@ -844,7 +853,8 @@ public sealed class MasteryService(AppDbContext db, TimeProvider? timeProvider =
         Dictionary<Guid, (string ExamTitle, int DaysRemaining)> windowItemExamLookup,
         Dictionary<Guid, (string ExamTitle, int DaysRemaining)> courseExamLookup,
         QuizTargetLookup quizLookup,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool includeUniversityItems)
     {
         string title;
         string? parentTitle;
@@ -858,7 +868,7 @@ public sealed class MasteryService(AppDbContext db, TimeProvider? timeProvider =
 
         if (state.TargetKind == LearningConstants.MasteryTargetUniItem)
         {
-            if (!uniItemsById.TryGetValue(state.TargetId, out var item))
+            if (!includeUniversityItems || !uniItemsById.TryGetValue(state.TargetId, out var item))
             {
                 return null;
             }
@@ -1229,4 +1239,14 @@ public sealed class MasteryService(AppDbContext db, TimeProvider? timeProvider =
 
     private static string Truncate(string value, int maxLength) =>
         value.Length <= maxLength ? value : value[..maxLength];
+
+    private static bool IsPatPrincipal(ClaimsPrincipal principal) =>
+        string.Equals(
+            principal.FindFirstValue(AuthConstants.AuthTypeClaim),
+            AuthConstants.PatAuthType,
+            StringComparison.Ordinal);
+
+    private static bool HasScope(ClaimsPrincipal principal, string scope) =>
+        principal.FindAll(AuthConstants.ScopeClaim)
+            .Any(c => string.Equals(c.Value, scope, StringComparison.Ordinal));
 }

@@ -165,13 +165,15 @@ public sealed class AtriumMcpTools(
     }
 
     [McpServerTool(Name = "list_artifacts", ReadOnly = true, Idempotent = true)]
-    [Description("List visible uploaded artifacts (PDFs, slides, docs, text files) attached to exactly one target owner: a note, university course, university activity item, or calendar event.")]
+    [Description("List visible uploaded artifacts (PDFs, slides, docs, text files) attached to exactly one target owner: a note, university course, university activity item, structured learning curriculum, structured learning topic, or calendar event.")]
     public async Task<CallToolResult> ListArtifactsAsync(
         [Description("Optional owning note GUID.")] Guid? noteId = null,
         [Description("Optional owning university course GUID.")] Guid? universityCourseId = null,
         [Description("Optional owning university activity item GUID.")] Guid? universityActivityItemId = null,
         [Description("Optional owning calendar event GUID.")] Guid? calendarEventId = null,
         [Description("Optional ISO-8601 occurrence start timestamp for recurring calendar events.")] string? occurrenceStartAt = null,
+        [Description("Optional owning structured learning curriculum GUID.")] Guid? learningCurriculumId = null,
+        [Description("Optional owning structured learning topic GUID.")] Guid? learningTopicId = null,
         CancellationToken ct = default)
     {
         var principal = GetPrincipal();
@@ -190,7 +192,9 @@ public sealed class AtriumMcpTools(
             universityActivityItemId,
             calendarEventId,
             parsedOcc,
-            ct);
+            ct,
+            learningCurriculumId,
+            learningTopicId);
         return ToToolResult(result);
     }
 
