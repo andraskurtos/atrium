@@ -3,8 +3,65 @@ import {
   downloadAttachment,
   fetchAttachmentObjectUrl,
 } from '../lib/attachmentsClient';
+import {
+  downloadChatAttachment,
+  fetchChatAttachmentObjectUrl,
+} from '../lib/chatClient';
 import { extractInternalAttachmentId } from '../lib/learningHelpers';
 import { sanitizeMarkdownUrl } from '../lib/markdownUtils';
+import type { ChatAttachment } from '../types/atrium';
+
+export function ChatAttachmentThumb({
+  attachment,
+}: {
+  attachment: ChatAttachment;
+}) {
+  const [src, setSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    let url: string | null = null;
+    void fetchChatAttachmentObjectUrl(attachment.id)
+      .then((objectUrl) => {
+        if (!active) {
+          URL.revokeObjectURL(objectUrl);
+          return;
+        }
+        url = objectUrl;
+        setSrc(objectUrl);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      active = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [attachment.id]);
+
+  if (!src) {
+    return (
+      <span className="chat-attachment-chip">
+        <span aria-hidden="true">🖼️</span>
+        <span>{attachment.fileName}</span>
+      </span>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      className="chat-attachment-thumb-btn"
+      onClick={() => void downloadChatAttachment(attachment.id, attachment.fileName)}
+      title={`Download ${attachment.fileName}`}
+    >
+      <img
+        src={src}
+        alt={attachment.fileName}
+        className="chat-attachment-thumb"
+      />
+    </button>
+  );
+}
 
 export interface MarkdownAttachmentImageProps {
   src?: string;

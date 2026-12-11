@@ -1,8 +1,10 @@
 import type {
   ChatMessage,
   LearnEventKind,
+  LearnPage,
   LearnScope,
   LearnScopeSourceLabel,
+  LearnSessionDetail,
   LearnStage,
 } from '../types/atrium.ts';
 
@@ -228,4 +230,114 @@ export function getQuickRepliesForStage(
     default:
       return [];
   }
+}
+
+export interface LearnQuizCardState {
+  quizId: string;
+  purpose: 'diagnostic' | 'verification';
+  title: string;
+  description: string;
+  buttonLabel: string;
+  badgeLabel: string;
+  attempted: boolean;
+}
+
+export function buildNextPageAdvancePrompt(
+  currentPage: Pick<LearnPage, 'pageIndex' | 'title'> | null | undefined,
+  nextPage: Pick<LearnPage, 'pageIndex' | 'title' | 'objective'>,
+  pageMessages: readonly Pick<ChatMessage, 'role' | 'content' | 'learnPageIndex'>[] = [],
+): string {
+  const nextPageNumber = nextPage.pageIndex + 1;
+  const header = `Please teach Page ${nextPageNumber}: "${nextPage.title}" (objective: ${nextPage.objective}).`;
+
+  const userQuestions = pageMessages
+    .filter(
+      (m) =>
+        m.role === 'user' &&
+        (currentPage == null ||
+          m.learnPageIndex === undefined ||
+          m.learnPageIndex === null ||
+          m.learnPageIndex === currentPage.pageIndex),
+    )
+    .slice(-4);
+
+  if (userQuestions.length === 0) {
+    return header.length <= 800 ? header : `${header.slice(0, 799).trimEnd()}…`;
+  }
+
+  const lines: string[] = [];
+  for (const q of userQuestions) {
+    const cleaned = q.content.replace(/\s+/g, ' ').trim();
+    if (!cleaned) continue;
+    const shortQ = cleaned.length <= 130 ? cleaned : `${cleaned.slice(0, 129).trimEnd()}…`;
+    lines.push(`- ${shortQ}`);
+  }
+
+  const prefix = currentPage
+    ? `${header} Keep in mind these questions from Page ${currentPage.pageIndex + 1} (${currentPage.title}):\n`
+    : `${header} Keep in mind these learner questions:\n`;
+
+  const base = header.length <= 360 ? prefix : `${prefix.slice(0, 357).trimEnd()}:\n`;
+  let assembled = base;
+  for (const line of lines) {
+    if (assembled.length + line.length + 1 > 798) {
+      break;
+    }
+    assembled += `${line}\n`;
+  }
+
+  const result = assembled.trim();
+  return result.length <= 800 ? result : `${result.slice(0, 799).trimEnd()}…`;
+}
+
+export function resolveLearnQuizCardState(
+  session: Pick<
+    LearnSessionDetail,
+    'stage' | 'diagnosticQuizId' | 'verificationQuizId' | 'quizzes'
+  >,
+): LearnQuizCardState | null {
+  if (session.stage === 'diagnostic' && session.diagnosticQuizId) {
+    const quiz = session.quizzes.find((q) => q.id === session.diagnosticQuizId);
+    const attempted = (quiz?.attemptCount ?? 0) > 0;
+    const scoreText = quiz
+      ? attempted
+        ? `Last score: ${quiz.lastScore ?? 0}/${quiz.questionCount} · Best: ${quiz.bestScore ?? 0}/${quiz.questionCount}`
+        : `${quiz.questionCount} MCQ questions to benchmark baseline understanding`
+      : 'Interactive diagnostic check ready';
+
+    return {
+      quizId: session.diagnosticQuizId,
+      purpose: 'diagnostic',
+      title: quiz?.title ?? 'Diagnostic Baseline Quiz',
+      description: scoreText,
+      buttonLabel: attempted ? 'Retake Diagnostic Quiz' : 'Start Diagnostic Quiz',
+      badgeLabel: 'Diagnostic',
+      attempted,
+    };
+  }
+
+  if (
+    (session.stage === 'verifying' || session.stage === 'completed') &&
+    session.verificationQuizId
+  ) {
+    const quiz = session.quizzes.find((q) => q.id === session.verificationQuizId);
+    const attempted = (quiz?.attemptCount ?? 0) > 0;
+    const scoreText = quiz
+      ? attempted
+        ? `Last score: ${quiz.lastScore ?? 0}/${quiz.questionCount} · Best: ${quiz.bestScore ?? 0}/${quiz.questionCount}`
+        : `${quiz.questionCount} MCQ questions to verify session mastery`
+      : 'Interactive verification check ready';
+
+    return {
+      quizId: session.verificationQuizId,
+      purpose: 'verification',
+      title: quiz?.title ?? 'Verification Quiz',
+      description: scoreText,
+      buttonLabel: attempted ? 'Retake Verification Quiz' : 'Start Verification Quiz',
+      badgeLabel: 'Verification',
+      attempted,
+    };
+  }
+
+  return null;
 }

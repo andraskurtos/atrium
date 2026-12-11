@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildLearnScopeSummary,
+  buildNextPageAdvancePrompt,
   filterMessagesForLearnPage,
   formatQuotedSelection,
   getLearnStageIndex,
   getQuickRepliesForStage,
+  resolveLearnQuizCardState,
 } from '../src/lib/learnHelpers.ts';
 
 test('getLearnStageIndex maps all 6 Learn harness stages cleanly', () => {
@@ -127,4 +129,91 @@ test('getQuickRepliesForStage returns stage-appropriate quick reply chips', () =
 
   const completedReplies = getQuickRepliesForStage('completed');
   assert.ok(completedReplies.some((r) => r.label.includes('Save a reference note')));
+});
+
+test('buildNextPageAdvancePrompt includes next page info, current-page Q&A confusions, and clamps to <= 800 chars', () => {
+  const prompt = buildNextPageAdvancePrompt(
+    { pageIndex: 0, title: 'BFS Foundations' },
+    { pageIndex: 1, title: 'DFS & Recursion', objective: 'Master call-stack traversal.' },
+    [
+      { role: 'user', content: 'Wait, why does BFS use a queue instead of a stack?', learnPageIndex: 0 },
+      { role: 'assistant', content: 'Because FIFO visits closest neighbors first.', learnPageIndex: 0 },
+      { role: 'user', content: 'Could recursion cause stack overflow on deep trees?', learnPageIndex: 0 },
+    ],
+  );
+  assert.ok(prompt.includes('Page 2'));
+  assert.ok(prompt.includes('DFS & Recursion'));
+  assert.ok(prompt.includes('queue instead of a stack'));
+  assert.ok(prompt.length <= 800);
+
+  const longPrompt = buildNextPageAdvancePrompt(
+    { pageIndex: 0, title: 'Intro' },
+    { pageIndex: 1, title: 'Next Topic', objective: 'Objective '.repeat(40) },
+    Array.from({ length: 12 }, (_, idx) => ({
+      role: 'user',
+      content: `Very detailed confusion #${idx}: ` + 'x'.repeat(180),
+      learnPageIndex: 0,
+    })),
+  );
+  assert.ok(longPrompt.length <= 800);
+});
+
+test('resolveLearnQuizCardState resolves active diagnostic or verification quiz CTA metadata cleanly', () => {
+  assert.equal(
+    resolveLearnQuizCardState({
+      stage: 'intake',
+      diagnosticQuizId: null,
+      verificationQuizId: null,
+      quizzes: [],
+    }),
+    null,
+  );
+
+  const diag = resolveLearnQuizCardState({
+    stage: 'diagnostic',
+    diagnosticQuizId: 'q-diag',
+    verificationQuizId: null,
+    quizzes: [
+      {
+        id: 'q-diag',
+        title: 'Diagnostic Baseline',
+        questionCount: 5,
+        attemptCount: 0,
+        lastScore: null,
+        bestScore: null,
+      },
+    ],
+  });
+  assert.ok(diag);
+  assert.equal(diag.quizId, 'q-diag');
+  assert.equal(diag.purpose, 'diagnostic');
+  assert.match(diag.buttonLabel, /Diagnostic/i);
+
+  const verifyAttempted = resolveLearnQuizCardState({
+    stage: 'verifying',
+    diagnosticQuizId: 'q-diag',
+    verificationQuizId: 'q-ver',
+    quizzes: [
+      {
+        id: 'q-diag',
+        title: 'Diagnostic Baseline',
+        questionCount: 5,
+        attemptCount: 1,
+        lastScore: 3,
+        bestScore: 3,
+      },
+      {
+        id: 'q-ver',
+        title: 'Verification Check',
+        questionCount: 4,
+        attemptCount: 1,
+        lastScore: 4,
+        bestScore: 4,
+      },
+    ],
+  });
+  assert.ok(verifyAttempted);
+  assert.equal(verifyAttempted.quizId, 'q-ver');
+  assert.equal(verifyAttempted.purpose, 'verification');
+  assert.match(verifyAttempted.description, /4\/4/);
 });
