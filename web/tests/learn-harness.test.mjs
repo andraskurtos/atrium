@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
+  buildLearnScopeFromPreExamReadiness,
+  buildLearnScopeFromTarget,
   buildLearnScopeSummary,
   buildNextPageAdvancePrompt,
   filterMessagesForLearnPage,
@@ -216,4 +221,97 @@ test('resolveLearnQuizCardState resolves active diagnostic or verification quiz 
   assert.equal(verifyAttempted.quizId, 'q-ver');
   assert.equal(verifyAttempted.purpose, 'verification');
   assert.match(verifyAttempted.description, /4\/4/);
+});
+
+test('buildLearnScopeFromPreExamReadiness scopes to weak items when present and falls back to course when empty', () => {
+  assert.deepEqual(
+    buildLearnScopeFromPreExamReadiness('course-1', ['lec-2', 'lec-5', 'lec-2']),
+    {
+      courseIds: [],
+      activityItemIds: ['lec-2', 'lec-5'],
+      curriculumIds: [],
+      topicIds: [],
+      allowWebSearch: true,
+    },
+  );
+
+  assert.deepEqual(buildLearnScopeFromPreExamReadiness('course-1', []), {
+    courseIds: ['course-1'],
+    activityItemIds: [],
+    curriculumIds: [],
+    topicIds: [],
+    allowWebSearch: true,
+  });
+});
+
+test('buildLearnScopeFromTarget builds scoped LearnScope for course, activity_item, curriculum, and topic', () => {
+  assert.deepEqual(buildLearnScopeFromTarget({ kind: 'course', id: 'c1' }), {
+    courseIds: ['c1'],
+    activityItemIds: [],
+    curriculumIds: [],
+    topicIds: [],
+    allowWebSearch: true,
+  });
+
+  assert.deepEqual(
+    buildLearnScopeFromTarget({ kind: 'activity_item', id: 'i1' }),
+    {
+      courseIds: [],
+      activityItemIds: ['i1'],
+      curriculumIds: [],
+      topicIds: [],
+      allowWebSearch: true,
+    },
+  );
+
+  assert.deepEqual(
+    buildLearnScopeFromTarget({ kind: 'curriculum', id: 'cur1' }),
+    {
+      courseIds: [],
+      activityItemIds: [],
+      curriculumIds: ['cur1'],
+      topicIds: [],
+      allowWebSearch: true,
+    },
+  );
+
+  assert.deepEqual(buildLearnScopeFromTarget({ kind: 'topic', id: 't1' }), {
+    courseIds: [],
+    activityItemIds: [],
+    curriculumIds: [],
+    topicIds: ['t1'],
+    allowWebSearch: true,
+  });
+});
+
+test('Task 6 integration: ChatSidebar, LearningPage Sessions sub-tab, UniversityPage Exam Prep CTA, and App wiring are in place', () => {
+  const __dirname = dirname(fileURLToPath(import.meta.url));
+  const readSrc = (rel) => readFileSync(resolve(__dirname, '..', 'src', rel), 'utf8');
+
+  const chatSidebar = readSrc('components/ChatSidebar.tsx');
+  assert.match(chatSidebar, /🎓 Learn/);
+  assert.match(chatSidebar, /onOpenLearnPicker/);
+
+  const learningPage = readSrc('components/LearningPage.tsx');
+  assert.match(learningPage, /export type LearningSubTab = 'curriculums' \| 'sessions' \| 'review'/);
+  assert.match(learningPage, /Saved Reference Notes &amp; Quizzes remain intact/);
+  assert.match(learningPage, /🎓 Learn/);
+
+  const universityPage = readSrc('components/UniversityPage.tsx');
+  assert.match(universityPage, /Study Weak Lectures in Learn Mode/);
+  assert.match(universityPage, /buildLearnScopeFromPreExamReadiness/);
+  assert.match(universityPage, /🎓 Learn/);
+
+  const appTsx = readSrc('App.tsx');
+  assert.match(appTsx, /<LearnSourcePickerModal/);
+  assert.match(appTsx, /<LearnWorkspace/);
+  assert.match(appTsx, /Start Learn Session/);
+  assert.match(appTsx, /Learn Sessions/);
+  assert.match(appTsx, /#learning\/sessions/);
+
+  const css = readSrc('styles.css');
+  const guardIdx = css.indexOf('/* Final Mobile Anti-Zoom Cascade Guard');
+  const sessionsCssIdx = css.indexOf('.learn-sessions-archive');
+  assert.ok(guardIdx > 0);
+  assert.ok(sessionsCssIdx > 0 && sessionsCssIdx < guardIdx);
 });

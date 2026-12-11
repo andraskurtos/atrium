@@ -28,6 +28,15 @@ import {
   recordFlashcardAttempt,
 } from '../lib/flashcardClient';
 import {
+  deleteLearnSession,
+  listLearnSessions,
+} from '../lib/learnClient';
+import {
+  buildLearnScopeFromTarget,
+  buildLearnScopeSummary,
+  formatLearnStageLabel,
+} from '../lib/learnHelpers';
+import {
   createCurriculum,
   createLearningModule,
   createLearningTopic,
@@ -53,6 +62,8 @@ import type {
   AttachmentSummary,
   ExplainerGenerateOptions,
   FlashcardGenerateOptions,
+  LearnScope,
+  LearnSessionSummary,
   LearningCurriculumDetail,
   LearningCurriculumStatus,
   LearningCurriculumSummary,
@@ -92,7 +103,7 @@ import {
 import { QuizGeneratorModal } from './QuizGeneratorModal';
 import { QuizPlayerModal } from './QuizPlayerModal';
 
-export type LearningSubTab = 'curriculums' | 'review';
+export type LearningSubTab = 'curriculums' | 'sessions' | 'review';
 
 interface LearningPageProps {
   curriculums: LearningCurriculumSummary[];
@@ -100,6 +111,7 @@ interface LearningPageProps {
   initialCurriculumId?: string | null;
   initialTab?: LearningSubTab;
   refreshKey?: number;
+  learnSessionsRefreshKey?: number;
   notesRefreshKey?: number;
   quizRefreshKey?: number;
   flashcardRefreshKey?: number;
@@ -141,6 +153,9 @@ interface LearningPageProps {
   onOpenUniversityCourse?: (courseId: string) => void;
   onAddToTodayChecklist: (title: string) => Promise<void>;
   onScheduleReview: (recommendation: ReviewRecommendation) => Promise<string>;
+  onStartLearn?: (scope: LearnScope, title?: string, autoPrompt?: string) => void;
+  onOpenLearnSession?: (sessionId: string) => void;
+  onOpenLearnPicker?: (initialScope?: Partial<LearnScope>) => void;
   onAnnounce?: (message: string) => void;
 }
 
@@ -205,6 +220,7 @@ export function LearningPage({
   initialCurriculumId = null,
   initialTab = 'curriculums',
   refreshKey = 0,
+  learnSessionsRefreshKey = 0,
   notesRefreshKey = 0,
   quizRefreshKey = 0,
   flashcardRefreshKey = 0,
@@ -231,6 +247,9 @@ export function LearningPage({
   onOpenUniversityCourse,
   onAddToTodayChecklist,
   onScheduleReview,
+  onStartLearn,
+  onOpenLearnSession,
+  onOpenLearnPicker,
   onAnnounce,
 }: LearningPageProps) {
   const [activeTab, setActiveTab] = useState<LearningSubTab>(initialTab);
@@ -309,6 +328,20 @@ export function LearningPage({
     Record<string, string>
   >({});
   const [busyQueueKey, setBusyQueueKey] = useState<string | null>(null);
+
+  // Learn Sessions archive state
+  const [learnSessions, setLearnSessions] = useState<LearnSessionSummary[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [sessionsError, setSessionsError] = useState<string | null>(null);
+  const [sessionStageFilter, setSessionStageFilter] = useState<
+    'all' | 'active' | 'completed'
+  >('all');
+  const [confirmDeleteSessionId, setConfirmDeleteSessionId] = useState<
+    string | null
+  >(null);
+  const [deletingSessionId, setDeletingSessionId] = useState<string | null>(
+    null,
+  );
 
   // Upload refs & state
   const curriculumArtifactInputRef = useRef<HTMLInputElement | null>(null);
@@ -498,6 +531,25 @@ export function LearningPage({
     void loadRecommendations();
   }, [loadRecommendations, quizRefreshKey, refreshKey]);
 
+  const loadLearnSessionsList = useCallback(async () => {
+    setSessionsLoading(true);
+    setSessionsError(null);
+    try {
+      const list = await listLearnSessions();
+      setLearnSessions(list);
+    } catch (err) {
+      setSessionsError(
+        err instanceof Error ? err.message : 'Could not load Learn sessions.',
+      );
+    } finally {
+      setSessionsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadLearnSessionsList();
+  }, [loadLearnSessionsList, learnSessionsRefreshKey, refreshKey]);
+
   // Clear selected curriculum if it was deleted elsewhere
   useEffect(() => {
     if (
@@ -614,8 +666,27 @@ export function LearningPage({
     onTabChange?.(tab);
     if (tab === 'review') {
       void loadRecommendations();
+    } else if (tab === 'sessions') {
+      void loadLearnSessionsList();
     }
   };
+
+  async function handleConfirmDeleteSession(sessionId: string) {
+    if (deletingSessionId) return;
+    setDeletingSessionId(sessionId);
+    try {
+      await deleteLearnSession(sessionId, false);
+      setLearnSessions((prev) => prev.filter((s) => s.id !== sessionId));
+      setConfirmDeleteSessionId(null);
+      onAnnounce?.('Deleted Learn session (saved Reference Notes preserved)');
+    } catch (err) {
+      onAnnounce?.(
+        err instanceof Error ? err.message : 'Could not delete Learn session.',
+      );
+    } finally {
+      setDeletingSessionId(null);
+    }
+  }
 
   // ── Study Player Handlers ──
 
@@ -1279,10 +1350,33 @@ export function LearningPage({
             <span>All Curriculums</span>
           </button>
           <div className="uni-detail-actions">
-            {onAskAboutCurriculum && (
+            {onStartLearn && (
               <button
                 type="button"
                 className="btn btn-primary btn-compact"
+                disabled={!isAiConfigured}
+                onClick={() =>
+                  onStartLearn(
+                    buildLearnScopeFromTarget({
+                      kind: 'curriculum',
+                      id: detail.id,
+                    }),
+                    detail.title,
+                  )
+                }
+                title={
+                  isAiConfigured
+                    ? 'Open a guided Split-View Learn session for this curriculum'
+                    : 'Configure AI Assistant in Account settings first'
+                }
+              >
+                🎓 Learn
+              </button>
+            )}
+            {onAskAboutCurriculum && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-compact"
                 onClick={() => onAskAboutCurriculum(detail)}
               >
                 <AgentIcon />
@@ -1552,8 +1646,27 @@ export function LearningPage({
             curriculumWideFlashcards.length > 0 ||
             curriculumWideExplainers.length > 0 ||
             currNotes.length > 0 ||
-            currArtifacts.length > 0) && (
+            currArtifacts.length > 0 ||
+            learnSessions.some((s) =>
+              s.scope.curriculumIds.includes(detail.id),
+            )) && (
             <div className="uni-course-notes-list">
+              {learnSessions
+                .filter((s) => s.scope.curriculumIds.includes(detail.id))
+                .map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className="btn btn-ghost btn-xs learn-linked-session-chip"
+                    onClick={() => onOpenLearnSession?.(s.id)}
+                    title={`Open Learn session (${formatLearnStageLabel(s.stage)})`}
+                  >
+                    <span>🎓 {s.title}</span>
+                    <span className="meta-text">
+                      {formatLearnStageLabel(s.stage)}
+                    </span>
+                  </button>
+                ))}
               {curriculumWideQuizzes.map((quiz) => (
                 <button
                   key={quiz.id}
@@ -1943,6 +2056,24 @@ export function LearningPage({
                             {/* Topic resource strip */}
                             <div className="learn-topic-resources">
                               <div className="uni-course-notes-list">
+                                {learnSessions
+                                  .filter((s) =>
+                                    s.scope.topicIds.includes(topic.id),
+                                  )
+                                  .map((s) => (
+                                    <button
+                                      key={s.id}
+                                      type="button"
+                                      className="btn btn-ghost btn-xs learn-linked-session-chip"
+                                      onClick={() => onOpenLearnSession?.(s.id)}
+                                      title={`Open Learn session (${formatLearnStageLabel(s.stage)})`}
+                                    >
+                                      <span>🎓 {s.title}</span>
+                                      <span className="meta-text">
+                                        {formatLearnStageLabel(s.stage)}
+                                      </span>
+                                    </button>
+                                  ))}
                                 {topicQuizzes.map((quiz) => (
                                   <button
                                     key={quiz.id}
@@ -2041,6 +2172,29 @@ export function LearningPage({
                               </div>
 
                               <div className="learn-topic-quick-actions">
+                                {onStartLearn && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary btn-xs"
+                                    disabled={!isAiConfigured}
+                                    onClick={() =>
+                                      onStartLearn(
+                                        buildLearnScopeFromTarget({
+                                          kind: 'topic',
+                                          id: topic.id,
+                                        }),
+                                        topic.title,
+                                      )
+                                    }
+                                    title={
+                                      isAiConfigured
+                                        ? 'Open Split-View Learn session for this topic'
+                                        : 'Configure AI Assistant in Account settings first'
+                                    }
+                                  >
+                                    🎓 Learn
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   className="btn btn-ghost btn-xs"
@@ -2452,6 +2606,32 @@ export function LearningPage({
                 </div>
 
                 <div className="learn-review-actions">
+                  {onStartLearn && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-compact"
+                      disabled={!isAiConfigured}
+                      onClick={() =>
+                        onStartLearn(
+                          buildLearnScopeFromTarget({
+                            kind:
+                              rec.targetKind === 'uni_item'
+                                ? 'activity_item'
+                                : 'topic',
+                            id: rec.targetId,
+                          }),
+                          rec.title,
+                        )
+                      }
+                      title={
+                        isAiConfigured
+                          ? 'Study this weak item in Split-View Learn Mode'
+                          : 'Configure AI Assistant in Account settings first'
+                      }
+                    >
+                      🎓 Learn
+                    </button>
+                  )}
                   {rec.quizId && (
                     <button
                       type="button"
@@ -2518,6 +2698,205 @@ export function LearningPage({
     </div>
   );
 
+  const filteredSessions = useMemo(() => {
+    if (sessionStageFilter === 'active') {
+      return learnSessions.filter((s) => s.stage !== 'completed');
+    }
+    if (sessionStageFilter === 'completed') {
+      return learnSessions.filter((s) => s.stage === 'completed');
+    }
+    return learnSessions;
+  }, [learnSessions, sessionStageFilter]);
+
+  const renderSessionsView = () => (
+    <div className="learn-sessions-archive">
+      <div className="learn-overview-toolbar">
+        <div>
+          <h2 className="card-title">Learn Mode Sessions</h2>
+          <p className="meta-text">
+            Resume active split-view textbooks or revisit completed sessions &amp;
+            exported Reference Notes.
+          </p>
+        </div>
+
+        <div className="learn-overview-actions">
+          <div className="learn-chat-filter" role="group" aria-label="Filter sessions">
+            {(['all', 'active', 'completed'] as const).map((filterKey) => (
+              <button
+                key={filterKey}
+                type="button"
+                className={`learn-filter-pill ${
+                  sessionStageFilter === filterKey ? 'is-active' : ''
+                }`}
+                onClick={() => setSessionStageFilter(filterKey)}
+              >
+                {filterKey === 'all'
+                  ? `All (${learnSessions.length})`
+                  : filterKey === 'active'
+                    ? 'Active'
+                    : 'Completed'}
+              </button>
+            ))}
+          </div>
+          {onOpenLearnPicker && (
+            <button
+              type="button"
+              className="btn btn-primary btn-compact"
+              disabled={!isAiConfigured}
+              onClick={() => onOpenLearnPicker()}
+            >
+              <PlusIcon />
+              <span>New Learn Session</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {sessionsError && (
+        <div className="card uni-empty-card">
+          <p className="form-error">{sessionsError}</p>
+        </div>
+      )}
+
+      {sessionsLoading && learnSessions.length === 0 ? (
+        <div className="card uni-empty-card" role="status" aria-live="polite">
+          <p className="meta-text">Loading Learn sessions…</p>
+        </div>
+      ) : filteredSessions.length === 0 ? (
+        <div className="card uni-empty-card">
+          <p className="meta-text">
+            No Learn sessions yet. Start a session from here, AI Chat, a
+            University lecture, or any Structured Learning topic.
+          </p>
+          {onOpenLearnPicker && (
+            <button
+              type="button"
+              className="btn btn-primary btn-compact"
+              disabled={!isAiConfigured}
+              onClick={() => onOpenLearnPicker()}
+            >
+              🎓 Start Learn Session
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="learn-sessions-grid">
+          {filteredSessions.map((sessionItem) => {
+            const sourceChips = buildLearnScopeSummary(
+              sessionItem.scope,
+              sessionItem.sourceLabels,
+            );
+            return (
+              <article key={sessionItem.id} className="card learn-session-card">
+                <div className="learn-session-card-head">
+                  <div className="learn-session-badges">
+                    <span className="learn-stage-badge">
+                      {formatLearnStageLabel(sessionItem.stage)}
+                    </span>
+                    {sessionItem.goalKind && (
+                      <span className="pill-neutral">
+                        {sessionItem.goalKind === 'recall'
+                          ? `Recall${sessionItem.examFormat === 'detailed_answer' ? ' · Detailed' : ' · MCQ'}`
+                          : sessionItem.goalKind === 'deepen'
+                            ? 'Deepen'
+                            : 'Custom'}
+                      </span>
+                    )}
+                    {sessionItem.pageCount > 0 && (
+                      <span className="pill-neutral mono-num">
+                        {sessionItem.completedPageCount}/{sessionItem.pageCount}{' '}
+                        pages
+                      </span>
+                    )}
+                  </div>
+                  <span className="meta-text">
+                    {formatShortTimestamp(sessionItem.updatedAt)}
+                  </span>
+                </div>
+
+                <h3 className="card-title learn-session-card-title">
+                  {sessionItem.title}
+                </h3>
+
+                {sourceChips.length > 0 && (
+                  <div className="learn-ws-source-chips">
+                    {sourceChips.map((chip) => (
+                      <span key={chip} className="learn-source-chip">
+                        {chip}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="learn-session-card-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-compact"
+                    onClick={() => onOpenLearnSession?.(sessionItem.id)}
+                  >
+                    {sessionItem.stage === 'completed' ? 'Review Textbook' : 'Resume'}
+                  </button>
+
+                  {sessionItem.savedReferenceNoteId && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-compact"
+                      onClick={() =>
+                        onOpenLinkedNote({
+                          kind: 'note_id',
+                          noteId: sessionItem.savedReferenceNoteId!,
+                        })
+                      }
+                    >
+                      Reference Note →
+                    </button>
+                  )}
+
+                  {confirmDeleteSessionId === sessionItem.id ? (
+                    <div className="learn-session-delete-confirm">
+                      <span className="meta-text">
+                        Saved Reference Notes &amp; Quizzes remain intact.
+                      </span>
+                      <div className="uni-inline-confirm">
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-compact"
+                          disabled={deletingSessionId === sessionItem.id}
+                          onClick={() =>
+                            void handleConfirmDeleteSession(sessionItem.id)
+                          }
+                        >
+                          {deletingSessionId === sessionItem.id
+                            ? 'Deleting…'
+                            : 'Confirm delete'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-compact"
+                          onClick={() => setConfirmDeleteSessionId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-compact uni-danger-text"
+                      onClick={() => setConfirmDeleteSessionId(sessionItem.id)}
+                    >
+                      Delete
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <main className="page-container learn-page-container">
       <div className="learn-page-header">
@@ -2557,6 +2936,17 @@ export function LearningPage({
               Curriculums ({curriculums.length})
             </button>
             <button
+              id="learn-tab-sessions"
+              type="button"
+              className={`segmented-btn ${
+                activeTab === 'sessions' ? 'is-active' : ''
+              }`}
+              aria-pressed={activeTab === 'sessions'}
+              onClick={() => switchSubTab('sessions')}
+            >
+              Sessions ({learnSessions.length})
+            </button>
+            <button
               id="learn-tab-review"
               type="button"
               className={`segmented-btn ${
@@ -2573,7 +2963,9 @@ export function LearningPage({
 
       {activeTab === 'curriculums'
         ? renderCurriculumsView()
-        : renderReviewQueueView()}
+        : activeTab === 'sessions'
+          ? renderSessionsView()
+          : renderReviewQueueView()}
 
       {/* Curriculum Create / Edit Modal */}
       <dialog

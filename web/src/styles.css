@@ -10140,6 +10140,111 @@ select {
   }
 }
 
+/* ─── Learning → Sessions Archive & Linked Session Chips ─────────────────── */
+
+.learn-sessions-archive {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.learn-overview-toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.learn-sessions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: var(--space-4);
+}
+
+.learn-session-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.learn-session-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.learn-session-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.learn-session-card-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.learn-session-card-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.learn-session-delete-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding-top: 4px;
+}
+
+.learn-linked-session-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: var(--radius-pill);
+  padding: 3px 10px;
+  min-height: 26px;
+  font-size: 0.78rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface));
+  color: var(--accent-soft-text);
+}
+
+.learn-linked-session-chip:hover {
+  border-color: var(--accent);
+}
+
+.learn-linked-session-chip > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.learn-linked-session-chip > .meta-text {
+  flex-shrink: 0;
+}
+
+@media (max-width: 767px) {
+  .learn-overview-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .learn-session-card-actions {
+    justify-content: flex-start;
+  }
+}
+
 /* Final Mobile Anti-Zoom Cascade Guard & 360px Layout Constraints */
 @media (max-width: 767px) {
   input:not([type='checkbox']):not([type='radio']),

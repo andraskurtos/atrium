@@ -32,6 +32,7 @@ import type {
   ChatMessage,
   ChatScope,
   ChatThreadSummary,
+  LearnScope,
   ThemePreference,
 } from '../types/atrium';
 import { ChatIcon, CloseIcon, PlusIcon } from './Icons';
@@ -195,6 +196,7 @@ interface ChatSidebarProps {
   onStop: () => void;
   onOpenSettings: () => void;
   onOpenNote: (noteId: string) => void;
+  onOpenLearnPicker?: (initialScope?: Partial<LearnScope>) => void;
   theme?: ThemePreference;
   prefillDraft?: { text: string; nonce: number } | null;
 }
@@ -229,6 +231,7 @@ export function ChatSidebar({
   onStop,
   onOpenSettings,
   onOpenNote,
+  onOpenLearnPicker,
   theme = 'system',
   prefillDraft = null,
 }: ChatSidebarProps) {
@@ -627,6 +630,20 @@ export function ChatSidebar({
                         ? 'Questions are strictly scoped to this course’s lectures, notes, and uploaded files.'
                         : 'Ask about today’s schedule, upcoming deadlines, university lectures, Markdown notes, or uploaded PDFs & slides.'}
                     </p>
+                    {onOpenLearnPicker && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-compact"
+                        disabled={!isConfigured || streaming}
+                        onClick={() =>
+                          onOpenLearnPicker(
+                            scope.courseId ? { courseIds: [scope.courseId] } : undefined,
+                          )
+                        }
+                      >
+                        🎓 Start Learn Mode
+                      </button>
+                    )}
                   </div>
                 ) : (
                   messages.map((msg) => (
@@ -865,6 +882,21 @@ export function ChatSidebar({
                     >
                       {allowWriteTools ? 'Read + Write' : 'Read-only'}
                     </button>
+                    {onOpenLearnPicker && (
+                      <button
+                        type="button"
+                        className="chat-mode-toggle"
+                        disabled={!isConfigured || streaming}
+                        onClick={() =>
+                          onOpenLearnPicker(
+                            scope.courseId ? { courseIds: [scope.courseId] } : undefined,
+                          )
+                        }
+                        title="Launch structured Learn Mode with split-view textbook & diagnostic check"
+                      >
+                        🎓 Learn
+                      </button>
+                    )}
                     {models.length > 0 && (
                       <select
                         className="chat-model-picker"

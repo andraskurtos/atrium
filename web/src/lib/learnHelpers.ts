@@ -341,3 +341,75 @@ export function resolveLearnQuizCardState(
 
   return null;
 }
+
+export function buildLearnScopeFromPreExamReadiness(
+  courseId: string,
+  weakItemIds: readonly string[],
+): LearnScope {
+  const uniqueWeakIds: string[] = [];
+  const seen = new Set<string>();
+  for (const id of weakItemIds) {
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      uniqueWeakIds.push(id);
+    }
+  }
+
+  if (uniqueWeakIds.length > 0) {
+    return {
+      courseIds: [],
+      activityItemIds: uniqueWeakIds,
+      curriculumIds: [],
+      topicIds: [],
+      allowWebSearch: true,
+    };
+  }
+
+  return {
+    courseIds: courseId ? [courseId] : [],
+    activityItemIds: [],
+    curriculumIds: [],
+    topicIds: [],
+    allowWebSearch: true,
+  };
+}
+
+export function buildLearnScopeFromTarget(target: {
+  kind: 'course' | 'activity_item' | 'curriculum' | 'topic';
+  id: string;
+}): LearnScope {
+  switch (target.kind) {
+    case 'course':
+      return {
+        courseIds: [target.id],
+        activityItemIds: [],
+        curriculumIds: [],
+        topicIds: [],
+        allowWebSearch: true,
+      };
+    case 'activity_item':
+      return {
+        courseIds: [],
+        activityItemIds: [target.id],
+        curriculumIds: [],
+        topicIds: [],
+        allowWebSearch: true,
+      };
+    case 'curriculum':
+      return {
+        courseIds: [],
+        activityItemIds: [],
+        curriculumIds: [target.id],
+        topicIds: [],
+        allowWebSearch: true,
+      };
+    case 'topic':
+      return {
+        courseIds: [],
+        activityItemIds: [],
+        curriculumIds: [],
+        topicIds: [target.id],
+        allowWebSearch: true,
+      };
+  }
+}
