@@ -502,7 +502,7 @@ export function KnowledgeMapView({
       canvas.removeEventListener('pointercancel', onPointerUp);
       canvas.removeEventListener('wheel', onWheel);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Justification: selectConcept is a stable useCallback and does not affect force simulation lifecycle.
   }, [filtered, viewMode, canvasSize, nodeById]);
 
   const selectConcept = useCallback(async (id: string) => {
@@ -533,7 +533,7 @@ export function KnowledgeMapView({
 
   useEffect(() => {
     if (initialConceptId && snapshot) void handleInitialConcept();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Justification: consume initialConceptId once when snapshot loads without re-running on canvas resize.
   }, [initialConceptId, snapshot]);
 
   // Repaint a settled graph whenever the selection changes.
