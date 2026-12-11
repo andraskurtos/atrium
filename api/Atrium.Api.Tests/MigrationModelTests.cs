@@ -98,6 +98,23 @@ public sealed class MigrationModelTests
         Assert.Contains("ix_learn_pages_session_index", sql, StringComparison.Ordinal);
         Assert.Contains("learn_page_index", sql, StringComparison.Ordinal);
         Assert.Contains("learn_event_kind", sql, StringComparison.Ordinal);
+        Assert.Contains("20261212120000_AddKnowledgeGraphAndNoteSync", sql, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE knowledge_concepts", sql, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE knowledge_concept_tombstones", sql, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE knowledge_edges", sql, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE knowledge_source_links", sql, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE knowledge_extraction_jobs", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_knowledge_concepts_user_slug", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_knowledge_concepts_user_domain", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_knowledge_concept_tombstones_user_slug", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_knowledge_edges_user_src_tgt_type", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_knowledge_source_links_user_concept_source", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_knowledge_source_links_user_source", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_knowledge_extraction_jobs_status_retry", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_knowledge_extraction_jobs_user_source", sql, StringComparison.Ordinal);
+        Assert.Contains("default_fast_model_id", sql, StringComparison.Ordinal);
+        Assert.Contains("auto_extract_notes_to_graph", sql, StringComparison.Ordinal);
+        Assert.Contains("sync_to_knowledge_graph", sql, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -741,6 +758,184 @@ public sealed class MigrationModelTests
             Assert.Null(deck.LearnSessionId);
             Assert.Null(exp.LearnSessionId);
             Assert.Null(att.LearnSessionId);
+        }
+    }
+
+    [Fact]
+    public async Task KnowledgeGraphSchema_EnforcesUniqueConstraintsCascadeAndDefaults()
+    {
+        await using var conn = new SqliteConnection("DataSource=:memory:");
+        await conn.OpenAsync();
+
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(conn)
+            .Options;
+
+        var now = DateTimeOffset.UtcNow;
+        var userId = Guid.NewGuid();
+        var providerId = Guid.NewGuid();
+        var modelId = Guid.NewGuid();
+        var conceptAId = Guid.NewGuid();
+        var conceptBId = Guid.NewGuid();
+        var noteLinkId = Guid.NewGuid();
+
+        await using (var db = new AppDbContext(options))
+        {
+            await db.Database.EnsureCreatedAsync();
+
+            db.Users.Add(new User
+            {
+                Id = userId,
+                Username = "graphuser",
+                Email = "graphuser@atrium.local",
+                DisplayName = "Graph User",
+                PasswordHash = "hash",
+                PasswordUpdatedAt = now,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+
+            db.AiProviders.Add(new AiProvider
+            {
+                Id = providerId,
+                UserId = userId,
+                Name = "Provider",
+                BaseUrl = "https://example.test/v1",
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+
+            db.AiModels.Add(new AiModel
+            {
+                Id = modelId,
+                UserId = userId,
+                ProviderId = providerId,
+                ModelId = "mini",
+                DisplayName = "Mini",
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+
+            db.UserPreferences.Add(new UserPreferences
+            {
+                UserId = userId,
+                DefaultFastModelId = modelId,
+            });
+
+            db.KnowledgeConcepts.AddRange(
+                new KnowledgeConcept
+                {
+                    Id = conceptAId,
+                    UserId = userId,
+                    CanonicalName = "Alpha",
+                    Slug = "alpha",
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                },
+                new KnowledgeConcept
+                {
+                    Id = conceptBId,
+                    UserId = userId,
+                    CanonicalName = "Beta",
+                    Slug = "beta",
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                });
+
+            db.KnowledgeEdges.Add(new KnowledgeEdge
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                SourceConceptId = conceptAId,
+                TargetConceptId = conceptBId,
+                RelationType = "related",
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+
+            db.KnowledgeSourceLinks.Add(new KnowledgeSourceLink
+            {
+                Id = noteLinkId,
+                UserId = userId,
+                ConceptId = conceptAId,
+                SourceKind = "note",
+                SourceId = Guid.NewGuid(),
+                SourceLabel = "Alpha note",
+                CreatedAt = now,
+            });
+
+            await db.SaveChangesAsync();
+        }
+
+        // Verify non-zero defaults and SetNull on DefaultFastModelId when the AiModel is deleted.
+        await using (var db = new AppDbContext(options))
+        {
+            var alpha = await db.KnowledgeConcepts.SingleAsync(c => c.Id == conceptAId);
+            Assert.Equal("General", alpha.Domain);
+            Assert.Equal("[]", alpha.AliasesJson);
+            Assert.Equal(0.500m, alpha.Confidence);
+            Assert.Equal(1, alpha.ExposureCount);
+            Assert.Equal(0m, alpha.MasteryScore);
+
+            var edge = await db.KnowledgeEdges.SingleAsync();
+            Assert.Equal(1.00m, edge.Weight);
+
+            var model = await db.AiModels.SingleAsync(m => m.Id == modelId);
+            db.AiModels.Remove(model);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = new AppDbContext(options))
+        {
+            var prefs = await db.UserPreferences.SingleAsync(p => p.UserId == userId);
+            Assert.Null(prefs.DefaultFastModelId);
+        }
+
+        // Unique (UserId, Slug) constraint is enforced.
+        await using (var db = new AppDbContext(options))
+        {
+            db.KnowledgeConcepts.Add(new KnowledgeConcept
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                CanonicalName = "Alpha Duplicate",
+                Slug = "alpha",
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        }
+
+        // Unique (UserId, SourceConceptId, TargetConceptId, RelationType) constraint is enforced.
+        await using (var db = new AppDbContext(options))
+        {
+            db.KnowledgeEdges.Add(new KnowledgeEdge
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                SourceConceptId = conceptAId,
+                TargetConceptId = conceptBId,
+                RelationType = "related",
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        }
+
+        // Deleting a concept cascades to its edges and source links.
+        await using (var db = new AppDbContext(options))
+        {
+            var alpha = await db.KnowledgeConcepts.SingleAsync(c => c.Id == conceptAId);
+            db.KnowledgeConcepts.Remove(alpha);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = new AppDbContext(options))
+        {
+            Assert.False(await db.KnowledgeConcepts.AnyAsync(c => c.Id == conceptAId));
+            Assert.Empty(await db.KnowledgeEdges.ToListAsync());
+            Assert.Empty(await db.KnowledgeSourceLinks.ToListAsync());
+            Assert.Single(await db.KnowledgeConcepts.ToListAsync());
         }
     }
 }

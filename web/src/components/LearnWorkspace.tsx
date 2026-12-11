@@ -59,6 +59,7 @@ import {
   readingUrlTransform,
 } from '../lib/markdownReading';
 import { normalizeBlockMathFences } from '../lib/markdownUtils';
+import { formatAnalogyPillLabel } from '../lib/knowledgeGraphHelpers';
 import {
   extractNoteCitations,
   type ParsedNoteCitation,
@@ -106,6 +107,7 @@ export interface LearnWorkspaceProps {
   onSelectModel: (modelId: string | null) => void;
   onOpenNote: (noteId: string) => void;
   onOpenPdfCitation?: (attachmentId: string, page?: number | null) => void;
+  onOpenConceptInGraph?: (conceptId: string) => void;
   onSessionMutated?: (session: LearnSessionDetail) => void;
   onRefreshDomain?: (
     domain: 'notes' | 'calendar' | 'tasks' | 'university' | 'learning',
@@ -185,6 +187,7 @@ export function LearnWorkspace({
   onSelectModel,
   onOpenNote,
   onOpenPdfCitation,
+  onOpenConceptInGraph,
   onSessionMutated,
   onRefreshDomain,
 }: LearnWorkspaceProps) {
@@ -193,6 +196,7 @@ export function LearnWorkspace({
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [activePageIndex, setActivePageIndex] = useState<number>(0);
+  const [expandedAnalogyId, setExpandedAnalogyId] = useState<string | null>(null);
   const [planDrawerOpen, setPlanDrawerOpen] = useState(false);
   const [mobilePane, setMobilePane] = useState<'textbook' | 'chat'>('textbook');
   const [unreadTextbookUpdate, setUnreadTextbookUpdate] = useState(false);
@@ -1604,6 +1608,52 @@ export function LearnWorkspace({
                       </div>
                     )}
                   </header>
+
+                  {activePage.analogyConcepts &&
+                    activePage.analogyConcepts.length > 0 && (
+                      <div className="learn-analogy-strip">
+                        <span className="kicker">Connects to what you know</span>
+                        <div className="learn-analogy-pills">
+                          {activePage.analogyConcepts.map((analogy) => (
+                            <div key={analogy.id} className="learn-analogy-pill-wrap">
+                              <button
+                                type="button"
+                                className="learn-analogy-pill"
+                                aria-expanded={expandedAnalogyId === analogy.id}
+                                onClick={() =>
+                                  setExpandedAnalogyId((prev) =>
+                                    prev === analogy.id ? null : analogy.id,
+                                  )
+                                }
+                              >
+                                🔗 {formatAnalogyPillLabel(analogy)}
+                              </button>
+                              {expandedAnalogyId === analogy.id && (
+                                <div className="learn-analogy-popover" role="note">
+                                  <p className="learn-analogy-summary">
+                                    {analogy.summary || 'No summary available.'}
+                                  </p>
+                                  <p className="meta-text">
+                                    Mastery: {Math.round(analogy.effectiveMastery)}%
+                                  </p>
+                                  {onOpenConceptInGraph && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-xs"
+                                      onClick={() =>
+                                        onOpenConceptInGraph(analogy.id)
+                                      }
+                                    >
+                                      View in Knowledge Map →
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                   <div
                     ref={textbookBodyRef}

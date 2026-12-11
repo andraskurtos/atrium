@@ -101,6 +101,7 @@ interface NotesSidebarProps {
   onCreateFolder: (name: string, parentFolderId: string | null) => Promise<void>;
   onRenameFolder: (folder: NoteFolder, name: string) => Promise<void>;
   onToggleFolderAgent: (folder: NoteFolder) => Promise<void>;
+  onUpdateFolderSync: (folder: NoteFolder, value: boolean | null) => Promise<void>;
   onDeleteFolder: (folder: NoteFolder) => Promise<void>;
 }
 
@@ -141,6 +142,7 @@ export function NotesSidebar({
   onCreateFolder,
   onRenameFolder,
   onToggleFolderAgent,
+  onUpdateFolderSync,
   onDeleteFolder,
 }: NotesSidebarProps) {
   const [showUni, setShowUni] = useState<boolean>(() =>
@@ -759,6 +761,25 @@ export function NotesSidebar({
             >
               {folder.allowAgentRead ? <EyeIcon /> : <EyeOffIcon />}
             </button>
+            <select
+              className="notes-folder-sync-select"
+              value={folder.syncToKnowledgeGraph === null ? '' : String(folder.syncToKnowledgeGraph)}
+              title={`Knowledge Map sync for ${folder.name}`}
+              aria-label={`Knowledge Map sync for ${folder.name}`}
+              disabled={busyId === folder.id || !folder.effectiveAllowAgentRead}
+              onChange={(e) => {
+                const v = e.target.value;
+                setBusyId(folder.id);
+                void onUpdateFolderSync(
+                  folder,
+                  v === '' ? null : v === 'true',
+                ).finally(() => setBusyId(null));
+              }}
+            >
+              <option value="">Inherit</option>
+              <option value="true">Sync</option>
+              <option value="false">Exclude</option>
+            </select>
             <button
               type="button"
               className="btn btn-ghost btn-icon-sm"

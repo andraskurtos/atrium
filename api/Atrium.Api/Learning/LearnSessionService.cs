@@ -15,6 +15,7 @@ namespace Atrium.Api.Learning;
 public sealed class LearnSessionService(
     AppDbContext db,
     ChatAttachmentService attachmentService,
+    KnowledgeGraphService knowledgeGraphService,
     TimeProvider? timeProvider = null)
 {
     private const int MaxSessionTitleLength = 200;
@@ -345,15 +346,21 @@ public sealed class LearnSessionService(
         bool removeGraphLinks,
         CancellationToken ct)
     {
-        // Reserved for Milestone 3 Knowledge Graph provenance cleanup.
-        _ = removeGraphLinks;
-
         var session = await db.LearnSessions
             .FirstOrDefaultAsync(s => s.Id == sessionId && s.UserId == userId, ct);
 
         if (session is null)
         {
             return KnowledgeResult.NotFound<bool>("Learn session not found.");
+        }
+
+        if (removeGraphLinks)
+        {
+            await knowledgeGraphService.RemoveSourceProvenanceAndPruneAsync(
+                userId,
+                KnowledgeGraphConstants.SourceLearnSession,
+                sessionId,
+                ct);
         }
 
         var threadId = session.ChatThreadId;
@@ -443,6 +450,30 @@ public sealed class LearnSessionService(
             .OrderBy(p => p.PageIndex)
             .Select(p => ToPageDto(p))
             .ToList();
+
+        var analogyConceptIds = orderedPages.SelectMany(p => p.AnalogyConceptIds).Distinct().ToList();
+        if (analogyConceptIds.Count > 0)
+        {
+            var now = _timeProvider.GetUtcNow();
+            var analogies = await db.KnowledgeConcepts
+                .AsNoTracking()
+                .Where(c => c.UserId == userId && analogyConceptIds.Contains(c.Id))
+                .ToListAsync(ct);
+            var analogyById = analogies.ToDictionary(c => c.Id, c => new LearnPageAnalogyDto(
+                c.Id,
+                c.CanonicalName,
+                c.Domain,
+                KnowledgeGraphService.ComputeEffectiveConceptMastery(c, now),
+                c.Summary));
+
+            orderedPages = orderedPages.Select(p => p with
+            {
+                AnalogyConcepts = p.AnalogyConceptIds
+                    .Where(analogyById.ContainsKey)
+                    .Select(id => analogyById[id])
+                    .ToList(),
+            }).ToList();
+        }
 
         var orderedMessages = (session.ChatThread?.Messages ?? [])
             .OrderBy(m => m.CreatedAt)

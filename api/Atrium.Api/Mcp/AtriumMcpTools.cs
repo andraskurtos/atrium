@@ -19,6 +19,7 @@ public sealed class AtriumMcpTools(
     RecipeService recipeService,
     LearningService learningService,
     MasteryService masteryService,
+    KnowledgeGraphService graphService,
     IHttpContextAccessor httpContextAccessor)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -127,6 +128,22 @@ public sealed class AtriumMcpTools(
         if (principal is null) return ErrorResult("Unauthorized.");
 
         var result = await masteryService.GetRecommendationsAsync(principal, enforceAgentPrivacy: true, limit, ct);
+        return ToToolResult(result);
+    }
+
+    [McpServerTool(Name = "query_knowledge_graph", ReadOnly = true, Idempotent = true)]
+    [Description("Query the user's personal knowledge graph for known concepts, missing prerequisites, or high-mastery cross-domain analogies. Requires learning:read scope.")]
+    public async Task<CallToolResult> QueryKnowledgeGraphAsync(
+        [Description("Concept or topic to query.")] string topic,
+        [Description("Query mode: 'mastery', 'prerequisites', or 'analogies'.")] string mode = "mastery",
+        [Description("Optional current study domain to exclude from analogies.")] string? currentDomain = null,
+        [Description("Maximum results to return.")] int maxResults = 8,
+        CancellationToken ct = default)
+    {
+        var principal = GetPrincipal();
+        if (principal is null) return ErrorResult("Unauthorized.");
+
+        var result = await graphService.QueryGraphAsync(principal, enforceAgentPrivacy: true, topic, mode, currentDomain, maxResults, ct);
         return ToToolResult(result);
     }
 

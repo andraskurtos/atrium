@@ -304,7 +304,7 @@ test('Task 6 integration: ChatSidebar, LearningPage Sessions sub-tab, University
   assert.match(chatSidebar, /onOpenLearnPicker/);
 
   const learningPage = readSrc('components/LearningPage.tsx');
-  assert.match(learningPage, /export type LearningSubTab = 'curriculums' \| 'sessions' \| 'review'/);
+  assert.match(learningPage, /export type LearningSubTab = 'curriculums' \| 'sessions' \| 'graph' \| 'review'/);
   assert.match(learningPage, /Saved Reference Notes &amp; Quizzes remain intact/);
   assert.match(learningPage, /🎓 Learn/);
 

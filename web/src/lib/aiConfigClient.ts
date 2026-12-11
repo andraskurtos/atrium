@@ -84,6 +84,7 @@ export async function deleteAiModel(id: string): Promise<void> {
 export async function updateAiDefaults(input: {
   defaultModelId: string | null;
   defaultVisionModelId: string | null;
+  defaultFastModelId?: string | null;
   webSearchProvider: WebSearchProviderKind;
   webSearchUrl?: string | null;
   webSearchApiKey?: string | null;

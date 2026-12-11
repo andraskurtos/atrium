@@ -193,6 +193,7 @@ function readInitialLearningTab(): LearningSubTab {
   if (typeof window === 'undefined') return 'curriculums';
   if (window.location.hash === '#learning/sessions') return 'sessions';
   if (window.location.hash === '#learning/review') return 'review';
+  if (window.location.hash === '#learning/graph') return 'graph';
   return 'curriculums';
 }
 
@@ -288,6 +289,7 @@ export function App() {
   const [learnSessionsRefreshKey, setLearnSessionsRefreshKey] = useState(0);
   const [learningSubTab, setLearningSubTab] = useState<LearningSubTab>(readInitialLearningTab);
   const [focusedLearningCurriculumId, setFocusedLearningCurriculumId] = useState<string | null>(null);
+  const [focusedGraphConceptId, setFocusedGraphConceptId] = useState<string | null>(null);
   const [activeLearnSessionId, setActiveLearnSessionId] = useState<string | null>(null);
   const [activeLearnSessionSeed, setActiveLearnSessionSeed] = useState<LearnSessionDetail | null>(null);
   const [activeLearnAutoPrompt, setActiveLearnAutoPrompt] = useState<string | null>(null);
@@ -734,6 +736,7 @@ export function App() {
     setActiveView(view);
     if (view !== 'learning') {
       setFocusedLearningCurriculumId(null);
+      setFocusedGraphConceptId(null);
     }
     const resolvedLearningTab = nextLearningTab ?? learningSubTab;
     if (nextLearningTab) {
@@ -781,6 +784,11 @@ export function App() {
   const openLearningView = (curriculumId?: string, tab?: LearningSubTab) => {
     setFocusedLearningCurriculumId(curriculumId ?? null);
     navigateTo('learning', tab);
+  };
+
+  const handleOpenConceptInGraph = (conceptId: string) => {
+    setFocusedGraphConceptId(conceptId);
+    navigateTo('learning', 'graph');
   };
 
   const handleSelectMobileTab = (tab: MobileTab) => {
@@ -2173,6 +2181,10 @@ export function App() {
     setFocusedLearningCurriculumId(null);
   }, []);
 
+  const handleConsumeInitialGraphConceptId = useCallback(() => {
+    setFocusedGraphConceptId(null);
+  }, []);
+
   const handleAddReviewToChecklist = useCallback(
     async (title: string) => {
       try {
@@ -3120,6 +3132,14 @@ export function App() {
       onSelect: () => openLearningView(undefined, 'sessions'),
     },
     {
+      id: 'cmd-knowledge-map',
+      label: 'Open Knowledge Map',
+      keywords: ['concepts', 'graph', 'mind map', 'connections', 'knowledge'],
+      hint: 'Graph',
+      group: 'Navigation',
+      onSelect: () => openLearningView(undefined, 'graph'),
+    },
+    {
       id: 'cmd-learn-start',
       label: 'Start Learn Session',
       keywords: ['learn mode', 'textbook', 'tutor', 'diagnostic', 'study'],
@@ -3365,6 +3385,7 @@ export function App() {
             curriculums={learningCurriculums}
             loading={learningLoading}
             initialCurriculumId={focusedLearningCurriculumId}
+            initialConceptId={focusedGraphConceptId}
             initialTab={learningSubTab}
             refreshKey={learningRefreshKey}
             learnSessionsRefreshKey={learnSessionsRefreshKey}
@@ -3379,6 +3400,7 @@ export function App() {
             explainerJobs={explainerJobs}
             onRefreshCurriculums={loadLearningCurriculums}
             onConsumeInitialCurriculumId={handleConsumeInitialLearningCurriculumId}
+            onConsumeInitialConceptId={handleConsumeInitialGraphConceptId}
             onTabChange={(nextTab) => {
               setLearningSubTab(nextTab);
               if (typeof window !== 'undefined') {
@@ -3387,7 +3409,9 @@ export function App() {
                     ? '#learning/sessions'
                     : nextTab === 'review'
                       ? '#learning/review'
-                      : '#learning';
+                      : nextTab === 'graph'
+                        ? '#learning/graph'
+                        : '#learning';
                 window.history.replaceState(
                   null,
                   '',
@@ -3431,6 +3455,13 @@ export function App() {
               navigateTo('notes');
             }}
             onOpenUniversityCourse={(courseId) => openUniversityView(courseId)}
+            onOpenNote={(noteId) => {
+              setPendingNoteTarget({ kind: 'note_id', noteId });
+              navigateTo('notes');
+            }}
+            onOpenCurriculum={(curriculumId) =>
+              openLearningView(curriculumId, 'curriculums')
+            }
             onAddToTodayChecklist={handleAddReviewToChecklist}
             onScheduleReview={handleScheduleReview}
             onStartLearn={(scope, title, autoPrompt) =>
@@ -3885,6 +3916,12 @@ export function App() {
           setActiveLearnAutoPrompt(null);
           setPendingNoteTarget({ kind: 'note_id', noteId });
           navigateTo('notes');
+        }}
+        onOpenConceptInGraph={(conceptId) => {
+          setActiveLearnSessionId(null);
+          setActiveLearnSessionSeed(null);
+          setActiveLearnAutoPrompt(null);
+          handleOpenConceptInGraph(conceptId);
         }}
         onSessionMutated={() => setLearnSessionsRefreshKey((k) => k + 1)}
         onRefreshDomain={refreshAiDomain}

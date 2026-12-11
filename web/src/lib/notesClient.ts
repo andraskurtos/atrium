@@ -49,6 +49,7 @@ export async function createNoteFolder(input: {
   name: string;
   parentFolderId?: string | null;
   allowAgentRead?: boolean;
+  syncToKnowledgeGraph?: boolean | null;
 }): Promise<NoteFolder> {
   return apiFetch<NoteFolder>('/api/notes/folders', {
     method: 'POST',
@@ -56,6 +57,7 @@ export async function createNoteFolder(input: {
       name: input.name,
       parentFolderId: input.parentFolderId ?? null,
       allowAgentRead: input.allowAgentRead ?? true,
+      syncToKnowledgeGraph: input.syncToKnowledgeGraph ?? null,
     }),
   });
 }
@@ -67,11 +69,15 @@ export async function updateNoteFolder(
     parentFolderId?: string | null;
     moveToRoot?: boolean;
     allowAgentRead?: boolean;
+    syncToKnowledgeGraph?: boolean | null;
   },
 ): Promise<NoteFolder> {
   return apiFetch<NoteFolder>(`/api/notes/folders/${encodeURIComponent(id)}`, {
     method: 'PUT',
-    body: JSON.stringify(input),
+    body: JSON.stringify({
+      ...input,
+      clearSyncToKnowledgeGraph: input.syncToKnowledgeGraph === null,
+    }),
   });
 }
 
@@ -90,6 +96,7 @@ export async function createNote(input: {
   learningTopicId?: string | null;
   content?: string;
   allowAgentRead?: boolean;
+  syncToKnowledgeGraph?: boolean | null;
 }): Promise<NoteDetail> {
   return apiFetch<NoteDetail>('/api/notes', {
     method: 'POST',
@@ -102,6 +109,7 @@ export async function createNote(input: {
       learningTopicId: input.learningTopicId ?? null,
       content: input.content ?? '',
       allowAgentRead: input.allowAgentRead ?? true,
+      syncToKnowledgeGraph: input.syncToKnowledgeGraph ?? null,
     }),
   });
 }
@@ -131,12 +139,16 @@ export async function updateNote(
     moveToRoot?: boolean;
     allowAgentRead?: boolean;
     expectedVersion?: number;
+    syncToKnowledgeGraph?: boolean | null;
   },
 ): Promise<NoteDetail> {
   try {
     return await apiFetch<NoteDetail>(`/api/notes/${encodeURIComponent(id)}`, {
       method: 'PUT',
-      body: JSON.stringify(input),
+      body: JSON.stringify({
+        ...input,
+        clearSyncToKnowledgeGraph: input.syncToKnowledgeGraph === null,
+      }),
     });
   } catch (err) {
     if (err instanceof ApiError && err.status === 409) {

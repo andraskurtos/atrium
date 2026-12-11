@@ -102,13 +102,15 @@ import {
 } from './Icons';
 import { QuizGeneratorModal } from './QuizGeneratorModal';
 import { QuizPlayerModal } from './QuizPlayerModal';
+import { KnowledgeMapView } from './KnowledgeMapView';
 
-export type LearningSubTab = 'curriculums' | 'sessions' | 'review';
+export type LearningSubTab = 'curriculums' | 'sessions' | 'graph' | 'review';
 
 interface LearningPageProps {
   curriculums: LearningCurriculumSummary[];
   loading: boolean;
   initialCurriculumId?: string | null;
+  initialConceptId?: string | null;
   initialTab?: LearningSubTab;
   refreshKey?: number;
   learnSessionsRefreshKey?: number;
@@ -123,6 +125,7 @@ interface LearningPageProps {
   explainerJobs?: Record<string, StudyGuideJob>;
   onRefreshCurriculums: () => Promise<void>;
   onConsumeInitialCurriculumId?: () => void;
+  onConsumeInitialConceptId?: () => void;
   onTabChange?: (tab: LearningSubTab) => void;
   onBackToDashboard: () => void;
   onGenerateWithAi: (topicHint?: string) => void;
@@ -151,6 +154,8 @@ interface LearningPageProps {
   onOpenFlashcardThread?: (jobKey: string) => void;
   onOpenLinkedNote: (target: PendingNoteTarget) => void;
   onOpenUniversityCourse?: (courseId: string) => void;
+  onOpenNote?: (noteId: string) => void;
+  onOpenCurriculum?: (curriculumId: string) => void;
   onAddToTodayChecklist: (title: string) => Promise<void>;
   onScheduleReview: (recommendation: ReviewRecommendation) => Promise<string>;
   onStartLearn?: (scope: LearnScope, title?: string, autoPrompt?: string) => void;
@@ -218,6 +223,7 @@ export function LearningPage({
   curriculums,
   loading,
   initialCurriculumId = null,
+  initialConceptId = null,
   initialTab = 'curriculums',
   refreshKey = 0,
   learnSessionsRefreshKey = 0,
@@ -232,6 +238,7 @@ export function LearningPage({
   explainerJobs = {},
   onRefreshCurriculums,
   onConsumeInitialCurriculumId,
+  onConsumeInitialConceptId,
   onTabChange,
   onBackToDashboard,
   onGenerateWithAi,
@@ -245,6 +252,8 @@ export function LearningPage({
   onOpenFlashcardThread,
   onOpenLinkedNote,
   onOpenUniversityCourse,
+  onOpenNote,
+  onOpenCurriculum,
   onAddToTodayChecklist,
   onScheduleReview,
   onStartLearn,
@@ -342,6 +351,8 @@ export function LearningPage({
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(
     null,
   );
+  const [removeGraphLinksOnDelete, setRemoveGraphLinksOnDelete] =
+    useState(false);
 
   // Upload refs & state
   const curriculumArtifactInputRef = useRef<HTMLInputElement | null>(null);
@@ -675,9 +686,10 @@ export function LearningPage({
     if (deletingSessionId) return;
     setDeletingSessionId(sessionId);
     try {
-      await deleteLearnSession(sessionId, false);
+      await deleteLearnSession(sessionId, { removeGraphLinks: removeGraphLinksOnDelete });
       setLearnSessions((prev) => prev.filter((s) => s.id !== sessionId));
       setConfirmDeleteSessionId(null);
+      setRemoveGraphLinksOnDelete(false);
       onAnnounce?.('Deleted Learn session (saved Reference Notes preserved)');
     } catch (err) {
       onAnnounce?.(
@@ -2708,6 +2720,19 @@ export function LearningPage({
     return learnSessions;
   }, [learnSessions, sessionStageFilter]);
 
+  const renderKnowledgeMapView = () => (
+    <KnowledgeMapView
+      theme={theme}
+      initialConceptId={initialConceptId}
+      onConsumeInitialConceptId={onConsumeInitialConceptId}
+      onStartLearn={onStartLearn}
+      onOpenNote={(noteId) => onOpenNote?.(noteId)}
+      onOpenCourse={(courseId) => onOpenUniversityCourse?.(courseId)}
+      onOpenCurriculum={(curriculumId) => onOpenCurriculum?.(curriculumId)}
+      onOpenLearnSession={(sessionId) => onOpenLearnSession?.(sessionId)}
+    />
+  );
+
   const renderSessionsView = () => (
     <div className="learn-sessions-archive">
       <div className="learn-overview-toolbar">
@@ -2857,6 +2882,14 @@ export function LearningPage({
                       <span className="meta-text">
                         Saved Reference Notes &amp; Quizzes remain intact.
                       </span>
+                      <label className="kg-toggle-label">
+                        <input
+                          type="checkbox"
+                          checked={removeGraphLinksOnDelete}
+                          onChange={(e) => setRemoveGraphLinksOnDelete(e.target.checked)}
+                        />
+                        <span>Also remove Knowledge Map links from this session</span>
+                      </label>
                       <div className="uni-inline-confirm">
                         <button
                           type="button"
@@ -2957,6 +2990,17 @@ export function LearningPage({
             >
               Review Queue{dueCount > 0 ? ` (${dueCount})` : ''}
             </button>
+            <button
+              id="learn-tab-graph"
+              type="button"
+              className={`segmented-btn ${
+                activeTab === 'graph' ? 'is-active' : ''
+              }`}
+              aria-pressed={activeTab === 'graph'}
+              onClick={() => switchSubTab('graph')}
+            >
+              Knowledge Map
+            </button>
           </div>
         </div>
       </div>
@@ -2965,7 +3009,9 @@ export function LearningPage({
         ? renderCurriculumsView()
         : activeTab === 'sessions'
           ? renderSessionsView()
-          : renderReviewQueueView()}
+          : activeTab === 'graph'
+            ? renderKnowledgeMapView()
+            : renderReviewQueueView()}
 
       {/* Curriculum Create / Edit Modal */}
       <dialog

@@ -23,7 +23,9 @@ public sealed record NoteFolderDto(
     bool EffectiveAllowAgentRead,
     int SortOrder,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    bool? SyncToKnowledgeGraph = null,
+    bool EffectiveSyncToKnowledgeGraph = false);
 
 public sealed record NoteTagCountDto(
     string Tag,
@@ -49,7 +51,9 @@ public sealed record NoteSummaryDto(
     string? DailyDate = null,
     Guid? RecipeId = null,
     Guid? LearningCurriculumId = null,
-    Guid? LearningTopicId = null);
+    Guid? LearningTopicId = null,
+    bool? SyncToKnowledgeGraph = null,
+    bool EffectiveSyncToKnowledgeGraph = false);
 
 public sealed record NoteDetailDto(
     Guid Id,
@@ -72,7 +76,9 @@ public sealed record NoteDetailDto(
     string? DailyDate = null,
     Guid? RecipeId = null,
     Guid? LearningCurriculumId = null,
-    Guid? LearningTopicId = null);
+    Guid? LearningTopicId = null,
+    bool? SyncToKnowledgeGraph = null,
+    bool EffectiveSyncToKnowledgeGraph = false);
 
 public sealed record UniversityItemNotesTreeDto(
     Guid Id,
@@ -155,13 +161,16 @@ public sealed record NoteConflictResponse(
 public sealed record CreateNoteFolderRequest(
     string Name,
     Guid? ParentFolderId = null,
-    bool AllowAgentRead = true);
+    bool AllowAgentRead = true,
+    bool? SyncToKnowledgeGraph = null);
 
 public sealed record UpdateNoteFolderRequest(
     string? Name = null,
     Guid? ParentFolderId = null,
     bool MoveToRoot = false,
-    bool? AllowAgentRead = null);
+    bool? AllowAgentRead = null,
+    bool? SyncToKnowledgeGraph = null,
+    bool ClearSyncToKnowledgeGraph = false);
 
 public sealed record CreateNoteRequest(
     string? Title = null,
@@ -171,7 +180,8 @@ public sealed record CreateNoteRequest(
     Guid? UniversityCourseId = null,
     Guid? UniversityActivityItemId = null,
     Guid? LearningCurriculumId = null,
-    Guid? LearningTopicId = null);
+    Guid? LearningTopicId = null,
+    bool? SyncToKnowledgeGraph = null);
 
 public sealed record UpdateNoteRequest(
     string? Title = null,
@@ -179,7 +189,9 @@ public sealed record UpdateNoteRequest(
     Guid? FolderId = null,
     bool MoveToRoot = false,
     bool? AllowAgentRead = null,
-    int? ExpectedVersion = null);
+    int? ExpectedVersion = null,
+    bool? SyncToKnowledgeGraph = null,
+    bool ClearSyncToKnowledgeGraph = false);
 
 public sealed record OpenLinkedNoteRequest(
     string Kind,

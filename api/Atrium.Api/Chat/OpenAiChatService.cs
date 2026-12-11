@@ -23,6 +23,7 @@ public sealed partial class OpenAiChatService(
     LearningService learningService,
     LearnHarnessService learnHarnessService,
     MasteryService masteryService,
+    KnowledgeGraphService graphService,
     ChatAttachmentService attachmentService,
     WebToolsService webToolsService,
     PlotRunnerService plotRunnerService,
@@ -1134,6 +1135,7 @@ public sealed partial class OpenAiChatService(
                     "query_chat_ics" => await RunQueryChatIcsAsync(userId, threadId, userTimezone, root, ct),
                     "read_chat_attachment" => await RunReadChatAttachmentAsync(userId, threadId, root, ct),
                     "render_plot" => await RunRenderPlotAsync(userId, root, null, null, ct),
+                    "query_knowledge_graph" => await RunQueryKnowledgeGraphAsync(principal, root, ct),
                     _ => JsonSerializer.Serialize(new { error = $"Unknown tool: {toolName}" }, JsonOptions),
                 };
             }
@@ -1142,6 +1144,24 @@ public sealed partial class OpenAiChatService(
                 return JsonSerializer.Serialize(new { error = $"Tool '{toolName}' failed: {ex.Message}" }, JsonOptions);
             }
         }
+    }
+
+    private async Task<string> RunQueryKnowledgeGraphAsync(ClaimsPrincipal principal, JsonElement root, CancellationToken ct)
+    {
+        var topic = GetOptionalString(root, "topic")?.Trim() ?? string.Empty;
+        if (topic.Length == 0)
+        {
+            return JsonSerializer.Serialize(new { error = "topic is required." }, JsonOptions);
+        }
+
+        var mode = GetOptionalString(root, "mode")?.Trim().ToLowerInvariant() ?? "mastery";
+        var currentDomain = GetOptionalString(root, "currentDomain")?.Trim();
+        var maxResults = GetOptionalInt(root, "maxResults", 8);
+
+        var result = await graphService.QueryGraphAsync(principal, false, topic, mode, currentDomain, maxResults, ct);
+        return result.IsSuccess
+            ? JsonSerializer.Serialize(result.Value, JsonOptions)
+            : JsonSerializer.Serialize(new { error = result.Error ?? "Knowledge graph query failed." }, JsonOptions);
     }
 
     private async Task<string> RunCreateNoteAsync(
@@ -3040,6 +3060,13 @@ public sealed partial class OpenAiChatService(
             {
                 ["limit"] = new JsonObject { ["type"] = "integer", ["description"] = "Maximum recommendations to return (1-100, default 20)." },
             }));
+            arr.Add(BuildTool("query_knowledge_graph", "Query the user's personal knowledge graph for known concepts, missing prerequisites, or high-mastery cross-domain analogies.", new JsonObject
+            {
+                ["topic"] = new JsonObject { ["type"] = "string", ["description"] = "Concept or topic to query." },
+                ["mode"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("mastery", "prerequisites", "analogies") },
+                ["currentDomain"] = new JsonObject { ["type"] = "string", ["description"] = "Optional current study domain to exclude from analogies." },
+                ["maxResults"] = new JsonObject { ["type"] = "integer" },
+            }, ["topic"]));
         }
 
         arr.Add(BuildTool(
@@ -3747,6 +3774,7 @@ public sealed partial class OpenAiChatService(
         "query_chat_ics" => "Inspecting attached calendar…",
         "read_chat_attachment" => "Reading attached file…",
         "render_plot" => "Rendering plot…",
+        "query_knowledge_graph" => "Checking your knowledge map…",
         _ => "Looking up information…",
     };
 

@@ -101,9 +101,9 @@ export async function setLearnSessionPage(
 
 export async function deleteLearnSession(
   id: string,
-  removeGraphLinks = false,
+  options: { removeGraphLinks?: boolean } = {},
 ): Promise<void> {
-  const query = removeGraphLinks ? '?removeGraphLinks=true' : '';
+  const query = options.removeGraphLinks ? '?removeGraphLinks=true' : '';
   await apiFetch<void>(
     `/api/learn/sessions/${encodeURIComponent(id)}${query}`,
     { method: 'DELETE' },

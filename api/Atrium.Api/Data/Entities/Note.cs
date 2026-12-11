@@ -17,6 +17,7 @@ public sealed class Note
     public string ContentHash { get; set; } = string.Empty;
     public int Version { get; set; } = 1;
     public bool AllowAgentRead { get; set; } = true;
+    public bool? SyncToKnowledgeGraph { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }

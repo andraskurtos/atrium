@@ -143,7 +143,8 @@ public static class AiConfigEndpoints
                 var affectedPrefs = await db.UserPreferences
                     .Where(p =>
                         (p.DefaultAiModelId.HasValue && removedModelIds.Contains(p.DefaultAiModelId.Value))
-                        || (p.DefaultVisionModelId.HasValue && removedModelIds.Contains(p.DefaultVisionModelId.Value)))
+                        || (p.DefaultVisionModelId.HasValue && removedModelIds.Contains(p.DefaultVisionModelId.Value))
+                        || (p.DefaultFastModelId.HasValue && removedModelIds.Contains(p.DefaultFastModelId.Value)))
                     .ToListAsync(ct);
                 foreach (var pref in affectedPrefs)
                 {
@@ -155,6 +156,11 @@ public static class AiConfigEndpoints
                     if (pref.DefaultVisionModelId.HasValue && removedModelIds.Contains(pref.DefaultVisionModelId.Value))
                     {
                         pref.DefaultVisionModelId = null;
+                    }
+
+                    if (pref.DefaultFastModelId.HasValue && removedModelIds.Contains(pref.DefaultFastModelId.Value))
+                    {
+                        pref.DefaultFastModelId = null;
                     }
                 }
             }
@@ -295,12 +301,13 @@ public static class AiConfigEndpoints
             if (model is null) return Results.NotFound();
 
             var affectedPrefs = await db.UserPreferences
-                .Where(p => p.DefaultAiModelId == model.Id || p.DefaultVisionModelId == model.Id)
+                .Where(p => p.DefaultAiModelId == model.Id || p.DefaultVisionModelId == model.Id || p.DefaultFastModelId == model.Id)
                 .ToListAsync(ct);
             foreach (var pref in affectedPrefs)
             {
                 if (pref.DefaultAiModelId == model.Id) pref.DefaultAiModelId = null;
                 if (pref.DefaultVisionModelId == model.Id) pref.DefaultVisionModelId = null;
+                if (pref.DefaultFastModelId == model.Id) pref.DefaultFastModelId = null;
             }
 
             db.AiModels.Remove(model);
@@ -416,8 +423,20 @@ public static class AiConfigEndpoints
                 }
             }
 
+            if (request.DefaultFastModelId.HasValue)
+            {
+                var exists = await db.AiModels.AnyAsync(
+                    m => m.Id == request.DefaultFastModelId.Value && m.UserId == effectiveModelUserId,
+                    ct);
+                if (!exists)
+                {
+                    return Results.BadRequest(new { error = "Default fast model not found." });
+                }
+            }
+
             prefs.DefaultAiModelId = request.DefaultModelId;
             prefs.DefaultVisionModelId = request.DefaultVisionModelId;
+            prefs.DefaultFastModelId = request.DefaultFastModelId;
 
             // When using the household owner's shared AI config, web search also uses the owner's config
             // so do not overwrite the member's personal web search credentials.

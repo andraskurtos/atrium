@@ -572,4 +572,105 @@ public sealed class AiConfigAndAttachmentsTests
         Assert.Single(memberConfig.Providers);
         Assert.Equal("Personal", memberConfig.Providers[0].Name);
     }
+
+    [Fact]
+    public async Task DefaultFastModelId_SavesResolvesAndFallsBack_IncludingHouseholdSharing()
+    {
+        await using var factory = new TestAppFactory();
+        using var ownerClient = factory.CreateClient();
+        using var memberClient = factory.CreateClient();
+        var owner = await SetupOwnerAsync(ownerClient);
+        var member = await RegisterSecondUserAsync(ownerClient, memberClient);
+
+        var provider = await (await ownerClient.PostAsJsonAsync(
+            "/api/ai/providers",
+            new CreateAiProviderRequest("OpenRouter", "https://owner-secret.example.test/v1", "«redacted:sk-…»"))).Content.ReadFromJsonAsync<AiProviderDto>();
+        var pro = await (await ownerClient.PostAsJsonAsync(
+            "/api/ai/models",
+            new CreateAiModelRequest(provider!.Id, "pro", "Pro", SupportsVision: false))).Content.ReadFromJsonAsync<AiModelDto>();
+        var mini = await (await ownerClient.PostAsJsonAsync(
+            "/api/ai/models",
+            new CreateAiModelRequest(provider.Id, "mini", "Mini", SupportsVision: false))).Content.ReadFromJsonAsync<AiModelDto>();
+
+        var defaultsRes = await ownerClient.PutAsJsonAsync(
+            "/api/ai/defaults",
+            new UpdateAiDefaultsRequest(
+                DefaultModelId: pro!.Id,
+                DefaultVisionModelId: null,
+                WebSearchProvider: "duckduckgo",
+                WebSearchUrl: null,
+                WebSearchApiKey: null,
+                ClearWebSearchApiKey: false,
+                DefaultFastModelId: mini!.Id));
+        Assert.Equal(HttpStatusCode.OK, defaultsRes.StatusCode);
+        var cfg = await defaultsRes.Content.ReadFromJsonAsync<AiConfigResponse>();
+        Assert.NotNull(cfg);
+        Assert.Equal(pro.Id, cfg.DefaultModelId);
+        Assert.Equal(mini.Id, cfg.DefaultFastModelId);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var svc = scope.ServiceProvider.GetRequiredService<AiConfigService>();
+            var resolved = await svc.ResolveFastModelAsync(owner.User.Id, CancellationToken.None);
+            Assert.True(resolved.Success);
+            Assert.NotNull(resolved.Model);
+            Assert.Equal(mini.Id, resolved.Model.ModelEntityId);
+            Assert.Equal("mini", resolved.Model.ModelId);
+        }
+
+        // Clearing DefaultFastModelId falls back to the default chat model (Pro).
+        var clearFastRes = await ownerClient.PutAsJsonAsync(
+            "/api/ai/defaults",
+            new UpdateAiDefaultsRequest(
+                DefaultModelId: pro.Id,
+                DefaultVisionModelId: null,
+                WebSearchProvider: "duckduckgo",
+                WebSearchUrl: null,
+                WebSearchApiKey: null,
+                ClearWebSearchApiKey: false,
+                DefaultFastModelId: null));
+        Assert.Equal(HttpStatusCode.OK, clearFastRes.StatusCode);
+        var clearCfg = await clearFastRes.Content.ReadFromJsonAsync<AiConfigResponse>();
+        Assert.NotNull(clearCfg);
+        Assert.Null(clearCfg.DefaultFastModelId);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var svc = scope.ServiceProvider.GetRequiredService<AiConfigService>();
+            var fallback = await svc.ResolveFastModelAsync(owner.User.Id, CancellationToken.None);
+            Assert.True(fallback.Success);
+            Assert.Equal(pro.Id, fallback.Model!.ModelEntityId);
+        }
+
+        // Re-set the fast model and enable household sharing so the member inherits it.
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await ownerClient.PutAsJsonAsync(
+                "/api/ai/defaults",
+                new UpdateAiDefaultsRequest(pro.Id, null, "duckduckgo", null, null, false, DefaultFastModelId: mini.Id))).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await ownerClient.PutAsJsonAsync("/api/ai/sharing", new UpdateAiSharingRequest(ShareWithHousehold: true))).StatusCode);
+
+        // Member with no personal providers inherits owner's DefaultFastModelId without seeing owner secrets.
+        var memberCfgRes = await memberClient.GetAsync("/api/ai/config");
+        Assert.Equal(HttpStatusCode.OK, memberCfgRes.StatusCode);
+        var memberRaw = await memberCfgRes.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("https://owner-secret.example.test/v1", memberRaw, StringComparison.Ordinal);
+        Assert.DoesNotContain("«redacted:sk-…»", memberRaw, StringComparison.Ordinal);
+
+        var memberCfg = JsonSerializer.Deserialize<AiConfigResponse>(memberRaw, JsonOptions);
+        Assert.NotNull(memberCfg);
+        Assert.True(memberCfg.Sharing.UsingOwnerConfig);
+        Assert.Equal(mini.Id, memberCfg.DefaultFastModelId);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var svc = scope.ServiceProvider.GetRequiredService<AiConfigService>();
+            var memberResolved = await svc.ResolveFastModelAsync(member.User.Id, CancellationToken.None);
+            Assert.True(memberResolved.Success);
+            Assert.Equal(mini.Id, memberResolved.Model!.ModelEntityId);
+            Assert.Equal("mini", memberResolved.Model.ModelId);
+        }
+    }
 }

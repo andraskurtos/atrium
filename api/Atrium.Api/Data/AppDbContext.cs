@@ -38,6 +38,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<ChatAttachment> ChatAttachments => Set<ChatAttachment>();
     public DbSet<AiProvider> AiProviders => Set<AiProvider>();
     public DbSet<AiModel> AiModels => Set<AiModel>();
+    public DbSet<KnowledgeConcept> KnowledgeConcepts => Set<KnowledgeConcept>();
+    public DbSet<KnowledgeConceptTombstone> KnowledgeConceptTombstones => Set<KnowledgeConceptTombstone>();
+    public DbSet<KnowledgeEdge> KnowledgeEdges => Set<KnowledgeEdge>();
+    public DbSet<KnowledgeSourceLink> KnowledgeSourceLinks => Set<KnowledgeSourceLink>();
+    public DbSet<KnowledgeExtractionJob> KnowledgeExtractionJobs => Set<KnowledgeExtractionJob>();
     public DbSet<Ingredient> Ingredients => Set<Ingredient>();
     public DbSet<Recipe> Recipes => Set<Recipe>();
     public DbSet<RecipeIngredient> RecipeIngredients => Set<RecipeIngredient>();
@@ -88,6 +93,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(p => p.AiApiKeyEncrypted).HasColumnName("ai_api_key_encrypted").HasColumnType("text");
             entity.Property(p => p.DefaultAiModelId).HasColumnName("default_ai_model_id");
             entity.Property(p => p.DefaultVisionModelId).HasColumnName("default_vision_model_id");
+            entity.Property(p => p.DefaultFastModelId).HasColumnName("default_fast_model_id");
+            entity.Property(p => p.AutoExtractNotesToGraph).HasColumnName("auto_extract_notes_to_graph").HasDefaultValue(false);
             entity.Property(p => p.WebSearchProvider).HasColumnName("web_search_provider").HasMaxLength(32);
             entity.Property(p => p.WebSearchUrl).HasColumnName("web_search_url").HasMaxLength(500);
             entity.Property(p => p.WebSearchApiKeyEncrypted).HasColumnName("web_search_api_key_encrypted").HasColumnType("text");
@@ -107,6 +114,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasOne(p => p.DefaultVisionModel)
                 .WithMany()
                 .HasForeignKey(p => p.DefaultVisionModelId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(p => p.DefaultFastModel)
+                .WithMany()
+                .HasForeignKey(p => p.DefaultFastModelId)
                 .OnDelete(DeleteBehavior.SetNull);
         });
 
@@ -439,6 +451,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(f => f.ParentFolderId).HasColumnName("parent_folder_id");
             entity.Property(f => f.Name).HasColumnName("name").HasMaxLength(120).IsRequired();
             entity.Property(f => f.AllowAgentRead).HasColumnName("allow_agent_read").HasDefaultValue(true);
+            entity.Property(f => f.SyncToKnowledgeGraph).HasColumnName("sync_to_knowledge_graph");
             entity.Property(f => f.SortOrder).HasColumnName("sort_order").HasDefaultValue(0);
             entity.Property(f => f.CreatedAt).HasColumnName("created_at");
             entity.Property(f => f.UpdatedAt).HasColumnName("updated_at");
@@ -478,6 +491,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(n => n.ContentHash).HasColumnName("content_hash").HasMaxLength(64).IsRequired();
             entity.Property(n => n.Version).HasColumnName("version").HasDefaultValue(1).IsConcurrencyToken();
             entity.Property(n => n.AllowAgentRead).HasColumnName("allow_agent_read").HasDefaultValue(true);
+            entity.Property(n => n.SyncToKnowledgeGraph).HasColumnName("sync_to_knowledge_graph");
             entity.Property(n => n.CreatedAt).HasColumnName("created_at");
             entity.Property(n => n.UpdatedAt).HasColumnName("updated_at");
             entity.Property(n => n.DeletedAt).HasColumnName("deleted_at");
@@ -1329,6 +1343,167 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasOne(m => m.User)
                 .WithMany()
                 .HasForeignKey(m => m.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<KnowledgeConcept>(entity =>
+        {
+            entity.ToTable("knowledge_concepts");
+            entity.HasKey(c => c.Id);
+            entity.Property(c => c.Id).HasColumnName("id");
+            entity.Property(c => c.UserId).HasColumnName("user_id");
+            entity.Property(c => c.CanonicalName).HasColumnName("canonical_name").HasMaxLength(160).IsRequired();
+            entity.Property(c => c.Slug).HasColumnName("slug").HasMaxLength(160).IsRequired();
+            entity.Property(c => c.AliasesJson).HasColumnName("aliases_json").HasColumnType("text").HasDefaultValue("[]").IsRequired();
+            entity.Property(c => c.Domain).HasColumnName("domain").HasMaxLength(120).HasDefaultValue("General").IsRequired();
+            entity.Property(c => c.Summary).HasColumnName("summary").HasColumnType("text").HasDefaultValue("").IsRequired();
+            entity.Property(c => c.MasteryScore).HasColumnName("mastery_score").HasPrecision(5, 2).HasDefaultValue(0m);
+            entity.Property(c => c.MasteryOverride).HasColumnName("mastery_override").HasPrecision(5, 2);
+            entity.Property(c => c.Confidence).HasColumnName("confidence").HasPrecision(4, 3).HasDefaultValue(0.500m).ValueGeneratedNever();
+            entity.Property(c => c.ExposureCount).HasColumnName("exposure_count").HasDefaultValue(1).ValueGeneratedNever();
+            entity.Property(c => c.IsManuallyEdited).HasColumnName("is_manually_edited").HasDefaultValue(false);
+            entity.Property(c => c.IsManual).HasColumnName("is_manual").HasDefaultValue(false);
+            entity.Property(c => c.LastReviewedAt).HasColumnName("last_reviewed_at");
+            entity.Property(c => c.NextReviewAt).HasColumnName("next_review_at");
+            entity.Property(c => c.CreatedAt).HasColumnName("created_at");
+            entity.Property(c => c.UpdatedAt).HasColumnName("updated_at");
+
+            entity.HasIndex(c => new { c.UserId, c.Slug })
+                .IsUnique()
+                .HasDatabaseName("ix_knowledge_concepts_user_slug");
+            entity.HasIndex(c => new { c.UserId, c.Domain })
+                .HasDatabaseName("ix_knowledge_concepts_user_domain");
+
+            entity.HasOne(c => c.User)
+                .WithMany()
+                .HasForeignKey(c => c.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasMany(c => c.OutgoingEdges)
+                .WithOne(e => e.SourceConcept)
+                .HasForeignKey(e => e.SourceConceptId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasMany(c => c.IncomingEdges)
+                .WithOne(e => e.TargetConcept)
+                .HasForeignKey(e => e.TargetConceptId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasMany(c => c.SourceLinks)
+                .WithOne(l => l.Concept)
+                .HasForeignKey(l => l.ConceptId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<KnowledgeConceptTombstone>(entity =>
+        {
+            entity.ToTable("knowledge_concept_tombstones");
+            entity.HasKey(t => t.Id);
+            entity.Property(t => t.Id).HasColumnName("id");
+            entity.Property(t => t.UserId).HasColumnName("user_id");
+            entity.Property(t => t.Slug).HasColumnName("slug").HasMaxLength(160).IsRequired();
+            entity.Property(t => t.CanonicalName).HasColumnName("canonical_name").HasMaxLength(160).IsRequired();
+            entity.Property(t => t.DeletedAt).HasColumnName("deleted_at");
+
+            entity.HasIndex(t => new { t.UserId, t.Slug })
+                .IsUnique()
+                .HasDatabaseName("ix_knowledge_concept_tombstones_user_slug");
+
+            entity.HasOne(t => t.User)
+                .WithMany()
+                .HasForeignKey(t => t.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<KnowledgeEdge>(entity =>
+        {
+            entity.ToTable("knowledge_edges");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.UserId).HasColumnName("user_id");
+            entity.Property(e => e.SourceConceptId).HasColumnName("source_concept_id");
+            entity.Property(e => e.TargetConceptId).HasColumnName("target_concept_id");
+            entity.Property(e => e.RelationType).HasColumnName("relation_type").HasMaxLength(32).IsRequired();
+            entity.Property(e => e.Rationale).HasColumnName("rationale").HasColumnType("text");
+            entity.Property(e => e.Weight).HasColumnName("weight").HasPrecision(4, 2).HasDefaultValue(1.00m).ValueGeneratedNever();
+            entity.Property(e => e.IsManual).HasColumnName("is_manual").HasDefaultValue(false);
+            entity.Property(e => e.IsSuppressed).HasColumnName("is_suppressed").HasDefaultValue(false);
+            entity.Property(e => e.CreatedAt).HasColumnName("created_at");
+            entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
+
+            entity.HasIndex(e => new { e.UserId, e.SourceConceptId, e.TargetConceptId, e.RelationType })
+                .IsUnique()
+                .HasDatabaseName("ix_knowledge_edges_user_src_tgt_type");
+
+            entity.HasOne(e => e.User)
+                .WithMany()
+                .HasForeignKey(e => e.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.SourceConcept)
+                .WithMany(c => c.OutgoingEdges)
+                .HasForeignKey(e => e.SourceConceptId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.TargetConcept)
+                .WithMany(c => c.IncomingEdges)
+                .HasForeignKey(e => e.TargetConceptId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<KnowledgeSourceLink>(entity =>
+        {
+            entity.ToTable("knowledge_source_links");
+            entity.HasKey(l => l.Id);
+            entity.Property(l => l.Id).HasColumnName("id");
+            entity.Property(l => l.UserId).HasColumnName("user_id");
+            entity.Property(l => l.ConceptId).HasColumnName("concept_id");
+            entity.Property(l => l.SourceKind).HasColumnName("source_kind").HasMaxLength(32).IsRequired();
+            entity.Property(l => l.SourceId).HasColumnName("source_id");
+            entity.Property(l => l.SourceLabel).HasColumnName("source_label").HasMaxLength(240).IsRequired();
+            entity.Property(l => l.CreatedAt).HasColumnName("created_at");
+
+            entity.HasIndex(l => new { l.UserId, l.ConceptId, l.SourceKind, l.SourceId })
+                .IsUnique()
+                .HasDatabaseName("ix_knowledge_source_links_user_concept_source");
+            entity.HasIndex(l => new { l.UserId, l.SourceKind, l.SourceId })
+                .HasDatabaseName("ix_knowledge_source_links_user_source");
+
+            entity.HasOne(l => l.User)
+                .WithMany()
+                .HasForeignKey(l => l.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(l => l.Concept)
+                .WithMany(c => c.SourceLinks)
+                .HasForeignKey(l => l.ConceptId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<KnowledgeExtractionJob>(entity =>
+        {
+            entity.ToTable("knowledge_extraction_jobs");
+            entity.HasKey(j => j.Id);
+            entity.Property(j => j.Id).HasColumnName("id");
+            entity.Property(j => j.UserId).HasColumnName("user_id");
+            entity.Property(j => j.SourceKind).HasColumnName("source_kind").HasMaxLength(32).IsRequired();
+            entity.Property(j => j.SourceId).HasColumnName("source_id");
+            entity.Property(j => j.ContentHash).HasColumnName("content_hash").HasMaxLength(64).IsRequired();
+            entity.Property(j => j.Status).HasColumnName("status").HasMaxLength(24).HasDefaultValue("pending").IsRequired();
+            entity.Property(j => j.Attempts).HasColumnName("attempts").HasDefaultValue(0);
+            entity.Property(j => j.LastError).HasColumnName("last_error").HasColumnType("text");
+            entity.Property(j => j.NextRetryAt).HasColumnName("next_retry_at");
+            entity.Property(j => j.CreatedAt).HasColumnName("created_at");
+            entity.Property(j => j.UpdatedAt).HasColumnName("updated_at");
+
+            entity.HasIndex(j => new { j.Status, j.NextRetryAt, j.CreatedAt })
+                .HasDatabaseName("ix_knowledge_extraction_jobs_status_retry");
+            entity.HasIndex(j => new { j.UserId, j.SourceKind, j.SourceId })
+                .HasDatabaseName("ix_knowledge_extraction_jobs_user_source");
+
+            entity.HasOne(j => j.User)
+                .WithMany()
+                .HasForeignKey(j => j.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

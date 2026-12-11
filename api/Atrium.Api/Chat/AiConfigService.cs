@@ -71,6 +71,9 @@ public sealed class AiConfigService(
         Guid? defaultVisionModelId = ctx.CallerPreferences?.DefaultVisionModelId is Guid callerVision && visionModelIds.Contains(callerVision)
             ? callerVision
             : null;
+        Guid? defaultFastModelId = ctx.CallerPreferences?.DefaultFastModelId is Guid callerFast && modelIds.Contains(callerFast)
+            ? callerFast
+            : null;
 
         if (ctx.UsingOwnerConfig)
         {
@@ -79,6 +82,9 @@ public sealed class AiConfigService(
                 : null;
             defaultVisionModelId ??= ctx.OwnerPreferences?.DefaultVisionModelId is Guid ownerVision && visionModelIds.Contains(ownerVision)
                 ? ownerVision
+                : null;
+            defaultFastModelId ??= ctx.OwnerPreferences?.DefaultFastModelId is Guid ownerFast && modelIds.Contains(ownerFast)
+                ? ownerFast
                 : null;
         }
 
@@ -115,7 +121,8 @@ public sealed class AiConfigService(
             defaultModelId,
             defaultVisionModelId,
             webSearch,
-            sharing);
+            sharing,
+            defaultFastModelId);
     }
 
     public async Task<ResolvedWebSearchSettings> GetWebSearchSettingsAsync(Guid userId, CancellationToken ct)
@@ -254,6 +261,29 @@ public sealed class AiConfigService(
             active.SupportsVision);
 
         return new ResolvedChatModelResult(true, null, resolved, switchedToVision, userSelectedModelId);
+    }
+
+    public async Task<ResolvedChatModelResult> ResolveFastModelAsync(Guid userId, CancellationToken ct)
+    {
+        var ctx = await ResolveSharingContextAsync(userId, ct);
+
+        Guid? fastModelId = ctx.CallerPreferences?.DefaultFastModelId;
+        if (fastModelId is null && ctx.UsingOwnerConfig)
+        {
+            fastModelId = ctx.OwnerPreferences?.DefaultFastModelId;
+        }
+
+        if (fastModelId is Guid id)
+        {
+            var resolved = await ResolveModelForChatAsync(userId, id, turnHasImages: false, ct);
+            if (resolved.Success)
+            {
+                return resolved;
+            }
+        }
+
+        // No fast model configured (or it is no longer resolvable): fall back to the default chat model.
+        return await ResolveModelForChatAsync(userId, requestedModelId: null, turnHasImages: false, ct);
     }
 
     private async Task<AiSharingContext> ResolveSharingContextAsync(Guid userId, CancellationToken ct)

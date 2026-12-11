@@ -14,6 +14,8 @@ public sealed class UserPreferences
     public string? AiApiKeyEncrypted { get; set; }
     public Guid? DefaultAiModelId { get; set; }
     public Guid? DefaultVisionModelId { get; set; }
+    public Guid? DefaultFastModelId { get; set; }
+    public bool AutoExtractNotesToGraph { get; set; }
     public string? WebSearchProvider { get; set; }
     public string? WebSearchUrl { get; set; }
     public string? WebSearchApiKeyEncrypted { get; set; }
@@ -23,4 +25,5 @@ public sealed class UserPreferences
     public User User { get; set; } = null!;
     public AiModel? DefaultAiModel { get; set; }
     public AiModel? DefaultVisionModel { get; set; }
+    public AiModel? DefaultFastModel { get; set; }
 }

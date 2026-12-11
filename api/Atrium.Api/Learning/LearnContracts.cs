@@ -71,6 +71,13 @@ public sealed record LearnTargetRefDto(
     string Kind,
     Guid Id);
 
+public sealed record LearnPageAnalogyDto(
+    Guid Id,
+    string CanonicalName,
+    string Domain,
+    decimal EffectiveMastery,
+    string Summary);
+
 public sealed record LearnPageDto(
     Guid Id,
     int PageIndex,
@@ -83,7 +90,8 @@ public sealed record LearnPageDto(
     string? CheckInPrompt,
     IReadOnlyList<Guid> AnalogyConceptIds,
     IReadOnlyList<ChatCitationDto> Citations,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    IReadOnlyList<LearnPageAnalogyDto>? AnalogyConcepts = null);
 
 public sealed record LearnSessionSummaryDto(
     Guid Id,

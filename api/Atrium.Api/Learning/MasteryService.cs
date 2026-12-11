@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Atrium.Api.Auth;
@@ -11,7 +13,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Atrium.Api.Learning;
 
-public sealed class MasteryService(AppDbContext db, TimeProvider? timeProvider = null)
+public sealed class MasteryService(
+    AppDbContext db,
+    KnowledgeGraphService graphService,
+    TimeProvider? timeProvider = null)
 {
     private const int ExamWindowDays = 14;
     private const int MaxStoredWeakConcepts = 20;
@@ -138,6 +143,15 @@ public sealed class MasteryService(AppDbContext db, TimeProvider? timeProvider =
             ct);
 
         await db.SaveChangesAsync(ct);
+
+        var attemptHash = Convert.ToHexString(SHA256.HashData(
+            Encoding.UTF8.GetBytes($"{attempt.QuizId}:{attempt.Score}:{attempt.Percent}:{attempt.TotalQuestions}")));
+        await graphService.EnqueueExtractionJobAsync(
+            userId,
+            KnowledgeGraphConstants.ExtractionSourceQuizAttempt,
+            attempt.Id,
+            attemptHash,
+            ct);
 
         return KnowledgeResult.Ok(new QuizAttemptDetailDto(
             attempt.Id,
