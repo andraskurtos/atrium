@@ -135,3 +135,18 @@ public sealed record CreateLearnSessionRequest(
 
 public sealed record UpdateLearnActivePageRequest(
     int PageIndex);
+
+public sealed record StreamLearnTurnRequest(
+    string Message,
+    int? PageIndex = null,
+    string? EventKind = null,
+    Guid? ModelId = null,
+    IReadOnlyList<Guid>? AttachmentIds = null,
+    bool EnableWebSearch = true,
+    int? AdvanceToPageIndex = null);
+
+public sealed record LearnQuizResultStreamRequest(
+    Guid QuizId,
+    Guid AttemptId,
+    Guid? ModelId = null,
+    bool EnableWebSearch = true);

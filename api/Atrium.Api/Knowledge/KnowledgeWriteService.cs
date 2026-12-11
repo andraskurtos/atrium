@@ -1759,7 +1759,8 @@ public sealed partial class KnowledgeWriteService(
         string? htmlContent,
         CancellationToken ct,
         Guid? learningCurriculumId = null,
-        Guid? learningTopicId = null)
+        Guid? learningTopicId = null,
+        Guid? learnSessionId = null)
     {
         var userId = principal.GetUserId();
         if (userId is null) return KnowledgeResult.Unauthorized<UniversityExplainerDetailDto>();
@@ -1767,7 +1768,8 @@ public sealed partial class KnowledgeWriteService(
         var hasAnyParent = courseId.HasValue
             || universityActivityItemId.HasValue
             || learningCurriculumId.HasValue
-            || learningTopicId.HasValue;
+            || learningTopicId.HasValue
+            || learnSessionId.HasValue;
 
         var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentRules);
         if (!hasAnyParent && enforceScopes && !HasScope(principal, "notes:write"))
@@ -1796,6 +1798,7 @@ public sealed partial class KnowledgeWriteService(
         Guid? resolvedItemId = null;
         Guid? resolvedLearningCurriculumId = null;
         Guid? resolvedLearningTopicId = null;
+        Guid? resolvedLearnSessionId = null;
 
         if (hasAnyParent)
         {
@@ -1807,7 +1810,7 @@ public sealed partial class KnowledgeWriteService(
                 universityActivityItemId,
                 learningCurriculumId,
                 learningTopicId,
-                null,
+                learnSessionId,
                 ct);
             if (!parentsResult.IsSuccess || parentsResult.Value is null)
             {
@@ -1818,6 +1821,7 @@ public sealed partial class KnowledgeWriteService(
             resolvedItemId = parentsResult.Value.UniversityActivityItemId;
             resolvedLearningCurriculumId = parentsResult.Value.LearningCurriculumId;
             resolvedLearningTopicId = parentsResult.Value.LearningTopicId;
+            resolvedLearnSessionId = parentsResult.Value.LearnSessionId;
         }
 
         Guid? verifiedThreadId = null;
@@ -1841,6 +1845,7 @@ public sealed partial class KnowledgeWriteService(
             UniversityActivityItemId = resolvedItemId,
             LearningCurriculumId = resolvedLearningCurriculumId,
             LearningTopicId = resolvedLearningTopicId,
+            LearnSessionId = resolvedLearnSessionId,
             ChatThreadId = verifiedThreadId,
             Title = trimmedTitle,
             Description = cleanDesc,

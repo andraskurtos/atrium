@@ -152,6 +152,118 @@ public sealed class MasteryService(AppDbContext db, TimeProvider? timeProvider =
             attempt.LearnSessionId));
     }
 
+    public async Task RecordPassiveLearnCompletionAsync(
+        Guid userId,
+        IReadOnlyList<(string TargetKind, Guid TargetId)> targets,
+        CancellationToken ct)
+    {
+        if (targets is null || targets.Count == 0)
+        {
+            return;
+        }
+
+        var normalizedTargets = targets
+            .Where(t => !string.IsNullOrWhiteSpace(t.TargetKind))
+            .Select(t => (TargetKind: t.TargetKind.Trim().ToLowerInvariant(), t.TargetId))
+            .Where(t => t.TargetKind is LearningConstants.MasteryTargetUniItem or LearningConstants.MasteryTargetLearningTopic)
+            .Distinct()
+            .ToList();
+
+        if (normalizedTargets.Count == 0)
+        {
+            return;
+        }
+
+        var candidateUniIds = normalizedTargets
+            .Where(t => t.TargetKind == LearningConstants.MasteryTargetUniItem)
+            .Select(t => t.TargetId)
+            .ToHashSet();
+        var candidateTopicIds = normalizedTargets
+            .Where(t => t.TargetKind == LearningConstants.MasteryTargetLearningTopic)
+            .Select(t => t.TargetId)
+            .ToHashSet();
+
+        var ownedUniIds = candidateUniIds.Count > 0
+            ? (await db.UniversityActivityItems
+                .AsNoTracking()
+                .Where(i => i.UserId == userId && candidateUniIds.Contains(i.Id))
+                .Select(i => i.Id)
+                .ToListAsync(ct)).ToHashSet()
+            : [];
+
+        var ownedTopics = candidateTopicIds.Count > 0
+            ? await db.LearningTopics
+                .Where(t => t.UserId == userId && candidateTopicIds.Contains(t.Id))
+                .ToListAsync(ct)
+            : [];
+        var ownedTopicMap = ownedTopics.ToDictionary(t => t.Id);
+
+        var validTargets = normalizedTargets
+            .Where(t => t.TargetKind == LearningConstants.MasteryTargetUniItem
+                ? ownedUniIds.Contains(t.TargetId)
+                : ownedTopicMap.ContainsKey(t.TargetId))
+            .ToList();
+
+        if (validTargets.Count == 0)
+        {
+            return;
+        }
+
+        var validIds = validTargets.Select(t => t.TargetId).Distinct().ToList();
+        var existingStates = (await db.TopicMasteryStates
+            .Where(s => s.UserId == userId && validIds.Contains(s.TargetId))
+            .ToListAsync(ct))
+            .ToDictionary(s => (s.TargetKind, s.TargetId));
+
+        var now = _timeProvider.GetUtcNow();
+        foreach (var (targetKind, targetId) in validTargets)
+        {
+            if (!existingStates.TryGetValue((targetKind, targetId), out var state))
+            {
+                state = new TopicMasteryState
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = userId,
+                    TargetKind = targetKind,
+                    TargetId = targetId,
+                    MasteryPercent = 40m,
+                    AttemptCount = 0,
+                    LastAssessedAt = now,
+                    NextReviewAt = now.AddDays(2),
+                    IntervalDays = 2m,
+                    EaseFactor = 2.50m,
+                    WeakConceptsJson = "[]",
+                    UpdatedAt = now,
+                };
+                db.TopicMasteryStates.Add(state);
+                existingStates[(targetKind, targetId)] = state;
+            }
+            else
+            {
+                var nudged = Math.Min(60m, state.MasteryPercent + 20m);
+                state.MasteryPercent = Math.Max(state.MasteryPercent, nudged);
+                state.LastAssessedAt ??= now;
+                state.NextReviewAt ??= now.AddDays(2);
+                if (state.IntervalDays <= 0m)
+                {
+                    state.IntervalDays = 2m;
+                }
+
+                state.UpdatedAt = now;
+            }
+
+            if (targetKind == LearningConstants.MasteryTargetLearningTopic
+                && ownedTopicMap.TryGetValue(targetId, out var topic)
+                && string.Equals(topic.Status, "not_started", StringComparison.OrdinalIgnoreCase))
+            {
+                topic.Status = "learning";
+                topic.UpdatedAt = now;
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
+
     public async Task<KnowledgeResult<IReadOnlyList<ReviewRecommendationDto>>> GetRecommendationsAsync(
         ClaimsPrincipal principal,
         bool enforceAgentPrivacy,

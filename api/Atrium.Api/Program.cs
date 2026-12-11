@@ -54,6 +54,7 @@ builder.Services.AddScoped<RecipeService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<LearningService>();
 builder.Services.AddScoped<LearnSessionService>();
+builder.Services.AddScoped<LearnHarnessService>();
 builder.Services.AddScoped<MasteryService>();
 builder.Services.AddScoped<AiConfigService>();
 builder.Services.AddScoped<ChatAttachmentService>();
