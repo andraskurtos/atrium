@@ -675,7 +675,7 @@ export function LearningPage({
     if (deletingSessionId) return;
     setDeletingSessionId(sessionId);
     try {
-      await deleteLearnSession(sessionId, false);
+      await deleteLearnSession(sessionId, { removeGraphLinks: false });
       setLearnSessions((prev) => prev.filter((s) => s.id !== sessionId));
       setConfirmDeleteSessionId(null);
       onAnnounce?.('Deleted Learn session (saved Reference Notes preserved)');
