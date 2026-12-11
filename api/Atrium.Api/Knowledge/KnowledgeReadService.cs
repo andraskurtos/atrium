@@ -408,7 +408,8 @@ public sealed class KnowledgeReadService(
         ClaimsPrincipal principal,
         bool enforceAgentPrivacy,
         Guid courseId,
-        CancellationToken ct)
+        CancellationToken ct,
+        LearnScopeFilter? learnScope = null)
     {
         var userId = principal.GetUserId();
         if (userId is null) return KnowledgeResult.Unauthorized<KnowledgeCourseDetailDto>();
@@ -432,6 +433,10 @@ public sealed class KnowledgeReadService(
             return KnowledgeResult.NotFound<KnowledgeCourseDetailDto>("University course not found.");
         }
 
+        var filterPrivateItems = enforceScopes || learnScope is not null;
+        var privacyContext = filterPrivateItems
+            ? await LoadPrivacyContextAsync(userId.Value, ct)
+            : null;
         var canReadNotes = !enforceScopes || HasScope(principal, "notes:read");
         var courseNotesRaw = await db.Notes
             .AsNoTracking()
@@ -439,15 +444,19 @@ public sealed class KnowledgeReadService(
             .Where(n => n.UserId == userId.Value && n.DeletedAt == null && n.UniversityCourseId == courseId)
             .ToListAsync(ct);
 
-        var hiddenItemIds = courseNotesRaw
-            .Where(n => n.UniversityActivityItemId.HasValue && !n.AllowAgentRead)
-            .Select(n => n.UniversityActivityItemId!.Value)
-            .ToHashSet();
+        var hiddenItemIds = privacyContext?.HiddenUniItemIds
+            ?? courseNotesRaw
+                .Where(n => n.UniversityActivityItemId.HasValue && !n.AllowAgentRead)
+                .Select(n => n.UniversityActivityItemId!.Value)
+                .ToHashSet();
+
+        bool IsNoteReadable(Note n) =>
+            !filterPrivateItems || IsNoteAgentReadable(n, privacyContext!.EffectiveFolderAccess);
 
         var itemNoteIds = new Dictionary<Guid, Guid>();
         if (canReadNotes)
         {
-            foreach (var n in courseNotesRaw.Where(n => n.UniversityActivityItemId.HasValue && (!enforceScopes || n.AllowAgentRead)))
+            foreach (var n in courseNotesRaw.Where(n => n.UniversityActivityItemId.HasValue && IsNoteReadable(n)))
             {
                 itemNoteIds[n.UniversityActivityItemId!.Value] = n.Id;
             }
@@ -462,23 +471,28 @@ public sealed class KnowledgeReadService(
             .ToListAsync(ct);
 
         var visibleCourseArtifacts = courseArtifactsRaw
-            .Where(a => !a.UniversityActivityItemId.HasValue && (!enforceScopes || a.AllowAgentRead))
+            .Where(a => !a.UniversityActivityItemId.HasValue
+                && (!filterPrivateItems || IsAttachmentAgentReadable(a, privacyContext!)))
             .OrderBy(a => a.CreatedAt)
             .Select(AttachmentEndpoints.ToDto)
             .ToList();
 
         var itemArtifactCounts = courseArtifactsRaw
             .Where(a => a.UniversityActivityItemId.HasValue
-                && (!enforceScopes || (a.AllowAgentRead && !hiddenItemIds.Contains(a.UniversityActivityItemId.Value))))
+                && (!filterPrivateItems || IsAttachmentAgentReadable(a, privacyContext!)))
             .GroupBy(a => a.UniversityActivityItemId!.Value)
             .ToDictionary(g => g.Key, g => g.Count());
 
         var courseLabel = BuildCourseLinkLabel(course);
         var visibleCourseNotes = canReadNotes
             ? courseNotesRaw
-                .Where(n => !n.UniversityActivityItemId.HasValue && (!enforceScopes || n.AllowAgentRead))
+                .Where(n => !n.UniversityActivityItemId.HasValue && IsNoteReadable(n))
                 .OrderByDescending(n => n.UpdatedAt)
-                .Select(n => ToNoteSummaryDto(n, n.AllowAgentRead, null, courseLabel))
+                .Select(n => ToNoteSummaryDto(
+                    n,
+                    privacyContext is not null ? IsNoteAgentReadable(n, privacyContext.EffectiveFolderAccess) : n.AllowAgentRead,
+                    null,
+                    courseLabel))
                 .ToList()
             : [];
 
@@ -675,12 +689,14 @@ public sealed class KnowledgeReadService(
         ClaimsPrincipal principal,
         bool enforceAgentPrivacy,
         Guid noteId,
-        CancellationToken ct)
+        CancellationToken ct,
+        LearnScopeFilter? learnScope = null)
     {
         var userId = principal.GetUserId();
         if (userId is null) return KnowledgeResult.Unauthorized<KnowledgeNoteDetailDto>();
 
         var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentPrivacy);
+        var filterPrivateItems = enforceScopes || learnScope is not null;
         if (enforceScopes && !HasScope(principal, "notes:read"))
         {
             return KnowledgeResult.Forbidden<KnowledgeNoteDetailDto>("Missing required scope: notes:read");
@@ -702,7 +718,7 @@ public sealed class KnowledgeReadService(
         var effectiveFolderAccess = ComputeEffectiveFolderAccess(activeFolders.ToDictionary(f => f.Id));
         var effectiveAgent = IsNoteAgentReadable(note, effectiveFolderAccess);
 
-        if (enforceScopes && !effectiveAgent)
+        if (filterPrivateItems && !effectiveAgent)
         {
             return KnowledgeResult.NotFound<KnowledgeNoteDetailDto>("Note not found.");
         }
@@ -755,7 +771,7 @@ public sealed class KnowledgeReadService(
             .ToListAsync(ct);
 
         var artifacts = artifactsRaw
-            .Where(a => !enforceScopes || a.AllowAgentRead)
+            .Where(a => !filterPrivateItems || a.AllowAgentRead)
             .OrderBy(a => a.CreatedAt)
             .Select(AttachmentEndpoints.ToDto)
             .ToList();

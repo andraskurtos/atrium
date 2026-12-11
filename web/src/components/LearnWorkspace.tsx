@@ -41,9 +41,11 @@ import {
 } from '../lib/learnClient';
 import {
   LEARN_STAGE_PIPELINE,
+  beginQuizResultSubmission,
   buildLearnScopeSummary,
   buildNextPageAdvancePrompt,
   filterMessagesForLearnPage,
+  finishQuizResultSubmission,
   formatLearnStageLabel,
   formatQuotedSelection,
   getLearnStageIndex,
@@ -223,6 +225,11 @@ export function LearnWorkspace({
     null,
   );
   const [loadingQuiz, setLoadingQuiz] = useState(false);
+  const [failedQuizSubmission, setFailedQuizSubmission] = useState<{
+    quizId: string;
+    attempt: QuizAttemptDetail;
+    error: string;
+  } | null>(null);
   const [activeFlashcardDeck, setActiveFlashcardDeck] =
     useState<UniversityFlashcardDeckDetail | null>(null);
   const [loadingFlashcardDeck, setLoadingFlashcardDeck] = useState(false);
@@ -236,6 +243,7 @@ export function LearnWorkspace({
   const textbookScrollRef = useRef<HTMLDivElement | null>(null);
   const textbookBodyRef = useRef<HTMLDivElement | null>(null);
   const sentQuizAttemptIdsRef = useRef<Set<string>>(new Set());
+  const inFlightQuizAttemptIdsRef = useRef<Set<string>>(new Set());
   const consumedAutoPromptKeyRef = useRef<string | null>(null);
   const mobilePaneRef = useRef(mobilePane);
   mobilePaneRef.current = mobilePane;
@@ -257,6 +265,8 @@ export function LearnWorkspace({
       setPdfPreview(null);
       setPlanDrawerOpen(false);
       setActiveQuiz(null);
+      setFailedQuizSubmission(null);
+      inFlightQuizAttemptIdsRef.current.clear();
       setActiveFlashcardDeck(null);
       consumedAutoPromptKeyRef.current = null;
       return;
@@ -266,6 +276,8 @@ export function LearnWorkspace({
     setFloatingAsk(null);
     setPdfPreview(null);
     setPdfLoadError(null);
+    setFailedQuizSubmission(null);
+    inFlightQuizAttemptIdsRef.current.clear();
     setCheckInInput('');
     setPendingAttachments([]);
     setUploadError(null);
@@ -615,7 +627,6 @@ export function LearnWorkspace({
   const handleSubmitQuizResult = useCallback(
     async (quizId: string, attempt: QuizAttemptDetail) => {
       if (!session) return;
-      if (sentQuizAttemptIdsRef.current.has(attempt.id)) return;
 
       const isLearnLifecycleQuiz =
         quizId === session.diagnosticQuizId ||
@@ -629,9 +640,33 @@ export function LearnWorkspace({
         return;
       }
 
-      if (streaming) return;
-      sentQuizAttemptIdsRef.current.add(attempt.id);
+      if (
+        !beginQuizResultSubmission(
+          sentQuizAttemptIdsRef.current,
+          inFlightQuizAttemptIdsRef.current,
+          attempt.id,
+        )
+      ) {
+        return;
+      }
 
+      if (streaming) {
+        finishQuizResultSubmission(
+          sentQuizAttemptIdsRef.current,
+          inFlightQuizAttemptIdsRef.current,
+          attempt.id,
+          false,
+        );
+        setFailedQuizSubmission({
+          quizId,
+          attempt,
+          error:
+            'Wait for the current tutor response to finish, then retry submitting your quiz results.',
+        });
+        return;
+      }
+
+      setFailedQuizSubmission(null);
       setStreaming(true);
       setStatusText('Reviewing quiz results…');
       setStreamingReplyText('');
@@ -642,6 +677,9 @@ export function LearnWorkspace({
       abortRef.current = ctrl;
       let accText = '';
       let accReason = '';
+      let receivedStreamError = false;
+      let streamCompleted = false;
+      let failureMessage: string | null = null;
 
       try {
         await streamLearnQuizResult(session.id, {
@@ -678,10 +716,48 @@ export function LearnWorkspace({
           },
           onCitations: (cits) => setStreamingCitations(cits),
           onMutation: (mut) => onRefreshDomain?.(mut.domain),
+          onError: (errMsg) => {
+            receivedStreamError = true;
+            failureMessage = errMsg || 'Quiz result stream returned an error.';
+            sentQuizAttemptIdsRef.current.delete(attempt.id);
+          },
+          onDone: () => {
+            if (!receivedStreamError) {
+              streamCompleted = true;
+            }
+          },
         });
-      } catch {
-        // Reload below reconciles authoritative messages
+      } catch (err) {
+        sentQuizAttemptIdsRef.current.delete(attempt.id);
+        if (!receivedStreamError) {
+          failureMessage =
+            (err as Error).name === 'AbortError'
+              ? 'Quiz result submission was stopped before completion.'
+              : err instanceof Error
+                ? err.message
+                : 'Could not submit quiz results to the tutor.';
+        }
       } finally {
+        const succeeded =
+          streamCompleted && !receivedStreamError && failureMessage === null;
+        finishQuizResultSubmission(
+          sentQuizAttemptIdsRef.current,
+          inFlightQuizAttemptIdsRef.current,
+          attempt.id,
+          succeeded,
+        );
+        if (!succeeded) {
+          setFailedQuizSubmission({
+            quizId,
+            attempt,
+            error:
+              failureMessage ??
+              'Quiz result stream ended unexpectedly. Please retry.',
+          });
+          if (mobilePaneRef.current === 'chat') {
+            setUnreadTextbookUpdate(true);
+          }
+        }
         abortRef.current = null;
         setStreaming(false);
         setStatusText(null);
@@ -927,6 +1003,9 @@ export function LearnWorkspace({
     const base = createReadingMarkdownComponents({
       citationIndex,
       onOpenCitation: (citation) => void handleOpenCitation(citation),
+      renderImage: ({ src, alt }) => (
+        <MarkdownAttachmentImage src={src} alt={alt} />
+      ),
     });
     return {
       ...base,
@@ -959,9 +1038,6 @@ export function LearnWorkspace({
         }
         const BasePre = base.pre;
         return BasePre ? <BasePre>{children}</BasePre> : <pre>{children}</pre>;
-      },
-      img({ src, alt }) {
-        return <MarkdownAttachmentImage src={src} alt={alt} />;
       },
     };
   }, [citationIndex, handleOpenCitation, streaming, theme]);
@@ -1364,6 +1440,31 @@ export function LearnWorkspace({
                     onClick={() => void handleOpenQuiz(quizCard.quizId)}
                   >
                     {loadingQuiz ? 'Loading…' : quizCard.buttonLabel}
+                  </button>
+                </div>
+              )}
+
+              {failedQuizSubmission && (
+                <div
+                  className="alert alert-danger learn-quiz-error-banner"
+                  role="alert"
+                >
+                  <div className="learn-quiz-error-text">
+                    <strong>Quiz results could not be submitted:</strong>{' '}
+                    <span>{failedQuizSubmission.error}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={streaming}
+                    onClick={() =>
+                      void handleSubmitQuizResult(
+                        failedQuizSubmission.quizId,
+                        failedQuizSubmission.attempt,
+                      )
+                    }
+                  >
+                    Retry submitting quiz results
                   </button>
                 </div>
               )}

@@ -751,5 +751,308 @@ public sealed class LearnHarnessServiceTests
             var m1 = await db.TopicMasteryStates.FirstAsync(x => x.UserId == owner.User.Id && x.TargetId == lecture1.Id);
             Assert.Equal(60m, m1.MasteryPercent);
         }
+
+        // Schedule Lecture 1, Lecture 2, and an upcoming Midterm 1 in 5 days, plus a Lecture 1 quiz
+        var examActRes = await client.PostAsJsonAsync(
+            $"/api/university/courses/{course.Id}/activities",
+            new CreateActivityRequest("midterm", "Midterm"));
+        Assert.Equal(HttpStatusCode.Created, examActRes.StatusCode);
+        var examAct = await examActRes.Content.ReadFromJsonAsync<UniversityCourseActivityDto>();
+        Assert.NotNull(examAct);
+
+        var baseNow = DateTimeOffset.UtcNow;
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(
+            $"/api/university/items/{lecture1.Id}",
+            new UpdateActivityItemRequest(lecture1.Title, Schedule: new ActivityItemScheduleInput(baseNow.AddDays(-2), baseNow.AddDays(-2).AddHours(1))))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(
+            $"/api/university/items/{lecture2.Id}",
+            new UpdateActivityItemRequest(lecture2.Title, Schedule: new ActivityItemScheduleInput(baseNow.AddDays(-1), baseNow.AddDays(-1).AddHours(1))))).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync(
+            $"/api/university/activities/{examAct.Id}/items",
+            new CreateActivityItemRequest("Midterm 1", Schedule: new ActivityItemScheduleInput(baseNow.AddDays(5), baseNow.AddDays(5).AddHours(2))))).StatusCode);
+
+        Guid seededExamQuizId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var quiz = new UniversityQuiz
+            {
+                Id = Guid.NewGuid(),
+                UserId = owner.User.Id,
+                CourseId = course.Id,
+                UniversityActivityItemId = lecture1.Id,
+                Title = "Kinematics Check",
+                QuestionCount = 1,
+                QuestionsJson = JsonSerializer.Serialize(new[]
+                {
+                    new QuizQuestionDto("v = dx/dt?", DummyQuizOptions, 0, "Velocity is time derivative of position.", Concepts: ["Kinematics"], TargetKind: LearningConstants.MasteryTargetUniItem, TargetId: lecture1.Id),
+                }, JsonOptions),
+                CreatedAt = baseNow,
+                UpdatedAt = baseNow,
+            };
+            db.UniversityQuizzes.Add(quiz);
+            seededExamQuizId = quiz.Id;
+            await db.SaveChangesAsync();
+        }
+
+        // Before the graded quiz: passive-only AttemptCount == 0 (60%) is still flagged below 80% target
+        using (var scope = factory.Services.CreateScope())
+        {
+            var mastery = scope.ServiceProvider.GetRequiredService<MasteryService>();
+            var beforeReadiness = await mastery.GetCourseExamReadinessAsync(owner.User.Id, course.Id, CancellationToken.None);
+            Assert.NotNull(beforeReadiness);
+            Assert.Equal(1, beforeReadiness.BelowTargetCount);
+            Assert.Contains(beforeReadiness.WeakItems, w => w.ItemId == lecture1.Id && w.IsAssessed);
+        }
+
+        // Submit 100% graded quiz -> MasteryPercent must jump directly to 100m, AttemptCount = 1, and readiness clears
+        var attemptRes = await client.PostAsJsonAsync(
+            $"/api/quizzes/{seededExamQuizId}/attempt",
+            new RecordQuizAttemptRequest(1, "exam", 10, [new QuizQuestionAnswerInput(0, 0)]));
+        Assert.Equal(HttpStatusCode.OK, attemptRes.StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var m1 = await db.TopicMasteryStates.FirstAsync(x => x.UserId == owner.User.Id && x.TargetId == lecture1.Id);
+            Assert.Equal(100m, m1.MasteryPercent);
+            Assert.Equal(1, m1.AttemptCount);
+
+            var mastery = scope.ServiceProvider.GetRequiredService<MasteryService>();
+            var afterReadiness = await mastery.GetCourseExamReadinessAsync(owner.User.Id, course.Id, CancellationToken.None);
+            Assert.NotNull(afterReadiness);
+            Assert.Equal(0, afterReadiness.BelowTargetCount);
+            Assert.Empty(afterReadiness.WeakItems);
+        }
+    }
+
+    [Fact]
+    public async Task LearnTools_HidePrivateNotesAndArtifactsFromGetCourseAndReadNote()
+    {
+        Guid courseId = Guid.Empty;
+        Guid readableNoteId = Guid.Empty;
+        Guid privateNoteId = Guid.Empty;
+
+        using var handler = new FakeOpenAiHandler((_, _, round) => round switch
+        {
+            0 => SseToolCall("gc", "get_course", new { courseId }),
+            1 => SseToolCall("rn_pub", "read_note", new { noteId = readableNoteId }),
+            2 => SseToolCall("rn_priv", "read_note", new { noteId = privateNoteId }),
+            _ => SseText("Checked course and notes cleanly."),
+        });
+
+        using var factory = new TestAppFactory();
+        using var client = CreateAiClient(factory, handler);
+        await SetupOwnerAndAiAsync(client);
+
+        var (course, lecture1) = await CreateCourseWithLectureAsync(client, "Cryptography", "CS440", "Public Key Crypto");
+        courseId = course.Id;
+
+        var lecture2 = await (await client.PostAsJsonAsync(
+            $"/api/university/activities/{lecture1.ActivityId}/items",
+            new CreateActivityItemRequest("Symmetric Ciphers", Theme: "AES"))).Content.ReadFromJsonAsync<UniversityActivityItemDto>();
+        Assert.NotNull(lecture2);
+
+        // Public & private course notes + private lecture1 note + readable lecture2 note
+        var pubCourseNote = await (await client.PostAsJsonAsync(
+            "/api/notes",
+            new CreateNoteRequest("Public Course Note", null, "Course overview visible", UniversityCourseId: course.Id, AllowAgentRead: true)))
+            .Content.ReadFromJsonAsync<NoteDetailDto>();
+        var privCourseNote = await (await client.PostAsJsonAsync(
+            "/api/notes",
+            new CreateNoteRequest("Secret Course Note", null, "Top secret course notes", UniversityCourseId: course.Id, AllowAgentRead: false)))
+            .Content.ReadFromJsonAsync<NoteDetailDto>();
+        var privLec1Note = await (await client.PostAsJsonAsync(
+            "/api/notes",
+            new CreateNoteRequest("Secret Lec1 Note", null, "Private lecture thoughts", UniversityCourseId: course.Id, UniversityActivityItemId: lecture1.Id, AllowAgentRead: false)))
+            .Content.ReadFromJsonAsync<NoteDetailDto>();
+        var pubLec2Note = await (await client.PostAsJsonAsync(
+            "/api/notes",
+            new CreateNoteRequest("Readable Lec2 Note", null, "AES round structure", UniversityCourseId: course.Id, UniversityActivityItemId: lecture2.Id, AllowAgentRead: true)))
+            .Content.ReadFromJsonAsync<NoteDetailDto>();
+        Assert.NotNull(pubCourseNote);
+        Assert.NotNull(privCourseNote);
+        Assert.NotNull(privLec1Note);
+        Assert.NotNull(pubLec2Note);
+
+        readableNoteId = pubLec2Note.Id;
+        privateNoteId = privCourseNote.Id;
+
+        async Task<Guid> UploadArtifactAsync(string fileName, bool allowAgentRead, Guid? targetCourseId = null, Guid? targetItemId = null, Guid? targetNoteId = null)
+        {
+            using var form = new MultipartFormDataContent();
+            var content = new ByteArrayContent(Encoding.UTF8.GetBytes("sample content for " + fileName));
+            content.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
+            form.Add(content, "file", fileName);
+            form.Add(new StringContent("artifact"), "kind");
+            form.Add(new StringContent(allowAgentRead ? "true" : "false"), "allowAgentRead");
+            if (targetCourseId.HasValue) form.Add(new StringContent(targetCourseId.Value.ToString()), "universityCourseId");
+            if (targetItemId.HasValue) form.Add(new StringContent(targetItemId.Value.ToString()), "universityActivityItemId");
+            if (targetNoteId.HasValue) form.Add(new StringContent(targetNoteId.Value.ToString()), "noteId");
+            var res = await client.PostAsync("/api/attachments", form);
+            Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+            var dto = await res.Content.ReadFromJsonAsync<AttachmentSummaryDtoFallback>();
+            Assert.NotNull(dto);
+            return dto.Id;
+        }
+
+        var pubCourseArtId = await UploadArtifactAsync("public-syllabus.txt", allowAgentRead: true, targetCourseId: course.Id);
+        var privCourseArtId = await UploadArtifactAsync("private-course-secret.txt", allowAgentRead: false, targetCourseId: course.Id);
+        _ = await UploadArtifactAsync("private-lec1-secret.txt", allowAgentRead: false, targetItemId: lecture1.Id);
+        var pubNoteArtId = await UploadArtifactAsync("readable-note-ref.txt", allowAgentRead: true, targetNoteId: readableNoteId);
+        var privNoteArtId = await UploadArtifactAsync("private-note-secret.txt", allowAgentRead: false, targetNoteId: readableNoteId);
+
+        var session = await (await client.PostAsJsonAsync(
+            "/api/learn/sessions",
+            new CreateLearnSessionRequest(new LearnScopeDto([course.Id], [], [], [], AllowWebSearch: false))))
+            .Content.ReadFromJsonAsync<LearnSessionDetailDto>();
+        Assert.NotNull(session);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var s = await db.LearnSessions.FirstAsync(x => x.Id == session.Id);
+            s.Stage = LearnConstants.StagePlanning;
+            await db.SaveChangesAsync();
+        }
+
+        var streamRes = await client.PostAsJsonAsync(
+            $"/api/learn/sessions/{session.Id}/stream",
+            new StreamLearnTurnRequest("Inspect course and notes."));
+        Assert.Equal(HttpStatusCode.OK, streamRes.StatusCode);
+        _ = await streamRes.Content.ReadAsStringAsync();
+
+        // body[1] = get_course output: must exclude private course note, private course artifact, private lec1 noteId/count
+        var courseOut = ExtractLastToolOutput(handler.RecordedBodies[1]);
+        Assert.Contains(pubCourseNote.Id.ToString(), courseOut, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(pubCourseArtId.ToString(), courseOut, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(pubLec2Note.Id.ToString(), courseOut, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(privCourseNote.Id.ToString(), courseOut, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(privCourseArtId.ToString(), courseOut, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("private-course-secret.txt", courseOut, StringComparison.Ordinal);
+        Assert.DoesNotContain(privLec1Note.Id.ToString(), courseOut, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Secret Course Note", courseOut, StringComparison.Ordinal);
+
+        using (var courseJson = JsonDocument.Parse(courseOut))
+        {
+            var root = courseJson.RootElement;
+            Assert.Equal(1, root.GetProperty("course").GetProperty("noteCount").GetInt32());
+            Assert.Equal(1, root.GetProperty("course").GetProperty("artifactCount").GetInt32());
+            var items = root.GetProperty("course").GetProperty("activities")[0].GetProperty("items").EnumerateArray().ToList();
+            var lec1Json = items.Single(x => x.GetProperty("id").GetGuid() == lecture1.Id);
+            Assert.Equal(JsonValueKind.Null, lec1Json.GetProperty("linkedNoteId").ValueKind);
+            Assert.Equal(0, lec1Json.GetProperty("artifactCount").GetInt32());
+        }
+
+        // body[2] = read_note(readableNoteId): must include public attachment and omit AllowAgentRead==false attachment
+        var readPubOut = ExtractLastToolOutput(handler.RecordedBodies[2]);
+        Assert.Contains(pubNoteArtId.ToString(), readPubOut, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(privNoteArtId.ToString(), readPubOut, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("private-note-secret.txt", readPubOut, StringComparison.Ordinal);
+
+        // body[3] = read_note(privateNoteId): rejected
+        Assert.Contains("Access denied", ExtractLastToolOutput(handler.RecordedBodies[3]), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task TeachingStage_ExposesSaveStudyPlanBeforeFirstPagePublished_AndOmitsAfter()
+    {
+        using var handler = new FakeOpenAiHandler((_, _, round) => round switch
+        {
+            // Turn 1 (StageTeaching, no published pages): call save_study_plan, then publish page 0
+            0 => SseToolCall("replan", "save_study_plan", new
+            {
+                pages = new object[]
+                {
+                    new { title = "Revised Foundations", objective = "Revised base concepts", prerequisitePageIndices = Array.Empty<int>() },
+                },
+            }),
+            1 => SseToolCall("pub0", "publish_textbook_page", new
+            {
+                pageIndex = 0,
+                markdownContent = "# Revised Foundations\nPublished page 0 content.",
+            }),
+            2 => SseText("Page 1 is ready."),
+            // Turn 2 (StageTeaching, page 0 now published): inspect request tools & reply cleanly
+            _ => SseText("Happy to help with Page 1!"),
+        });
+
+        using var factory = new TestAppFactory();
+        using var client = CreateAiClient(factory, handler);
+        await SetupOwnerAndAiAsync(client);
+
+        var (_, lecture) = await CreateCourseWithLectureAsync(client, "Linear Algebra", "MATH102", "Eigenvalues");
+        var session = await (await client.PostAsJsonAsync(
+            "/api/learn/sessions",
+            new CreateLearnSessionRequest(new LearnScopeDto([], [lecture.Id], [], [], AllowWebSearch: false))))
+            .Content.ReadFromJsonAsync<LearnSessionDetailDto>();
+        Assert.NotNull(session);
+
+        // Seed teaching stage with unpublished Page 0
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var now = DateTimeOffset.UtcNow;
+            var s = await db.LearnSessions.Include(x => x.Pages).FirstAsync(x => x.Id == session.Id);
+            s.Stage = LearnConstants.StageTeaching;
+            s.GoalKind = LearnConstants.GoalDeepen;
+            db.LearnPages.Add(new LearnPage
+            {
+                Id = Guid.NewGuid(),
+                LearnSessionId = s.Id,
+                PageIndex = 0,
+                Title = "Draft Page",
+                Objective = "Initial objective",
+                Status = LearnConstants.PageStatusActive,
+                UpdatedAt = now,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        // Turn 1: save_study_plan must be exposed in tools and succeed in teaching before any page is published
+        var res1 = await client.PostAsJsonAsync(
+            $"/api/learn/sessions/{session.Id}/stream",
+            new StreamLearnTurnRequest("Revise the plan and start Page 1."));
+        Assert.Equal(HttpStatusCode.OK, res1.StatusCode);
+        _ = await res1.Content.ReadAsStringAsync();
+
+        var turn1ToolNames = ExtractToolNames(handler.RecordedBodies[0]);
+        Assert.Contains("save_study_plan", turn1ToolNames);
+        Assert.Contains("\"ok\":true", ExtractLastToolOutput(handler.RecordedBodies[1]), StringComparison.Ordinal);
+
+        // Turn 2: once Page 0 has markdownContent, save_study_plan must be omitted while update_study_plan remains
+        var res2 = await client.PostAsJsonAsync(
+            $"/api/learn/sessions/{session.Id}/stream",
+            new StreamLearnTurnRequest("Explain why eigenvectors matter.", PageIndex: 0));
+        Assert.Equal(HttpStatusCode.OK, res2.StatusCode);
+        _ = await res2.Content.ReadAsStringAsync();
+
+        var turn2ToolNames = ExtractToolNames(handler.RecordedBodies[3]);
+        Assert.DoesNotContain("save_study_plan", turn2ToolNames);
+        Assert.Contains("update_study_plan", turn2ToolNames);
+    }
+
+    private static List<string> ExtractToolNames(string openAiRequestBody)
+    {
+        using var doc = JsonDocument.Parse(openAiRequestBody);
+        if (!doc.RootElement.TryGetProperty("tools", out var toolsEl) || toolsEl.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var names = new List<string>();
+        foreach (var tool in toolsEl.EnumerateArray())
+        {
+            if (tool.TryGetProperty("function", out var fn) && fn.TryGetProperty("name", out var nameEl))
+            {
+                var name = nameEl.GetString();
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    names.Add(name);
+                }
+            }
+        }
+
+        return names;
     }
 }

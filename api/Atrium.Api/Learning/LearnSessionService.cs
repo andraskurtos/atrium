@@ -675,7 +675,7 @@ public sealed class LearnSessionService(
             if (itemsById.TryGetValue(id, out var item))
             {
                 var prefix = string.IsNullOrWhiteSpace(item.Course.Code) ? item.Course.Name : item.Course.Code;
-                labels.Add(new LearnScopeSourceLabelDto("uni_item", id, $"{prefix} · {item.Title}"));
+                labels.Add(new LearnScopeSourceLabelDto("activity_item", id, $"{prefix} · {item.Title}"));
             }
         }
 
@@ -691,7 +691,7 @@ public sealed class LearnSessionService(
         {
             if (topicsById.TryGetValue(id, out var topic))
             {
-                labels.Add(new LearnScopeSourceLabelDto("learning_topic", id, $"{topic.Curriculum.Title} · {topic.Title}"));
+                labels.Add(new LearnScopeSourceLabelDto("topic", id, $"{topic.Curriculum.Title} · {topic.Title}"));
             }
         }
 

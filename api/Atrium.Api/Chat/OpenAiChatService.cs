@@ -2426,7 +2426,7 @@ public sealed partial class OpenAiChatService(
             return JsonSerializer.Serialize(new { error = "Access denied: course is outside this Learn session's scope." }, JsonOptions);
         }
 
-        var result = await knowledge.GetCourseAsync(principal, false, courseId.Value, ct);
+        var result = await knowledge.GetCourseAsync(principal, false, courseId.Value, ct, learnScope);
         if (learnScope is not null && result.IsSuccess && result.Value is not null)
         {
             var wholeCourseAllowed = learnScope.IsCourseAllowed(courseId.Value);
@@ -2434,7 +2434,7 @@ public sealed partial class OpenAiChatService(
                 ? result.Value.CourseNotes.Where(n => n.EffectiveAllowAgentRead).ToList()
                 : [];
             var filteredArtifacts = wholeCourseAllowed
-                ? result.Value.CourseArtifacts
+                ? result.Value.CourseArtifacts.Where(a => a.AllowAgentRead).ToList()
                 : [];
             var filteredActivities = wholeCourseAllowed
                 ? result.Value.Course.Activities
@@ -2516,7 +2516,7 @@ public sealed partial class OpenAiChatService(
             }
         }
 
-        var result = await knowledge.ReadNoteAsync(principal, false, noteId.Value, ct);
+        var result = await knowledge.ReadNoteAsync(principal, false, noteId.Value, ct, learnScope);
         if (result.IsSuccess && result.Value is not null)
         {
             if (lockedCourseId.HasValue && result.Value.Note.UniversityCourseId != lockedCourseId.Value)

@@ -1,19 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ReactMarkdown from 'react-markdown';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  beginQuizResultSubmission,
   buildLearnScopeFromPreExamReadiness,
   buildLearnScopeFromTarget,
   buildLearnScopeSummary,
   buildNextPageAdvancePrompt,
   filterMessagesForLearnPage,
+  finishQuizResultSubmission,
   formatQuotedSelection,
   getLearnStageIndex,
   getQuickRepliesForStage,
   resolveLearnQuizCardState,
 } from '../src/lib/learnHelpers.ts';
+import {
+  createReadingMarkdownComponents,
+  readingRehypePlugins,
+  readingRemarkPlugins,
+  readingUrlTransform,
+} from '../src/lib/markdownReading.ts';
 
 test('getLearnStageIndex maps all 6 Learn harness stages cleanly', () => {
   assert.equal(getLearnStageIndex('intake'), 0);
@@ -314,4 +325,123 @@ test('Task 6 integration: ChatSidebar, LearningPage Sessions sub-tab, University
   const sessionsCssIdx = css.indexOf('.learn-sessions-archive');
   assert.ok(guardIdx > 0);
   assert.ok(sessionsCssIdx > 0 && sessionsCssIdx < guardIdx);
+});
+
+test('Finding 1: buildLearnScopeSummary resolves canonical activity_item/topic kinds and legacy uni_item/learning_topic aliases', () => {
+  const canonical = buildLearnScopeSummary(
+    {
+      courseIds: [],
+      activityItemIds: ['i1'],
+      curriculumIds: [],
+      topicIds: ['t1'],
+      allowWebSearch: true,
+    },
+    [
+      { kind: 'activity_item', id: 'i1', label: 'CS201 · Dynamic Programming' },
+      { kind: 'topic', id: 't1', label: 'Rust · Ownership' },
+    ],
+  );
+  assert.deepEqual(canonical, [
+    'CS201 · Dynamic Programming',
+    'Rust · Ownership',
+    'Web enabled',
+  ]);
+
+  const legacyAlias = buildLearnScopeSummary(
+    {
+      courseIds: [],
+      activityItemIds: ['i1'],
+      curriculumIds: [],
+      topicIds: ['t1'],
+      allowWebSearch: false,
+    },
+    [
+      { kind: 'uni_item', id: 'i1', label: 'CS201 · Legacy Lecture' },
+      { kind: 'learning_topic', id: 't1', label: 'Rust · Legacy Topic' },
+    ],
+  );
+  assert.deepEqual(legacyAlias, [
+    'CS201 · Legacy Lecture',
+    'Rust · Legacy Topic',
+    'Sources-only',
+  ]);
+});
+
+test('Finding 3: quiz result submission tracking allows retries on failure and locks only after clean completion', () => {
+  const sent = new Set();
+  const inFlight = new Set();
+
+  // First submission starts cleanly and prevents duplicate concurrent send
+  assert.equal(beginQuizResultSubmission(sent, inFlight, 'att-1'), true);
+  assert.equal(beginQuizResultSubmission(sent, inFlight, 'att-1'), false);
+
+  // Stream error releases attempt ID so retry is possible
+  finishQuizResultSubmission(sent, inFlight, 'att-1', false);
+  assert.equal(sent.has('att-1'), false);
+  assert.equal(beginQuizResultSubmission(sent, inFlight, 'att-1'), true);
+
+  // Clean completion permanently records attempt ID
+  finishQuizResultSubmission(sent, inFlight, 'att-1', true);
+  assert.equal(sent.has('att-1'), true);
+  assert.equal(beginQuizResultSubmission(sent, inFlight, 'att-1'), false);
+
+  const __dirname = dirname(fileURLToPath(import.meta.url));
+  const wsSource = readFileSync(
+    resolve(__dirname, '..', 'src', 'components', 'LearnWorkspace.tsx'),
+    'utf8',
+  );
+  assert.match(wsSource, /Retry submitting quiz results/);
+  assert.match(wsSource, /onError:/);
+  assert.match(wsSource, /onDone:/);
+});
+
+test('Finding 7: createReadingMarkdownComponents routes standalone plots through custom renderImage while preserving Obsidian callouts', () => {
+  const renderCalls = [];
+  const components = createReadingMarkdownComponents({
+    renderImage: ({ src, alt, standalone }) => {
+      renderCalls.push({ src, alt, standalone });
+      return createElement(
+        'span',
+        { className: 'chat-plot-card', 'data-standalone': String(standalone) },
+        alt ?? 'Plot',
+      );
+    },
+  });
+
+  const md = [
+    '> [!note] Intuition',
+    '> Callout body remains intact.',
+    '',
+    '![Loss Curve](/api/attachments/11111111-2222-3333-4444-555555555555)',
+  ].join('\n');
+
+  const html = renderToStaticMarkup(
+    createElement(
+      ReactMarkdown,
+      {
+        remarkPlugins: readingRemarkPlugins,
+        rehypePlugins: readingRehypePlugins,
+        urlTransform: readingUrlTransform,
+        components,
+      },
+      md,
+    ),
+  );
+
+  assert.equal(renderCalls.length, 1);
+  assert.deepEqual(renderCalls[0], {
+    src: '/api/attachments/11111111-2222-3333-4444-555555555555',
+    alt: 'Loss Curve',
+    standalone: true,
+  });
+  assert.match(html, /class="notes-callout is-note"/);
+  assert.match(html, /class="chat-plot-card"/);
+  assert.match(html, /data-standalone="true"/);
+
+  const __dirname = dirname(fileURLToPath(import.meta.url));
+  const wsSource = readFileSync(
+    resolve(__dirname, '..', 'src', 'components', 'LearnWorkspace.tsx'),
+    'utf8',
+  );
+  assert.match(wsSource, /renderImage:\s*\(\{\s*src,\s*alt\s*\}\)\s*=>\s*\(\s*<MarkdownAttachmentImage/);
 });

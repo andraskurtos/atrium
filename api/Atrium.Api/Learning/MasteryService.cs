@@ -1134,7 +1134,7 @@ public sealed class MasteryService(AppDbContext db, TimeProvider? timeProvider =
         HashSet<string> masteredOnlyConcepts,
         DateTimeOffset now)
     {
-        var isFirstAssessment = state.AttemptCount == 0 && !state.LastAssessedAt.HasValue;
+        var isFirstAssessment = state.AttemptCount == 0;
         state.MasteryPercent = isFirstAssessment
             ? latestPercent
             : Math.Round(0.65m * latestPercent + 0.35m * state.MasteryPercent, 2, MidpointRounding.AwayFromZero);

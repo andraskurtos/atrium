@@ -63,8 +63,15 @@ export function buildLearnScopeSummary(
 ): string[] {
   const chips: string[] = [];
   const labelMap = new Map<string, LearnScopeSourceLabel>();
+  const normalizeSourceKind = (raw: string): string =>
+    raw === 'uni_item'
+      ? 'activity_item'
+      : raw === 'learning_topic'
+        ? 'topic'
+        : raw;
+
   for (const item of sourceLabels) {
-    labelMap.set(`${item.kind}:${item.id ?? ''}`, item);
+    labelMap.set(`${normalizeSourceKind(item.kind)}:${item.id ?? ''}`, item);
   }
 
   const formatBucket = (
@@ -372,6 +379,32 @@ export function buildLearnScopeFromPreExamReadiness(
     topicIds: [],
     allowWebSearch: true,
   };
+}
+
+export function beginQuizResultSubmission(
+  sentAttemptIds: ReadonlySet<string>,
+  inFlightAttemptIds: Set<string>,
+  attemptId: string,
+): boolean {
+  if (!attemptId || sentAttemptIds.has(attemptId) || inFlightAttemptIds.has(attemptId)) {
+    return false;
+  }
+  inFlightAttemptIds.add(attemptId);
+  return true;
+}
+
+export function finishQuizResultSubmission(
+  sentAttemptIds: Set<string>,
+  inFlightAttemptIds: Set<string>,
+  attemptId: string,
+  succeeded: boolean,
+): void {
+  inFlightAttemptIds.delete(attemptId);
+  if (succeeded && attemptId) {
+    sentAttemptIds.add(attemptId);
+  } else if (attemptId) {
+    sentAttemptIds.delete(attemptId);
+  }
 }
 
 export function buildLearnScopeFromTarget(target: {

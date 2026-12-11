@@ -162,6 +162,9 @@ public sealed class LearnSessionEndpointsTests
         Assert.Single(created.Scope.TopicIds);
         Assert.True(created.Scope.AllowWebSearch);
         Assert.Equal(3, created.SourceLabels.Count);
+        Assert.Contains(created.SourceLabels, l => l.Kind == "course" && l.Id == courseA.Id && l.Label == "CS201 · Algorithms");
+        Assert.Contains(created.SourceLabels, l => l.Kind == "activity_item" && l.Id == lecture1.Id && l.Label == "CS201 · Dynamic Programming");
+        Assert.Contains(created.SourceLabels, l => l.Kind == "topic" && l.Id == topicId && l.Label == "Systems Rust · Borrow Checker");
         Assert.Empty(created.Pages);
 
         // List filters by courseId, activityItemId, and topicId

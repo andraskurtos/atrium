@@ -492,6 +492,11 @@ public sealed class LearnHarnessService(
                 break;
 
             case LearnConstants.StageTeaching:
+                if (!session.Pages.Any(p => !string.IsNullOrWhiteSpace(p.MarkdownContent)))
+                {
+                    arr.Add(BuildSaveStudyPlanTool());
+                }
+
                 arr.Add(BuildTool(
                     "publish_textbook_page",
                     "Publish or update the Markdown textbook content for a study plan page (renders in the left Split-View pane).",
