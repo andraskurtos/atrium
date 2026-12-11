@@ -318,7 +318,7 @@ export function LearnWorkspace({
           setLoadingSession(false);
         }
       });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps Justification: reload when session ID changes
   }, [isOpen, sessionId]);
 
   useEffect(() => {
