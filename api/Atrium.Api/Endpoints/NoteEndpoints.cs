@@ -5,6 +5,7 @@ using Atrium.Api.Auth;
 using Atrium.Api.Data;
 using Atrium.Api.Data.Entities;
 using Atrium.Api.Notes;
+using Atrium.Api.Recipes;
 using Atrium.Api.University;
 using Microsoft.EntityFrameworkCore;
 
@@ -23,6 +24,7 @@ public static class NoteEndpoints
         group.MapGet("/tree", async (
             ClaimsPrincipal principal,
             AppDbContext db,
+            RecipeService recipeService,
             CancellationToken ct) =>
         {
             var accessError = CheckNotesReadAccess(principal, out var userId, out var isPat);
@@ -39,6 +41,7 @@ public static class NoteEndpoints
             var activeNotes = await db.Notes
                 .AsNoTracking()
                 .Include(n => n.Tags)
+                .Include(n => n.Recipe)
                 .Where(n => n.UserId == userId && n.DeletedAt == null)
                 .ToListAsync(ct);
 
@@ -64,6 +67,7 @@ public static class NoteEndpoints
                 .Where(n =>
                     IsGeneralNote(n)
                     || IsDailyNote(n)
+                    || IsRecipeNote(n)
                     || (IsUniversityNote(n) && canReadUni)
                     || (IsEventNote(n) && canReadCal))
                 .Select(n => (Note: n, EffectiveAgent: IsNoteAgentReadable(n, effectiveFolderAccess)))
@@ -98,13 +102,16 @@ public static class NoteEndpoints
                 ? await BuildEventsTreeAsync(db, userId, isPat, activeNotes, effectiveFolderAccess, ct)
                 : [];
 
+            var recipes = await recipeService.ListRecipesAsync(userId, isPat, ct: ct);
+
             return Results.Ok(new NotesTreeResponse(
                 visibleFolders,
                 generalNotes,
                 tagCounts,
                 universityTree,
                 eventsTree,
-                dailyNotes));
+                dailyNotes,
+                recipes));
         }).RequireAuthorization(AuthConstants.HumanOrAgentPolicy);
 
         group.MapGet("/", async (
@@ -175,15 +182,18 @@ public static class NoteEndpoints
             var query = db.Notes
                 .AsNoTracking()
                 .Include(n => n.Tags)
-                .Where(n => n.UserId == userId && n.DeletedAt == null);
+                .Include(n => n.Recipe)
+                    .ThenInclude(r => r!.User)
+                .Where(n => n.DeletedAt == null
+                    && (n.UserId == userId || (n.Recipe != null && n.Recipe.DeletedAt == null && n.Recipe.IsShared)));
 
             if (filterRootOnly)
             {
-                query = query.Where(n => n.FolderId == null);
+                query = query.Where(n => n.FolderId == null && n.UserId == userId);
             }
             else if (allowedFolderFilter is not null)
             {
-                query = query.Where(n => n.FolderId != null && allowedFolderFilter.Contains(n.FolderId.Value));
+                query = query.Where(n => n.UserId == userId && n.FolderId != null && allowedFolderFilter.Contains(n.FolderId.Value));
             }
 
             if (normalizedTag is not null)
@@ -210,6 +220,7 @@ public static class NoteEndpoints
                 .Where(n =>
                     IsGeneralNote(n)
                     || IsDailyNote(n)
+                    || IsRecipeNote(n)
                     || (IsUniversityNote(n) && canReadUni)
                     || (IsEventNote(n) && canReadCal))
                 .ToList();
@@ -237,7 +248,7 @@ public static class NoteEndpoints
                     x.Note,
                     x.EffectiveAgent,
                     normalizedSearchIn == "content" ? searchTerm : null,
-                    linkLabels.GetValueOrDefault(x.Note.Id)))
+                    linkLabels.GetValueOrDefault(x.Note.Id) ?? BuildRecipeLinkLabel(x.Note, userId)))
                 .ToList();
 
             return Results.Ok(results);
@@ -255,13 +266,20 @@ public static class NoteEndpoints
             var note = await db.Notes
                 .AsNoTracking()
                 .Include(n => n.Tags)
-                .FirstOrDefaultAsync(n => n.Id == id && n.UserId == userId && n.DeletedAt == null, ct);
+                .Include(n => n.Recipe)
+                    .ThenInclude(r => r!.User)
+                .FirstOrDefaultAsync(n =>
+                    n.Id == id
+                    && n.DeletedAt == null
+                    && (n.UserId == userId || (n.Recipe != null && n.Recipe.DeletedAt == null && n.Recipe.IsShared)), ct);
             if (note is null) return Results.NotFound();
 
-            var activeFolders = await db.NoteFolders
-                .AsNoTracking()
-                .Where(f => f.UserId == userId && f.DeletedAt == null)
-                .ToListAsync(ct);
+            var activeFolders = note.UserId == userId
+                ? await db.NoteFolders
+                    .AsNoTracking()
+                    .Where(f => f.UserId == userId && f.DeletedAt == null)
+                    .ToListAsync(ct)
+                : [];
             var effectiveFolderAccess = ComputeEffectiveFolderAccess(activeFolders.ToDictionary(f => f.Id));
             var effectiveAgent = IsNoteAgentReadable(note, effectiveFolderAccess);
 
@@ -280,8 +298,11 @@ public static class NoteEndpoints
                 return Results.Forbid();
             }
 
-            var labels = await BuildLinkLabelsAsync(db, userId, [note], ct);
-            return Results.Ok(ToDetailDto(note, effectiveAgent, labels.GetValueOrDefault(note.Id)));
+            var labels = note.UserId == userId
+                ? await BuildLinkLabelsAsync(db, userId, [note], ct)
+                : new Dictionary<Guid, string>();
+            var resolvedLabel = labels.GetValueOrDefault(note.Id) ?? BuildRecipeLinkLabel(note, userId);
+            return Results.Ok(ToDetailDto(note, effectiveAgent, resolvedLabel));
         }).RequireAuthorization(AuthConstants.HumanOrAgentPolicy);
 
         group.MapPost("/folders", async (
@@ -875,6 +896,9 @@ public static class NoteEndpoints
 
             var note = await db.Notes
                 .Include(n => n.Tags)
+                .Include(n => n.Recipe)
+                    .ThenInclude(r => r!.Ingredients)
+                        .ThenInclude(ri => ri.Ingredient)
                 .FirstOrDefaultAsync(n => n.Id == id && n.UserId == userId.Value && n.DeletedAt == null, ct);
             if (note is null) return Results.NotFound();
 
@@ -916,7 +940,7 @@ public static class NoteEndpoints
             {
                 if (!IsGeneralNote(note))
                 {
-                    return Results.BadRequest(new { error = "Linked university or event notes cannot be moved into general folders." });
+                    return Results.BadRequest(new { error = "Linked university, event, daily, or recipe notes cannot be moved into general folders." });
                 }
 
                 if (!folderMap.ContainsKey(request.FolderId.Value))
@@ -934,10 +958,16 @@ public static class NoteEndpoints
 
             if (request.Content is not null)
             {
-                note.Content = request.Content;
-                note.ContentHash = NoteFrontmatter.ComputeContentHash(request.Content);
+                var nextContent = note.Recipe is { DeletedAt: null } linkedRecipe
+                    ? RecipeMarkdownSync.SyncIngredientsIntoMarkdown(
+                        request.Content,
+                        RecipeService.ToRenderItems(linkedRecipe))
+                    : request.Content;
 
-                var parsed = NoteFrontmatter.Parse(request.Content);
+                note.Content = nextContent;
+                note.ContentHash = NoteFrontmatter.ComputeContentHash(nextContent);
+
+                var parsed = NoteFrontmatter.Parse(nextContent);
                 if (request.Title is null && !string.IsNullOrWhiteSpace(parsed.Title))
                 {
                     var fmTitle = parsed.Title.Trim();
@@ -970,8 +1000,14 @@ public static class NoteEndpoints
                 }
             }
 
+            var updatedNow = DateTimeOffset.UtcNow;
             note.Version += 1;
-            note.UpdatedAt = DateTimeOffset.UtcNow;
+            note.UpdatedAt = updatedNow;
+            if (note.Recipe is { DeletedAt: null })
+            {
+                note.Recipe.UpdatedAt = updatedNow;
+            }
+
             try
             {
                 await db.SaveChangesAsync(ct);
@@ -981,6 +1017,7 @@ public static class NoteEndpoints
                 var latest = await db.Notes
                     .AsNoTracking()
                     .Include(n => n.Tags)
+                    .Include(n => n.Recipe)
                     .FirstOrDefaultAsync(n => n.Id == id && n.UserId == userId.Value && n.DeletedAt == null, ct);
                 if (latest is null)
                 {
@@ -994,7 +1031,7 @@ public static class NoteEndpoints
 
             var effectiveAgent = IsNoteAgentReadable(note, effectiveFolderAccess);
             var labels = await BuildLinkLabelsAsync(db, userId.Value, [note], ct);
-            return Results.Ok(ToDetailDto(note, effectiveAgent, labels.GetValueOrDefault(note.Id)));
+            return Results.Ok(ToDetailDto(note, effectiveAgent, labels.GetValueOrDefault(note.Id) ?? BuildRecipeLinkLabel(note, userId.Value)));
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
 
         group.MapDelete("/{id:guid}", async (
@@ -1008,12 +1045,19 @@ public static class NoteEndpoints
 
             var note = await db.Notes
                 .Include(n => n.Tags)
+                .Include(n => n.Recipe)
                 .FirstOrDefaultAsync(n => n.Id == id && n.UserId == userId.Value && n.DeletedAt == null, ct);
             if (note is null) return Results.NotFound();
 
             var now = DateTimeOffset.UtcNow;
             note.DeletedAt = now;
             note.UpdatedAt = now;
+            if (note.Recipe is { DeletedAt: null })
+            {
+                note.Recipe.DeletedAt = now;
+                note.Recipe.UpdatedAt = now;
+            }
+
             if (note.Tags.Count > 0)
             {
                 db.NoteTags.RemoveRange(note.Tags);
@@ -1185,7 +1229,11 @@ public static class NoteEndpoints
         !n.UniversityCourseId.HasValue
         && !n.UniversityActivityItemId.HasValue
         && !n.CalendarEventId.HasValue
-        && !n.DailyDate.HasValue;
+        && !n.DailyDate.HasValue
+        && n.Recipe is not { DeletedAt: null };
+
+    private static bool IsRecipeNote(Note n) =>
+        n.Recipe is { DeletedAt: null };
 
     private static bool IsDailyNote(Note n) =>
         n.DailyDate.HasValue;
@@ -1198,11 +1246,20 @@ public static class NoteEndpoints
 
     private static string GetLinkKind(Note n)
     {
+        if (n.Recipe is { DeletedAt: null }) return NoteLinkKinds.Recipe;
         if (n.DailyDate.HasValue) return NoteLinkKinds.Daily;
         if (n.UniversityActivityItemId.HasValue) return NoteLinkKinds.UniversityItem;
         if (n.UniversityCourseId.HasValue) return NoteLinkKinds.UniversityCourse;
         if (n.CalendarEventId.HasValue) return NoteLinkKinds.CalendarEvent;
         return NoteLinkKinds.General;
+    }
+
+    private static string? BuildRecipeLinkLabel(Note n, Guid viewerUserId)
+    {
+        if (n.Recipe is not { DeletedAt: null } recipe) return null;
+        if (recipe.UserId == viewerUserId) return recipe.IsShared ? "Recipe · Shared" : "Recipe";
+        var owner = string.IsNullOrWhiteSpace(recipe.User?.DisplayName) ? "Household" : recipe.User.DisplayName.Trim();
+        return $"Shared recipe · {owner}";
     }
 
     private static string BuildDailyLinkLabel(DateOnly date) =>
@@ -1624,7 +1681,8 @@ public static class NoteEndpoints
             n.CalendarOccurrenceStartAt,
             GetLinkKind(n),
             linkLabel,
-            n.DailyDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            n.DailyDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            n.Recipe is { DeletedAt: null } ? n.Recipe.Id : null);
     }
 
     private static NoteDetailDto ToDetailDto(Note n, bool effectiveAgent, string? linkLabel = null) => new(
@@ -1645,6 +1703,7 @@ public static class NoteEndpoints
         n.CalendarOccurrenceStartAt,
         GetLinkKind(n),
         linkLabel,
-        n.DailyDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        n.DailyDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        n.Recipe is { DeletedAt: null } ? n.Recipe.Id : null);
 }
 

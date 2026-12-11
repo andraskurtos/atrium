@@ -432,6 +432,23 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
   const overlapsCode = (from: number, to: number): boolean =>
     codeSkipRanges.some((r) => from < r.to && to > r.from);
 
+  // Hide standalone HTML comment lines (e.g. <!-- atrium:ingredients:start -->)
+  // in Live Preview when the cursor is outside them
+  for (let ln = 1; ln <= doc.lines; ln += 1) {
+    const line = doc.line(ln);
+    if (!/^\s*<!--.*-->\s*$/.test(line.text)) continue;
+    if (overlapsCode(line.from, line.to)) continue;
+    if (isRangeActive(state, line.from, line.to)) continue;
+
+    if (ln < doc.lines) {
+      pushReplace(line.from, line.to + 1);
+    } else if (ln > 1) {
+      pushReplace(line.from - 1, line.to);
+    } else {
+      pushReplace(line.from, line.to);
+    }
+  }
+
   const preMathBlockRe = /(\$\$\$|\$\$)([\s\S]+?)\1/g;
   let preBm: RegExpExecArray | null;
   while ((preBm = preMathBlockRe.exec(fullText)) !== null) {

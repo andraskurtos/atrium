@@ -816,6 +816,61 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.ToTable("university_explainers", (string?)null);
         });
 
+        modelBuilder.Entity("Atrium.Api.Data.Entities.Ingredient", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid").HasColumnName("id");
+            b.Property<string>("Category").HasMaxLength(60).HasColumnType("character varying(60)").HasColumnName("category");
+            b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone").HasColumnName("created_at");
+            b.Property<Guid?>("CreatedByUserId").HasColumnType("uuid").HasColumnName("created_by_user_id");
+            b.Property<string>("DefaultUnit").HasMaxLength(32).HasColumnType("character varying(32)").HasColumnName("default_unit");
+            b.Property<string>("Name").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)").HasColumnName("name");
+            b.Property<string>("NormalizedName").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)").HasColumnName("normalized_name");
+            b.Property<DateTimeOffset>("UpdatedAt").HasColumnType("timestamp with time zone").HasColumnName("updated_at");
+
+            b.HasKey("Id");
+            b.HasIndex("CreatedByUserId");
+            b.HasIndex("NormalizedName").IsUnique().HasDatabaseName("ix_ingredients_normalized_name");
+            b.ToTable("ingredients", (string?)null);
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.Recipe", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid").HasColumnName("id");
+            b.Property<int?>("CookMinutes").HasColumnType("integer").HasColumnName("cook_minutes");
+            b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone").HasColumnName("created_at");
+            b.Property<DateTimeOffset?>("DeletedAt").HasColumnType("timestamp with time zone").HasColumnName("deleted_at");
+            b.Property<bool>("IsShared").ValueGeneratedOnAdd().HasColumnType("boolean").HasDefaultValue(false).HasColumnName("is_shared");
+            b.Property<Guid>("NoteId").HasColumnType("uuid").HasColumnName("note_id");
+            b.Property<int?>("PrepMinutes").HasColumnType("integer").HasColumnName("prep_minutes");
+            b.Property<int?>("Servings").HasColumnType("integer").HasColumnName("servings");
+            b.Property<string>("SourceUrl").HasMaxLength(500).HasColumnType("character varying(500)").HasColumnName("source_url");
+            b.Property<DateTimeOffset>("UpdatedAt").HasColumnType("timestamp with time zone").HasColumnName("updated_at");
+            b.Property<Guid>("UserId").HasColumnType("uuid").HasColumnName("user_id");
+
+            b.HasKey("Id");
+            b.HasIndex("NoteId").IsUnique().HasDatabaseName("ix_recipes_note_id");
+            b.HasIndex("IsShared", "DeletedAt").HasDatabaseName("ix_recipes_shared_deleted");
+            b.HasIndex("UserId", "DeletedAt").HasDatabaseName("ix_recipes_user_deleted");
+            b.ToTable("recipes", (string?)null);
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.RecipeIngredient", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid").HasColumnName("id");
+            b.Property<string>("GroupName").HasMaxLength(80).HasColumnType("character varying(80)").HasColumnName("group_name");
+            b.Property<Guid>("IngredientId").HasColumnType("uuid").HasColumnName("ingredient_id");
+            b.Property<string>("Preparation").HasMaxLength(160).HasColumnType("character varying(160)").HasColumnName("preparation");
+            b.Property<decimal?>("Quantity").HasPrecision(10, 3).HasColumnType("numeric(10,3)").HasColumnName("quantity");
+            b.Property<Guid>("RecipeId").HasColumnType("uuid").HasColumnName("recipe_id");
+            b.Property<int>("SortOrder").ValueGeneratedOnAdd().HasColumnType("integer").HasDefaultValue(0).HasColumnName("sort_order");
+            b.Property<string>("Unit").HasMaxLength(32).HasColumnType("character varying(32)").HasColumnName("unit");
+
+            b.HasKey("Id");
+            b.HasIndex("IngredientId").HasDatabaseName("ix_recipe_ingredients_ingredient");
+            b.HasIndex("RecipeId", "SortOrder").HasDatabaseName("ix_recipe_ingredients_recipe_sort");
+            b.ToTable("recipe_ingredients", (string?)null);
+        });
+
         modelBuilder.Entity("Atrium.Api.Data.Entities.UserPreferences", b =>
         {
             b.HasOne("Atrium.Api.Data.Entities.AiModel", "DefaultAiModel")
@@ -1011,8 +1066,60 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.Navigation("RecurrenceOverrides");
         });
 
+        modelBuilder.Entity("Atrium.Api.Data.Entities.Ingredient", b =>
+        {
+            b.HasOne("Atrium.Api.Data.Entities.User", "CreatedByUser")
+                .WithMany()
+                .HasForeignKey("CreatedByUserId")
+                .OnDelete(DeleteBehavior.SetNull);
+            b.Navigation("CreatedByUser");
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.Recipe", b =>
+        {
+            b.HasOne("Atrium.Api.Data.Entities.Note", "Note")
+                .WithOne("Recipe")
+                .HasForeignKey("Atrium.Api.Data.Entities.Recipe", "NoteId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
+            b.HasOne("Atrium.Api.Data.Entities.User", "User")
+                .WithMany()
+                .HasForeignKey("UserId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
+            b.Navigation("Note");
+            b.Navigation("User");
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.RecipeIngredient", b =>
+        {
+            b.HasOne("Atrium.Api.Data.Entities.Ingredient", "Ingredient")
+                .WithMany("RecipeIngredients")
+                .HasForeignKey("IngredientId")
+                .OnDelete(DeleteBehavior.Restrict)
+                .IsRequired();
+            b.HasOne("Atrium.Api.Data.Entities.Recipe", "Recipe")
+                .WithMany("Ingredients")
+                .HasForeignKey("RecipeId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
+            b.Navigation("Ingredient");
+            b.Navigation("Recipe");
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.Ingredient", b =>
+        {
+            b.Navigation("RecipeIngredients");
+        });
+
+        modelBuilder.Entity("Atrium.Api.Data.Entities.Recipe", b =>
+        {
+            b.Navigation("Ingredients");
+        });
+
         modelBuilder.Entity("Atrium.Api.Data.Entities.Note", b =>
         {
+            b.Navigation("Recipe");
             b.Navigation("Tags");
         });
 

@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using Atrium.Api.Auth;
 using Atrium.Api.Data;
 using Atrium.Api.Knowledge;
+using Atrium.Api.Recipes;
 using Microsoft.EntityFrameworkCore;
 
 namespace Atrium.Api.Chat;
@@ -16,6 +17,7 @@ public sealed partial class OpenAiChatService(
     IHttpClientFactory httpClientFactory,
     KnowledgeReadService knowledge,
     KnowledgeWriteService writeService,
+    RecipeService recipeService,
     ChatAttachmentService attachmentService,
     WebToolsService webToolsService,
     AppDbContext db,
@@ -700,6 +702,8 @@ public sealed partial class OpenAiChatService(
         "create_explainer",
         "update_explainer",
         "patch_explainer",
+        "create_recipe",
+        "update_recipe",
     };
 
     private async Task<string> ExecuteToolAsync(
@@ -812,6 +816,21 @@ public sealed partial class OpenAiChatService(
                     "read_explainer" => await RunReadExplainerAsync(principal, userId, root, null, ct),
                     "update_explainer" => await RunUpdateExplainerAsync(principal, userId, threadId, root, null, writeEventAsync, ct),
                     "patch_explainer" => await RunPatchExplainerAsync(principal, userId, threadId, root, null, writeEventAsync, ct),
+                    "list_ingredients" => JsonSerializer.Serialize(await recipeService.ListIngredientsAsync(
+                        GetOptionalString(root, "query"),
+                        GetOptionalString(root, "category"),
+                        GetOptionalInt(root, "limit", 100),
+                        ct), JsonOptions),
+                    "list_recipes" => JsonSerializer.Serialize(await recipeService.ListRecipesAsync(
+                        userId,
+                        enforceAgentPrivacy: false,
+                        GetOptionalString(root, "query"),
+                        GetOptionalGuid(root, "ingredientId"),
+                        GetOptionalNullableBool(root, "sharedOnly"),
+                        ct), JsonOptions),
+                    "get_recipe" => await RunGetRecipeAsync(userId, root, citations, ct),
+                    "create_recipe" => await RunCreateRecipeAsync(userId, root, citations, writeEventAsync, ct),
+                    "update_recipe" => await RunUpdateRecipeAsync(userId, root, citations, writeEventAsync, ct),
                     "web_search" => await webToolsService.WebSearchAsync(userId, GetOptionalString(root, "query") ?? string.Empty, GetOptionalInt(root, "maxResults", 5), ct),
                     "fetch_url" => await webToolsService.FetchUrlAsync(GetOptionalString(root, "url") ?? string.Empty, GetOptionalInt(root, "maxChars", 16_000), ct),
                     "query_chat_ics" => await RunQueryChatIcsAsync(userId, threadId, userTimezone, root, ct),
@@ -1922,11 +1941,195 @@ public sealed partial class OpenAiChatService(
             You are Atrium's personal assistant. Today's UTC date is {todayUtc}.{extraDirectives}
             Always use your read tools to look up real data before answering (daily checklist, calendar events, university courses/lectures, Markdown notes, uploaded study artifacts, attached chat files via `query_chat_ics`/`read_chat_attachment`, web search via `web_search`, and links via `fetch_url`).
             When write tools are enabled and the user asks you to set up a university course from a syllabus URL and/or attached .ics calendar: (1) call `fetch_url` on the syllabus link, (2) call `query_chat_ics` (first without query if needed to inspect distinct course names, then filtered for the target course), (3) call `create_course` and `create_activity` for each component (lecture, laboratory, practice, midterm, homework_assignment, exam, etc.), and (4) call `create_activity_items` in batches (up to 50 items per call) to populate all dated lectures, labs, and assessments with themes, notes, and rooms.
+            When the user asks you to save, create, or update a cooking recipe: ALWAYS use `create_recipe` or `update_recipe` (not `create_note`) so that ingredients are tracked structurally in the database and synced into the Markdown note automatically. Before creating or updating a recipe, call `list_ingredients` to reuse existing canonical ingredient names (generic types like "tomato", "tomato paste", "kidney beans" rather than brand names).
             Be concise, helpful, and cite the note title, URL, or file/page label when referencing material.
-            Format chat replies for a narrow sidebar (prefer short bullet lists or compact 2-3 column tables), while using rich Markdown inside notes created via `create_note`/`update_note`.
+            Format chat replies for a narrow sidebar (prefer short bullet lists or compact 2-3 column tables), while using rich Markdown inside notes created via `create_note`/`update_note` and recipes created via `create_recipe`/`update_recipe`.
             {noteCitationGuidance}
             {explainerGuidance}
             """;
+    }
+
+    private async Task<string> RunGetRecipeAsync(
+        Guid userId,
+        JsonElement root,
+        Dictionary<(string SourceType, Guid Id), ChatCitationDto> citations,
+        CancellationToken ct)
+    {
+        var recipeId = GetOptionalGuid(root, "recipeId");
+        var noteId = GetOptionalGuid(root, "noteId");
+        RecipeDetailDto? detail = null;
+        if (recipeId.HasValue)
+        {
+            detail = await recipeService.GetRecipeByIdAsync(userId, recipeId.Value, enforceAgentPrivacy: false, ct);
+        }
+        else if (noteId.HasValue)
+        {
+            detail = await recipeService.GetRecipeByNoteIdAsync(userId, noteId.Value, enforceAgentPrivacy: false, ct);
+        }
+        else
+        {
+            return JsonSerializer.Serialize(new { error = "Provide either recipeId or noteId." }, JsonOptions);
+        }
+
+        if (detail is null)
+        {
+            return JsonSerializer.Serialize(new { error = "Recipe not found." }, JsonOptions);
+        }
+
+        citations[("note", detail.NoteId)] = new ChatCitationDto("note", detail.NoteId, detail.Title, "Recipe", null);
+        return JsonSerializer.Serialize(detail, JsonOptions);
+    }
+
+    private async Task<string> RunCreateRecipeAsync(
+        Guid userId,
+        JsonElement root,
+        Dictionary<(string SourceType, Guid Id), ChatCitationDto> citations,
+        Func<object, Task> writeEventAsync,
+        CancellationToken ct)
+    {
+        var ingredients = ParseRecipeIngredients(root, out var ingError);
+        if (ingError is not null)
+        {
+            return JsonSerializer.Serialize(new { error = ingError }, JsonOptions);
+        }
+
+        var result = await recipeService.CreateRecipeAsync(
+            userId,
+            new CreateRecipeRequest(
+                Title: GetOptionalString(root, "title"),
+                Content: GetOptionalString(root, "content"),
+                IsShared: GetOptionalBool(root, "isShared", false),
+                AllowAgentRead: true,
+                Servings: GetOptionalNullableInt(root, "servings"),
+                PrepMinutes: GetOptionalNullableInt(root, "prepMinutes"),
+                CookMinutes: GetOptionalNullableInt(root, "cookMinutes"),
+                SourceUrl: GetOptionalString(root, "sourceUrl"),
+                Ingredients: ingredients),
+            ct);
+
+        if (!result.IsSuccess || result.Value is null)
+        {
+            return JsonSerializer.Serialize(new { error = result.Error ?? "Failed to create recipe." }, JsonOptions);
+        }
+
+        citations[("note", result.Value.NoteId)] = new ChatCitationDto("note", result.Value.NoteId, result.Value.Title, "Recipe", null);
+        await writeEventAsync(new { type = "mutation", domain = "notes", id = result.Value.NoteId, title = result.Value.Title });
+        return JsonSerializer.Serialize(result.Value, JsonOptions);
+    }
+
+    private async Task<string> RunUpdateRecipeAsync(
+        Guid userId,
+        JsonElement root,
+        Dictionary<(string SourceType, Guid Id), ChatCitationDto> citations,
+        Func<object, Task> writeEventAsync,
+        CancellationToken ct)
+    {
+        var recipeId = GetOptionalGuid(root, "recipeId");
+        if (recipeId is null)
+        {
+            return JsonSerializer.Serialize(new { error = "recipeId is required." }, JsonOptions);
+        }
+
+        IReadOnlyList<RecipeIngredientInput>? ingredients = null;
+        if (root.TryGetProperty("ingredients", out _))
+        {
+            ingredients = ParseRecipeIngredients(root, out var ingError);
+            if (ingError is not null)
+            {
+                return JsonSerializer.Serialize(new { error = ingError }, JsonOptions);
+            }
+        }
+
+        var result = await recipeService.UpdateRecipeAsync(
+            userId,
+            recipeId.Value,
+            new UpdateRecipeRequest(
+                Title: GetOptionalString(root, "title"),
+                Content: GetOptionalString(root, "content"),
+                IsShared: GetOptionalNullableBool(root, "isShared"),
+                Servings: GetOptionalNullableInt(root, "servings"),
+                PrepMinutes: GetOptionalNullableInt(root, "prepMinutes"),
+                CookMinutes: GetOptionalNullableInt(root, "cookMinutes"),
+                SourceUrl: GetOptionalString(root, "sourceUrl"),
+                Ingredients: ingredients),
+            enforceAgentPrivacy: false,
+            ct);
+
+        if (!result.IsSuccess || result.Value is null)
+        {
+            return JsonSerializer.Serialize(new { error = result.Error ?? "Failed to update recipe." }, JsonOptions);
+        }
+
+        citations[("note", result.Value.NoteId)] = new ChatCitationDto("note", result.Value.NoteId, result.Value.Title, "Recipe", null);
+        await writeEventAsync(new { type = "mutation", domain = "notes", id = result.Value.NoteId, title = result.Value.Title });
+        return JsonSerializer.Serialize(result.Value, JsonOptions);
+    }
+
+    private static List<RecipeIngredientInput> ParseRecipeIngredients(JsonElement root, out string? error)
+    {
+        error = null;
+        var list = new List<RecipeIngredientInput>();
+        if (!root.TryGetProperty("ingredients", out var el) || el.ValueKind == JsonValueKind.Null)
+        {
+            return list;
+        }
+
+        if (el.ValueKind != JsonValueKind.Array)
+        {
+            error = "ingredients must be an array.";
+            return list;
+        }
+
+        foreach (var item in el.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                error = "Each ingredient must be an object.";
+                return list;
+            }
+
+            decimal? qty = null;
+            if (item.TryGetProperty("quantity", out var qtyEl) && qtyEl.ValueKind != JsonValueKind.Null)
+            {
+                if (qtyEl.ValueKind == JsonValueKind.Number && qtyEl.TryGetDecimal(out var parsedQty))
+                {
+                    qty = parsedQty;
+                }
+                else if (qtyEl.ValueKind == JsonValueKind.String
+                    && decimal.TryParse(qtyEl.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var parsedStrQty))
+                {
+                    qty = parsedStrQty;
+                }
+            }
+
+            list.Add(new RecipeIngredientInput(
+                IngredientId: GetOptionalGuid(item, "ingredientId"),
+                Name: GetOptionalString(item, "name"),
+                Category: GetOptionalString(item, "category"),
+                Quantity: qty,
+                Unit: GetOptionalString(item, "unit"),
+                Preparation: GetOptionalString(item, "preparation"),
+                GroupName: GetOptionalString(item, "groupName")));
+        }
+
+        return list;
+    }
+
+    private static bool? GetOptionalNullableBool(JsonElement root, string name)
+    {
+        if (!root.TryGetProperty(name, out var el)) return null;
+        return el.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => null,
+        };
+    }
+
+    private static int? GetOptionalNullableInt(JsonElement root, string name)
+    {
+        if (!root.TryGetProperty(name, out var el) || el.ValueKind != JsonValueKind.Number) return null;
+        return el.TryGetInt32(out var val) ? val : null;
     }
 
     private static JsonArray BuildToolsSchema(bool courseScopedOnly, bool enableWebSearch = true, bool allowWriteTools = true)
@@ -2336,6 +2539,86 @@ public sealed partial class OpenAiChatService(
             },
             ["attachmentId"]));
 
+        if (!courseScopedOnly)
+        {
+            var ingredientItemSchema = new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject
+                {
+                    ["ingredientId"] = new JsonObject { ["type"] = "string", ["description"] = "Optional existing ingredient GUID from list_ingredients." },
+                    ["name"] = new JsonObject { ["type"] = "string", ["description"] = "Canonical generic ingredient type (e.g. 'tomato', 'tomato paste', 'kidney beans'). Reused case-insensitively or created automatically." },
+                    ["category"] = new JsonObject { ["type"] = "string", ["description"] = "Optional grocery category (e.g. 'Produce', 'Pantry', 'Dairy', 'Spices')." },
+                    ["quantity"] = new JsonObject { ["type"] = "number", ["description"] = "Optional numeric quantity (e.g. 400, 1.5). Omit for 'to taste'." },
+                    ["unit"] = new JsonObject { ["type"] = "string", ["description"] = "Optional unit (e.g. 'g', 'ml', 'tbsp', 'tsp', 'cup', 'pcs', 'clove', 'can')." },
+                    ["preparation"] = new JsonObject { ["type"] = "string", ["description"] = "Optional preparation note (e.g. 'diced', 'drained', 'optional')." },
+                    ["groupName"] = new JsonObject { ["type"] = "string", ["description"] = "Optional section group (e.g. 'Sauce', 'Dough')." },
+                },
+            };
+
+            arr.Add(BuildTool(
+                "list_ingredients",
+                "List or search the household's shared canonical ingredient declarations. Call this before create_recipe/update_recipe to reuse existing canonical ingredient names.",
+                new JsonObject
+                {
+                    ["query"] = new JsonObject { ["type"] = "string", ["description"] = "Optional search filter." },
+                    ["category"] = new JsonObject { ["type"] = "string", ["description"] = "Optional category filter." },
+                    ["limit"] = new JsonObject { ["type"] = "integer", ["description"] = "Max items (1-500, default 100)." },
+                }));
+
+            arr.Add(BuildTool(
+                "list_recipes",
+                "List the user's recipes and shared household recipes with ingredient counts and metadata.",
+                new JsonObject
+                {
+                    ["query"] = new JsonObject { ["type"] = "string", ["description"] = "Optional search filter matching title, tags, or ingredients." },
+                    ["ingredientId"] = new JsonObject { ["type"] = "string", ["description"] = "Optional ingredient GUID filter." },
+                    ["sharedOnly"] = new JsonObject { ["type"] = "boolean", ["description"] = "If true, only return household-shared recipes." },
+                }));
+
+            arr.Add(BuildTool(
+                "get_recipe",
+                "Get full details of a recipe including its structured ingredients list, metadata, and synced Markdown note.",
+                new JsonObject
+                {
+                    ["recipeId"] = new JsonObject { ["type"] = "string", ["description"] = "The recipe GUID." },
+                    ["noteId"] = new JsonObject { ["type"] = "string", ["description"] = "Optional note GUID if looking up by linked note." },
+                }));
+
+            arr.Add(BuildTool(
+                "create_recipe",
+                "Create a new recipe note with structured tracked ingredients stored in the database and automatically synced into the Markdown note.",
+                new JsonObject
+                {
+                    ["title"] = new JsonObject { ["type"] = "string", ["description"] = "Recipe title." },
+                    ["content"] = new JsonObject { ["type"] = "string", ["description"] = "Markdown instructions/notes (the '## Ingredients' section is generated and synced automatically)." },
+                    ["ingredients"] = new JsonObject { ["type"] = "array", ["items"] = ingredientItemSchema, ["description"] = "Structured ingredients list." },
+                    ["isShared"] = new JsonObject { ["type"] = "boolean", ["description"] = "Share this recipe (read-only) across the household. Defaults to false." },
+                    ["servings"] = new JsonObject { ["type"] = "integer", ["description"] = "Optional number of servings." },
+                    ["prepMinutes"] = new JsonObject { ["type"] = "integer", ["description"] = "Optional prep time in minutes." },
+                    ["cookMinutes"] = new JsonObject { ["type"] = "integer", ["description"] = "Optional cook time in minutes." },
+                    ["sourceUrl"] = new JsonObject { ["type"] = "string", ["description"] = "Optional source URL." },
+                },
+                ["title"]));
+
+            arr.Add(BuildTool(
+                "update_recipe",
+                "Update an owned recipe's title, instructions Markdown, metadata, sharing flag, and/or structured ingredients list.",
+                new JsonObject
+                {
+                    ["recipeId"] = new JsonObject { ["type"] = "string", ["description"] = "The recipe GUID." },
+                    ["title"] = new JsonObject { ["type"] = "string" },
+                    ["content"] = new JsonObject { ["type"] = "string", ["description"] = "Updated Markdown content (the DB-synced ingredients block is preserved/updated automatically)." },
+                    ["ingredients"] = new JsonObject { ["type"] = "array", ["items"] = ingredientItemSchema.DeepClone(), ["description"] = "Optional replacement list of structured ingredients." },
+                    ["isShared"] = new JsonObject { ["type"] = "boolean" },
+                    ["servings"] = new JsonObject { ["type"] = "integer" },
+                    ["prepMinutes"] = new JsonObject { ["type"] = "integer" },
+                    ["cookMinutes"] = new JsonObject { ["type"] = "integer" },
+                    ["sourceUrl"] = new JsonObject { ["type"] = "string" },
+                },
+                ["recipeId"]));
+        }
+
         if (!allowWriteTools || !enableWebSearch)
         {
             var filtered = new JsonArray();
@@ -2418,6 +2701,11 @@ public sealed partial class OpenAiChatService(
         "read_explainer" => "Reading interactive explainer…",
         "patch_explainer" => "Patching interactive explainer…",
         "update_explainer" => "Updating interactive explainer…",
+        "list_ingredients" => "Checking shared ingredients…",
+        "list_recipes" => "Browsing recipes…",
+        "get_recipe" => "Reading recipe…",
+        "create_recipe" => "Saving recipe with ingredients…",
+        "update_recipe" => "Updating recipe…",
         "web_search" => "Searching the web…",
         "fetch_url" => "Reading web page…",
         "query_chat_ics" => "Inspecting attached calendar…",
