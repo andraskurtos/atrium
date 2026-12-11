@@ -20,6 +20,12 @@ import {
   localDateTimeToIso,
 } from '../lib/calendarClient';
 import { attachClosedByFallback } from '../lib/dialogDismiss';
+import { listLearnSessions } from '../lib/learnClient';
+import {
+  buildLearnScopeFromPreExamReadiness,
+  buildLearnScopeFromTarget,
+  formatLearnStageLabel,
+} from '../lib/learnHelpers';
 import { getNotesTree } from '../lib/notesClient';
 import {
   getCourseExamReadiness,
@@ -73,6 +79,8 @@ import type {
   CourseExamReadiness,
   ExplainerGenerateOptions,
   FlashcardGenerateOptions,
+  LearnScope,
+  LearnSessionSummary,
   NoteSummary,
   PendingNoteTarget,
   QuizGenerateOptions,
@@ -212,6 +220,9 @@ interface UniversityPageProps {
     explainer: UniversityExplainerDetail,
     errorContext?: string,
   ) => void;
+  learnSessionsRefreshKey?: number;
+  onStartLearn?: (scope: LearnScope, title?: string, autoPrompt?: string) => void;
+  onOpenLearnSession?: (sessionId: string) => void;
   onAnnounce?: (message: string) => void;
 }
 
@@ -485,6 +496,9 @@ export function UniversityPage({
   onGenerateExplainer,
   onOpenExplainerThread,
   onIterateExplainerInChat,
+  learnSessionsRefreshKey = 0,
+  onStartLearn,
+  onOpenLearnSession,
   onAnnounce,
 }: UniversityPageProps) {
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(
@@ -494,6 +508,9 @@ export function UniversityPage({
   const [courseArtifacts, setCourseArtifacts] = useState<AttachmentSummary[]>(
     [],
   );
+  const [courseLearnSessions, setCourseLearnSessions] = useState<
+    LearnSessionSummary[]
+  >([]);
   const [itemNotesMap, setItemNotesMap] = useState<
     Record<string, NoteSummary[]>
   >({});
@@ -552,6 +569,28 @@ export function UniversityPage({
       cancelled = true;
     };
   }, [courses, selectedCourseId, notesRefreshKey]);
+
+  useEffect(() => {
+    if (!selectedCourseId) {
+      setCourseLearnSessions([]);
+      return;
+    }
+    let cancelled = false;
+    void listLearnSessions({ courseId: selectedCourseId })
+      .then((list) => {
+        if (!cancelled) {
+          setCourseLearnSessions(list);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCourseLearnSessions([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCourseId, learnSessionsRefreshKey]);
 
   const handleUploadCourseArtifact = async (
     e: ChangeEvent<HTMLInputElement>,
@@ -1784,6 +1823,26 @@ export function UniversityPage({
       const cJob = quizJobs[cJobKey];
       const actions: ActionSheetItem[] = [];
 
+      if (onStartLearn) {
+        actions.push({
+          id: 'course-learn',
+          label: '🎓 Study in Learn Mode',
+          description: isAiConfigured
+            ? 'Split-view textbook & diagnostic check for this course'
+            : 'Configure AI Assistant in Account first',
+          tone: 'primary',
+          disabled: !isAiConfigured,
+          onSelect: () =>
+            onStartLearn(
+              buildLearnScopeFromTarget({
+                kind: 'course',
+                id: course.id,
+              }),
+              course.code ? `${course.code} · ${course.name}` : course.name,
+            ),
+        });
+      }
+
       if (onGenerateQuiz) {
         if (cJob?.status === 'generating') {
           actions.push({
@@ -1994,6 +2053,26 @@ export function UniversityPage({
     const fcJob = flashcardJobs[item.id];
     const sgJob = studyGuideJobs[item.id];
     const actions: ActionSheetItem[] = [];
+
+    if (onStartLearn) {
+      actions.push({
+        id: 'item-learn',
+        label: '🎓 Study in Learn Mode',
+        description: isAiConfigured
+          ? 'Split-view textbook & diagnostic check for this lecture'
+          : 'Configure AI Assistant in Account first',
+        tone: 'primary',
+        disabled: !isAiConfigured,
+        onSelect: () =>
+          onStartLearn(
+            buildLearnScopeFromTarget({
+              kind: 'activity_item',
+              id: item.id,
+            }),
+            `${course.code || course.name} · ${item.title}`,
+          ),
+      });
+    }
 
     if (onGenerateQuiz) {
       if (qJob?.status === 'generating') {
@@ -2518,6 +2597,31 @@ export function UniversityPage({
                 </div>
 
                 <div className="uni-detail-actions">
+                  {onStartLearn && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-compact"
+                      disabled={!isAiConfigured}
+                      onClick={() =>
+                        onStartLearn(
+                          buildLearnScopeFromTarget({
+                            kind: 'course',
+                            id: selectedCourse.id,
+                          }),
+                          selectedCourse.code
+                            ? `${selectedCourse.code} · ${selectedCourse.name}`
+                            : selectedCourse.name,
+                        )
+                      }
+                      title={
+                        isAiConfigured
+                          ? 'Open Split-View Learn Mode scoped to this course'
+                          : 'Configure AI Assistant in Account settings first'
+                      }
+                    >
+                      <span>🎓 Learn</span>
+                    </button>
+                  )}
                   {onAskAboutCourse && (
                     <button
                       type="button"
@@ -2607,17 +2711,25 @@ export function UniversityPage({
                 </p>
               )}
 
-              <div
-                className={`uni-course-notes-panel ${
-                  courseNotes.length === 0 &&
-                  courseArtifacts.length === 0 &&
-                  courseWideQuizzes.length === 0 &&
-                  courseWideFlashcards.length === 0 &&
-                  courseWideExplainers.length === 0
-                    ? 'is-empty-mobile'
-                    : ''
-                }`}
-              >
+              {(() => {
+                const courseWideLearnSessions = courseLearnSessions.filter(
+                  (s) =>
+                    s.scope.courseIds.includes(selectedCourse.id) ||
+                    s.scope.activityItemIds.length > 1,
+                );
+                return (
+                  <div
+                    className={`uni-course-notes-panel ${
+                      courseNotes.length === 0 &&
+                      courseArtifacts.length === 0 &&
+                      courseWideQuizzes.length === 0 &&
+                      courseWideFlashcards.length === 0 &&
+                      courseWideExplainers.length === 0 &&
+                      courseWideLearnSessions.length === 0
+                        ? 'is-empty-mobile'
+                        : ''
+                    }`}
+                  >
                 <input
                   ref={courseArtifactInputRef}
                   type="file"
@@ -2805,8 +2917,23 @@ export function UniversityPage({
                   courseArtifacts.length > 0 ||
                   courseWideQuizzes.length > 0 ||
                   courseWideFlashcards.length > 0 ||
-                  courseWideExplainers.length > 0) && (
+                  courseWideExplainers.length > 0 ||
+                  courseWideLearnSessions.length > 0) && (
                   <div className="uni-course-notes-list">
+                    {courseWideLearnSessions.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        className="btn btn-ghost btn-xs learn-linked-session-chip"
+                        onClick={() => onOpenLearnSession?.(s.id)}
+                        title={`Open Learn session (${formatLearnStageLabel(s.stage)})`}
+                      >
+                        <span>🎓 {s.title}</span>
+                        <span className="meta-text">
+                          {formatLearnStageLabel(s.stage)}
+                        </span>
+                      </button>
+                    ))}
                     {courseWideExplainers.map((explainer) => (
                       <button
                         key={explainer.id}
@@ -2905,6 +3032,8 @@ export function UniversityPage({
                   </div>
                 )}
               </div>
+                );
+              })()}
             </section>
 
             {examReadiness &&
@@ -2929,24 +3058,97 @@ export function UniversityPage({
                       </h2>
                     </div>
 
-                    {onAskAboutCourse && (
-                      <button
-                        id="uni-exam-readiness-cta"
-                        type="button"
-                        className="btn btn-primary btn-compact"
-                        onClick={() => {
-                          const label = selectedCourse.code
-                            ? `${selectedCourse.code} · ${selectedCourse.name}`
-                            : selectedCourse.name;
-                          onAskAboutCourse(
-                            selectedCourse,
-                            buildPreExamReviewPrompt(examReadiness, label),
-                          );
-                        }}
-                      >
-                        <ChatIcon />
-                        <span>Prepare weak items with AI</span>
-                      </button>
+                    {onStartLearn ? (
+                      <div className="uni-detail-actions">
+                        <button
+                          id="uni-exam-readiness-cta"
+                          type="button"
+                          className="btn btn-primary btn-compact"
+                          disabled={!isAiConfigured}
+                          onClick={() => {
+                            const label = selectedCourse.code
+                              ? `${selectedCourse.code} · ${selectedCourse.name}`
+                              : selectedCourse.name;
+                            const examName =
+                              examReadiness.nextExamTitle?.trim() ||
+                              'the upcoming exam';
+                            const days = examReadiness.daysUntilExam;
+                            const timing =
+                              days === null || days === undefined
+                                ? 'soon'
+                                : days <= 0
+                                  ? 'today'
+                                  : days === 1
+                                    ? 'in 1 day'
+                                    : `in ${days} days`;
+                            const weakTitles = examReadiness.weakItems
+                              .slice(0, 8)
+                              .map((w) => w.title)
+                              .join(', ');
+                            const learnPrompt = [
+                              `Help me prepare for "${examName}" (${timing}) in ${label}.`,
+                              `My target mastery is ${examReadiness.targetMasteryPercent}%.`,
+                              weakTitles
+                                ? `Focus on these weak or unassessed lectures: ${weakTitles}.`
+                                : 'Focus on these scoped weak or unassessed lectures.',
+                              'Let us begin with a quick diagnostic check before planning textbook chapters.',
+                            ].join(' ');
+                            onStartLearn(
+                              buildLearnScopeFromPreExamReadiness(
+                                selectedCourse.id,
+                                examReadiness.weakItems.map((w) => w.itemId),
+                              ),
+                              `${label} · Exam Prep`,
+                              learnPrompt,
+                            );
+                          }}
+                          title={
+                            isAiConfigured
+                              ? 'Launch Split-View Learn Mode pre-scoped to these weak lectures'
+                              : 'Configure AI Assistant in Account settings first'
+                          }
+                        >
+                          <span>🎓 Study Weak Lectures in Learn Mode</span>
+                        </button>
+                        {onAskAboutCourse && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-compact"
+                            onClick={() => {
+                              const label = selectedCourse.code
+                                ? `${selectedCourse.code} · ${selectedCourse.name}`
+                                : selectedCourse.name;
+                              onAskAboutCourse(
+                                selectedCourse,
+                                buildPreExamReviewPrompt(examReadiness, label),
+                              );
+                            }}
+                          >
+                            <ChatIcon />
+                            <span>Ask AI</span>
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      onAskAboutCourse && (
+                        <button
+                          id="uni-exam-readiness-cta"
+                          type="button"
+                          className="btn btn-primary btn-compact"
+                          onClick={() => {
+                            const label = selectedCourse.code
+                              ? `${selectedCourse.code} · ${selectedCourse.name}`
+                              : selectedCourse.name;
+                            onAskAboutCourse(
+                              selectedCourse,
+                              buildPreExamReviewPrompt(examReadiness, label),
+                            );
+                          }}
+                        >
+                          <ChatIcon />
+                          <span>Prepare weak items with AI</span>
+                        </button>
+                      )
                     )}
                   </div>
 
@@ -3245,8 +3447,33 @@ export function UniversityPage({
                                       (itemArtifactsMap[item.id]?.length ?? 0) > 0 ||
                                       (itemQuizzesMap[item.id]?.length ?? 0) > 0 ||
                                       (itemFlashcardsMap[item.id]?.length ?? 0) > 0 ||
-                                      (itemExplainersMap[item.id]?.length ?? 0) > 0) && (
+                                      (itemExplainersMap[item.id]?.length ?? 0) > 0 ||
+                                      courseLearnSessions.some((s) =>
+                                        s.scope.activityItemIds.includes(item.id),
+                                      )) && (
                                       <div className="uni-course-notes-list">
+                                        {courseLearnSessions
+                                          .filter((s) =>
+                                            s.scope.activityItemIds.includes(
+                                              item.id,
+                                            ),
+                                          )
+                                          .map((s) => (
+                                            <button
+                                              key={s.id}
+                                              type="button"
+                                              className="btn btn-ghost btn-xs learn-linked-session-chip"
+                                              onClick={() =>
+                                                onOpenLearnSession?.(s.id)
+                                              }
+                                              title={`Open Learn session (${formatLearnStageLabel(s.stage)})`}
+                                            >
+                                              <span>🎓 {s.title}</span>
+                                              <span className="meta-text">
+                                                {formatLearnStageLabel(s.stage)}
+                                              </span>
+                                            </button>
+                                          ))}
                                         {(itemExplainersMap[item.id] ?? []).map(
                                           (explainer) => (
                                             <button
@@ -3531,6 +3758,29 @@ export function UniversityPage({
                                     </div>
 
                                     <div className="uni-item-row-actions uni-desktop-only">
+                                      {onStartLearn && (
+                                        <button
+                                          type="button"
+                                          className="btn btn-ghost btn-compact"
+                                          disabled={!isAiConfigured}
+                                          onClick={() =>
+                                            onStartLearn(
+                                              buildLearnScopeFromTarget({
+                                                kind: 'activity_item',
+                                                id: item.id,
+                                              }),
+                                              `${selectedCourse.code || selectedCourse.name} · ${item.title}`,
+                                            )
+                                          }
+                                          title={
+                                            isAiConfigured
+                                              ? 'Open Split-View Learn Mode scoped to this lecture'
+                                              : 'Configure AI Assistant in Account settings first'
+                                          }
+                                        >
+                                          🎓 Learn
+                                        </button>
+                                      )}
                                       <button
                                         type="button"
                                         className={`btn btn-compact ${

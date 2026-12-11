@@ -15,6 +15,8 @@ import { ChecklistCard } from './components/ChecklistCard';
 import { CommandPalette, type CommandItem } from './components/CommandPalette';
 import { DailyNoteCard } from './components/DailyNoteCard';
 import { ChevronLeftIcon, ChevronRightIcon } from './components/Icons';
+import { LearnSourcePickerModal } from './components/LearnSourcePickerModal';
+import { LearnWorkspace } from './components/LearnWorkspace';
 import { LearningPage, type LearningSubTab } from './components/LearningPage';
 import { LocalStatusCard } from './components/LocalStatusCard';
 import { MobileTabBar } from './components/MobileTabBar';
@@ -111,6 +113,7 @@ import {
   type UpdateItemGradeInput,
 } from './lib/universityClient';
 import { clearNotesDraft } from './lib/markdownUtils';
+import { createLearnSession } from './lib/learnClient';
 import { listCurriculums } from './lib/learningClient';
 import {
   buildCurriculumBuilderPrompt,
@@ -139,6 +142,8 @@ import type {
   FlashcardGenerateOptions,
   HouseholdMember,
   InviteItem,
+  LearnScope,
+  LearnSessionDetail,
   LearningCurriculumDetail,
   LearningCurriculumSummary,
   LearningTopic,
@@ -175,6 +180,7 @@ function readInitialView(): AppView {
   if (window.location.hash === '#university') return 'university';
   if (
     window.location.hash === '#learning' ||
+    window.location.hash === '#learning/sessions' ||
     window.location.hash === '#learning/review'
   ) {
     return 'learning';
@@ -185,7 +191,9 @@ function readInitialView(): AppView {
 
 function readInitialLearningTab(): LearningSubTab {
   if (typeof window === 'undefined') return 'curriculums';
-  return window.location.hash === '#learning/review' ? 'review' : 'curriculums';
+  if (window.location.hash === '#learning/sessions') return 'sessions';
+  if (window.location.hash === '#learning/review') return 'review';
+  return 'curriculums';
 }
 
 function readDateKeyFromHash(): string | null {
@@ -277,8 +285,15 @@ export function App() {
   const [learningCurriculums, setLearningCurriculums] = useState<LearningCurriculumSummary[]>([]);
   const [learningLoading, setLearningLoading] = useState(false);
   const [learningRefreshKey, setLearningRefreshKey] = useState(0);
+  const [learnSessionsRefreshKey, setLearnSessionsRefreshKey] = useState(0);
   const [learningSubTab, setLearningSubTab] = useState<LearningSubTab>(readInitialLearningTab);
   const [focusedLearningCurriculumId, setFocusedLearningCurriculumId] = useState<string | null>(null);
+  const [activeLearnSessionId, setActiveLearnSessionId] = useState<string | null>(null);
+  const [activeLearnSessionSeed, setActiveLearnSessionSeed] = useState<LearnSessionDetail | null>(null);
+  const [activeLearnAutoPrompt, setActiveLearnAutoPrompt] = useState<string | null>(null);
+  const [learnPickerOpen, setLearnPickerOpen] = useState(false);
+  const [learnPickerInitialScope, setLearnPickerInitialScope] = useState<Partial<LearnScope> | null>(null);
+  const [learnPickerInitialTitle, setLearnPickerInitialTitle] = useState<string | null>(null);
   const [pendingNoteTarget, setPendingNoteTarget] = useState<PendingNoteTarget | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [dismissedSuggestionKey, setDismissedSuggestionKey] = useState<string | null>(null);
@@ -301,6 +316,7 @@ export function App() {
   const eventsRequestSeqRef = useRef<number>(0);
   const dayRequestSeqRef = useRef<number>(0);
   const pendingNoteSavesRef = useRef<Map<string, Promise<void>>>(new Map());
+  const startingLearnRef = useRef(false);
 
   activeViewRef.current = activeView;
   selectedDateKeyRef.current = selectedDateKey;
@@ -332,6 +348,12 @@ export function App() {
     setFocusedUniversityCourseId(null);
     setLearningCurriculums([]);
     setFocusedLearningCurriculumId(null);
+    setActiveLearnSessionId(null);
+    setActiveLearnSessionSeed(null);
+    setActiveLearnAutoPrompt(null);
+    setLearnPickerOpen(false);
+    setLearnPickerInitialScope(null);
+    setLearnPickerInitialTitle(null);
     setIsCommandOpen(false);
   }, []);
 
@@ -563,8 +585,18 @@ export function App() {
         setActiveView('account');
       } else if (hash === '#university') {
         setActiveView('university');
-      } else if (hash === '#learning' || hash === '#learning/review') {
-        setLearningSubTab(hash === '#learning/review' ? 'review' : 'curriculums');
+      } else if (
+        hash === '#learning' ||
+        hash === '#learning/sessions' ||
+        hash === '#learning/review'
+      ) {
+        setLearningSubTab(
+          hash === '#learning/sessions'
+            ? 'sessions'
+            : hash === '#learning/review'
+              ? 'review'
+              : 'curriculums',
+        );
         setActiveView('learning');
       } else if (hash === '#notes') {
         setActiveView('notes');
@@ -593,7 +625,13 @@ export function App() {
         return;
       }
 
-      if (!profile || activeView !== 'dashboard' || isCommandOpen || isCalendarExpanded) {
+      if (
+        !profile ||
+        activeView !== 'dashboard' ||
+        isCommandOpen ||
+        isCalendarExpanded ||
+        activeLearnSessionId !== null
+      ) {
         return;
       }
 
@@ -636,7 +674,16 @@ export function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeView, isCalendarExpanded, isCommandOpen, profile, selectDay, shiftSelectedDay, todayKey]);
+  }, [
+    activeLearnSessionId,
+    activeView,
+    isCalendarExpanded,
+    isCommandOpen,
+    profile,
+    selectDay,
+    shiftSelectedDay,
+    todayKey,
+  ]);
 
   const handleAuthenticated = async (session: AuthSessionPayload) => {
     setInitialized(true);
@@ -680,6 +727,9 @@ export function App() {
   };
 
   const navigateTo = (view: AppView, nextLearningTab?: LearningSubTab) => {
+    setActiveLearnSessionId(null);
+    setActiveLearnSessionSeed(null);
+    setActiveLearnAutoPrompt(null);
     activeViewRef.current = view;
     setActiveView(view);
     if (view !== 'learning') {
@@ -703,9 +753,11 @@ export function App() {
           : view === 'university'
             ? '#university'
             : view === 'learning'
-              ? resolvedLearningTab === 'review'
-                ? '#learning/review'
-                : '#learning'
+              ? resolvedLearningTab === 'sessions'
+                ? '#learning/sessions'
+                : resolvedLearningTab === 'review'
+                  ? '#learning/review'
+                  : '#learning'
               : view === 'notes'
                 ? '#notes'
                 : selectedDateKeyRef.current === todayKey
@@ -905,6 +957,95 @@ export function App() {
     setChatMessages([]);
   }, []);
 
+  const refreshAiDomain = useCallback(
+    (
+      domain: 'notes' | 'tasks' | 'calendar' | 'university' | 'learning',
+    ) => {
+      if (domain === 'notes') {
+        setNotesRefreshKey((k) => k + 1);
+        setExplainerRefreshKey((k) => k + 1);
+      } else if (domain === 'tasks') {
+        void loadDayData(selectedDateKeyRef.current);
+      } else if (domain === 'calendar') {
+        void loadCalendarData(calendarViewYearRef.current);
+      } else if (domain === 'university') {
+        void loadUniversityData();
+        void loadCalendarData(calendarViewYearRef.current);
+        setQuizRefreshKey((k) => k + 1);
+        setFlashcardRefreshKey((k) => k + 1);
+        setExplainerRefreshKey((k) => k + 1);
+      } else if (domain === 'learning') {
+        void loadLearningCurriculums();
+        setLearningRefreshKey((k) => k + 1);
+        setLearnSessionsRefreshKey((k) => k + 1);
+        setQuizRefreshKey((k) => k + 1);
+        setFlashcardRefreshKey((k) => k + 1);
+        setExplainerRefreshKey((k) => k + 1);
+        setNotesRefreshKey((k) => k + 1);
+      }
+    },
+    [
+      loadCalendarData,
+      loadDayData,
+      loadLearningCurriculums,
+      loadUniversityData,
+    ],
+  );
+
+  const handleOpenLearnPicker = useCallback(
+    (initialScope?: Partial<LearnScope>, initialTitle?: string | null) => {
+      if (!isAiConfigured) {
+        announce('Configure AI Assistant in Account settings first');
+        return;
+      }
+      setLearnPickerInitialScope(initialScope ?? null);
+      setLearnPickerInitialTitle(initialTitle ?? null);
+      setLearnPickerOpen(true);
+    },
+    [announce, isAiConfigured],
+  );
+
+  const handleOpenLearnSession = useCallback(
+    (
+      sessionId: string,
+      seed?: LearnSessionDetail | null,
+      autoPrompt?: string | null,
+    ) => {
+      setIsChatOpen(false);
+      setIsChatFullscreen(false);
+      setActiveLearnSessionSeed(seed ?? null);
+      setActiveLearnAutoPrompt(autoPrompt ?? null);
+      setActiveLearnSessionId(sessionId);
+    },
+    [],
+  );
+
+  const handleStartLearnDirect = useCallback(
+    async (scope: LearnScope, title?: string, autoPrompt?: string) => {
+      if (!isAiConfigured) {
+        announce('Configure AI Assistant in Account settings first');
+        return;
+      }
+      if (startingLearnRef.current) return;
+      startingLearnRef.current = true;
+      try {
+        const created = await createLearnSession({
+          scope,
+          title: title?.trim() || undefined,
+        });
+        setLearnSessionsRefreshKey((k) => k + 1);
+        handleOpenLearnSession(created.id, created, autoPrompt ?? null);
+      } catch (err) {
+        announce(
+          err instanceof Error ? err.message : 'Could not start Learn session',
+        );
+      } finally {
+        startingLearnRef.current = false;
+      }
+    },
+    [announce, handleOpenLearnSession, isAiConfigured],
+  );
+
   const handleOpenCourseChat = useCallback(
     (course: UniversityCourse, prefillPrompt?: string) => {
       const label = course.code ? `${course.code} · ${course.name}` : course.name;
@@ -1062,27 +1203,7 @@ export function App() {
             );
           },
           onMutation: (mutation) => {
-            if (mutation.domain === 'notes') {
-              setNotesRefreshKey((k) => k + 1);
-              setExplainerRefreshKey((k) => k + 1);
-            } else if (mutation.domain === 'tasks') {
-              void loadDayData(selectedDateKey);
-            } else if (mutation.domain === 'calendar') {
-              void loadCalendarData(calendarViewYearRef.current);
-            } else if (mutation.domain === 'university') {
-              void loadUniversityData();
-              void loadCalendarData(calendarViewYearRef.current);
-              setQuizRefreshKey((k) => k + 1);
-              setFlashcardRefreshKey((k) => k + 1);
-              setExplainerRefreshKey((k) => k + 1);
-            } else if (mutation.domain === 'learning') {
-              void loadLearningCurriculums();
-              setLearningRefreshKey((k) => k + 1);
-              setQuizRefreshKey((k) => k + 1);
-              setFlashcardRefreshKey((k) => k + 1);
-              setExplainerRefreshKey((k) => k + 1);
-              setNotesRefreshKey((k) => k + 1);
-            }
+            refreshAiDomain(mutation.domain);
           },
           onError: (message) => {
             setChatMessages((prev) =>
@@ -1122,13 +1243,9 @@ export function App() {
       chatMessages,
       chatScope.courseId,
       chatStreaming,
-      loadCalendarData,
-      loadDayData,
-      loadLearningCurriculums,
-      loadUniversityData,
       refreshChatThreads,
+      refreshAiDomain,
       selectedChatModelId,
-      selectedDateKey,
     ],
   );
 
@@ -2995,6 +3112,22 @@ export function App() {
       onSelect: () => openLearningView(undefined, 'review'),
     },
     {
+      id: 'cmd-learn-sessions',
+      label: 'Learn Sessions',
+      keywords: ['learn mode', 'textbook', 'tutor', 'resume', 'learning'],
+      hint: 'Archive',
+      group: 'Navigation',
+      onSelect: () => openLearningView(undefined, 'sessions'),
+    },
+    {
+      id: 'cmd-learn-start',
+      label: 'Start Learn Session',
+      keywords: ['learn mode', 'textbook', 'tutor', 'diagnostic', 'study'],
+      hint: 'Split-View',
+      group: 'Learning',
+      onSelect: () => handleOpenLearnPicker(),
+    },
+    {
       id: 'cmd-notes',
       label: 'Open Markdown Notes Editor',
       hint: 'Notes',
@@ -3220,6 +3353,11 @@ export function App() {
             onIterateExplainerInChat={(explainer, errorContext) =>
               void handleIterateExplainerInChat(explainer, errorContext)
             }
+            learnSessionsRefreshKey={learnSessionsRefreshKey}
+            onStartLearn={(scope, title, autoPrompt) =>
+              void handleStartLearnDirect(scope, title, autoPrompt)
+            }
+            onOpenLearnSession={(sessionId) => handleOpenLearnSession(sessionId)}
             onAnnounce={announce}
           />
         ) : activeView === 'learning' ? (
@@ -3229,6 +3367,7 @@ export function App() {
             initialCurriculumId={focusedLearningCurriculumId}
             initialTab={learningSubTab}
             refreshKey={learningRefreshKey}
+            learnSessionsRefreshKey={learnSessionsRefreshKey}
             notesRefreshKey={notesRefreshKey}
             quizRefreshKey={quizRefreshKey}
             flashcardRefreshKey={flashcardRefreshKey}
@@ -3244,7 +3383,11 @@ export function App() {
               setLearningSubTab(nextTab);
               if (typeof window !== 'undefined') {
                 const nextHash =
-                  nextTab === 'review' ? '#learning/review' : '#learning';
+                  nextTab === 'sessions'
+                    ? '#learning/sessions'
+                    : nextTab === 'review'
+                      ? '#learning/review'
+                      : '#learning';
                 window.history.replaceState(
                   null,
                   '',
@@ -3290,6 +3433,13 @@ export function App() {
             onOpenUniversityCourse={(courseId) => openUniversityView(courseId)}
             onAddToTodayChecklist={handleAddReviewToChecklist}
             onScheduleReview={handleScheduleReview}
+            onStartLearn={(scope, title, autoPrompt) =>
+              void handleStartLearnDirect(scope, title, autoPrompt)
+            }
+            onOpenLearnSession={(sessionId) => handleOpenLearnSession(sessionId)}
+            onOpenLearnPicker={(initialScope) =>
+              handleOpenLearnPicker(initialScope)
+            }
             onAnnounce={announce}
           />
         ) : activeView === 'notes' ? (
@@ -3692,6 +3842,52 @@ export function App() {
         }}
         theme={theme}
         prefillDraft={chatPrefillDraft}
+        onOpenLearnPicker={(initialScope) => handleOpenLearnPicker(initialScope)}
+      />
+
+      <LearnSourcePickerModal
+        isOpen={learnPickerOpen}
+        initialScope={learnPickerInitialScope}
+        initialTitle={learnPickerInitialTitle}
+        onClose={() => {
+          setLearnPickerOpen(false);
+          setLearnPickerInitialScope(null);
+          setLearnPickerInitialTitle(null);
+        }}
+        onCreated={(created) => {
+          setLearnPickerOpen(false);
+          setLearnPickerInitialScope(null);
+          setLearnPickerInitialTitle(null);
+          setLearnSessionsRefreshKey((k) => k + 1);
+          handleOpenLearnSession(created.id, created);
+        }}
+      />
+
+      <LearnWorkspace
+        isOpen={Boolean(activeLearnSessionId)}
+        sessionId={activeLearnSessionId}
+        initialSession={activeLearnSessionSeed}
+        models={aiConfig?.models ?? []}
+        selectedModelId={selectedChatModelId}
+        defaultVisionModelId={aiConfig?.defaultVisionModelId ?? null}
+        theme={theme}
+        autoPrompt={activeLearnAutoPrompt}
+        onConsumeAutoPrompt={() => setActiveLearnAutoPrompt(null)}
+        onClose={() => {
+          setActiveLearnSessionId(null);
+          setActiveLearnSessionSeed(null);
+          setActiveLearnAutoPrompt(null);
+        }}
+        onSelectModel={(id) => setSelectedChatModelId(id)}
+        onOpenNote={(noteId) => {
+          setActiveLearnSessionId(null);
+          setActiveLearnSessionSeed(null);
+          setActiveLearnAutoPrompt(null);
+          setPendingNoteTarget({ kind: 'note_id', noteId });
+          navigateTo('notes');
+        }}
+        onSessionMutated={() => setLearnSessionsRefreshKey((k) => k + 1)}
+        onRefreshDomain={refreshAiDomain}
       />
 
       <CommandPalette

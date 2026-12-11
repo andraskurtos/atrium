@@ -25,4 +25,5 @@ public sealed class UniversityFlashcardDeck
     public UniversityActivityItem? ActivityItem { get; set; }
     public LearningCurriculum? LearningCurriculum { get; set; }
     public LearningTopic? LearningTopic { get; set; }
+    public LearnSession? LearnSession { get; set; }
 }

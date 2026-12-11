@@ -300,7 +300,9 @@ export function renderReadingBlockquote(children: ReactNode) {
 
   if (
     isValidElement<{ children?: ReactNode; node?: HastNodeProp }>(first) &&
-    (first.type === 'p' || first.type === ReadingParagraph) &&
+    (first.type === 'p' ||
+      first.type === ReadingParagraph ||
+      first.props.node?.tagName === 'p') &&
     !getSingleImageProps(first.props.node)
   ) {
     const firstChildren = Children.toArray(first.props.children);
@@ -416,7 +418,14 @@ export function renderReadingBlockquote(children: ReactNode) {
   return createElement('blockquote', null, children);
 }
 
-export function readingUrlTransform(url: string): string {
+export function readingUrlTransform(
+  url: string,
+  key?: string,
+  node?: { tagName?: string },
+): string {
+  if (key === 'src' || node?.tagName === 'img') {
+    return sanitizeMarkdownUrl(url, 'image') ?? '';
+  }
   const citation = parseNoteCitationUrl(url);
   if (citation) {
     return citation.rawUrl;
@@ -429,17 +438,37 @@ export function readingUrlTransform(url: string): string {
   return safe ?? '';
 }
 
+export interface ReadingImageRenderProps {
+  src?: string;
+  alt?: string;
+  standalone: boolean;
+}
+
 export function createReadingMarkdownComponents(options?: {
   onOpenCitation?: (citation: ParsedNoteCitation) => void;
   citationIndex?: NoteCitationIndex;
   onOpenWikilink?: (detail: OpenWikilinkDetail) => void;
   wikilinkNotes?: readonly WikilinkNoteEntry[];
+  renderImage?: (props: ReadingImageRenderProps) => ReactNode;
 }): Components {
   let citationCounter = 0;
   const fallbackNums = new Map<string, number>();
+  const customRenderImage = options?.renderImage;
 
   return {
-    p: ReadingParagraph,
+    p: customRenderImage
+      ? ({ node, children }) => {
+          const singleImg = getSingleImageProps(node);
+          if (singleImg) {
+            return customRenderImage({
+              src: singleImg.src,
+              alt: singleImg.alt,
+              standalone: true,
+            });
+          }
+          return createElement('p', null, children);
+        }
+      : ReadingParagraph,
     pre({ children }) {
       return createElement(ReadingCodeBlock, null, children);
     },
@@ -594,6 +623,9 @@ export function createReadingMarkdownComponents(options?: {
       );
     },
     img({ src, alt }) {
+      if (customRenderImage) {
+        return customRenderImage({ src, alt, standalone: false });
+      }
       return createElement(SafeReadingImage, {
         key: src ?? '',
         src,

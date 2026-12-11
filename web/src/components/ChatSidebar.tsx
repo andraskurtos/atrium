@@ -18,21 +18,13 @@ import ReactMarkdown from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
-import {
-  downloadAttachment,
-  fetchAttachmentObjectUrl,
-} from '../lib/attachmentsClient';
+import { downloadAttachment } from '../lib/attachmentsClient';
 import { formatRelativeTime } from '../lib/authClient';
 import {
   downloadChatAttachment,
-  fetchChatAttachmentObjectUrl,
   uploadChatAttachment,
 } from '../lib/chatClient';
-import { extractInternalAttachmentId } from '../lib/learningHelpers';
-import {
-  normalizeBlockMathFences,
-  sanitizeMarkdownUrl,
-} from '../lib/markdownUtils';
+import { normalizeBlockMathFences } from '../lib/markdownUtils';
 import type {
   AiModel,
   ChatAttachment,
@@ -40,59 +32,16 @@ import type {
   ChatMessage,
   ChatScope,
   ChatThreadSummary,
+  LearnScope,
   ThemePreference,
 } from '../types/atrium';
 import { ChatIcon, CloseIcon, PlusIcon } from './Icons';
 import { InlineExplainerFrame } from './InlineExplainerFrame';
+import {
+  ChatAttachmentThumb,
+  MarkdownAttachmentImage,
+} from './MarkdownAttachmentImage';
 import { StaticSvgFigure } from './StaticSvgFigure';
-
-function ChatImageThumb({ attachment }: { attachment: ChatAttachment }) {
-  const [src, setSrc] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    let url: string | null = null;
-    void fetchChatAttachmentObjectUrl(attachment.id)
-      .then((objectUrl) => {
-        if (!active) {
-          URL.revokeObjectURL(objectUrl);
-          return;
-        }
-        url = objectUrl;
-        setSrc(objectUrl);
-      })
-      .catch(() => undefined);
-
-    return () => {
-      active = false;
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [attachment.id]);
-
-  if (!src) {
-    return (
-      <span className="chat-attachment-chip">
-        <span aria-hidden="true">🖼️</span>
-        <span>{attachment.fileName}</span>
-      </span>
-    );
-  }
-
-  return (
-    <button
-      type="button"
-      className="chat-attachment-thumb-btn"
-      onClick={() => void downloadChatAttachment(attachment.id, attachment.fileName)}
-      title={`Download ${attachment.fileName}`}
-    >
-      <img
-        src={src}
-        alt={attachment.fileName}
-        className="chat-attachment-thumb"
-      />
-    </button>
-  );
-}
 
 const CHAT_REMARK_PLUGINS = [remarkGfm, remarkMath];
 const CHAT_REHYPE_PLUGINS = [rehypeKatex];
@@ -164,141 +113,10 @@ function ChatMarkdownPre({ children }: { children?: ReactNode }) {
   return <pre>{children}</pre>;
 }
 
-function ChatMarkdownImg({
-  src,
-  alt,
-}: {
-  src?: string;
-  alt?: string;
-}) {
-  const attachmentId = useMemo(() => extractInternalAttachmentId(src), [src]);
-  const safeExternalUrl = useMemo(() => {
-    if (attachmentId || !src) return null;
-    return sanitizeMarkdownUrl(src, 'image');
-  }, [attachmentId, src]);
-
-  const [objectUrl, setObjectUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    if (!attachmentId) {
-      setObjectUrl(null);
-      setFailed(false);
-      return;
-    }
-
-    let active = true;
-    setObjectUrl(null);
-    setFailed(false);
-
-    void fetchAttachmentObjectUrl(attachmentId)
-      .then((url) => {
-        if (!active) return;
-        setObjectUrl(url);
-      })
-      .catch(() => {
-        if (!active) return;
-        setFailed(true);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [attachmentId]);
-
-  const altLabel = alt?.trim() ?? '';
-
-  if (attachmentId) {
-    if (failed) {
-      return (
-        <span className="cm-md-image-fallback">
-          {altLabel ? `Plot failed to load: ${altLabel}` : 'Plot failed to load'}
-        </span>
-      );
-    }
-
-    if (!objectUrl) {
-      return (
-        <span className="chat-plot-card is-loading" role="status">
-          <span className="chat-plot-loading">
-            <span
-              className="status-dot"
-              data-state="checking"
-              aria-hidden="true"
-            />
-            <span>{altLabel ? `Loading ${altLabel}…` : 'Loading plot…'}</span>
-          </span>
-        </span>
-      );
-    }
-
-    return (
-      <span className="chat-plot-card">
-        <span className="chat-plot-toolbar">
-          <span className="chat-plot-label">
-            {altLabel || 'Generated figure'}
-          </span>
-          <button
-            type="button"
-            className="btn btn-ghost btn-xs chat-plot-download-btn"
-            onClick={() =>
-              void downloadAttachment(attachmentId, altLabel || 'plot')
-            }
-            title="Download figure"
-          >
-            Download
-          </button>
-        </span>
-        <span className="chat-plot-canvas">
-          <img
-            src={objectUrl}
-            alt={alt ?? ''}
-            loading="lazy"
-            decoding="async"
-            className="chat-plot-img"
-            onError={() => setFailed(true)}
-          />
-        </span>
-      </span>
-    );
-  }
-
-  if (!safeExternalUrl || failed) {
-    return (
-      <span className="cm-md-image-fallback">
-        {!safeExternalUrl
-          ? altLabel
-            ? `Blocked or invalid image (${altLabel})`
-            : 'Blocked or invalid image'
-          : altLabel
-            ? `Image failed to load: ${altLabel}`
-            : 'Image failed to load'}
-      </span>
-    );
-  }
-
-  return (
-    <span className="chat-plot-card">
-      <span className="chat-plot-canvas">
-        <img
-          src={safeExternalUrl}
-          alt={alt ?? ''}
-          loading="lazy"
-          decoding="async"
-          referrerPolicy="no-referrer"
-          className="chat-plot-img"
-          onError={() => setFailed(true)}
-        />
-      </span>
-      {altLabel && <span className="chat-plot-caption">{altLabel}</span>}
-    </span>
-  );
-}
-
 const CHAT_MARKDOWN_COMPONENTS = {
   table: ChatMarkdownTable,
   pre: ChatMarkdownPre,
-  img: ChatMarkdownImg,
+  img: MarkdownAttachmentImage,
 };
 
 interface ChatMarkdownContentProps {
@@ -378,6 +196,7 @@ interface ChatSidebarProps {
   onStop: () => void;
   onOpenSettings: () => void;
   onOpenNote: (noteId: string) => void;
+  onOpenLearnPicker?: (initialScope?: Partial<LearnScope>) => void;
   theme?: ThemePreference;
   prefillDraft?: { text: string; nonce: number } | null;
 }
@@ -412,6 +231,7 @@ export function ChatSidebar({
   onStop,
   onOpenSettings,
   onOpenNote,
+  onOpenLearnPicker,
   theme = 'system',
   prefillDraft = null,
 }: ChatSidebarProps) {
@@ -810,6 +630,20 @@ export function ChatSidebar({
                         ? 'Questions are strictly scoped to this course’s lectures, notes, and uploaded files.'
                         : 'Ask about today’s schedule, upcoming deadlines, university lectures, Markdown notes, or uploaded PDFs & slides.'}
                     </p>
+                    {onOpenLearnPicker && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-compact"
+                        disabled={!isConfigured || streaming}
+                        onClick={() =>
+                          onOpenLearnPicker(
+                            scope.courseId ? { courseIds: [scope.courseId] } : undefined,
+                          )
+                        }
+                      >
+                        🎓 Start Learn Mode
+                      </button>
+                    )}
                   </div>
                 ) : (
                   messages.map((msg) => (
@@ -855,7 +689,7 @@ export function ChatSidebar({
                               <div className="chat-msg-attachments">
                                 {msg.attachments.map((att) =>
                                   att.kind === 'image' ? (
-                                    <ChatImageThumb key={att.id} attachment={att} />
+                                    <ChatAttachmentThumb key={att.id} attachment={att} />
                                   ) : (
                                     <button
                                       key={att.id}
@@ -1048,6 +882,21 @@ export function ChatSidebar({
                     >
                       {allowWriteTools ? 'Read + Write' : 'Read-only'}
                     </button>
+                    {onOpenLearnPicker && (
+                      <button
+                        type="button"
+                        className="chat-mode-toggle"
+                        disabled={!isConfigured || streaming}
+                        onClick={() =>
+                          onOpenLearnPicker(
+                            scope.courseId ? { courseIds: [scope.courseId] } : undefined,
+                          )
+                        }
+                        title="Launch structured Learn Mode with split-view textbook & diagnostic check"
+                      >
+                        🎓 Learn
+                      </button>
+                    )}
                     {models.length > 0 && (
                       <select
                         className="chat-model-picker"

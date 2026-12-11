@@ -1,0 +1,447 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ReactMarkdown from 'react-markdown';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  beginQuizResultSubmission,
+  buildLearnScopeFromPreExamReadiness,
+  buildLearnScopeFromTarget,
+  buildLearnScopeSummary,
+  buildNextPageAdvancePrompt,
+  filterMessagesForLearnPage,
+  finishQuizResultSubmission,
+  formatQuotedSelection,
+  getLearnStageIndex,
+  getQuickRepliesForStage,
+  resolveLearnQuizCardState,
+} from '../src/lib/learnHelpers.ts';
+import {
+  createReadingMarkdownComponents,
+  readingRehypePlugins,
+  readingRemarkPlugins,
+  readingUrlTransform,
+} from '../src/lib/markdownReading.ts';
+
+test('getLearnStageIndex maps all 6 Learn harness stages cleanly', () => {
+  assert.equal(getLearnStageIndex('intake'), 0);
+  assert.equal(getLearnStageIndex('diagnostic'), 1);
+  assert.equal(getLearnStageIndex('planning'), 2);
+  assert.equal(getLearnStageIndex('teaching'), 3);
+  assert.equal(getLearnStageIndex('verifying'), 4);
+  assert.equal(getLearnStageIndex('completed'), 5);
+  assert.equal(getLearnStageIndex('unknown'), 0);
+});
+
+test('buildLearnScopeSummary summarizes multi-course, lectures, curriculum topics, freeform, and web toggle', () => {
+  const chips = buildLearnScopeSummary(
+    {
+      courseIds: ['c1', 'c2'],
+      activityItemIds: ['i1'],
+      curriculumIds: ['cur1'],
+      topicIds: ['t1', 't2', 't3'],
+      freeformTopic: 'Graph Shortest Paths',
+      allowWebSearch: true,
+    },
+    [
+      { kind: 'course', id: 'c1', label: 'CS101 · Intro CS' },
+      { kind: 'course', id: 'c2', label: 'MATH201 · Linear Algebra' },
+      { kind: 'activity_item', id: 'i1', label: 'Lecture 4: Dijkstra' },
+      { kind: 'curriculum', id: 'cur1', label: 'Algorithms Roadmap' },
+      { kind: 'topic', id: 't1', label: 'BFS' },
+      { kind: 'topic', id: 't2', label: 'DFS' },
+      { kind: 'topic', id: 't3', label: 'Bellman-Ford' },
+    ],
+  );
+
+  assert.ok(chips.some((c) => c.includes('2 courses') || c.includes('CS101')));
+  assert.ok(chips.some((c) => c.includes('Lecture 4: Dijkstra')));
+  assert.ok(chips.some((c) => c.includes('Algorithms Roadmap')));
+  assert.ok(chips.some((c) => c.includes('3 topics')));
+  assert.ok(chips.some((c) => c.includes('Graph Shortest Paths')));
+  assert.ok(chips.some((c) => c.includes('Web enabled')));
+
+  const offlineFreeform = buildLearnScopeSummary(
+    {
+      courseIds: [],
+      activityItemIds: [],
+      curriculumIds: [],
+      topicIds: [],
+      freeformTopic: 'Rust Ownership',
+      allowWebSearch: false,
+    },
+    [],
+  );
+  assert.deepEqual(offlineFreeform, ['Topic: Rust Ownership', 'Sources-only']);
+});
+
+test('filterMessagesForLearnPage scopes messages to activePageIndex when showAll is false and returns all when true', () => {
+  const messages = [
+    { id: 'm0', role: 'user', content: 'Goal', learnPageIndex: null },
+    { id: 'm1', role: 'assistant', content: 'Page 0 intro', learnPageIndex: 0 },
+    { id: 'm2', role: 'user', content: 'Side Q on 0', learnPageIndex: 0 },
+    { id: 'm3', role: 'assistant', content: 'Page 1 intro', learnPageIndex: 1 },
+    { id: 'm4', role: 'user', content: 'Side Q on 1', learnPageIndex: 1 },
+  ];
+
+  const page0Only = filterMessagesForLearnPage(messages, 0, false);
+  assert.deepEqual(
+    page0Only.map((m) => m.id),
+    ['m1', 'm2'],
+  );
+
+  const page1Only = filterMessagesForLearnPage(messages, 1, false);
+  assert.deepEqual(
+    page1Only.map((m) => m.id),
+    ['m3', 'm4'],
+  );
+
+  const allMessages = filterMessagesForLearnPage(messages, 1, true);
+  assert.deepEqual(
+    allMessages.map((m) => m.id),
+    ['m0', 'm1', 'm2', 'm3', 'm4'],
+  );
+
+  const preTeaching = filterMessagesForLearnPage(messages, null, false);
+  assert.deepEqual(
+    preTeaching.map((m) => m.id),
+    ['m0', 'm1', 'm2', 'm3', 'm4'],
+  );
+});
+
+test('formatQuotedSelection collapses whitespace, clamps >240 chars, and produces a Markdown blockquote', () => {
+  assert.equal(formatQuotedSelection('   hello\n   world  \t! '), '> "hello world !"\n\n');
+  assert.equal(formatQuotedSelection('   '), '');
+
+  const longText = 'A'.repeat(280);
+  const formatted = formatQuotedSelection(longText);
+  assert.ok(formatted.startsWith('> "'));
+  assert.ok(formatted.endsWith('…"\n\n'));
+  const inner = formatted.slice(3, -3);
+  assert.ok(inner.length <= 240);
+});
+
+test('getQuickRepliesForStage returns stage-appropriate quick reply chips', () => {
+  const intakeReplies = getQuickRepliesForStage('intake');
+  assert.ok(intakeReplies.some((r) => r.label.includes('Exam Recall (MCQ)')));
+  assert.ok(intakeReplies.some((r) => r.label.includes('Exam Recall (Detailed Answer)')));
+  assert.ok(intakeReplies.some((r) => r.label.includes('Deepen Understanding')));
+
+  const diagnosticDetailed = getQuickRepliesForStage('diagnostic', null, 'detailed_answer');
+  assert.ok(diagnosticDetailed.length > 0);
+
+  const planningReplies = getQuickRepliesForStage('planning');
+  assert.ok(planningReplies.some((r) => r.label.includes('Approve Plan & Start Page 1')));
+
+  const teachingReplies = getQuickRepliesForStage('teaching');
+  assert.ok(teachingReplies.some((r) => r.label.includes("I'm ready for the next page")));
+  assert.ok(teachingReplies.some((r) => r.label.includes('Move to wrap-up & verify')));
+
+  const verifyingReplies = getQuickRepliesForStage('verifying', 'recall');
+  assert.ok(verifyingReplies.some((r) => r.label.includes('Save a reference note')));
+
+  const completedReplies = getQuickRepliesForStage('completed');
+  assert.ok(completedReplies.some((r) => r.label.includes('Save a reference note')));
+});
+
+test('buildNextPageAdvancePrompt includes next page info, current-page Q&A confusions, and clamps to <= 800 chars', () => {
+  const prompt = buildNextPageAdvancePrompt(
+    { pageIndex: 0, title: 'BFS Foundations' },
+    { pageIndex: 1, title: 'DFS & Recursion', objective: 'Master call-stack traversal.' },
+    [
+      { role: 'user', content: 'Wait, why does BFS use a queue instead of a stack?', learnPageIndex: 0 },
+      { role: 'assistant', content: 'Because FIFO visits closest neighbors first.', learnPageIndex: 0 },
+      { role: 'user', content: 'Could recursion cause stack overflow on deep trees?', learnPageIndex: 0 },
+    ],
+  );
+  assert.ok(prompt.includes('Page 2'));
+  assert.ok(prompt.includes('DFS & Recursion'));
+  assert.ok(prompt.includes('queue instead of a stack'));
+  assert.ok(prompt.length <= 800);
+
+  const longPrompt = buildNextPageAdvancePrompt(
+    { pageIndex: 0, title: 'Intro' },
+    { pageIndex: 1, title: 'Next Topic', objective: 'Objective '.repeat(40) },
+    Array.from({ length: 12 }, (_, idx) => ({
+      role: 'user',
+      content: `Very detailed confusion #${idx}: ` + 'x'.repeat(180),
+      learnPageIndex: 0,
+    })),
+  );
+  assert.ok(longPrompt.length <= 800);
+});
+
+test('resolveLearnQuizCardState resolves active diagnostic or verification quiz CTA metadata cleanly', () => {
+  assert.equal(
+    resolveLearnQuizCardState({
+      stage: 'intake',
+      diagnosticQuizId: null,
+      verificationQuizId: null,
+      quizzes: [],
+    }),
+    null,
+  );
+
+  const diag = resolveLearnQuizCardState({
+    stage: 'diagnostic',
+    diagnosticQuizId: 'q-diag',
+    verificationQuizId: null,
+    quizzes: [
+      {
+        id: 'q-diag',
+        title: 'Diagnostic Baseline',
+        questionCount: 5,
+        attemptCount: 0,
+        lastScore: null,
+        bestScore: null,
+      },
+    ],
+  });
+  assert.ok(diag);
+  assert.equal(diag.quizId, 'q-diag');
+  assert.equal(diag.purpose, 'diagnostic');
+  assert.match(diag.buttonLabel, /Diagnostic/i);
+
+  const verifyAttempted = resolveLearnQuizCardState({
+    stage: 'verifying',
+    diagnosticQuizId: 'q-diag',
+    verificationQuizId: 'q-ver',
+    quizzes: [
+      {
+        id: 'q-diag',
+        title: 'Diagnostic Baseline',
+        questionCount: 5,
+        attemptCount: 1,
+        lastScore: 3,
+        bestScore: 3,
+      },
+      {
+        id: 'q-ver',
+        title: 'Verification Check',
+        questionCount: 4,
+        attemptCount: 1,
+        lastScore: 4,
+        bestScore: 4,
+      },
+    ],
+  });
+  assert.ok(verifyAttempted);
+  assert.equal(verifyAttempted.quizId, 'q-ver');
+  assert.equal(verifyAttempted.purpose, 'verification');
+  assert.match(verifyAttempted.description, /4\/4/);
+});
+
+test('buildLearnScopeFromPreExamReadiness scopes to weak items when present and falls back to course when empty', () => {
+  assert.deepEqual(
+    buildLearnScopeFromPreExamReadiness('course-1', ['lec-2', 'lec-5', 'lec-2']),
+    {
+      courseIds: [],
+      activityItemIds: ['lec-2', 'lec-5'],
+      curriculumIds: [],
+      topicIds: [],
+      allowWebSearch: true,
+    },
+  );
+
+  assert.deepEqual(buildLearnScopeFromPreExamReadiness('course-1', []), {
+    courseIds: ['course-1'],
+    activityItemIds: [],
+    curriculumIds: [],
+    topicIds: [],
+    allowWebSearch: true,
+  });
+});
+
+test('buildLearnScopeFromTarget builds scoped LearnScope for course, activity_item, curriculum, and topic', () => {
+  assert.deepEqual(buildLearnScopeFromTarget({ kind: 'course', id: 'c1' }), {
+    courseIds: ['c1'],
+    activityItemIds: [],
+    curriculumIds: [],
+    topicIds: [],
+    allowWebSearch: true,
+  });
+
+  assert.deepEqual(
+    buildLearnScopeFromTarget({ kind: 'activity_item', id: 'i1' }),
+    {
+      courseIds: [],
+      activityItemIds: ['i1'],
+      curriculumIds: [],
+      topicIds: [],
+      allowWebSearch: true,
+    },
+  );
+
+  assert.deepEqual(
+    buildLearnScopeFromTarget({ kind: 'curriculum', id: 'cur1' }),
+    {
+      courseIds: [],
+      activityItemIds: [],
+      curriculumIds: ['cur1'],
+      topicIds: [],
+      allowWebSearch: true,
+    },
+  );
+
+  assert.deepEqual(buildLearnScopeFromTarget({ kind: 'topic', id: 't1' }), {
+    courseIds: [],
+    activityItemIds: [],
+    curriculumIds: [],
+    topicIds: ['t1'],
+    allowWebSearch: true,
+  });
+});
+
+test('Task 6 integration: ChatSidebar, LearningPage Sessions sub-tab, UniversityPage Exam Prep CTA, and App wiring are in place', () => {
+  const __dirname = dirname(fileURLToPath(import.meta.url));
+  const readSrc = (rel) => readFileSync(resolve(__dirname, '..', 'src', rel), 'utf8');
+
+  const chatSidebar = readSrc('components/ChatSidebar.tsx');
+  assert.match(chatSidebar, /🎓 Learn/);
+  assert.match(chatSidebar, /onOpenLearnPicker/);
+
+  const learningPage = readSrc('components/LearningPage.tsx');
+  assert.match(learningPage, /export type LearningSubTab = 'curriculums' \| 'sessions' \| 'review'/);
+  assert.match(learningPage, /Saved Reference Notes &amp; Quizzes remain intact/);
+  assert.match(learningPage, /🎓 Learn/);
+
+  const universityPage = readSrc('components/UniversityPage.tsx');
+  assert.match(universityPage, /Study Weak Lectures in Learn Mode/);
+  assert.match(universityPage, /buildLearnScopeFromPreExamReadiness/);
+  assert.match(universityPage, /🎓 Learn/);
+
+  const appTsx = readSrc('App.tsx');
+  assert.match(appTsx, /<LearnSourcePickerModal/);
+  assert.match(appTsx, /<LearnWorkspace/);
+  assert.match(appTsx, /Start Learn Session/);
+  assert.match(appTsx, /Learn Sessions/);
+  assert.match(appTsx, /#learning\/sessions/);
+
+  const css = readSrc('styles.css');
+  const guardIdx = css.indexOf('/* Final Mobile Anti-Zoom Cascade Guard');
+  const sessionsCssIdx = css.indexOf('.learn-sessions-archive');
+  assert.ok(guardIdx > 0);
+  assert.ok(sessionsCssIdx > 0 && sessionsCssIdx < guardIdx);
+});
+
+test('Finding 1: buildLearnScopeSummary resolves canonical activity_item/topic kinds and legacy uni_item/learning_topic aliases', () => {
+  const canonical = buildLearnScopeSummary(
+    {
+      courseIds: [],
+      activityItemIds: ['i1'],
+      curriculumIds: [],
+      topicIds: ['t1'],
+      allowWebSearch: true,
+    },
+    [
+      { kind: 'activity_item', id: 'i1', label: 'CS201 · Dynamic Programming' },
+      { kind: 'topic', id: 't1', label: 'Rust · Ownership' },
+    ],
+  );
+  assert.deepEqual(canonical, [
+    'CS201 · Dynamic Programming',
+    'Rust · Ownership',
+    'Web enabled',
+  ]);
+
+  const legacyAlias = buildLearnScopeSummary(
+    {
+      courseIds: [],
+      activityItemIds: ['i1'],
+      curriculumIds: [],
+      topicIds: ['t1'],
+      allowWebSearch: false,
+    },
+    [
+      { kind: 'uni_item', id: 'i1', label: 'CS201 · Legacy Lecture' },
+      { kind: 'learning_topic', id: 't1', label: 'Rust · Legacy Topic' },
+    ],
+  );
+  assert.deepEqual(legacyAlias, [
+    'CS201 · Legacy Lecture',
+    'Rust · Legacy Topic',
+    'Sources-only',
+  ]);
+});
+
+test('Finding 3: quiz result submission tracking allows retries on failure and locks only after clean completion', () => {
+  const sent = new Set();
+  const inFlight = new Set();
+
+  // First submission starts cleanly and prevents duplicate concurrent send
+  assert.equal(beginQuizResultSubmission(sent, inFlight, 'att-1'), true);
+  assert.equal(beginQuizResultSubmission(sent, inFlight, 'att-1'), false);
+
+  // Stream error releases attempt ID so retry is possible
+  finishQuizResultSubmission(sent, inFlight, 'att-1', false);
+  assert.equal(sent.has('att-1'), false);
+  assert.equal(beginQuizResultSubmission(sent, inFlight, 'att-1'), true);
+
+  // Clean completion permanently records attempt ID
+  finishQuizResultSubmission(sent, inFlight, 'att-1', true);
+  assert.equal(sent.has('att-1'), true);
+  assert.equal(beginQuizResultSubmission(sent, inFlight, 'att-1'), false);
+
+  const __dirname = dirname(fileURLToPath(import.meta.url));
+  const wsSource = readFileSync(
+    resolve(__dirname, '..', 'src', 'components', 'LearnWorkspace.tsx'),
+    'utf8',
+  );
+  assert.match(wsSource, /Retry submitting quiz results/);
+  assert.match(wsSource, /onError:/);
+  assert.match(wsSource, /onDone:/);
+});
+
+test('Finding 7: createReadingMarkdownComponents routes standalone plots through custom renderImage while preserving Obsidian callouts', () => {
+  const renderCalls = [];
+  const components = createReadingMarkdownComponents({
+    renderImage: ({ src, alt, standalone }) => {
+      renderCalls.push({ src, alt, standalone });
+      return createElement(
+        'span',
+        { className: 'chat-plot-card', 'data-standalone': String(standalone) },
+        alt ?? 'Plot',
+      );
+    },
+  });
+
+  const md = [
+    '> [!note] Intuition',
+    '> Callout body remains intact.',
+    '',
+    '![Loss Curve](/api/attachments/11111111-2222-3333-4444-555555555555)',
+  ].join('\n');
+
+  const html = renderToStaticMarkup(
+    createElement(
+      ReactMarkdown,
+      {
+        remarkPlugins: readingRemarkPlugins,
+        rehypePlugins: readingRehypePlugins,
+        urlTransform: readingUrlTransform,
+        components,
+      },
+      md,
+    ),
+  );
+
+  assert.equal(renderCalls.length, 1);
+  assert.deepEqual(renderCalls[0], {
+    src: '/api/attachments/11111111-2222-3333-4444-555555555555',
+    alt: 'Loss Curve',
+    standalone: true,
+  });
+  assert.match(html, /class="notes-callout is-note"/);
+  assert.match(html, /class="chat-plot-card"/);
+  assert.match(html, /data-standalone="true"/);
+
+  const __dirname = dirname(fileURLToPath(import.meta.url));
+  const wsSource = readFileSync(
+    resolve(__dirname, '..', 'src', 'components', 'LearnWorkspace.tsx'),
+    'utf8',
+  );
+  assert.match(wsSource, /renderImage:\s*\(\{\s*src,\s*alt\s*\}\)\s*=>\s*\(\s*<MarkdownAttachmentImage/);
+});

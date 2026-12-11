@@ -91,6 +91,13 @@ public sealed class MigrationModelTests
         Assert.Contains("ALTER TABLE university_quizzes ALTER COLUMN course_id DROP NOT NULL", sql, StringComparison.Ordinal);
         Assert.Contains("ALTER TABLE university_flashcard_decks ALTER COLUMN course_id DROP NOT NULL", sql, StringComparison.Ordinal);
         Assert.Contains("target_mastery_percent", sql, StringComparison.Ordinal);
+        Assert.Contains("20261211120000_AddLearnSessionsAndPages", sql, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE learn_sessions", sql, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE learn_pages", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_learn_sessions_chat_thread", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_learn_pages_session_index", sql, StringComparison.Ordinal);
+        Assert.Contains("learn_page_index", sql, StringComparison.Ordinal);
+        Assert.Contains("learn_event_kind", sql, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -196,6 +203,26 @@ public sealed class MigrationModelTests
             db.LearningCurriculums.Add(curriculum);
             db.LearningModules.Add(module);
             db.LearningTopics.AddRange(topic1, topic2);
+
+            var chatThreadId = Guid.NewGuid();
+            db.ChatThreads.Add(new ChatThread
+            {
+                Id = chatThreadId,
+                UserId = userId,
+                Title = "Linear Algebra Learn Session",
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+
+            db.LearnSessions.Add(new LearnSession
+            {
+                Id = sessionId,
+                UserId = userId,
+                ChatThreadId = chatThreadId,
+                Title = "Linear Algebra Learn Session",
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
 
             db.UniversityQuizzes.Add(new UniversityQuiz
             {
@@ -412,6 +439,308 @@ public sealed class MigrationModelTests
         {
             Assert.Empty(await db.QuizAttempts.ToListAsync());
             Assert.Empty(await db.QuizQuestionAttempts.ToListAsync());
+        }
+    }
+
+    [Fact]
+    public async Task LearnSessionsSchema_EnforcesUniqueThreadPageIndexAndSafeSetNull()
+    {
+        await using var conn = new SqliteConnection("DataSource=:memory:");
+        await conn.OpenAsync();
+
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(conn)
+            .Options;
+
+        var now = DateTimeOffset.UtcNow;
+        var userId = Guid.NewGuid();
+        var threadId = Guid.NewGuid();
+        var sessionId = Guid.NewGuid();
+        var page1Id = Guid.NewGuid();
+        var noteId = Guid.NewGuid();
+        var diagQuizId = Guid.NewGuid();
+        var verifyQuizId = Guid.NewGuid();
+        var deckId = Guid.NewGuid();
+        var explainerId = Guid.NewGuid();
+        var attemptId = Guid.NewGuid();
+        var msgId = Guid.NewGuid();
+
+        await using (var db = new AppDbContext(options))
+        {
+            await db.Database.EnsureCreatedAsync();
+
+            db.Users.Add(new User
+            {
+                Id = userId,
+                Username = "learnuser",
+                Email = "learnuser@atrium.local",
+                DisplayName = "Learn User",
+                PasswordHash = "hash",
+                PasswordUpdatedAt = now,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+
+            db.ChatThreads.Add(new ChatThread
+            {
+                Id = threadId,
+                UserId = userId,
+                Title = "Thermodynamics",
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+
+            db.Notes.Add(new Note
+            {
+                Id = noteId,
+                UserId = userId,
+                Title = "Thermodynamics Reference",
+                Content = "# Entropy",
+                ContentHash = "hash1",
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+
+            var session = new LearnSession
+            {
+                Id = sessionId,
+                UserId = userId,
+                ChatThreadId = threadId,
+                Title = "Thermodynamics",
+                SavedReferenceNoteId = noteId,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            db.LearnSessions.Add(session);
+            await db.SaveChangesAsync();
+
+            db.UniversityQuizzes.AddRange(
+                new UniversityQuiz
+                {
+                    Id = diagQuizId,
+                    UserId = userId,
+                    LearnSessionId = sessionId,
+                    Purpose = "diagnostic",
+                    Title = "Diagnostic",
+                    QuestionsJson = "[]",
+                    QuestionCount = 1,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                },
+                new UniversityQuiz
+                {
+                    Id = verifyQuizId,
+                    UserId = userId,
+                    LearnSessionId = sessionId,
+                    Purpose = "verification",
+                    Title = "Verification",
+                    QuestionsJson = "[]",
+                    QuestionCount = 1,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                });
+
+            db.UniversityFlashcardDecks.Add(new UniversityFlashcardDeck
+            {
+                Id = deckId,
+                UserId = userId,
+                LearnSessionId = sessionId,
+                Title = "Missed Cards",
+                CardsJson = "[]",
+                CardCount = 1,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+
+            db.UniversityExplainers.Add(new UniversityExplainer
+            {
+                Id = explainerId,
+                UserId = userId,
+                LearnSessionId = sessionId,
+                ChatThreadId = threadId,
+                Title = "Carnot Cycle",
+                HtmlContent = "<p>Cycle</p>",
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+
+            db.QuizAttempts.Add(new QuizAttempt
+            {
+                Id = attemptId,
+                UserId = userId,
+                QuizId = diagQuizId,
+                LearnSessionId = sessionId,
+                Mode = "exam",
+                Score = 1,
+                TotalQuestions = 1,
+                Percent = 100m,
+                CompletedAt = now,
+            });
+
+            db.LearnPages.Add(new LearnPage
+            {
+                Id = page1Id,
+                LearnSessionId = sessionId,
+                PageIndex = 0,
+                Title = "First Law",
+                Objective = "Understand energy conservation.",
+                UpdatedAt = now,
+            });
+
+            db.ChatMessages.Add(new ChatMessageEntity
+            {
+                Id = msgId,
+                ThreadId = threadId,
+                UserId = userId,
+                Role = "user",
+                Content = "Check in answer",
+                LearnPageIndex = 0,
+                LearnEventKind = "check_in",
+                CreatedAt = now,
+            });
+
+            session.DiagnosticQuizId = diagQuizId;
+            session.VerificationQuizId = verifyQuizId;
+            await db.SaveChangesAsync();
+        }
+
+        // Verify defaults & unique constraints on ChatThreadId and (LearnSessionId, PageIndex)
+        await using (var db = new AppDbContext(options))
+        {
+            var savedSession = await db.LearnSessions.SingleAsync(s => s.Id == sessionId);
+            Assert.Equal("intake", savedSession.Stage);
+            Assert.Equal("{}", savedSession.ScopeJson);
+            Assert.Equal(0, savedSession.CurrentPageIndex);
+
+            var savedPage = await db.LearnPages.SingleAsync(p => p.Id == page1Id);
+            Assert.Equal("pending", savedPage.Status);
+            Assert.Equal("[]", savedPage.PrerequisitePageIndicesJson);
+            Assert.Equal("[]", savedPage.TargetSourceRefsJson);
+            Assert.Equal("[]", savedPage.AnalogyConceptIdsJson);
+            Assert.Equal("[]", savedPage.CitationsJson);
+
+            var savedMsg = await db.ChatMessages.SingleAsync(m => m.Id == msgId);
+            Assert.Equal(0, savedMsg.LearnPageIndex);
+            Assert.Equal("check_in", savedMsg.LearnEventKind);
+
+            db.LearnSessions.Add(new LearnSession
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                ChatThreadId = threadId,
+                Title = "Duplicate Thread",
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        }
+
+        await using (var db = new AppDbContext(options))
+        {
+            db.LearnPages.Add(new LearnPage
+            {
+                Id = Guid.NewGuid(),
+                LearnSessionId = sessionId,
+                PageIndex = 0,
+                Title = "Duplicate PageIndex",
+                Objective = "Fail unique index",
+                UpdatedAt = now,
+            });
+            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        }
+
+        // Verify deleting Note/DiagnosticQuiz SetNulls LearnSession pointers without deleting session
+        await using (var db = new AppDbContext(options))
+        {
+            var note = await db.Notes.SingleAsync(n => n.Id == noteId);
+            db.Notes.Remove(note);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = new AppDbContext(options))
+        {
+            var savedSession = await db.LearnSessions.SingleAsync(s => s.Id == sessionId);
+            Assert.Null(savedSession.SavedReferenceNoteId);
+        }
+
+        // Deleting a quiz pointed to by VerificationQuizId sets VerificationQuizId to null without deleting session
+        var disposableVerifyQuizId = Guid.NewGuid();
+        await using (var db = new AppDbContext(options))
+        {
+            db.UniversityQuizzes.Add(new UniversityQuiz
+            {
+                Id = disposableVerifyQuizId,
+                UserId = userId,
+                Purpose = "verification",
+                Title = "Disposable Verification",
+                QuestionsJson = "[]",
+                QuestionCount = 1,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            var s = await db.LearnSessions.SingleAsync(x => x.Id == sessionId);
+            s.VerificationQuizId = disposableVerifyQuizId;
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = new AppDbContext(options))
+        {
+            var vq = await db.UniversityQuizzes.SingleAsync(q => q.Id == disposableVerifyQuizId);
+            db.UniversityQuizzes.Remove(vq);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = new AppDbContext(options))
+        {
+            var savedSession = await db.LearnSessions.SingleAsync(s => s.Id == sessionId);
+            Assert.Null(savedSession.VerificationQuizId);
+            savedSession.VerificationQuizId = verifyQuizId;
+            await db.SaveChangesAsync();
+        }
+
+        // Re-create a note and delete LearnSession -> cascades LearnPage, SetNulls Quizzes/Deck/Explainer/Attempt
+        var preservedNoteId = Guid.NewGuid();
+        await using (var db = new AppDbContext(options))
+        {
+            db.Notes.Add(new Note
+            {
+                Id = preservedNoteId,
+                UserId = userId,
+                Title = "Preserved Reference Note",
+                Content = "# Saved",
+                ContentHash = "hash2",
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            var s = await db.LearnSessions.SingleAsync(x => x.Id == sessionId);
+            s.SavedReferenceNoteId = preservedNoteId;
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = new AppDbContext(options))
+        {
+            var s = await db.LearnSessions.SingleAsync(x => x.Id == sessionId);
+            db.LearnSessions.Remove(s);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = new AppDbContext(options))
+        {
+            Assert.Empty(await db.LearnSessions.ToListAsync());
+            Assert.Empty(await db.LearnPages.ToListAsync());
+
+            Assert.NotNull(await db.Notes.SingleOrDefaultAsync(n => n.Id == preservedNoteId));
+            var q1 = await db.UniversityQuizzes.SingleAsync(q => q.Id == diagQuizId);
+            var q2 = await db.UniversityQuizzes.SingleAsync(q => q.Id == verifyQuizId);
+            var deck = await db.UniversityFlashcardDecks.SingleAsync(d => d.Id == deckId);
+            var exp = await db.UniversityExplainers.SingleAsync(e => e.Id == explainerId);
+            var att = await db.QuizAttempts.SingleAsync(a => a.Id == attemptId);
+
+            Assert.Null(q1.LearnSessionId);
+            Assert.Null(q2.LearnSessionId);
+            Assert.Null(deck.LearnSessionId);
+            Assert.Null(exp.LearnSessionId);
+            Assert.Null(att.LearnSessionId);
         }
     }
 }

@@ -46,7 +46,9 @@ public sealed record ChatMessageDto(
     string? Reasoning,
     IReadOnlyList<ChatCitationDto> Citations,
     DateTimeOffset CreatedAt,
-    IReadOnlyList<ChatAttachmentDto>? Attachments = null);
+    IReadOnlyList<ChatAttachmentDto>? Attachments = null,
+    int? LearnPageIndex = null,
+    string? LearnEventKind = null);
 
 public sealed record ChatThreadDetailDto(
     Guid Id,

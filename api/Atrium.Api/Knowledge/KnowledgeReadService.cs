@@ -408,7 +408,8 @@ public sealed class KnowledgeReadService(
         ClaimsPrincipal principal,
         bool enforceAgentPrivacy,
         Guid courseId,
-        CancellationToken ct)
+        CancellationToken ct,
+        LearnScopeFilter? learnScope = null)
     {
         var userId = principal.GetUserId();
         if (userId is null) return KnowledgeResult.Unauthorized<KnowledgeCourseDetailDto>();
@@ -432,6 +433,10 @@ public sealed class KnowledgeReadService(
             return KnowledgeResult.NotFound<KnowledgeCourseDetailDto>("University course not found.");
         }
 
+        var filterPrivateItems = enforceScopes || learnScope is not null;
+        var privacyContext = filterPrivateItems
+            ? await LoadPrivacyContextAsync(userId.Value, ct)
+            : null;
         var canReadNotes = !enforceScopes || HasScope(principal, "notes:read");
         var courseNotesRaw = await db.Notes
             .AsNoTracking()
@@ -439,15 +444,19 @@ public sealed class KnowledgeReadService(
             .Where(n => n.UserId == userId.Value && n.DeletedAt == null && n.UniversityCourseId == courseId)
             .ToListAsync(ct);
 
-        var hiddenItemIds = courseNotesRaw
-            .Where(n => n.UniversityActivityItemId.HasValue && !n.AllowAgentRead)
-            .Select(n => n.UniversityActivityItemId!.Value)
-            .ToHashSet();
+        var hiddenItemIds = privacyContext?.HiddenUniItemIds
+            ?? courseNotesRaw
+                .Where(n => n.UniversityActivityItemId.HasValue && !n.AllowAgentRead)
+                .Select(n => n.UniversityActivityItemId!.Value)
+                .ToHashSet();
+
+        bool IsNoteReadable(Note n) =>
+            !filterPrivateItems || IsNoteAgentReadable(n, privacyContext!.EffectiveFolderAccess);
 
         var itemNoteIds = new Dictionary<Guid, Guid>();
         if (canReadNotes)
         {
-            foreach (var n in courseNotesRaw.Where(n => n.UniversityActivityItemId.HasValue && (!enforceScopes || n.AllowAgentRead)))
+            foreach (var n in courseNotesRaw.Where(n => n.UniversityActivityItemId.HasValue && IsNoteReadable(n)))
             {
                 itemNoteIds[n.UniversityActivityItemId!.Value] = n.Id;
             }
@@ -462,23 +471,28 @@ public sealed class KnowledgeReadService(
             .ToListAsync(ct);
 
         var visibleCourseArtifacts = courseArtifactsRaw
-            .Where(a => !a.UniversityActivityItemId.HasValue && (!enforceScopes || a.AllowAgentRead))
+            .Where(a => !a.UniversityActivityItemId.HasValue
+                && (!filterPrivateItems || IsAttachmentAgentReadable(a, privacyContext!)))
             .OrderBy(a => a.CreatedAt)
             .Select(AttachmentEndpoints.ToDto)
             .ToList();
 
         var itemArtifactCounts = courseArtifactsRaw
             .Where(a => a.UniversityActivityItemId.HasValue
-                && (!enforceScopes || (a.AllowAgentRead && !hiddenItemIds.Contains(a.UniversityActivityItemId.Value))))
+                && (!filterPrivateItems || IsAttachmentAgentReadable(a, privacyContext!)))
             .GroupBy(a => a.UniversityActivityItemId!.Value)
             .ToDictionary(g => g.Key, g => g.Count());
 
         var courseLabel = BuildCourseLinkLabel(course);
         var visibleCourseNotes = canReadNotes
             ? courseNotesRaw
-                .Where(n => !n.UniversityActivityItemId.HasValue && (!enforceScopes || n.AllowAgentRead))
+                .Where(n => !n.UniversityActivityItemId.HasValue && IsNoteReadable(n))
                 .OrderByDescending(n => n.UpdatedAt)
-                .Select(n => ToNoteSummaryDto(n, n.AllowAgentRead, null, courseLabel))
+                .Select(n => ToNoteSummaryDto(
+                    n,
+                    privacyContext is not null ? IsNoteAgentReadable(n, privacyContext.EffectiveFolderAccess) : n.AllowAgentRead,
+                    null,
+                    courseLabel))
                 .ToList()
             : [];
 
@@ -675,12 +689,14 @@ public sealed class KnowledgeReadService(
         ClaimsPrincipal principal,
         bool enforceAgentPrivacy,
         Guid noteId,
-        CancellationToken ct)
+        CancellationToken ct,
+        LearnScopeFilter? learnScope = null)
     {
         var userId = principal.GetUserId();
         if (userId is null) return KnowledgeResult.Unauthorized<KnowledgeNoteDetailDto>();
 
         var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentPrivacy);
+        var filterPrivateItems = enforceScopes || learnScope is not null;
         if (enforceScopes && !HasScope(principal, "notes:read"))
         {
             return KnowledgeResult.Forbidden<KnowledgeNoteDetailDto>("Missing required scope: notes:read");
@@ -702,7 +718,7 @@ public sealed class KnowledgeReadService(
         var effectiveFolderAccess = ComputeEffectiveFolderAccess(activeFolders.ToDictionary(f => f.Id));
         var effectiveAgent = IsNoteAgentReadable(note, effectiveFolderAccess);
 
-        if (enforceScopes && !effectiveAgent)
+        if (filterPrivateItems && !effectiveAgent)
         {
             return KnowledgeResult.NotFound<KnowledgeNoteDetailDto>("Note not found.");
         }
@@ -755,7 +771,7 @@ public sealed class KnowledgeReadService(
             .ToListAsync(ct);
 
         var artifacts = artifactsRaw
-            .Where(a => !enforceScopes || a.AllowAgentRead)
+            .Where(a => !filterPrivateItems || a.AllowAgentRead)
             .OrderBy(a => a.CreatedAt)
             .Select(AttachmentEndpoints.ToDto)
             .ToList();
@@ -950,6 +966,156 @@ public sealed class KnowledgeReadService(
             chunks));
     }
 
+    public async Task<Dictionary<Guid, bool>> LoadEffectiveFolderAccessAsync(Guid userId, CancellationToken ct)
+    {
+        var folders = await db.NoteFolders
+            .AsNoTracking()
+            .Where(f => f.UserId == userId && f.DeletedAt == null)
+            .ToListAsync(ct);
+        return ComputeEffectiveFolderAccess(folders.ToDictionary(f => f.Id));
+    }
+
+    public async Task<bool> IsNoteAllowedForLearnAsync(
+        Guid userId,
+        LearnScopeFilter learnScope,
+        Note note,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(learnScope);
+        ArgumentNullException.ThrowIfNull(note);
+        var effectiveFolderAccess = await LoadEffectiveFolderAccessAsync(userId, ct);
+        return IsNoteAgentReadable(note, effectiveFolderAccess)
+            && learnScope.IsNoteAllowed(note, effectiveFolderAccess);
+    }
+
+    public async Task<bool> IsAttachmentAllowedForLearnAsync(
+        Guid userId,
+        LearnScopeFilter learnScope,
+        Attachment attachment,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(learnScope);
+        ArgumentNullException.ThrowIfNull(attachment);
+        var privacyContext = await LoadPrivacyContextAsync(userId, ct);
+        var linkedNote = attachment.NoteId.HasValue
+            ? privacyContext.NotesById.GetValueOrDefault(attachment.NoteId.Value)
+            : null;
+        return IsAttachmentAgentReadable(attachment, privacyContext)
+            && learnScope.IsAttachmentAllowed(attachment, linkedNote, privacyContext.EffectiveFolderAccess);
+    }
+
+    public async Task<KnowledgeResult<IReadOnlyList<AttachmentDto>>> ListLearnScopedArtifactsAsync(
+        Guid userId,
+        LearnScopeFilter learnScope,
+        CancellationToken ct,
+        Guid? noteId = null,
+        Guid? universityCourseId = null,
+        Guid? universityActivityItemId = null,
+        Guid? learningCurriculumId = null,
+        Guid? learningTopicId = null)
+    {
+        ArgumentNullException.ThrowIfNull(learnScope);
+
+        var privacyContext = await LoadPrivacyContextAsync(userId, ct);
+
+        if (noteId.HasValue)
+        {
+            if (!privacyContext.NotesById.TryGetValue(noteId.Value, out var note)
+                || !IsNoteAgentReadable(note, privacyContext.EffectiveFolderAccess)
+                || !learnScope.IsNoteAllowed(note, privacyContext.EffectiveFolderAccess))
+            {
+                return KnowledgeResult.Forbidden<IReadOnlyList<AttachmentDto>>(
+                    "Access denied: note is private or outside this Learn session's scope.");
+            }
+        }
+
+        if (universityActivityItemId.HasValue && !learnScope.IsActivityItemAllowed(universityActivityItemId.Value))
+        {
+            return KnowledgeResult.Forbidden<IReadOnlyList<AttachmentDto>>(
+                "Access denied: activity item is outside this Learn session's scope.");
+        }
+
+        if (universityCourseId.HasValue
+            && !learnScope.IsCourseAllowed(universityCourseId.Value)
+            && !learnScope.HasAnyItemInCourse(universityCourseId.Value))
+        {
+            return KnowledgeResult.Forbidden<IReadOnlyList<AttachmentDto>>(
+                "Access denied: course is outside this Learn session's scope.");
+        }
+
+        if (learningTopicId.HasValue && !learnScope.IsTopicAllowed(learningTopicId.Value))
+        {
+            return KnowledgeResult.Forbidden<IReadOnlyList<AttachmentDto>>(
+                "Access denied: learning topic is outside this Learn session's scope.");
+        }
+
+        if (learningCurriculumId.HasValue
+            && !learnScope.IsCurriculumAllowed(learningCurriculumId.Value)
+            && !learnScope.HasAnyTopicInCurriculum(learningCurriculumId.Value))
+        {
+            return KnowledgeResult.Forbidden<IReadOnlyList<AttachmentDto>>(
+                "Access denied: learning curriculum is outside this Learn session's scope.");
+        }
+
+        var query = db.Attachments
+            .AsNoTracking()
+            .Where(a => a.UserId == userId && a.DeletedAt == null && a.Kind == AttachmentKinds.Artifact && a.AllowAgentRead);
+
+        if (noteId.HasValue)
+        {
+            query = query.Where(a => a.NoteId == noteId.Value);
+        }
+        else if (universityActivityItemId.HasValue)
+        {
+            query = query.Where(a => a.UniversityActivityItemId == universityActivityItemId.Value);
+        }
+        else if (universityCourseId.HasValue)
+        {
+            query = query.Where(a => a.UniversityCourseId == universityCourseId.Value);
+        }
+        else if (learningTopicId.HasValue)
+        {
+            query = query.Where(a => a.LearningTopicId == learningTopicId.Value);
+        }
+        else if (learningCurriculumId.HasValue)
+        {
+            query = query.Where(a => a.LearningCurriculumId == learningCurriculumId.Value);
+        }
+
+        if (learnScope.HasExplicitSources)
+        {
+            var cIds = learnScope.AllowedCourseIds.ToList();
+            var iIds = learnScope.AllowedActivityItemIds.ToList();
+            var curIds = learnScope.AllowedCurriculumIds.ToList();
+            var tIds = learnScope.AllowedTopicIds.ToList();
+            var allowedNoteIds = privacyContext.NotesById.Values
+                .Where(n => learnScope.IsNoteAllowed(n, privacyContext.EffectiveFolderAccess))
+                .Select(n => n.Id)
+                .ToList();
+
+            query = query.Where(a =>
+                (a.NoteId != null && allowedNoteIds.Contains(a.NoteId.Value))
+                || (a.NoteId == null && a.UniversityActivityItemId != null && iIds.Contains(a.UniversityActivityItemId.Value))
+                || (a.NoteId == null && a.UniversityActivityItemId == null && a.UniversityCourseId != null && cIds.Contains(a.UniversityCourseId.Value))
+                || (a.NoteId == null && a.LearningTopicId != null && tIds.Contains(a.LearningTopicId.Value))
+                || (a.NoteId == null && a.LearningTopicId == null && a.LearningCurriculumId != null && curIds.Contains(a.LearningCurriculumId.Value)));
+        }
+
+        var items = await query.ToListAsync(ct);
+        var filtered = items
+            .Where(a =>
+            {
+                Note? linkedNote = a.NoteId.HasValue && privacyContext.NotesById.TryGetValue(a.NoteId.Value, out var ln) ? ln : null;
+                return IsAttachmentAgentReadable(a, privacyContext)
+                    && learnScope.IsAttachmentAllowed(a, linkedNote, privacyContext.EffectiveFolderAccess);
+            })
+            .OrderBy(a => a.CreatedAt)
+            .Select(AttachmentEndpoints.ToDto)
+            .ToList();
+
+        return KnowledgeResult.Ok<IReadOnlyList<AttachmentDto>>(filtered);
+    }
+
     public async Task<KnowledgeResult<KnowledgeSearchResponse>> SearchKnowledgeAsync(
         ClaimsPrincipal principal,
         bool enforceAgentPrivacy,
@@ -957,7 +1123,8 @@ public sealed class KnowledgeReadService(
         string? scope,
         Guid? courseId,
         int limit,
-        CancellationToken ct)
+        CancellationToken ct,
+        LearnScopeFilter? learnScope = null)
     {
         var userId = principal.GetUserId();
         if (userId is null) return KnowledgeResult.Unauthorized<KnowledgeSearchResponse>();
@@ -995,7 +1162,16 @@ public sealed class KnowledgeReadService(
                 "Missing required scope: at least one of notes:read, university:read, learning:read, or calendar:read is required.");
         }
 
-        var privacyContext = enforceScopes
+        if (learnScope is not null
+            && courseId.HasValue
+            && !learnScope.IsCourseAllowed(courseId.Value)
+            && !learnScope.HasAnyItemInCourse(courseId.Value))
+        {
+            return KnowledgeResult.Forbidden<KnowledgeSearchResponse>(
+                "Access denied: course is outside this Learn session's selected scope.");
+        }
+
+        var privacyContext = (enforceScopes || learnScope is not null)
             ? await LoadPrivacyContextAsync(userId.Value, ct)
             : null;
 
@@ -1011,6 +1187,19 @@ public sealed class KnowledgeReadService(
             if (courseId.HasValue)
             {
                 noteQuery = noteQuery.Where(n => n.UniversityCourseId == courseId.Value);
+            }
+
+            if (learnScope is not null && learnScope.HasExplicitSources)
+            {
+                var cIds = learnScope.AllowedCourseIds.ToList();
+                var iIds = learnScope.AllowedActivityItemIds.ToList();
+                var curIds = learnScope.AllowedCurriculumIds.ToList();
+                var tIds = learnScope.AllowedTopicIds.ToList();
+                noteQuery = noteQuery.Where(n =>
+                    (n.UniversityActivityItemId != null && iIds.Contains(n.UniversityActivityItemId.Value))
+                    || (n.UniversityActivityItemId == null && n.UniversityCourseId != null && cIds.Contains(n.UniversityCourseId.Value))
+                    || (n.LearningTopicId != null && tIds.Contains(n.LearningTopicId.Value))
+                    || (n.LearningTopicId == null && n.LearningCurriculumId != null && curIds.Contains(n.LearningCurriculumId.Value)));
             }
 
             if (privacyContext is not null)
@@ -1068,6 +1257,7 @@ public sealed class KnowledgeReadService(
                     || (IsLearningNote(n) && canReadLearning)
                     || (IsEventNote(n) && canReadCal))
                 .Where(n => privacyContext is null || IsNoteAgentReadable(n, privacyContext.EffectiveFolderAccess))
+                .Where(n => learnScope is null || learnScope.IsNoteAllowed(n, privacyContext?.EffectiveFolderAccess))
                 .ToList();
 
             var labels = await BuildLinkLabelsAsync(userId.Value, allowedNotes, ct);
@@ -1102,6 +1292,25 @@ public sealed class KnowledgeReadService(
             if (courseId.HasValue)
             {
                 chunkQuery = chunkQuery.Where(c => c.Attachment.UniversityCourseId == courseId.Value);
+            }
+
+            if (learnScope is not null && learnScope.HasExplicitSources)
+            {
+                var cIds = learnScope.AllowedCourseIds.ToList();
+                var iIds = learnScope.AllowedActivityItemIds.ToList();
+                var curIds = learnScope.AllowedCurriculumIds.ToList();
+                var tIds = learnScope.AllowedTopicIds.ToList();
+                var scopedNoteIds = privacyContext!.NotesById.Values
+                    .Where(n => learnScope.IsNoteAllowed(n, privacyContext.EffectiveFolderAccess))
+                    .Select(n => n.Id)
+                    .ToList();
+
+                chunkQuery = chunkQuery.Where(c =>
+                    (c.Attachment.NoteId != null && scopedNoteIds.Contains(c.Attachment.NoteId.Value))
+                    || (c.Attachment.NoteId == null && c.Attachment.UniversityActivityItemId != null && iIds.Contains(c.Attachment.UniversityActivityItemId.Value))
+                    || (c.Attachment.NoteId == null && c.Attachment.UniversityActivityItemId == null && c.Attachment.UniversityCourseId != null && cIds.Contains(c.Attachment.UniversityCourseId.Value))
+                    || (c.Attachment.NoteId == null && c.Attachment.LearningTopicId != null && tIds.Contains(c.Attachment.LearningTopicId.Value))
+                    || (c.Attachment.NoteId == null && c.Attachment.LearningTopicId == null && c.Attachment.LearningCurriculumId != null && curIds.Contains(c.Attachment.LearningCurriculumId.Value)));
             }
 
             if (privacyContext is not null)
@@ -1177,6 +1386,12 @@ public sealed class KnowledgeReadService(
             var allowedChunks = candidateChunks
                 .Where(c => HasArtifactScope(c.Attachment, canReadNotes, canReadUni, canReadLearning, canReadCal))
                 .Where(c => privacyContext is null || IsAttachmentAgentReadable(c.Attachment, privacyContext))
+                .Where(c =>
+                {
+                    if (learnScope is null) return true;
+                    Note? linkedNote = c.Attachment.NoteId.HasValue && privacyContext is not null && privacyContext.NotesById.TryGetValue(c.Attachment.NoteId.Value, out var ln) ? ln : null;
+                    return learnScope.IsAttachmentAllowed(c.Attachment, linkedNote, privacyContext?.EffectiveFolderAccess);
+                })
                 .ToList();
 
             // Keep best-matching chunk per attachment (up to 2 chunks per attachment so one long PDF doesn't dominate)

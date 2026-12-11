@@ -1,0 +1,448 @@
+import type {
+  ChatMessage,
+  LearnEventKind,
+  LearnPage,
+  LearnScope,
+  LearnScopeSourceLabel,
+  LearnSessionDetail,
+  LearnStage,
+} from '../types/atrium.ts';
+
+export const LEARN_STAGE_PIPELINE: ReadonlyArray<{
+  stage: LearnStage;
+  label: string;
+}> = [
+  { stage: 'intake', label: 'Intake' },
+  { stage: 'diagnostic', label: 'Probe' },
+  { stage: 'planning', label: 'Plan' },
+  { stage: 'teaching', label: 'Teach' },
+  { stage: 'verifying', label: 'Verify' },
+];
+
+const STAGE_INDEX_MAP: Record<string, number> = {
+  intake: 0,
+  diagnostic: 1,
+  planning: 2,
+  teaching: 3,
+  verifying: 4,
+  completed: 5,
+};
+
+export interface LearnQuickReply {
+  label: string;
+  prompt: string;
+  eventKind?: LearnEventKind;
+}
+
+export function getLearnStageIndex(stage: string): number {
+  return STAGE_INDEX_MAP[stage] ?? 0;
+}
+
+export function formatLearnStageLabel(stage: string): string {
+  switch (stage) {
+    case 'intake':
+      return 'Intake';
+    case 'diagnostic':
+      return 'Diagnostic';
+    case 'planning':
+      return 'Planning';
+    case 'teaching':
+      return 'Teaching';
+    case 'verifying':
+      return 'Verifying';
+    case 'completed':
+      return 'Completed';
+    default:
+      return stage;
+  }
+}
+
+export function buildLearnScopeSummary(
+  scope: LearnScope,
+  sourceLabels: readonly LearnScopeSourceLabel[] = [],
+): string[] {
+  const chips: string[] = [];
+  const labelMap = new Map<string, LearnScopeSourceLabel>();
+  const normalizeSourceKind = (raw: string): string =>
+    raw === 'uni_item'
+      ? 'activity_item'
+      : raw === 'learning_topic'
+        ? 'topic'
+        : raw;
+
+  for (const item of sourceLabels) {
+    labelMap.set(`${normalizeSourceKind(item.kind)}:${item.id ?? ''}`, item);
+  }
+
+  const formatBucket = (
+    kind: string,
+    ids: readonly string[] | undefined,
+    singularNoun: string,
+    pluralNoun: string,
+  ) => {
+    const count = ids?.length ?? 0;
+    if (count === 0) return;
+    if (count === 1) {
+      const resolved = labelMap.get(`${kind}:${ids![0]}`)?.label;
+      chips.push(resolved ?? `1 ${singularNoun}`);
+      return;
+    }
+    const firstLabel = labelMap.get(`${kind}:${ids![0]}`)?.label;
+    chips.push(
+      firstLabel ? `${count} ${pluralNoun} · ${firstLabel}…` : `${count} ${pluralNoun}`,
+    );
+  };
+
+  formatBucket('course', scope.courseIds, 'course', 'courses');
+  formatBucket('activity_item', scope.activityItemIds, 'lecture', 'lectures');
+  formatBucket('curriculum', scope.curriculumIds, 'curriculum', 'curriculums');
+  formatBucket('topic', scope.topicIds, 'topic', 'topics');
+
+  const freeform = scope.freeformTopic?.trim();
+  if (freeform) {
+    chips.push(`Topic: ${freeform}`);
+  }
+
+  chips.push(scope.allowWebSearch ? 'Web enabled' : 'Sources-only');
+  return chips;
+}
+
+export function filterMessagesForLearnPage<
+  T extends Pick<ChatMessage, 'learnPageIndex'>,
+>(
+  messages: readonly T[],
+  activePageIndex: number | null,
+  showAll: boolean,
+): T[] {
+  if (showAll || activePageIndex === null) {
+    return [...messages];
+  }
+  return messages.filter((m) => m.learnPageIndex === activePageIndex);
+}
+
+export function formatQuotedSelection(rawSelection: string): string {
+  const collapsed = rawSelection.replace(/\s+/g, ' ').trim();
+  if (!collapsed) return '';
+  const clamped =
+    collapsed.length <= 240 ? collapsed : `${collapsed.slice(0, 239).trimEnd()}…`;
+  return `> "${clamped}"\n\n`;
+}
+
+export function getQuickRepliesForStage(
+  stage: string,
+  goalKind?: string | null,
+  examFormat?: string | null,
+): LearnQuickReply[] {
+  switch (stage) {
+    case 'intake':
+      return [
+        {
+          label: 'Exam Recall (MCQ)',
+          prompt:
+            'Help me prepare for an MCQ exam on these topics with a target mastery of 80%.',
+        },
+        {
+          label: 'Exam Recall (Detailed Answer)',
+          prompt:
+            'Help me prepare for a detailed written/oral exam (open-ended questions) with a target mastery of 80%.',
+        },
+        {
+          label: 'Deepen Understanding',
+          prompt:
+            'I want to deepen my conceptual understanding and build strong mental models without formal recall drills.',
+        },
+      ];
+    case 'diagnostic':
+      if (examFormat === 'detailed_answer') {
+        return [
+          {
+            label: 'Evaluate & build study plan',
+            prompt:
+              'Please summarize my baseline understanding and generate our study plan.',
+          },
+          {
+            label: 'Ask me one more baseline question',
+            prompt: 'Ask one more diagnostic question before creating the study plan.',
+          },
+        ];
+      }
+      return [
+        {
+          label: 'Explain my quiz gaps',
+          prompt: 'Explain the concepts from any missed diagnostic questions.',
+        },
+        {
+          label: 'Ready for study plan',
+          prompt: 'I am ready for the personalized study plan.',
+        },
+      ];
+    case 'planning':
+      return [
+        {
+          label: 'Approve Plan & Start Page 1',
+          prompt: 'Approve the study plan and generate Page 1 now!',
+          eventKind: 'stage_transition',
+        },
+        {
+          label: 'Adjust depth or pace',
+          prompt: 'Can we adjust the depth or reorder pages in the study plan?',
+        },
+      ];
+    case 'teaching':
+      return [
+        {
+          label: "I'm ready for the next page",
+          prompt: "I've understood this page — ready to continue to the next page.",
+          eventKind: 'stage_transition',
+        },
+        {
+          label: 'Give me a worked example',
+          prompt: 'Walk through another concrete worked example of this concept.',
+          eventKind: 'side_question',
+        },
+        {
+          label: 'Move to wrap-up & verify',
+          prompt:
+            goalKind === 'deepen'
+              ? 'Ready to wrap up the teaching phase and summarize insights.'
+              : 'Ready to wrap up the teaching phase and move to verification.',
+          eventKind: 'stage_transition',
+        },
+      ];
+    case 'verifying':
+      return [
+        {
+          label: 'Save a reference note',
+          prompt:
+            'Please save a structured Reference Note summarizing all key ideas and citations from this session.',
+        },
+        {
+          label: 'Complete session',
+          prompt: 'Please wrap up and complete this Learn session.',
+          eventKind: 'stage_transition',
+        },
+      ];
+    case 'completed':
+      return [
+        {
+          label: 'Save a reference note',
+          prompt:
+            'Please save a polished Reference Note summarizing what we covered.',
+        },
+        {
+          label: 'Extra practice quiz',
+          prompt: 'Create a short extra practice quiz on these concepts.',
+        },
+      ];
+    default:
+      return [];
+  }
+}
+
+export interface LearnQuizCardState {
+  quizId: string;
+  purpose: 'diagnostic' | 'verification';
+  title: string;
+  description: string;
+  buttonLabel: string;
+  badgeLabel: string;
+  attempted: boolean;
+}
+
+export function buildNextPageAdvancePrompt(
+  currentPage: Pick<LearnPage, 'pageIndex' | 'title'> | null | undefined,
+  nextPage: Pick<LearnPage, 'pageIndex' | 'title' | 'objective'>,
+  pageMessages: readonly Pick<ChatMessage, 'role' | 'content' | 'learnPageIndex'>[] = [],
+): string {
+  const nextPageNumber = nextPage.pageIndex + 1;
+  const header = `Please teach Page ${nextPageNumber}: "${nextPage.title}" (objective: ${nextPage.objective}).`;
+
+  const userQuestions = pageMessages
+    .filter(
+      (m) =>
+        m.role === 'user' &&
+        (currentPage == null ||
+          m.learnPageIndex === undefined ||
+          m.learnPageIndex === null ||
+          m.learnPageIndex === currentPage.pageIndex),
+    )
+    .slice(-4);
+
+  if (userQuestions.length === 0) {
+    return header.length <= 800 ? header : `${header.slice(0, 799).trimEnd()}…`;
+  }
+
+  const lines: string[] = [];
+  for (const q of userQuestions) {
+    const cleaned = q.content.replace(/\s+/g, ' ').trim();
+    if (!cleaned) continue;
+    const shortQ = cleaned.length <= 130 ? cleaned : `${cleaned.slice(0, 129).trimEnd()}…`;
+    lines.push(`- ${shortQ}`);
+  }
+
+  const prefix = currentPage
+    ? `${header} Keep in mind these questions from Page ${currentPage.pageIndex + 1} (${currentPage.title}):\n`
+    : `${header} Keep in mind these learner questions:\n`;
+
+  const base = header.length <= 360 ? prefix : `${prefix.slice(0, 357).trimEnd()}:\n`;
+  let assembled = base;
+  for (const line of lines) {
+    if (assembled.length + line.length + 1 > 798) {
+      break;
+    }
+    assembled += `${line}\n`;
+  }
+
+  const result = assembled.trim();
+  return result.length <= 800 ? result : `${result.slice(0, 799).trimEnd()}…`;
+}
+
+export function resolveLearnQuizCardState(
+  session: Pick<
+    LearnSessionDetail,
+    'stage' | 'diagnosticQuizId' | 'verificationQuizId' | 'quizzes'
+  >,
+): LearnQuizCardState | null {
+  if (session.stage === 'diagnostic' && session.diagnosticQuizId) {
+    const quiz = session.quizzes.find((q) => q.id === session.diagnosticQuizId);
+    const attempted = (quiz?.attemptCount ?? 0) > 0;
+    const scoreText = quiz
+      ? attempted
+        ? `Last score: ${quiz.lastScore ?? 0}/${quiz.questionCount} · Best: ${quiz.bestScore ?? 0}/${quiz.questionCount}`
+        : `${quiz.questionCount} MCQ questions to benchmark baseline understanding`
+      : 'Interactive diagnostic check ready';
+
+    return {
+      quizId: session.diagnosticQuizId,
+      purpose: 'diagnostic',
+      title: quiz?.title ?? 'Diagnostic Baseline Quiz',
+      description: scoreText,
+      buttonLabel: attempted ? 'Retake Diagnostic Quiz' : 'Start Diagnostic Quiz',
+      badgeLabel: 'Diagnostic',
+      attempted,
+    };
+  }
+
+  if (
+    (session.stage === 'verifying' || session.stage === 'completed') &&
+    session.verificationQuizId
+  ) {
+    const quiz = session.quizzes.find((q) => q.id === session.verificationQuizId);
+    const attempted = (quiz?.attemptCount ?? 0) > 0;
+    const scoreText = quiz
+      ? attempted
+        ? `Last score: ${quiz.lastScore ?? 0}/${quiz.questionCount} · Best: ${quiz.bestScore ?? 0}/${quiz.questionCount}`
+        : `${quiz.questionCount} MCQ questions to verify session mastery`
+      : 'Interactive verification check ready';
+
+    return {
+      quizId: session.verificationQuizId,
+      purpose: 'verification',
+      title: quiz?.title ?? 'Verification Quiz',
+      description: scoreText,
+      buttonLabel: attempted ? 'Retake Verification Quiz' : 'Start Verification Quiz',
+      badgeLabel: 'Verification',
+      attempted,
+    };
+  }
+
+  return null;
+}
+
+export function buildLearnScopeFromPreExamReadiness(
+  courseId: string,
+  weakItemIds: readonly string[],
+): LearnScope {
+  const uniqueWeakIds: string[] = [];
+  const seen = new Set<string>();
+  for (const id of weakItemIds) {
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      uniqueWeakIds.push(id);
+    }
+  }
+
+  if (uniqueWeakIds.length > 0) {
+    return {
+      courseIds: [],
+      activityItemIds: uniqueWeakIds,
+      curriculumIds: [],
+      topicIds: [],
+      allowWebSearch: true,
+    };
+  }
+
+  return {
+    courseIds: courseId ? [courseId] : [],
+    activityItemIds: [],
+    curriculumIds: [],
+    topicIds: [],
+    allowWebSearch: true,
+  };
+}
+
+export function beginQuizResultSubmission(
+  sentAttemptIds: ReadonlySet<string>,
+  inFlightAttemptIds: Set<string>,
+  attemptId: string,
+): boolean {
+  if (!attemptId || sentAttemptIds.has(attemptId) || inFlightAttemptIds.has(attemptId)) {
+    return false;
+  }
+  inFlightAttemptIds.add(attemptId);
+  return true;
+}
+
+export function finishQuizResultSubmission(
+  sentAttemptIds: Set<string>,
+  inFlightAttemptIds: Set<string>,
+  attemptId: string,
+  succeeded: boolean,
+): void {
+  inFlightAttemptIds.delete(attemptId);
+  if (succeeded && attemptId) {
+    sentAttemptIds.add(attemptId);
+  } else if (attemptId) {
+    sentAttemptIds.delete(attemptId);
+  }
+}
+
+export function buildLearnScopeFromTarget(target: {
+  kind: 'course' | 'activity_item' | 'curriculum' | 'topic';
+  id: string;
+}): LearnScope {
+  switch (target.kind) {
+    case 'course':
+      return {
+        courseIds: [target.id],
+        activityItemIds: [],
+        curriculumIds: [],
+        topicIds: [],
+        allowWebSearch: true,
+      };
+    case 'activity_item':
+      return {
+        courseIds: [],
+        activityItemIds: [target.id],
+        curriculumIds: [],
+        topicIds: [],
+        allowWebSearch: true,
+      };
+    case 'curriculum':
+      return {
+        courseIds: [],
+        activityItemIds: [],
+        curriculumIds: [target.id],
+        topicIds: [],
+        allowWebSearch: true,
+      };
+    case 'topic':
+      return {
+        courseIds: [],
+        activityItemIds: [],
+        curriculumIds: [],
+        topicIds: [target.id],
+        allowWebSearch: true,
+      };
+  }
+}

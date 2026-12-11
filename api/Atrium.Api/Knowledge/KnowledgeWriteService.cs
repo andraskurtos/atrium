@@ -77,7 +77,9 @@ public sealed partial class KnowledgeWriteService(
         Guid? calendarEventId,
         DateTimeOffset? occurrenceStartAt,
         string? dailyDate,
-        CancellationToken ct)
+        CancellationToken ct,
+        Guid? learningCurriculumId = null,
+        Guid? learningTopicId = null)
     {
         var userId = principal.GetUserId();
         if (userId is null) return KnowledgeResult.Unauthorized<NoteDetailDto>();
@@ -86,6 +88,25 @@ public sealed partial class KnowledgeWriteService(
         if (enforceScopes && !HasScope(principal, "notes:write"))
         {
             return KnowledgeResult.Forbidden<NoteDetailDto>("Missing required scope: notes:write");
+        }
+
+        var hasUniLink = universityCourseId.HasValue || universityActivityItemId.HasValue;
+        var hasLearningLink = learningCurriculumId.HasValue || learningTopicId.HasValue;
+        if (enforceScopes && hasLearningLink && !HasScope(principal, "learning:write"))
+        {
+            return KnowledgeResult.Forbidden<NoteDetailDto>("Missing required scope: learning:write");
+        }
+
+        var linkGroupCount =
+            (!string.IsNullOrWhiteSpace(dailyDate) ? 1 : 0)
+            + (hasUniLink ? 1 : 0)
+            + (hasLearningLink ? 1 : 0)
+            + (calendarEventId.HasValue ? 1 : 0)
+            + (folderId.HasValue ? 1 : 0);
+        if (linkGroupCount > 1)
+        {
+            return KnowledgeResult.BadRequest<NoteDetailDto>(
+                "A note can belong to at most one parent (folder, university course/item, learning curriculum/topic, calendar event, or daily date).");
         }
 
         var rawContent = content ?? string.Empty;
@@ -106,6 +127,8 @@ public sealed partial class KnowledgeWriteService(
         Guid? resolvedFolderId = null;
         Guid? resolvedCourseId = null;
         Guid? resolvedItemId = null;
+        Guid? resolvedCurriculumId = null;
+        Guid? resolvedTopicId = null;
         Guid? resolvedEventId = null;
         DateTimeOffset? resolvedOccurrence = null;
         DateOnly? resolvedDailyDate = null;
@@ -163,6 +186,40 @@ public sealed partial class KnowledgeWriteService(
             var sem = string.IsNullOrWhiteSpace(course.Semester) ? "Uncategorized" : course.Semester.Trim();
             linkLabel = $"{sem} / {course.Name}";
         }
+        else if (learningTopicId.HasValue)
+        {
+            var topic = await db.LearningTopics
+                .AsNoTracking()
+                .Include(t => t.Curriculum)
+                .Include(t => t.Module)
+                .FirstOrDefaultAsync(t => t.Id == learningTopicId.Value && t.UserId == userId.Value, ct);
+            if (topic is null)
+            {
+                return KnowledgeResult.NotFound<NoteDetailDto>("Learning topic not found.");
+            }
+
+            if (learningCurriculumId.HasValue && learningCurriculumId.Value != topic.CurriculumId)
+            {
+                return KnowledgeResult.BadRequest<NoteDetailDto>("Learning topic does not belong to the specified curriculum.");
+            }
+
+            resolvedCurriculumId = topic.CurriculumId;
+            resolvedTopicId = topic.Id;
+            linkLabel = LearningService.BuildTopicLinkLabel(topic.Curriculum, topic.Module, topic);
+        }
+        else if (learningCurriculumId.HasValue)
+        {
+            var curriculum = await db.LearningCurriculums
+                .AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Id == learningCurriculumId.Value && c.UserId == userId.Value, ct);
+            if (curriculum is null)
+            {
+                return KnowledgeResult.NotFound<NoteDetailDto>("Learning curriculum not found.");
+            }
+
+            resolvedCurriculumId = curriculum.Id;
+            linkLabel = LearningService.BuildCurriculumLinkLabel(curriculum);
+        }
         else if (calendarEventId.HasValue)
         {
             var evt = await db.CalendarEvents
@@ -215,6 +272,8 @@ public sealed partial class KnowledgeWriteService(
             FolderId = resolvedFolderId,
             UniversityCourseId = resolvedCourseId,
             UniversityActivityItemId = resolvedItemId,
+            LearningCurriculumId = resolvedCurriculumId,
+            LearningTopicId = resolvedTopicId,
             CalendarEventId = resolvedEventId,
             CalendarOccurrenceStartAt = resolvedOccurrence,
             DailyDate = resolvedDailyDate,
@@ -1289,6 +1348,17 @@ public sealed partial class KnowledgeWriteService(
                 "Cannot link to both a university course and a learning curriculum.");
         }
 
+        if (learnSessionId.HasValue)
+        {
+            var sessionExists = await db.LearnSessions
+                .AsNoTracking()
+                .AnyAsync(s => s.Id == learnSessionId.Value && s.UserId == userId, ct);
+            if (!sessionExists)
+            {
+                return KnowledgeResult.NotFound<ResolvedStudyParents>("Learn session not found.");
+            }
+        }
+
         if (universityActivityItemId.HasValue)
         {
             var item = await db.UniversityActivityItems
@@ -1689,7 +1759,8 @@ public sealed partial class KnowledgeWriteService(
         string? htmlContent,
         CancellationToken ct,
         Guid? learningCurriculumId = null,
-        Guid? learningTopicId = null)
+        Guid? learningTopicId = null,
+        Guid? learnSessionId = null)
     {
         var userId = principal.GetUserId();
         if (userId is null) return KnowledgeResult.Unauthorized<UniversityExplainerDetailDto>();
@@ -1697,7 +1768,8 @@ public sealed partial class KnowledgeWriteService(
         var hasAnyParent = courseId.HasValue
             || universityActivityItemId.HasValue
             || learningCurriculumId.HasValue
-            || learningTopicId.HasValue;
+            || learningTopicId.HasValue
+            || learnSessionId.HasValue;
 
         var enforceScopes = ShouldEnforceAgentRules(principal, enforceAgentRules);
         if (!hasAnyParent && enforceScopes && !HasScope(principal, "notes:write"))
@@ -1726,6 +1798,7 @@ public sealed partial class KnowledgeWriteService(
         Guid? resolvedItemId = null;
         Guid? resolvedLearningCurriculumId = null;
         Guid? resolvedLearningTopicId = null;
+        Guid? resolvedLearnSessionId = null;
 
         if (hasAnyParent)
         {
@@ -1737,7 +1810,7 @@ public sealed partial class KnowledgeWriteService(
                 universityActivityItemId,
                 learningCurriculumId,
                 learningTopicId,
-                null,
+                learnSessionId,
                 ct);
             if (!parentsResult.IsSuccess || parentsResult.Value is null)
             {
@@ -1748,6 +1821,7 @@ public sealed partial class KnowledgeWriteService(
             resolvedItemId = parentsResult.Value.UniversityActivityItemId;
             resolvedLearningCurriculumId = parentsResult.Value.LearningCurriculumId;
             resolvedLearningTopicId = parentsResult.Value.LearningTopicId;
+            resolvedLearnSessionId = parentsResult.Value.LearnSessionId;
         }
 
         Guid? verifiedThreadId = null;
@@ -1771,6 +1845,7 @@ public sealed partial class KnowledgeWriteService(
             UniversityActivityItemId = resolvedItemId,
             LearningCurriculumId = resolvedLearningCurriculumId,
             LearningTopicId = resolvedLearningTopicId,
+            LearnSessionId = resolvedLearnSessionId,
             ChatThreadId = verifiedThreadId,
             Title = trimmedTitle,
             Description = cleanDesc,

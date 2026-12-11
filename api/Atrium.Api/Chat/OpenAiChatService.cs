@@ -21,6 +21,7 @@ public sealed partial class OpenAiChatService(
     KnowledgeWriteService writeService,
     RecipeService recipeService,
     LearningService learningService,
+    LearnHarnessService learnHarnessService,
     MasteryService masteryService,
     ChatAttachmentService attachmentService,
     WebToolsService webToolsService,
@@ -69,102 +70,13 @@ public sealed partial class OpenAiChatService(
             }
         }
 
-        var conversation = new List<JsonObject>
-        {
-            new()
-            {
-                ["role"] = "system",
-                ["content"] = systemPrompt,
-            },
-        };
-
-        var userImagesByTurn = await LoadUserTurnImagesAsync(userId, threadId, ct);
-        var userTurnIndices = new List<int>();
-        for (var i = 0; i < messages.Count; i++)
-        {
-            if (messages[i].Role == "user") userTurnIndices.Add(i);
-        }
-
-        // Pre-allocate image data URLs newest-first up to the 8 MB history budget when vision is enabled
-        var resolvedImageParts = new Dictionary<int, List<(string FileName, string? DataUrl)>>();
-        long remainingBudget = ChatAttachmentService.MaxHistoryImageBudgetBytes;
-        for (var uIdx = userTurnIndices.Count - 1; uIdx >= 0; uIdx--)
-        {
-            var msgIdx = userTurnIndices[uIdx];
-            if (!userImagesByTurn.TryGetValue(uIdx, out var imgs) || imgs.Count == 0) continue;
-
-            var list = new List<(string FileName, string? DataUrl)>(imgs.Count);
-            foreach (var img in imgs)
-            {
-                if (supportsVision && img.SizeBytes <= remainingBudget)
-                {
-                    var (dataUrl, byteLen) = await attachmentService.LoadImageDataUrlAsync(img, ct);
-                    if (dataUrl is not null && byteLen <= remainingBudget)
-                    {
-                        remainingBudget -= byteLen;
-                        list.Add((img.FileName, dataUrl));
-                        continue;
-                    }
-                }
-
-                list.Add((img.FileName, null));
-            }
-
-            resolvedImageParts[msgIdx] = list;
-        }
-
-        for (var i = 0; i < messages.Count; i++)
-        {
-            var msg = messages[i];
-            if (resolvedImageParts.TryGetValue(i, out var imgList) && imgList.Count > 0)
-            {
-                var inlineImages = imgList.Where(x => x.DataUrl is not null).ToList();
-                var textPlaceholders = imgList.Where(x => x.DataUrl is null).Select(x => $"[Image attached: {x.FileName}]").ToList();
-                var augmentedText = textPlaceholders.Count > 0
-                    ? msg.Content + "\n" + string.Join("\n", textPlaceholders)
-                    : msg.Content;
-
-                if (inlineImages.Count > 0)
-                {
-                    var parts = new JsonArray
-                    {
-                        new JsonObject
-                        {
-                            ["type"] = "text",
-                            ["text"] = augmentedText,
-                        },
-                    };
-                    foreach (var (_, dataUrl) in inlineImages)
-                    {
-                        parts.Add(new JsonObject
-                        {
-                            ["type"] = "image_url",
-                            ["image_url"] = new JsonObject { ["url"] = dataUrl },
-                        });
-                    }
-
-                    conversation.Add(new JsonObject
-                    {
-                        ["role"] = msg.Role,
-                        ["content"] = parts,
-                    });
-                    continue;
-                }
-
-                conversation.Add(new JsonObject
-                {
-                    ["role"] = msg.Role,
-                    ["content"] = augmentedText,
-                });
-                continue;
-            }
-
-            conversation.Add(new JsonObject
-            {
-                ["role"] = msg.Role,
-                ["content"] = msg.Content,
-            });
-        }
+        var conversation = await BuildConversationWithImagesAsync(
+            userId,
+            threadId,
+            systemPrompt,
+            messages,
+            supportsVision,
+            ct);
 
         var tools = BuildToolsSchema(courseId.HasValue, enableWebSearch, allowWriteTools, enablePlotRunner);
         var endpointUrl = ResolveCompletionsUrl(inferenceBaseUrl);
@@ -296,58 +208,7 @@ public sealed partial class OpenAiChatService(
                     HadError: false);
             }
 
-            // Record assistant tool_calls turn (preserving provider-specific fields such as Gemini thought_signature)
-            var toolCallsArray = new JsonArray();
-            foreach (var tc in roundResult.ToolCalls)
-            {
-                var tcObj = new JsonObject
-                {
-                    ["id"] = tc.Id,
-                    ["type"] = "function",
-                    ["function"] = new JsonObject
-                    {
-                        ["name"] = tc.Name,
-                        ["arguments"] = tc.Arguments,
-                    },
-                };
-                if (tc.ExtraContent is not null)
-                {
-                    tcObj["extra_content"] = tc.ExtraContent.DeepClone();
-                }
-
-                if (!string.IsNullOrEmpty(tc.ThoughtSignature))
-                {
-                    tcObj["thought_signature"] = tc.ThoughtSignature;
-                }
-
-                toolCallsArray.Add(tcObj);
-            }
-
-            var assistantTurn = new JsonObject
-            {
-                ["role"] = "assistant",
-                ["tool_calls"] = toolCallsArray,
-            };
-            if (roundResult.ExtraContent is not null)
-            {
-                assistantTurn["extra_content"] = roundResult.ExtraContent.DeepClone();
-            }
-
-            if (roundResult.ReasoningDetails is not null && roundResult.ReasoningDetails.Count > 0)
-            {
-                assistantTurn["reasoning_details"] = roundResult.ReasoningDetails.DeepClone();
-            }
-
-            if (!string.IsNullOrEmpty(roundResult.AssistantText))
-            {
-                assistantTurn["content"] = roundResult.AssistantText;
-                if (!roundResult.AssistantText.EndsWith("\n\n", StringComparison.Ordinal))
-                {
-                    needsParagraphBreak = true;
-                }
-            }
-
-            conversation.Add(assistantTurn);
+            conversation.Add(BuildAssistantToolCallsTurn(roundResult, ref needsParagraphBreak));
 
             foreach (var tc in roundResult.ToolCalls)
             {
@@ -378,6 +239,403 @@ public sealed partial class OpenAiChatService(
             totalReasoningText.Length > 0 ? totalReasoningText.ToString() : null,
             citations.Values.ToList(),
             HadError: false);
+    }
+
+    public async Task<ChatStreamSummary> StreamLearnChatAsync(
+        ClaimsPrincipal principal,
+        Guid userId,
+        Data.Entities.LearnSession session,
+        string inferenceBaseUrl,
+        string model,
+        string? apiKey,
+        IReadOnlyList<ChatMessageInput> messages,
+        Func<object, Task> writeEventAsync,
+        CancellationToken ct,
+        bool supportsVision = false,
+        string userTimezone = "UTC",
+        bool enableWebSearch = true,
+        string? pageQaSummary = null)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(messages);
+
+        var citations = new Dictionary<(string SourceType, Guid Id), ChatCitationDto>();
+        var totalAssistantText = new StringBuilder();
+        var totalReasoningText = new StringBuilder();
+
+        var enablePlotRunner = plotRunnerService.IsEnabled;
+        var learnScope = await learnHarnessService.BuildScopeFilterAsync(userId, session, ct);
+        var effectiveWebSearch = enableWebSearch && learnScope.AllowWebSearch;
+
+        var sourceManifest = await learnHarnessService.BuildSourceManifestAsync(userId, session, learnScope, ct);
+        var threadManifest = await attachmentService.BuildThreadManifestAsync(userId, session.ChatThreadId, ct);
+        var combinedManifest = string.IsNullOrWhiteSpace(threadManifest)
+            ? sourceManifest
+            : string.IsNullOrWhiteSpace(sourceManifest)
+                ? threadManifest
+                : sourceManifest + "\n\n" + threadManifest;
+
+        var systemPrompt = learnHarnessService.BuildSystemPrompt(
+            session,
+            learnScope,
+            combinedManifest,
+            pageQaSummary,
+            effectiveWebSearch,
+            enablePlotRunner);
+
+        var conversation = await BuildConversationWithImagesAsync(
+            userId,
+            session.ChatThreadId,
+            systemPrompt,
+            messages,
+            supportsVision,
+            ct);
+
+        var tools = learnHarnessService.BuildToolsForStage(
+            session,
+            learnScope,
+            effectiveWebSearch,
+            enablePlotRunner);
+
+        var endpointUrl = ResolveCompletionsUrl(inferenceBaseUrl);
+        var client = httpClientFactory.CreateClient(HttpClientName);
+        var needsParagraphBreak = false;
+        var pauseAfterQuiz = false;
+
+        async Task EmitTrackedEventAsync(object evt)
+        {
+            if (evt is DeltaEvent delta)
+            {
+                if (needsParagraphBreak)
+                {
+                    needsParagraphBreak = false;
+                    totalAssistantText.Append("\n\n");
+                    await writeEventAsync(new DeltaEvent("\n\n"));
+                }
+
+                totalAssistantText.Append(delta.Text);
+                await writeEventAsync(delta);
+                return;
+            }
+
+            if (evt is ReasoningEvent reasoning)
+            {
+                totalReasoningText.Append(reasoning.Text);
+                await writeEventAsync(reasoning);
+                return;
+            }
+
+            await writeEventAsync(evt);
+        }
+
+        for (var round = 0; round < MaxToolRounds; round++)
+        {
+            var isLastRound = round == MaxToolRounds - 1;
+            var payload = new JsonObject
+            {
+                ["model"] = model,
+                ["messages"] = new JsonArray(conversation.Select(m => m.DeepClone()).ToArray()),
+                ["stream"] = true,
+            };
+
+            if (!isLastRound && !pauseAfterQuiz)
+            {
+                payload["tools"] = tools.DeepClone();
+                payload["tool_choice"] = "auto";
+            }
+
+            var roundResult = await SendStreamingRoundAsync(client, endpointUrl, apiKey, payload, EmitTrackedEventAsync, ct);
+            if (!roundResult.Success)
+            {
+                await writeEventAsync(new { type = "error", message = roundResult.ErrorMessage ?? "Inference request failed." });
+                return new ChatStreamSummary(
+                    totalAssistantText.ToString(),
+                    totalReasoningText.Length > 0 ? totalReasoningText.ToString() : null,
+                    citations.Values.ToList(),
+                    HadError: true);
+            }
+
+            if (roundResult.ToolCalls.Count == 0)
+            {
+                if (citations.Count > 0)
+                {
+                    await writeEventAsync(new { type = "citations", citations = citations.Values.ToList() });
+                }
+
+                await writeEventAsync(new { type = "done" });
+                return new ChatStreamSummary(
+                    totalAssistantText.ToString(),
+                    totalReasoningText.Length > 0 ? totalReasoningText.ToString() : null,
+                    citations.Values.ToList(),
+                    HadError: false);
+            }
+
+            conversation.Add(BuildAssistantToolCallsTurn(roundResult, ref needsParagraphBreak));
+
+            var refreshStageContext = false;
+            foreach (var tc in roundResult.ToolCalls)
+            {
+                string toolOutput;
+                if (LearnHarnessService.IsLearnTool(tc.Name))
+                {
+                    await writeEventAsync(new { type = "status", message = LearnHarnessService.DescribeLearnToolStatus(tc.Name) });
+                    try
+                    {
+                        using var argsDoc = JsonDocument.Parse(string.IsNullOrWhiteSpace(tc.Arguments) ? "{}" : tc.Arguments);
+                        var execRes = await learnHarnessService.ExecuteLearnToolAsync(
+                            principal,
+                            userId,
+                            session,
+                            learnScope,
+                            tc.Name,
+                            argsDoc.RootElement,
+                            citations,
+                            writeEventAsync,
+                            ct);
+                        toolOutput = execRes.OutputJson;
+                        if (execRes.PauseAfterTurn)
+                        {
+                            pauseAfterQuiz = true;
+                        }
+
+                        if (execRes.RefreshPromptAndTools)
+                        {
+                            refreshStageContext = true;
+                        }
+                    }
+                    catch (JsonException)
+                    {
+                        toolOutput = JsonSerializer.Serialize(new { error = "Invalid JSON arguments." }, JsonOptions);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        toolOutput = JsonSerializer.Serialize(new { error = $"Tool '{tc.Name}' failed: {ex.Message}" }, JsonOptions);
+                    }
+                }
+                else
+                {
+                    await writeEventAsync(new { type = "status", message = DescribeToolStatus(tc.Name, session.Title) });
+                    toolOutput = await ExecuteToolAsync(
+                        principal,
+                        userId,
+                        session.ChatThreadId,
+                        userTimezone,
+                        effectiveWebSearch,
+                        allowWriteTools: false,
+                        tc.Name,
+                        tc.Arguments,
+                        lockedCourseId: null,
+                        citations,
+                        writeEventAsync,
+                        ct,
+                        learnScope: learnScope,
+                        learnSession: session);
+                }
+
+                if (toolOutput.Length > MaxToolOutputChars)
+                {
+                    toolOutput = toolOutput[..MaxToolOutputChars] + "\n...[truncated]";
+                }
+
+                conversation.Add(new JsonObject
+                {
+                    ["role"] = "tool",
+                    ["tool_call_id"] = tc.Id,
+                    ["content"] = toolOutput,
+                });
+            }
+
+            if (refreshStageContext)
+            {
+                conversation[0]["content"] = learnHarnessService.BuildSystemPrompt(
+                    session,
+                    learnScope,
+                    combinedManifest,
+                    pageQaSummary,
+                    effectiveWebSearch,
+                    enablePlotRunner);
+                tools = learnHarnessService.BuildToolsForStage(
+                    session,
+                    learnScope,
+                    effectiveWebSearch,
+                    enablePlotRunner);
+            }
+        }
+
+        if (citations.Count > 0)
+        {
+            await writeEventAsync(new { type = "citations", citations = citations.Values.ToList() });
+        }
+
+        await writeEventAsync(new { type = "done" });
+        return new ChatStreamSummary(
+            totalAssistantText.ToString(),
+            totalReasoningText.Length > 0 ? totalReasoningText.ToString() : null,
+            citations.Values.ToList(),
+            HadError: false);
+    }
+
+    private static JsonObject BuildAssistantToolCallsTurn(StreamRoundResult roundResult, ref bool needsParagraphBreak)
+    {
+        var toolCallsArray = new JsonArray();
+        foreach (var tc in roundResult.ToolCalls)
+        {
+            var tcObj = new JsonObject
+            {
+                ["id"] = tc.Id,
+                ["type"] = "function",
+                ["function"] = new JsonObject
+                {
+                    ["name"] = tc.Name,
+                    ["arguments"] = tc.Arguments,
+                },
+            };
+            if (tc.ExtraContent is not null)
+            {
+                tcObj["extra_content"] = tc.ExtraContent.DeepClone();
+            }
+
+            if (!string.IsNullOrEmpty(tc.ThoughtSignature))
+            {
+                tcObj["thought_signature"] = tc.ThoughtSignature;
+            }
+
+            toolCallsArray.Add(tcObj);
+        }
+
+        var assistantTurn = new JsonObject
+        {
+            ["role"] = "assistant",
+            ["tool_calls"] = toolCallsArray,
+        };
+        if (roundResult.ExtraContent is not null)
+        {
+            assistantTurn["extra_content"] = roundResult.ExtraContent.DeepClone();
+        }
+
+        if (roundResult.ReasoningDetails is not null && roundResult.ReasoningDetails.Count > 0)
+        {
+            assistantTurn["reasoning_details"] = roundResult.ReasoningDetails.DeepClone();
+        }
+
+        if (!string.IsNullOrEmpty(roundResult.AssistantText))
+        {
+            assistantTurn["content"] = roundResult.AssistantText;
+            if (!roundResult.AssistantText.EndsWith("\n\n", StringComparison.Ordinal))
+            {
+                needsParagraphBreak = true;
+            }
+        }
+
+        return assistantTurn;
+    }
+
+    private async Task<List<JsonObject>> BuildConversationWithImagesAsync(
+        Guid userId,
+        Guid? threadId,
+        string systemPrompt,
+        IReadOnlyList<ChatMessageInput> messages,
+        bool supportsVision,
+        CancellationToken ct)
+    {
+        var conversation = new List<JsonObject>
+        {
+            new()
+            {
+                ["role"] = "system",
+                ["content"] = systemPrompt,
+            },
+        };
+
+        var userImagesByTurn = await LoadUserTurnImagesAsync(userId, threadId, ct);
+        var userTurnIndices = new List<int>();
+        for (var i = 0; i < messages.Count; i++)
+        {
+            if (messages[i].Role == "user") userTurnIndices.Add(i);
+        }
+
+        // Pre-allocate image data URLs newest-first up to the 8 MB history budget when vision is enabled
+        var resolvedImageParts = new Dictionary<int, List<(string FileName, string? DataUrl)>>();
+        long remainingBudget = ChatAttachmentService.MaxHistoryImageBudgetBytes;
+        for (var uIdx = userTurnIndices.Count - 1; uIdx >= 0; uIdx--)
+        {
+            var msgIdx = userTurnIndices[uIdx];
+            if (!userImagesByTurn.TryGetValue(uIdx, out var imgs) || imgs.Count == 0) continue;
+
+            var list = new List<(string FileName, string? DataUrl)>(imgs.Count);
+            foreach (var img in imgs)
+            {
+                if (supportsVision && img.SizeBytes <= remainingBudget)
+                {
+                    var (dataUrl, byteLen) = await attachmentService.LoadImageDataUrlAsync(img, ct);
+                    if (dataUrl is not null && byteLen <= remainingBudget)
+                    {
+                        remainingBudget -= byteLen;
+                        list.Add((img.FileName, dataUrl));
+                        continue;
+                    }
+                }
+
+                list.Add((img.FileName, null));
+            }
+
+            resolvedImageParts[msgIdx] = list;
+        }
+
+        for (var i = 0; i < messages.Count; i++)
+        {
+            var msg = messages[i];
+            if (resolvedImageParts.TryGetValue(i, out var imgList) && imgList.Count > 0)
+            {
+                var inlineImages = imgList.Where(x => x.DataUrl is not null).ToList();
+                var textPlaceholders = imgList.Where(x => x.DataUrl is null).Select(x => $"[Image attached: {x.FileName}]").ToList();
+                var augmentedText = textPlaceholders.Count > 0
+                    ? msg.Content + "\n" + string.Join("\n", textPlaceholders)
+                    : msg.Content;
+
+                if (inlineImages.Count > 0)
+                {
+                    var parts = new JsonArray
+                    {
+                        new JsonObject
+                        {
+                            ["type"] = "text",
+                            ["text"] = augmentedText,
+                        },
+                    };
+                    foreach (var (_, dataUrl) in inlineImages)
+                    {
+                        parts.Add(new JsonObject
+                        {
+                            ["type"] = "image_url",
+                            ["image_url"] = new JsonObject { ["url"] = dataUrl },
+                        });
+                    }
+
+                    conversation.Add(new JsonObject
+                    {
+                        ["role"] = msg.Role,
+                        ["content"] = parts,
+                    });
+                    continue;
+                }
+
+                conversation.Add(new JsonObject
+                {
+                    ["role"] = msg.Role,
+                    ["content"] = augmentedText,
+                });
+                continue;
+            }
+
+            conversation.Add(new JsonObject
+            {
+                ["role"] = msg.Role,
+                ["content"] = msg.Content,
+            });
+        }
+
+        return conversation;
     }
 
     private sealed record DeltaEvent(string Text)
@@ -729,9 +987,16 @@ public sealed partial class OpenAiChatService(
         Guid? lockedCourseId,
         Dictionary<(string SourceType, Guid Id), ChatCitationDto> citations,
         Func<object, Task> writeEventAsync,
-        CancellationToken ct)
+        CancellationToken ct,
+        LearnScopeFilter? learnScope = null,
+        Data.Entities.LearnSession? learnSession = null)
     {
-        if (!allowWriteTools && WriteToolNames.Contains(toolName))
+        if (!enableWebSearch && toolName is "web_search" or "fetch_url" && learnScope is not null)
+        {
+            return JsonSerializer.Serialize(new { error = "Web tools are disabled for this Learn session." }, JsonOptions);
+        }
+
+        if (!allowWriteTools && learnScope is null && WriteToolNames.Contains(toolName))
         {
             return JsonSerializer.Serialize(new { error = "Write tools are disabled (chat is in Read-only mode)." }, JsonOptions);
         }
@@ -755,15 +1020,31 @@ public sealed partial class OpenAiChatService(
             var root = argsDoc.RootElement;
             try
             {
+                if (learnScope is not null)
+                {
+                    return await ExecuteLearnScopedToolAsync(
+                        principal,
+                        userId,
+                        threadId,
+                        userTimezone,
+                        toolName,
+                        root,
+                        learnScope,
+                        learnSession,
+                        citations,
+                        writeEventAsync,
+                        ct);
+                }
+
                 if (lockedCourseId.HasValue)
                 {
                     return toolName switch
                     {
-                        "get_course" => await RunGetCourseAsync(principal, lockedCourseId.Value, ct),
-                        "search_knowledge" => await RunSearchKnowledgeAsync(principal, root, lockedCourseId, citations, ct),
-                        "read_note" => await RunReadNoteAsync(principal, root, lockedCourseId, citations, ct),
-                        "list_artifacts" => await RunListArtifactsAsync(principal, userId, root, lockedCourseId, ct),
-                        "read_artifact_text" => await RunReadArtifactTextAsync(principal, userId, root, lockedCourseId, citations, ct),
+                        "get_course" => await RunGetCourseAsync(principal, lockedCourseId.Value, null, ct),
+                        "search_knowledge" => await RunSearchKnowledgeAsync(principal, root, lockedCourseId, null, citations, ct),
+                        "read_note" => await RunReadNoteAsync(principal, userId, root, lockedCourseId, null, citations, ct),
+                        "list_artifacts" => await RunListArtifactsAsync(principal, userId, root, lockedCourseId, null, ct),
+                        "read_artifact_text" => await RunReadArtifactTextAsync(principal, userId, root, lockedCourseId, null, citations, ct),
                         "create_note" => await RunCreateNoteAsync(principal, userId, root, lockedCourseId, citations, writeEventAsync, ct),
                         "update_note" => await RunUpdateNoteAsync(principal, userId, root, lockedCourseId, citations, writeEventAsync, ct),
                         "extract_pdf_images" => await RunExtractPdfImagesAsync(principal, userId, root, lockedCourseId, ct),
@@ -771,7 +1052,7 @@ public sealed partial class OpenAiChatService(
                         "create_activity_items" => await RunCreateActivityItemsBatchAsync(principal, userId, root, lockedCourseId, writeEventAsync, ct),
                         "create_quiz" => await RunCreateQuizAsync(principal, userId, root, lockedCourseId, writeEventAsync, ct),
                         "create_flashcards" => await RunCreateFlashcardsAsync(principal, userId, root, lockedCourseId, writeEventAsync, ct),
-                        "create_explainer" => await RunCreateExplainerAsync(principal, userId, threadId, root, lockedCourseId, writeEventAsync, ct),
+                        "create_explainer" => await RunCreateExplainerAsync(principal, userId, threadId, root, lockedCourseId, null, null, writeEventAsync, ct),
                         "read_explainer" => await RunReadExplainerAsync(principal, userId, root, lockedCourseId, ct),
                         "update_explainer" => await RunUpdateExplainerAsync(principal, userId, threadId, root, lockedCourseId, writeEventAsync, ct),
                         "patch_explainer" => await RunPatchExplainerAsync(principal, userId, threadId, root, lockedCourseId, writeEventAsync, ct),
@@ -779,7 +1060,7 @@ public sealed partial class OpenAiChatService(
                         "fetch_url" => await webToolsService.FetchUrlAsync(GetOptionalString(root, "url") ?? string.Empty, GetOptionalInt(root, "maxChars", 16_000), ct),
                         "query_chat_ics" => await RunQueryChatIcsAsync(userId, threadId, userTimezone, root, ct),
                         "read_chat_attachment" => await RunReadChatAttachmentAsync(userId, threadId, root, ct),
-                        "render_plot" => await RunRenderPlotAsync(userId, root, lockedCourseId, ct),
+                        "render_plot" => await RunRenderPlotAsync(userId, root, lockedCourseId, null, ct),
                         _ => JsonSerializer.Serialize(new { error = "Tool is not available in course-scoped chat." }, JsonOptions),
                     };
                 }
@@ -800,7 +1081,7 @@ public sealed partial class OpenAiChatService(
                         GetOptionalString(root, "semester"),
                         GetOptionalString(root, "status"),
                         ct)),
-                    "get_course" => await RunGetCourseAsync(principal, GetOptionalGuid(root, "courseId"), ct),
+                    "get_course" => await RunGetCourseAsync(principal, GetOptionalGuid(root, "courseId"), null, ct),
                     "list_notes_tree" => SerializeResult(await knowledge.ListNotesTreeAsync(
                         principal,
                         false,
@@ -808,10 +1089,10 @@ public sealed partial class OpenAiChatService(
                         GetOptionalBool(root, "includeEvents", true),
                         GetOptionalBool(root, "includeDaily", true),
                         ct)),
-                    "read_note" => await RunReadNoteAsync(principal, root, null, citations, ct),
-                    "list_artifacts" => await RunListArtifactsAsync(principal, userId, root, null, ct),
-                    "read_artifact_text" => await RunReadArtifactTextAsync(principal, userId, root, null, citations, ct),
-                    "search_knowledge" => await RunSearchKnowledgeAsync(principal, root, null, citations, ct),
+                    "read_note" => await RunReadNoteAsync(principal, userId, root, null, null, citations, ct),
+                    "list_artifacts" => await RunListArtifactsAsync(principal, userId, root, null, null, ct),
+                    "read_artifact_text" => await RunReadArtifactTextAsync(principal, userId, root, null, null, citations, ct),
+                    "search_knowledge" => await RunSearchKnowledgeAsync(principal, root, null, null, citations, ct),
                     "create_note" => await RunCreateNoteAsync(principal, userId, root, null, citations, writeEventAsync, ct),
                     "update_note" => await RunUpdateNoteAsync(principal, userId, root, null, citations, writeEventAsync, ct),
                     "extract_pdf_images" => await RunExtractPdfImagesAsync(principal, userId, root, null, ct),
@@ -825,11 +1106,11 @@ public sealed partial class OpenAiChatService(
                     "create_quiz" => await RunCreateQuizAsync(principal, userId, root, null, writeEventAsync, ct),
                     "create_flashcards" => await RunCreateFlashcardsAsync(principal, userId, root, null, writeEventAsync, ct),
                     "list_curriculums" => SerializeResult(await learningService.ListCurriculumsAsync(principal, false, GetOptionalString(root, "status"), ct)),
-                    "get_curriculum" => await RunGetCurriculumAsync(principal, root, ct),
+                    "get_curriculum" => await RunGetCurriculumAsync(principal, root, null, ct),
                     "get_review_recommendations" => SerializeResult(await masteryService.GetRecommendationsAsync(principal, false, GetOptionalInt(root, "limit", 20), ct)),
                     "create_curriculum" => await RunCreateCurriculumAsync(principal, root, writeEventAsync, ct),
                     "update_curriculum_structure" => await RunUpdateCurriculumStructureAsync(principal, root, writeEventAsync, ct),
-                    "create_explainer" => await RunCreateExplainerAsync(principal, userId, threadId, root, null, writeEventAsync, ct),
+                    "create_explainer" => await RunCreateExplainerAsync(principal, userId, threadId, root, null, null, null, writeEventAsync, ct),
                     "read_explainer" => await RunReadExplainerAsync(principal, userId, root, null, ct),
                     "update_explainer" => await RunUpdateExplainerAsync(principal, userId, threadId, root, null, writeEventAsync, ct),
                     "patch_explainer" => await RunPatchExplainerAsync(principal, userId, threadId, root, null, writeEventAsync, ct),
@@ -852,7 +1133,7 @@ public sealed partial class OpenAiChatService(
                     "fetch_url" => await webToolsService.FetchUrlAsync(GetOptionalString(root, "url") ?? string.Empty, GetOptionalInt(root, "maxChars", 16_000), ct),
                     "query_chat_ics" => await RunQueryChatIcsAsync(userId, threadId, userTimezone, root, ct),
                     "read_chat_attachment" => await RunReadChatAttachmentAsync(userId, threadId, root, ct),
-                    "render_plot" => await RunRenderPlotAsync(userId, root, null, ct),
+                    "render_plot" => await RunRenderPlotAsync(userId, root, null, null, ct),
                     _ => JsonSerializer.Serialize(new { error = $"Unknown tool: {toolName}" }, JsonOptions),
                 };
             }
@@ -1235,9 +1516,50 @@ public sealed partial class OpenAiChatService(
         return SerializeResult(result);
     }
 
+    private async Task<string> ExecuteLearnScopedToolAsync(
+        ClaimsPrincipal principal,
+        Guid userId,
+        Guid? threadId,
+        string userTimezone,
+        string toolName,
+        JsonElement root,
+        LearnScopeFilter learnScope,
+        Data.Entities.LearnSession? learnSession,
+        Dictionary<(string SourceType, Guid Id), ChatCitationDto> citations,
+        Func<object, Task> writeEventAsync,
+        CancellationToken ct)
+    {
+        if (toolName is "render_plot" or "create_explainer"
+            && learnSession is not null
+            && !string.Equals(learnSession.Stage, LearnConstants.StageTeaching, StringComparison.Ordinal))
+        {
+            return JsonSerializer.Serialize(
+                new { error = $"{toolName} is only available during the teaching stage in Learn mode." },
+                JsonOptions);
+        }
+
+        return toolName switch
+        {
+            "get_course" => await RunGetCourseAsync(principal, GetOptionalGuid(root, "courseId"), learnScope, ct),
+            "get_curriculum" => await RunGetCurriculumAsync(principal, root, learnScope, ct),
+            "search_knowledge" => await RunSearchKnowledgeAsync(principal, root, null, learnScope, citations, ct),
+            "read_note" => await RunReadNoteAsync(principal, userId, root, null, learnScope, citations, ct),
+            "list_artifacts" => await RunListArtifactsAsync(principal, userId, root, null, learnScope, ct),
+            "read_artifact_text" => await RunReadArtifactTextAsync(principal, userId, root, null, learnScope, citations, ct),
+            "create_explainer" => await RunCreateExplainerAsync(principal, userId, threadId, root, null, learnScope, learnSession?.Id, writeEventAsync, ct),
+            "render_plot" => await RunRenderPlotAsync(userId, root, null, learnScope, ct),
+            "web_search" => await webToolsService.WebSearchAsync(userId, GetOptionalString(root, "query") ?? string.Empty, GetOptionalInt(root, "maxResults", 5), ct),
+            "fetch_url" => await webToolsService.FetchUrlAsync(GetOptionalString(root, "url") ?? string.Empty, GetOptionalInt(root, "maxChars", 16_000), ct),
+            "query_chat_ics" => await RunQueryChatIcsAsync(userId, threadId, userTimezone, root, ct),
+            "read_chat_attachment" => await RunReadChatAttachmentAsync(userId, threadId, root, ct),
+            _ => JsonSerializer.Serialize(new { error = $"Tool '{toolName}' is not available in Learn mode." }, JsonOptions),
+        };
+    }
+
     private async Task<string> RunGetCurriculumAsync(
         ClaimsPrincipal principal,
         JsonElement root,
+        LearnScopeFilter? learnScope,
         CancellationToken ct)
     {
         if (!TryGetOptionalGuid(root, "curriculumId", out var curriculumId, out var idErr))
@@ -1245,12 +1567,40 @@ public sealed partial class OpenAiChatService(
             return JsonSerializer.Serialize(new { error = idErr }, JsonOptions);
         }
 
+        if (!curriculumId.HasValue && learnScope is not null && learnScope.CurriculumIdsContainingAllowedTopics.Count == 1)
+        {
+            curriculumId = learnScope.CurriculumIdsContainingAllowedTopics.First();
+        }
+
         if (!curriculumId.HasValue)
         {
             return JsonSerializer.Serialize(new { error = "curriculumId is required." }, JsonOptions);
         }
 
-        return SerializeResult(await learningService.GetCurriculumAsync(principal, false, curriculumId.Value, ct));
+        if (learnScope is not null && !learnScope.HasAnyTopicInCurriculum(curriculumId.Value))
+        {
+            return JsonSerializer.Serialize(new { error = "Access denied: curriculum is outside this Learn session's scope." }, JsonOptions);
+        }
+
+        var result = await learningService.GetCurriculumAsync(principal, false, curriculumId.Value, ct);
+        if (learnScope is not null && result.IsSuccess && result.Value is not null && !learnScope.IsCurriculumAllowed(curriculumId.Value))
+        {
+            var filteredModules = result.Value.Modules
+                .Select(m => m with
+                {
+                    Topics = m.Topics.Where(t => learnScope.IsTopicAllowed(t.Id)).ToList(),
+                })
+                .Where(m => m.Topics.Count > 0)
+                .ToList();
+            result = KnowledgeResult.Ok(result.Value with
+            {
+                Modules = filteredModules,
+                ModuleCount = filteredModules.Count,
+                TopicCount = filteredModules.Sum(m => m.Topics.Count),
+            });
+        }
+
+        return SerializeResult(result);
     }
 
     private async Task<string> RunCreateCurriculumAsync(
@@ -1634,6 +1984,8 @@ public sealed partial class OpenAiChatService(
         Guid? threadId,
         JsonElement root,
         Guid? lockedCourseId,
+        LearnScopeFilter? learnScope,
+        Guid? learnSessionId,
         Func<object, Task> writeEventAsync,
         CancellationToken ct)
     {
@@ -1641,6 +1993,29 @@ public sealed partial class OpenAiChatService(
         var itemId = GetOptionalGuid(root, "universityActivityItemId");
         var learningCurriculumId = lockedCourseId.HasValue ? null : GetOptionalGuid(root, "learningCurriculumId");
         var learningTopicId = lockedCourseId.HasValue ? null : GetOptionalGuid(root, "learningTopicId");
+
+        if (learnScope is not null && learnScope.HasExplicitSources)
+        {
+            if (itemId.HasValue && !learnScope.IsActivityItemAllowed(itemId.Value))
+            {
+                return JsonSerializer.Serialize(new { error = "Access denied: activity item is outside this Learn session's scope." }, JsonOptions);
+            }
+
+            if (courseId.HasValue && !learnScope.IsCourseAllowed(courseId.Value) && !itemId.HasValue)
+            {
+                return JsonSerializer.Serialize(new { error = "Access denied: course is outside this Learn session's scope." }, JsonOptions);
+            }
+
+            if (learningTopicId.HasValue && !learnScope.IsTopicAllowed(learningTopicId.Value))
+            {
+                return JsonSerializer.Serialize(new { error = "Access denied: learning topic is outside this Learn session's scope." }, JsonOptions);
+            }
+
+            if (learningCurriculumId.HasValue && !learnScope.IsCurriculumAllowed(learningCurriculumId.Value) && !learningTopicId.HasValue)
+            {
+                return JsonSerializer.Serialize(new { error = "Access denied: learning curriculum is outside this Learn session's scope." }, JsonOptions);
+            }
+        }
 
         if (lockedCourseId.HasValue && itemId.HasValue)
         {
@@ -1664,7 +2039,8 @@ public sealed partial class OpenAiChatService(
             GetOptionalString(root, "html"),
             ct,
             learningCurriculumId,
-            learningTopicId);
+            learningTopicId,
+            learnSessionId);
 
         if (result.IsSuccess && result.Value is not null)
         {
@@ -1920,6 +2296,7 @@ public sealed partial class OpenAiChatService(
         Guid userId,
         JsonElement root,
         Guid? lockedCourseId,
+        LearnScopeFilter? learnScope,
         CancellationToken ct)
     {
         if (!plotRunnerService.IsEnabled)
@@ -1932,6 +2309,24 @@ public sealed partial class OpenAiChatService(
             || !TryGetOptionalGuid(root, "learningTopicId", out var learningTopicId, out idErr))
         {
             return JsonSerializer.Serialize(new { ok = false, error = idErr ?? "Invalid GUID argument." }, JsonOptions);
+        }
+
+        if (learnScope is not null && learnScope.HasExplicitSources)
+        {
+            if (parsedCourseId.HasValue && !learnScope.IsCourseAllowed(parsedCourseId.Value))
+            {
+                return JsonSerializer.Serialize(new { ok = false, error = "Access denied: courseId is outside this Learn session's scope." }, JsonOptions);
+            }
+
+            if (learningTopicId.HasValue && !learnScope.IsTopicAllowed(learningTopicId.Value))
+            {
+                return JsonSerializer.Serialize(new { ok = false, error = "Access denied: learningTopicId is outside this Learn session's scope." }, JsonOptions);
+            }
+
+            if (learningCurriculumId.HasValue && !learnScope.IsCurriculumAllowed(learningCurriculumId.Value))
+            {
+                return JsonSerializer.Serialize(new { ok = false, error = "Access denied: learningCurriculumId is outside this Learn session's scope." }, JsonOptions);
+            }
         }
 
         if (lockedCourseId.HasValue)
@@ -2010,20 +2405,67 @@ public sealed partial class OpenAiChatService(
         return map;
     }
 
-    private async Task<string> RunGetCourseAsync(ClaimsPrincipal principal, Guid? courseId, CancellationToken ct)
+    private async Task<string> RunGetCourseAsync(
+        ClaimsPrincipal principal,
+        Guid? courseId,
+        LearnScopeFilter? learnScope,
+        CancellationToken ct)
     {
+        if (!courseId.HasValue && learnScope is not null && learnScope.CourseIdsContainingAllowedItems.Count == 1)
+        {
+            courseId = learnScope.CourseIdsContainingAllowedItems.First();
+        }
+
         if (!courseId.HasValue)
         {
             return JsonSerializer.Serialize(new { error = "courseId is required." }, JsonOptions);
         }
 
-        return SerializeResult(await knowledge.GetCourseAsync(principal, false, courseId.Value, ct));
+        if (learnScope is not null && !learnScope.HasAnyItemInCourse(courseId.Value))
+        {
+            return JsonSerializer.Serialize(new { error = "Access denied: course is outside this Learn session's scope." }, JsonOptions);
+        }
+
+        var result = await knowledge.GetCourseAsync(principal, false, courseId.Value, ct, learnScope);
+        if (learnScope is not null && result.IsSuccess && result.Value is not null)
+        {
+            var wholeCourseAllowed = learnScope.IsCourseAllowed(courseId.Value);
+            var filteredNotes = wholeCourseAllowed
+                ? result.Value.CourseNotes.Where(n => n.EffectiveAllowAgentRead).ToList()
+                : [];
+            var filteredArtifacts = wholeCourseAllowed
+                ? result.Value.CourseArtifacts.Where(a => a.AllowAgentRead).ToList()
+                : [];
+            var filteredActivities = wholeCourseAllowed
+                ? result.Value.Course.Activities
+                : result.Value.Course.Activities
+                    .Select(a => a with
+                    {
+                        Items = a.Items.Where(i => learnScope.IsActivityItemAllowed(i.Id)).ToList(),
+                    })
+                    .Where(a => a.Items.Count > 0)
+                    .ToList();
+
+            var filteredCourse = result.Value.Course with
+            {
+                Activities = filteredActivities,
+                NoteCount = filteredNotes.Count,
+                ArtifactCount = filteredArtifacts.Count,
+            };
+            result = KnowledgeResult.Ok(new KnowledgeCourseDetailDto(
+                filteredCourse,
+                filteredNotes,
+                filteredArtifacts));
+        }
+
+        return SerializeResult(result);
     }
 
     private async Task<string> RunSearchKnowledgeAsync(
         ClaimsPrincipal principal,
         JsonElement root,
         Guid? lockedCourseId,
+        LearnScopeFilter? learnScope,
         Dictionary<(string SourceType, Guid Id), ChatCitationDto> citations,
         CancellationToken ct)
     {
@@ -2032,7 +2474,7 @@ public sealed partial class OpenAiChatService(
         var courseId = lockedCourseId ?? GetOptionalGuid(root, "courseId");
         var limit = GetOptionalInt(root, "limit", KnowledgeReadService.DefaultSearchLimit);
 
-        var result = await knowledge.SearchKnowledgeAsync(principal, false, query, scope, courseId, limit, ct);
+        var result = await knowledge.SearchKnowledgeAsync(principal, false, query, scope, courseId, limit, ct, learnScope);
         if (result.IsSuccess && result.Value is not null)
         {
             foreach (var hit in result.Value.Hits)
@@ -2048,8 +2490,10 @@ public sealed partial class OpenAiChatService(
 
     private async Task<string> RunReadNoteAsync(
         ClaimsPrincipal principal,
+        Guid userId,
         JsonElement root,
         Guid? lockedCourseId,
+        LearnScopeFilter? learnScope,
         Dictionary<(string SourceType, Guid Id), ChatCitationDto> citations,
         CancellationToken ct)
     {
@@ -2059,7 +2503,20 @@ public sealed partial class OpenAiChatService(
             return JsonSerializer.Serialize(new { error = "noteId is required." }, JsonOptions);
         }
 
-        var result = await knowledge.ReadNoteAsync(principal, false, noteId.Value, ct);
+        if (learnScope is not null)
+        {
+            var noteEntity = await db.Notes
+                .AsNoTracking()
+                .FirstOrDefaultAsync(n => n.Id == noteId.Value && n.UserId == userId && n.DeletedAt == null, ct);
+            if (noteEntity is not null && !await knowledge.IsNoteAllowedForLearnAsync(userId, learnScope, noteEntity, ct))
+            {
+                return JsonSerializer.Serialize(
+                    new { error = "Access denied: note is private or outside this Learn session's scope." },
+                    JsonOptions);
+            }
+        }
+
+        var result = await knowledge.ReadNoteAsync(principal, false, noteId.Value, ct, learnScope);
         if (result.IsSuccess && result.Value is not null)
         {
             if (lockedCourseId.HasValue && result.Value.Note.UniversityCourseId != lockedCourseId.Value)
@@ -2085,6 +2542,7 @@ public sealed partial class OpenAiChatService(
         Guid userId,
         JsonElement root,
         Guid? lockedCourseId,
+        LearnScopeFilter? learnScope,
         CancellationToken ct)
     {
         if (!TryGetOptionalGuid(root, "noteId", out var noteId, out var idErr)
@@ -2095,6 +2553,26 @@ public sealed partial class OpenAiChatService(
             || !TryGetOptionalGuid(root, "calendarEventId", out var eventId, out idErr))
         {
             return JsonSerializer.Serialize(new { error = idErr ?? "Invalid GUID argument." }, JsonOptions);
+        }
+
+        if (learnScope is not null)
+        {
+            if (eventId.HasValue)
+            {
+                return JsonSerializer.Serialize(
+                    new { error = "Access denied: calendar events are outside this Learn session's scope." },
+                    JsonOptions);
+            }
+
+            return SerializeResult(await knowledge.ListLearnScopedArtifactsAsync(
+                userId,
+                learnScope,
+                ct,
+                noteId,
+                courseId,
+                itemId,
+                learningCurriculumId,
+                learningTopicId));
         }
 
         var occStart = GetOptionalDateTimeOffset(root, "occurrenceStartAt");
@@ -2160,6 +2638,7 @@ public sealed partial class OpenAiChatService(
         Guid userId,
         JsonElement root,
         Guid? lockedCourseId,
+        LearnScopeFilter? learnScope,
         Dictionary<(string SourceType, Guid Id), ChatCitationDto> citations,
         CancellationToken ct)
     {
@@ -2169,7 +2648,7 @@ public sealed partial class OpenAiChatService(
             return JsonSerializer.Serialize(new { error = "attachmentId is required." }, JsonOptions);
         }
 
-        if (lockedCourseId.HasValue)
+        if (lockedCourseId.HasValue || learnScope is not null)
         {
             var att = await db.Attachments
                 .AsNoTracking()
@@ -2179,17 +2658,27 @@ public sealed partial class OpenAiChatService(
                 return JsonSerializer.Serialize(new { error = "Artifact not found." }, JsonOptions);
             }
 
-            var inCourse = att.UniversityCourseId == lockedCourseId.Value;
-            if (!inCourse && att.NoteId.HasValue)
+            if (learnScope is not null && !await knowledge.IsAttachmentAllowedForLearnAsync(userId, learnScope, att, ct))
             {
-                inCourse = await db.Notes.AnyAsync(
-                    n => n.Id == att.NoteId.Value && n.UserId == userId && n.DeletedAt == null && n.UniversityCourseId == lockedCourseId.Value,
-                    ct);
+                return JsonSerializer.Serialize(
+                    new { error = "Access denied: artifact is private or outside this Learn session's scope." },
+                    JsonOptions);
             }
 
-            if (!inCourse)
+            if (lockedCourseId.HasValue)
             {
-                return JsonSerializer.Serialize(new { error = "Access denied: artifact does not belong to the selected course." }, JsonOptions);
+                var inCourse = att.UniversityCourseId == lockedCourseId.Value;
+                if (!inCourse && att.NoteId.HasValue)
+                {
+                    inCourse = await db.Notes.AnyAsync(
+                        n => n.Id == att.NoteId.Value && n.UserId == userId && n.DeletedAt == null && n.UniversityCourseId == lockedCourseId.Value,
+                        ct);
+                }
+
+                if (!inCourse)
+                {
+                    return JsonSerializer.Serialize(new { error = "Access denied: artifact does not belong to the selected course." }, JsonOptions);
+                }
             }
         }
 

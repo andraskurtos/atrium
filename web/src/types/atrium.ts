@@ -603,6 +603,8 @@ export interface ChatMessage {
   reasoning?: string | null;
   citations?: ChatCitation[];
   attachments?: ChatAttachment[];
+  learnPageIndex?: number | null;
+  learnEventKind?: string | null;
   error?: boolean;
   createdAt?: string;
 }
@@ -1060,4 +1062,116 @@ export interface VaultItem {
   updatedAt: string;
   summary: string;
   body: string[];
+}
+
+export type LearnStage =
+  | 'intake'
+  | 'diagnostic'
+  | 'planning'
+  | 'teaching'
+  | 'verifying'
+  | 'completed';
+
+export type LearnGoalKind = 'recall' | 'deepen' | 'custom';
+
+export type LearnExamFormat = 'mcq' | 'detailed_answer';
+
+export type LearnPageStatus = 'pending' | 'active' | 'completed';
+
+export type LearnEventKind =
+  | 'quiz_result'
+  | 'stage_transition'
+  | 'side_question'
+  | 'check_in';
+
+export interface LearnScope {
+  courseIds: string[];
+  activityItemIds: string[];
+  curriculumIds: string[];
+  topicIds: string[];
+  freeformTopic?: string | null;
+  allowWebSearch: boolean;
+}
+
+export interface LearnScopeSourceLabel {
+  kind: 'course' | 'activity_item' | 'curriculum' | 'topic' | 'freeform' | string;
+  id: string | null;
+  label: string;
+}
+
+export interface LearnTargetRef {
+  kind: MasteryTargetKind | string;
+  id: string;
+}
+
+export interface LearnPage {
+  id: string;
+  pageIndex: number;
+  title: string;
+  objective: string;
+  prerequisitePageIndices: number[];
+  targetSourceRefs: LearnTargetRef[];
+  status: LearnPageStatus | string;
+  markdownContent: string | null;
+  checkInPrompt: string | null;
+  analogyConceptIds: string[];
+  citations: ChatCitation[];
+  updatedAt: string;
+}
+
+export interface LearnSessionSummary {
+  id: string;
+  chatThreadId: string;
+  title: string;
+  stage: LearnStage;
+  goalKind: LearnGoalKind | null;
+  examFormat: LearnExamFormat | null;
+  targetMasteryPercent: number | null;
+  scope: LearnScope;
+  sourceLabels: LearnScopeSourceLabel[];
+  pageCount: number;
+  completedPageCount: number;
+  currentPageIndex: number;
+  diagnosticQuizId: string | null;
+  verificationQuizId: string | null;
+  savedReferenceNoteId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LearnSessionDetail {
+  id: string;
+  chatThreadId: string;
+  title: string;
+  stage: LearnStage;
+  goalKind: LearnGoalKind | null;
+  goalDescription: string | null;
+  examFormat: LearnExamFormat | null;
+  targetMasteryPercent: number | null;
+  scope: LearnScope;
+  sourceLabels: LearnScopeSourceLabel[];
+  diagnosticSummary: string | null;
+  diagnosticQuizId: string | null;
+  verificationQuizId: string | null;
+  savedReferenceNoteId: string | null;
+  currentPageIndex: number;
+  pages: LearnPage[];
+  messages: ChatMessage[];
+  quizzes: UniversityQuizSummary[];
+  flashcards: UniversityFlashcardDeckSummary[];
+  lastModelId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LearnQuizReadyEvent {
+  quizId: string;
+  purpose: QuizPurpose | string;
+  title: string;
+}
+
+export interface CreateLearnSessionInput {
+  scope: LearnScope;
+  title?: string | null;
+  initialGoalPrompt?: string | null;
 }

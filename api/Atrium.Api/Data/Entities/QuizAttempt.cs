@@ -15,5 +15,6 @@ public sealed class QuizAttempt
 
     public User User { get; set; } = null!;
     public UniversityQuiz Quiz { get; set; } = null!;
+    public LearnSession? LearnSession { get; set; }
     public ICollection<QuizQuestionAttempt> QuestionAttempts { get; } = [];
 }
