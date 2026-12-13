@@ -61,6 +61,12 @@ public sealed class NoteSketchService(
                 "A sketch cannot belong to both a note and a learn session.");
         }
 
+        if (!request.NoteId.HasValue && !request.LearnSessionId.HasValue)
+        {
+            return KnowledgeResult.BadRequest<NoteSketchDto>(
+                "A sketch must belong to either a note or a learn session.");
+        }
+
         if (!ValidateStrokeJson(request.StrokeJson, out var strokeError))
         {
             return KnowledgeResult.BadRequest<NoteSketchDto>(strokeError!);
@@ -123,7 +129,7 @@ public sealed class NoteSketchService(
                 userId,
                 sketchId,
                 note?.Id,
-                note?.AllowAgentRead ?? true,
+                note is not null && note.AllowAgentRead,
                 pngBytes,
                 now,
                 ct);

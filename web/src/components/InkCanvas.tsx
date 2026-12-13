@@ -13,6 +13,7 @@ import {
   addInkPage,
   createInkId,
   deleteInkPage,
+  drawInkStroke,
   eraseStrokesAtPoint,
   exportInkPageToPngBlob,
   renderInkPageToCanvas,
@@ -102,6 +103,8 @@ export function InkCanvas({
 
   const [undoStack, setUndoStack] = useState<InkDocument[]>([]);
   const [redoStack, setRedoStack] = useState<InkDocument[]>([]);
+  const undoStackRef = useRef<InkDocument[]>([]);
+  const redoStackRef = useRef<InkDocument[]>([]);
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -186,11 +189,11 @@ export function InkCanvas({
 
   const getThemeColors = useCallback(() => {
     const inkCssColor = readCssToken(
-      '--text',
+      `--text-${resolvedTheme}`,
       resolvedTheme === 'dark' ? '#f3efe6' : '#1c1917',
     );
     const paperBackgroundColor = readCssToken(
-      '--surface',
+      `--surface-${resolvedTheme}`,
       resolvedTheme === 'dark' ? '#1d1b18' : '#ffffff',
     );
     const patternColor =
@@ -246,15 +249,7 @@ export function InkCanvas({
     const live = activeStrokeRef.current;
     if (live) {
       visCtx.setTransform(scale, 0, 0, scale, 0, 0);
-      renderInkPageToCanvas(
-        visCtx,
-        { ...activePage, paper: 'blank', strokes: [live] },
-        {
-          theme: resolvedTheme,
-          ...colors,
-          transparentBackground: true,
-        },
-      );
+      drawInkStroke(visCtx, live, resolvedTheme, colors.inkCssColor);
     }
   }, [activePage, zoom, resolvedTheme, getThemeColors]);
 
@@ -286,18 +281,10 @@ export function InkCanvas({
       if (live) {
         const colors = getThemeColors();
         visCtx.setTransform(scale, 0, 0, scale, 0, 0);
-        renderInkPageToCanvas(
-          visCtx,
-          { ...activePage, paper: 'blank', strokes: [live] },
-          {
-            theme: resolvedTheme,
-            ...colors,
-            transparentBackground: true,
-          },
-        );
+        drawInkStroke(visCtx, live, resolvedTheme, colors.inkCssColor);
       }
     });
-  }, [activePage, zoom, resolvedTheme, getThemeColors, redrawCanvas]);
+  }, [zoom, resolvedTheme, getThemeColors, redrawCanvas]);
 
   useEffect(() => {
     return () => {
@@ -308,36 +295,51 @@ export function InkCanvas({
     };
   }, []);
 
+  const pushUndoSnapshot = useCallback((snapshot: InkDocument) => {
+    const nextUndo = [...undoStackRef.current.slice(-(MAX_UNDO_STEPS - 1)), snapshot];
+    undoStackRef.current = nextUndo;
+    redoStackRef.current = [];
+    setUndoStack(nextUndo);
+    setRedoStack([]);
+  }, []);
+
   const commitDocumentChange = useCallback(
     (nextDoc: InkDocument, pushUndo = true) => {
       if (pushUndo) {
-        const snapshot = docRef.current;
-        setUndoStack((prev) => [...prev.slice(-(MAX_UNDO_STEPS - 1)), snapshot]);
-        setRedoStack([]);
+        pushUndoSnapshot(docRef.current);
       }
+      docRef.current = nextDoc;
       onChange(nextDoc);
     },
-    [onChange],
+    [onChange, pushUndoSnapshot],
   );
 
   const handleUndo = useCallback(() => {
-    setUndoStack((prev) => {
-      if (prev.length === 0) return prev;
-      const target = prev[prev.length - 1];
-      setRedoStack((r) => [...r.slice(-(MAX_UNDO_STEPS - 1)), docRef.current]);
-      onChange(target);
-      return prev.slice(0, -1);
-    });
+    const prevUndo = undoStackRef.current;
+    if (prevUndo.length === 0) return;
+    const target = prevUndo[prevUndo.length - 1];
+    const nextUndo = prevUndo.slice(0, -1);
+    const nextRedo = [...redoStackRef.current.slice(-(MAX_UNDO_STEPS - 1)), docRef.current];
+    undoStackRef.current = nextUndo;
+    redoStackRef.current = nextRedo;
+    docRef.current = target;
+    setUndoStack(nextUndo);
+    setRedoStack(nextRedo);
+    onChange(target);
   }, [onChange]);
 
   const handleRedo = useCallback(() => {
-    setRedoStack((prev) => {
-      if (prev.length === 0) return prev;
-      const target = prev[prev.length - 1];
-      setUndoStack((u) => [...u.slice(-(MAX_UNDO_STEPS - 1)), docRef.current]);
-      onChange(target);
-      return prev.slice(0, -1);
-    });
+    const prevRedo = redoStackRef.current;
+    if (prevRedo.length === 0) return;
+    const target = prevRedo[prevRedo.length - 1];
+    const nextRedo = prevRedo.slice(0, -1);
+    const nextUndo = [...undoStackRef.current.slice(-(MAX_UNDO_STEPS - 1)), docRef.current];
+    redoStackRef.current = nextRedo;
+    undoStackRef.current = nextUndo;
+    docRef.current = target;
+    setRedoStack(nextRedo);
+    setUndoStack(nextUndo);
+    onChange(target);
   }, [onChange]);
 
   const mapClientToPagePoint = (
@@ -366,6 +368,11 @@ export function InkCanvas({
   };
 
   const handleTouchNavigationDown = (ev: ReactPointerEvent<HTMLCanvasElement>) => {
+    try {
+      ev.currentTarget.setPointerCapture(ev.pointerId);
+    } catch {
+      // Ignore synthetic/unsupported pointer capture
+    }
     touchPointsRef.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     if (touchPointsRef.current.size === 2) {
       const pts = Array.from(touchPointsRef.current.values());
@@ -397,6 +404,13 @@ export function InkCanvas({
   };
 
   const handleTouchNavigationUp = (ev: ReactPointerEvent<HTMLCanvasElement>) => {
+    try {
+      if (ev.currentTarget.hasPointerCapture(ev.pointerId)) {
+        ev.currentTarget.releasePointerCapture(ev.pointerId);
+      }
+    } catch {
+      // Ignore release errors
+    }
     touchPointsRef.current.delete(ev.pointerId);
     if (touchPointsRef.current.size < 2) {
       pinchBaseRef.current = null;
@@ -409,6 +423,13 @@ export function InkCanvas({
       if (!stylusAutoEnabledRef.current) {
         stylusAutoEnabledRef.current = true;
         setStylusOnly(true);
+        // Cancel any in-progress touch stroke before switching to pen
+        if (activePointerIdRef.current !== null && activePointerIdRef.current !== ev.pointerId) {
+          activePointerIdRef.current = null;
+          activeStrokeRef.current = null;
+          eraserSnapshotRef.current = null;
+          eraserDirtyRef.current = false;
+        }
       }
     }
 
@@ -440,7 +461,7 @@ export function InkCanvas({
       eraserSnapshotRef.current = docRef.current;
       eraserDirtyRef.current = false;
       const erased = eraseStrokesAtPoint(
-        activePage.strokes,
+        docRef.current.pages[activePageIndex]?.strokes ?? [],
         pt.x,
         pt.y,
         ERASER_RADIUS / Math.max(0.5, zoom),
@@ -450,7 +471,9 @@ export function InkCanvas({
         const nextPages = docRef.current.pages.map((p, idx) =>
           idx === activePageIndex ? { ...p, strokes: erased.strokes } : p,
         );
-        onChange({ ...docRef.current, pages: nextPages });
+        const nextDoc = { ...docRef.current, pages: nextPages };
+        docRef.current = nextDoc;
+        onChange(nextDoc);
       }
       return;
     }
@@ -508,7 +531,9 @@ export function InkCanvas({
         const nextPages = docRef.current.pages.map((p, idx) =>
           idx === activePageIndex ? { ...p, strokes: currentStrokes } : p,
         );
-        onChange({ ...docRef.current, pages: nextPages });
+        const nextDoc = { ...docRef.current, pages: nextPages };
+        docRef.current = nextDoc;
+        onChange(nextDoc);
       }
       return;
     }
@@ -553,9 +578,7 @@ export function InkCanvas({
 
     if (tool === 'eraser') {
       if (eraserDirtyRef.current && eraserSnapshotRef.current) {
-        const snap = eraserSnapshotRef.current;
-        setUndoStack((prev) => [...prev.slice(-(MAX_UNDO_STEPS - 1)), snap]);
-        setRedoStack([]);
+        pushUndoSnapshot(eraserSnapshotRef.current);
       }
       eraserSnapshotRef.current = null;
       eraserDirtyRef.current = false;

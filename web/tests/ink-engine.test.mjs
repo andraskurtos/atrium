@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   addInkPage,
   createEmptyInkDocument,
@@ -9,6 +11,7 @@ import {
   hitTestStroke,
   isInkDocumentEmpty,
   parseInkDocument,
+  renderInkPageToCanvas,
   serializeInkDocument,
   simplifyStrokePoints,
 } from '../src/lib/inkEngine.ts';
@@ -223,5 +226,108 @@ test('extractSketchIdFromPreviewUrl strictly matches internal sketch preview URL
   assert.equal(
     sanitizeMarkdownUrl(`/api/notes/sketches/${validId}/preview?v=1`, 'link'),
     null,
+  );
+});
+
+test('renderInkPageToCanvas with transparentBackground preserves existing canvas content (never calls clearRect)', () => {
+  let clearRectCalls = 0;
+  let fillRectCalls = 0;
+  let strokeCalls = 0;
+
+  const mockCtx = {
+    globalAlpha: 1,
+    lineCap: 'butt',
+    lineJoin: 'miter',
+    lineWidth: 1,
+    strokeStyle: '',
+    fillStyle: '',
+    save() {},
+    restore() {},
+    clearRect() {
+      clearRectCalls += 1;
+    },
+    fillRect() {
+      fillRectCalls += 1;
+    },
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    quadraticCurveTo() {},
+    arc() {},
+    fill() {},
+    stroke() {
+      strokeCalls += 1;
+    },
+  };
+
+  const doc = createEmptyInkDocument('blank');
+  doc.pages[0].strokes.push({
+    id: 'live-1',
+    tool: 'pen',
+    color: 'ink',
+    size: 4,
+    opacity: 1,
+    points: [
+      { x: 10, y: 10, p: 0.5 },
+      { x: 40, y: 40, p: 0.6 },
+    ],
+  });
+
+  renderInkPageToCanvas(mockCtx, doc.pages[0], {
+    theme: 'dark',
+    transparentBackground: true,
+  });
+
+  assert.equal(clearRectCalls, 0, 'transparentBackground must not clear existing offscreen strokes');
+  assert.equal(fillRectCalls, 0, 'transparentBackground must not paint opaque background');
+  assert.ok(strokeCalls > 0, 'stroke should still be rendered');
+});
+
+test('InkCanvas, NotesPage, LearnWorkspace, and CSS enforce Milestone 4A review invariants', () => {
+  const webRoot = path.resolve(import.meta.dirname, '..');
+  const inkCanvasSrc = fs.readFileSync(
+    path.join(webRoot, 'src/components/InkCanvas.tsx'),
+    'utf8',
+  );
+  const notesPageSrc = fs.readFileSync(
+    path.join(webRoot, 'src/components/NotesPage.tsx'),
+    'utf8',
+  );
+  const learnWsSrc = fs.readFileSync(
+    path.join(webRoot, 'src/components/LearnWorkspace.tsx'),
+    'utf8',
+  );
+  const stylesSrc = fs.readFileSync(
+    path.join(webRoot, 'src/styles.css'),
+    'utf8',
+  );
+
+  // Critical #1: InkCanvas draws live stroke directly with drawInkStroke (never wipes offscreen blit)
+  assert.match(inkCanvasSrc, /drawInkStroke\(\s*visCtx,\s*live/);
+  // Important #7: InkCanvas resolves explicit --text-light/--text-dark and --surface-light/--surface-dark tokens
+  assert.match(inkCanvasSrc, /`--text-\$\{resolvedTheme\}`/);
+  assert.match(inkCanvasSrc, /`--surface-\$\{resolvedTheme\}`/);
+  // Important #6: No side-effect calls to setRedoStack/setUndoStack inside setUndoStack/setRedoStack updaters
+  assert.doesNotMatch(inkCanvasSrc, /setUndoStack\(\(prev\) => \{[\s\S]*?setRedoStack\(/);
+  assert.doesNotMatch(inkCanvasSrc, /setRedoStack\(\(prev\) => \{[\s\S]*?setUndoStack\(/);
+
+  // Critical #2: Handwritten load effect depends on primitive fields, not [activeNote, ...]
+  assert.doesNotMatch(
+    notesPageSrc,
+    /getNoteSketch\(sketchId\)[\s\S]*?\}, \[activeNote,/,
+  );
+  // Important: Dialog onClose syncs React state on native closedby="any" dismissal
+  assert.match(notesPageSrc, /ref=\{sketchModalDialogRef\}[\s\S]*?onClose=\{/);
+  assert.match(learnWsSrc, /ref=\{scratchpadDialogRef\}[\s\S]*?onClose=\{/);
+
+  // Important #8: Mobile scratchpad dialog gates InkCanvas on scratchpadOpen && isMobileScratchpad
+  assert.match(
+    learnWsSrc,
+    /scratchpadOpen && isMobileScratchpad && session && !scratchpadLoading/,
+  );
+  // Important #8: .learn-scratchpad-drawer clips overflow cleanly
+  assert.match(
+    stylesSrc,
+    /\.learn-scratchpad-drawer\s*\{[^}]*overflow:\s*hidden;/,
   );
 });

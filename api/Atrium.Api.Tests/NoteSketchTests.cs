@@ -100,6 +100,12 @@ public sealed class NoteSketchTests
         var note = await noteRes.Content.ReadFromJsonAsync<NoteDetailDto>();
         Assert.NotNull(note);
 
+        // Reject orphan sketch with neither NoteId nor LearnSessionId
+        var orphanRes = await ownerClient.PostAsJsonAsync(
+            "/api/notes/sketches",
+            new CreateNoteSketchRequest(null, null, "Orphan", SampleStrokeJson, SamplePngBase64_1, 1));
+        Assert.Equal(HttpStatusCode.BadRequest, orphanRes.StatusCode);
+
         // Reject invalid PNG magic bytes
         var badPngRes = await ownerClient.PostAsJsonAsync(
             "/api/notes/sketches",
@@ -403,7 +409,13 @@ public sealed class NoteSketchTests
         Assert.NotNull(afterGet);
         Assert.Equal(first.Id, afterGet.Id);
 
+        // Verify a PAT with notes:read cannot read a LearnSession scratchpad preview via /api/attachments/{id}
+        var patWithRead = await CreatePatAsync(client, "ScratchpadProbe", "notes:read");
+        using var patClient = factory.CreateClient();
+        patClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", patWithRead);
+
         string previewStorageKey;
+        Guid previewAttachmentId;
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -413,8 +425,38 @@ public sealed class NoteSketchTests
                 .ToListAsync();
             var single = Assert.Single(sketches);
             Assert.NotNull(single.PreviewAttachment);
+            Assert.False(single.PreviewAttachment.AllowAgentRead);
             previewStorageKey = single.PreviewAttachment.StorageKey;
+            previewAttachmentId = single.PreviewAttachment.Id;
         }
+
+        Assert.Equal(HttpStatusCode.NotFound, (await patClient.GetAsync($"/api/attachments/{previewAttachmentId}")).StatusCode);
+
+        // Also creating a sketch via POST /api/notes/sketches with LearnSessionId must mark preview AllowAgentRead = false
+        var session2Res = await client.PostAsJsonAsync(
+            "/api/learn/sessions",
+            new CreateLearnSessionRequest(
+                new LearnScopeDto([], [], [], [], "Topology", false),
+                "Open Sets"));
+        Assert.Equal(HttpStatusCode.Created, session2Res.StatusCode);
+        var session2 = await session2Res.Content.ReadFromJsonAsync<LearnSessionDetailDto>();
+        Assert.NotNull(session2);
+        var createdSessionSketchRes = await client.PostAsJsonAsync(
+            "/api/notes/sketches",
+            new CreateNoteSketchRequest(null, session2.Id, "Scratchpad", SampleStrokeJson, SamplePngBase64_1, 1));
+        Assert.Equal(HttpStatusCode.Created, createdSessionSketchRes.StatusCode);
+        var createdSessionSketch = await createdSessionSketchRes.Content.ReadFromJsonAsync<NoteSketchDto>();
+        Assert.NotNull(createdSessionSketch);
+        Guid session2AttachmentId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var row = await db.NoteSketches.Include(s => s.PreviewAttachment).SingleAsync(s => s.Id == createdSessionSketch.Id);
+            Assert.NotNull(row.PreviewAttachment);
+            Assert.False(row.PreviewAttachment.AllowAgentRead);
+            session2AttachmentId = row.PreviewAttachment.Id;
+        }
+        Assert.Equal(HttpStatusCode.NotFound, (await patClient.GetAsync($"/api/attachments/{session2AttachmentId}")).StatusCode);
 
         // Delete LearnSession -> cleans up scratchpad row & preview file on disk
         var deleteRes = await client.DeleteAsync($"/api/learn/sessions/{session.Id}");

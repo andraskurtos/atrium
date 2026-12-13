@@ -280,10 +280,81 @@ export function LearnWorkspace({
   const consumedAutoPromptKeyRef = useRef<string | null>(null);
   const mobilePaneRef = useRef(mobilePane);
   mobilePaneRef.current = mobilePane;
+  const activeSessionIdRef = useRef<string | null>(sessionId);
+  activeSessionIdRef.current = isOpen ? sessionId : null;
   const scratchpadLoadedSessionRef = useRef<string | null>(null);
   const scratchpadSaveTimerRef = useRef<number | null>(null);
+  const scratchpadDirtyRef = useRef<{ sessionId: string; doc: InkDocument } | null>(null);
+  const pendingScratchpadSavesRef = useRef<Map<string, Promise<void>>>(new Map());
   const scratchpadExportPngRef = useRef<(() => Promise<Blob>) | null>(null);
   const scratchpadDialogRef = useRef<HTMLDialogElement | null>(null);
+
+  const enqueueScratchpadSave = useCallback(
+    (targetSessionId: string, task: () => Promise<void>) => {
+      const prev =
+        pendingScratchpadSavesRef.current.get(targetSessionId) ??
+        Promise.resolve();
+      const next = prev.catch(() => undefined).then(task);
+      const tracked = next.finally(() => {
+        if (pendingScratchpadSavesRef.current.get(targetSessionId) === tracked) {
+          pendingScratchpadSavesRef.current.delete(targetSessionId);
+        }
+      });
+      pendingScratchpadSavesRef.current.set(targetSessionId, tracked);
+      return tracked;
+    },
+    [],
+  );
+
+  const persistScratchpad = useCallback(
+    (targetSessionId: string, doc: InkDocument) => {
+      return enqueueScratchpadSave(targetSessionId, async () => {
+        if (activeSessionIdRef.current === targetSessionId) {
+          setScratchpadSaveStatus('saving');
+          setScratchpadError(null);
+        }
+        try {
+          const page = doc.pages[doc.activePageIndex] ?? doc.pages[0];
+          let previewPngBase64: string | null = null;
+          if (page) {
+            const blob = await exportInkPageToPngBlob(page);
+            previewPngBase64 = await blobToBase64(blob);
+          }
+          await saveLearnScratchpad(targetSessionId, {
+            title: 'Scratchpad',
+            strokeJson: serializeInkDocument(doc),
+            previewPngBase64,
+            pageCount: doc.pages.length,
+          });
+          if (activeSessionIdRef.current === targetSessionId) {
+            setScratchpadSaveStatus('saved');
+          }
+        } catch (err) {
+          if (activeSessionIdRef.current === targetSessionId) {
+            setScratchpadSaveStatus('error');
+            setScratchpadError(
+              err instanceof Error
+                ? err.message
+                : 'Failed to auto-save scratchpad.',
+            );
+          }
+        }
+      });
+    },
+    [enqueueScratchpadSave],
+  );
+
+  const flushScratchpadSave = useCallback(() => {
+    if (scratchpadSaveTimerRef.current !== null) {
+      window.clearTimeout(scratchpadSaveTimerRef.current);
+      scratchpadSaveTimerRef.current = null;
+    }
+    const dirty = scratchpadDirtyRef.current;
+    if (dirty) {
+      scratchpadDirtyRef.current = null;
+      void persistScratchpad(dirty.sessionId, dirty.doc);
+    }
+  }, [persistScratchpad]);
 
   const abortCurrentStream = useCallback(() => {
     abortRef.current?.abort();
@@ -306,10 +377,7 @@ export function LearnWorkspace({
       inFlightQuizAttemptIdsRef.current.clear();
       setActiveFlashcardDeck(null);
       consumedAutoPromptKeyRef.current = null;
-      if (scratchpadSaveTimerRef.current !== null) {
-        window.clearTimeout(scratchpadSaveTimerRef.current);
-        scratchpadSaveTimerRef.current = null;
-      }
+      flushScratchpadSave();
       setScratchpadOpen(false);
       scratchpadLoadedSessionRef.current = null;
       setScratchpadSaveStatus('idle');
@@ -327,10 +395,7 @@ export function LearnWorkspace({
     setCheckInInput('');
     setPendingAttachments([]);
     setUploadError(null);
-    if (scratchpadSaveTimerRef.current !== null) {
-      window.clearTimeout(scratchpadSaveTimerRef.current);
-      scratchpadSaveTimerRef.current = null;
-    }
+    flushScratchpadSave();
     setScratchpadOpen(false);
     scratchpadLoadedSessionRef.current = null;
     setScratchpadDoc(createEmptyInkDocument('dots', 'landscape'));
@@ -403,17 +468,25 @@ export function LearnWorkspace({
     }
   }, [scratchpadOpen, isMobileScratchpad]);
 
+  const currentSessionId = session?.id ?? null;
+
   useEffect(() => {
-    if (!scratchpadOpen || !session) return;
-    if (scratchpadLoadedSessionRef.current === session.id) return;
+    if (!scratchpadOpen || !currentSessionId) return;
+    if (scratchpadLoadedSessionRef.current === currentSessionId) return;
 
     let cancelled = false;
-    const targetSessionId = session.id;
+    const targetSessionId = currentSessionId;
     setScratchpadLoading(true);
     setScratchpadError(null);
 
-    void getLearnScratchpad(targetSessionId)
-      .then((sketch) => {
+    void (async () => {
+      try {
+        const pending = pendingScratchpadSavesRef.current.get(targetSessionId);
+        if (pending) {
+          await pending.catch(() => undefined);
+        }
+        if (cancelled) return;
+        const sketch = await getLearnScratchpad(targetSessionId);
         if (cancelled) return;
         scratchpadLoadedSessionRef.current = targetSessionId;
         if (sketch) {
@@ -423,36 +496,33 @@ export function LearnWorkspace({
         } else {
           setScratchpadDoc(createEmptyInkDocument('dots', 'landscape'));
         }
-      })
-      .catch((err) => {
+      } catch (err) {
         if (cancelled) return;
         setScratchpadError(
           err instanceof Error ? err.message : 'Could not load scratchpad.',
         );
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) setScratchpadLoading(false);
-      });
+      }
+    })();
 
     return () => {
       cancelled = true;
     };
-  }, [scratchpadOpen, session]);
+  }, [scratchpadOpen, currentSessionId]);
 
   useEffect(() => {
     return () => {
-      if (scratchpadSaveTimerRef.current !== null) {
-        window.clearTimeout(scratchpadSaveTimerRef.current);
-        scratchpadSaveTimerRef.current = null;
-      }
+      flushScratchpadSave();
     };
-  }, []);
+  }, [flushScratchpadSave]);
 
   const handleScratchpadChange = useCallback(
     (nextDoc: InkDocument) => {
       setScratchpadDoc(nextDoc);
-      if (!session) return;
-      const targetSessionId = session.id;
+      const targetSessionId = activeSessionIdRef.current;
+      if (!targetSessionId) return;
+      scratchpadDirtyRef.current = { sessionId: targetSessionId, doc: nextDoc };
       setScratchpadSaveStatus('saving');
       setScratchpadError(null);
 
@@ -462,34 +532,10 @@ export function LearnWorkspace({
 
       scratchpadSaveTimerRef.current = window.setTimeout(() => {
         scratchpadSaveTimerRef.current = null;
-        const page =
-          nextDoc.pages[nextDoc.activePageIndex] ?? nextDoc.pages[0];
-        void (async () => {
-          try {
-            let previewPngBase64: string | null = null;
-            if (page) {
-              const blob = await exportInkPageToPngBlob(page);
-              previewPngBase64 = await blobToBase64(blob);
-            }
-            await saveLearnScratchpad(targetSessionId, {
-              title: 'Scratchpad',
-              strokeJson: serializeInkDocument(nextDoc),
-              previewPngBase64,
-              pageCount: nextDoc.pages.length,
-            });
-            setScratchpadSaveStatus('saved');
-          } catch (err) {
-            setScratchpadSaveStatus('error');
-            setScratchpadError(
-              err instanceof Error
-                ? err.message
-                : 'Failed to auto-save scratchpad.',
-            );
-          }
-        })();
+        flushScratchpadSave();
       }, 1500);
     },
-    [session],
+    [flushScratchpadSave],
   );
 
   const handleSendScratchpadToTutor = useCallback(async () => {
@@ -2499,6 +2545,7 @@ export function LearnWorkspace({
           e.preventDefault();
           setScratchpadOpen(false);
         }}
+        onClose={() => setScratchpadOpen(false)}
         {...({ closedby: 'any' } as Record<string, string>)}
       >
         <div className="dialog-header">
@@ -2525,7 +2572,7 @@ export function LearnWorkspace({
           <div className="alert alert-danger">{scratchpadError}</div>
         )}
         <div className="ink-modal-body">
-          {session && !scratchpadLoading ? (
+          {scratchpadOpen && isMobileScratchpad && session && !scratchpadLoading ? (
             <InkCanvas
               key={`learn-pad-mobile-${session.id}`}
               document={scratchpadDoc}

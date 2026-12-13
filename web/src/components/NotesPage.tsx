@@ -419,7 +419,13 @@ export function NotesPage({
     useState<string | null>(null);
   const handwrittenSaveTimerRef = useRef<number | null>(null);
   const handwrittenExportPngRef = useRef<(() => Promise<Blob>) | null>(null);
-  const handwrittenDirtySketchIdRef = useRef<string | null>(null);
+  const handwrittenDirtyRef = useRef<{
+    sketchId: string;
+    doc: InkDocument;
+    title: string;
+  } | null>(null);
+  const pendingSketchSavesRef = useRef<Map<string, Promise<void>>>(new Map());
+  const loadedHandwrittenSketchIdRef = useRef<string | null>(null);
   const handwrittenDocRef = useRef<InkDocument>(handwrittenDoc);
   handwrittenDocRef.current = handwrittenDoc;
 
@@ -641,6 +647,45 @@ export function NotesPage({
     async (noteId: string) => {
       if (selectedNoteIdRef.current && selectedNoteIdRef.current !== noteId) {
         flushCurrentNote(false);
+        if (handwrittenSaveTimerRef.current !== null) {
+          window.clearTimeout(handwrittenSaveTimerRef.current);
+          handwrittenSaveTimerRef.current = null;
+        }
+        const dirtySketch = handwrittenDirtyRef.current;
+        if (dirtySketch) {
+          handwrittenDirtyRef.current = null;
+          const prev =
+            pendingSketchSavesRef.current.get(dirtySketch.sketchId) ??
+            Promise.resolve();
+          const task = prev
+            .catch(() => undefined)
+            .then(async () => {
+              const page =
+                dirtySketch.doc.pages[dirtySketch.doc.activePageIndex] ??
+                dirtySketch.doc.pages[0];
+              let previewPngBase64: string | null = null;
+              if (page) {
+                const blob = await exportInkPageToPngBlob(page);
+                previewPngBase64 = await blobToBase64(blob);
+              }
+              await updateNoteSketch(dirtySketch.sketchId, {
+                title: dirtySketch.title.trim() || 'Sketch',
+                strokeJson: serializeInkDocument(dirtySketch.doc),
+                previewPngBase64,
+                pageCount: dirtySketch.doc.pages.length,
+              });
+              invalidateSketchPreviewCache(dirtySketch.sketchId);
+            });
+          const tracked = task.finally(() => {
+            if (
+              pendingSketchSavesRef.current.get(dirtySketch.sketchId) ===
+              tracked
+            ) {
+              pendingSketchSavesRef.current.delete(dirtySketch.sketchId);
+            }
+          });
+          pendingSketchSavesRef.current.set(dirtySketch.sketchId, tracked);
+        }
       }
 
       const seq = ++loadSeqRef.current;
@@ -1531,6 +1576,7 @@ export function NotesPage({
     initialContent = '',
   ) => {
     flushCurrentNote(false);
+    flushHandwrittenSketch();
     try {
       const created = await createNote({
         title: initialTitle,
@@ -1562,6 +1608,7 @@ export function NotesPage({
 
   const handleCreateHandwrittenNote = async (folderId: string | null) => {
     flushCurrentNote(false);
+    flushHandwrittenSketch();
     try {
       const created = await createNote({
         title: 'Untitled Handwritten Note',
@@ -1581,37 +1628,68 @@ export function NotesPage({
     }
   };
 
-  const persistHandwrittenSketch = useCallback(
-    async (sketchId: string, doc: InkDocument, title: string) => {
-      setHandwrittenSketchSaveState('saving');
-      try {
-        const page = doc.pages[doc.activePageIndex] ?? doc.pages[0];
-        let previewPngBase64: string | null = null;
-        if (page) {
-          const blob = await exportInkPageToPngBlob(page);
-          previewPngBase64 = await blobToBase64(blob);
+  const enqueueSketchSave = useCallback(
+    (sketchId: string, task: () => Promise<void>) => {
+      const prev =
+        pendingSketchSavesRef.current.get(sketchId) ?? Promise.resolve();
+      const next = prev.catch(() => undefined).then(task);
+      const tracked = next.finally(() => {
+        if (pendingSketchSavesRef.current.get(sketchId) === tracked) {
+          pendingSketchSavesRef.current.delete(sketchId);
         }
-        await updateNoteSketch(sketchId, {
-          title: title.trim() || 'Sketch',
-          strokeJson: serializeInkDocument(doc),
-          previewPngBase64,
-          pageCount: doc.pages.length,
-        });
-        invalidateSketchPreviewCache(sketchId);
-        if (handwrittenDirtySketchIdRef.current === sketchId) {
-          handwrittenDirtySketchIdRef.current = null;
-        }
-        setHandwrittenSketchSaveState('saved');
-      } catch (err) {
-        setHandwrittenSketchSaveState('error');
-        onAnnounce(
-          err instanceof Error
-            ? err.message
-            : 'Could not save handwritten sketch',
-        );
-      }
+      });
+      pendingSketchSavesRef.current.set(sketchId, tracked);
+      return tracked;
     },
-    [onAnnounce],
+    [],
+  );
+
+  const clearPendingHandwrittenSketch = useCallback(() => {
+    if (handwrittenSaveTimerRef.current !== null) {
+      window.clearTimeout(handwrittenSaveTimerRef.current);
+      handwrittenSaveTimerRef.current = null;
+    }
+    handwrittenDirtyRef.current = null;
+    loadedHandwrittenSketchIdRef.current = null;
+    setHandwrittenSketchSaveState('idle');
+  }, []);
+
+  const persistHandwrittenSketch = useCallback(
+    (sketchId: string, doc: InkDocument, title: string) => {
+      return enqueueSketchSave(sketchId, async () => {
+        if (activeNoteRef.current?.primarySketchId === sketchId) {
+          setHandwrittenSketchSaveState('saving');
+        }
+        try {
+          const page = doc.pages[doc.activePageIndex] ?? doc.pages[0];
+          let previewPngBase64: string | null = null;
+          if (page) {
+            const blob = await exportInkPageToPngBlob(page);
+            previewPngBase64 = await blobToBase64(blob);
+          }
+          await updateNoteSketch(sketchId, {
+            title: title.trim() || 'Sketch',
+            strokeJson: serializeInkDocument(doc),
+            previewPngBase64,
+            pageCount: doc.pages.length,
+          });
+          invalidateSketchPreviewCache(sketchId);
+          if (activeNoteRef.current?.primarySketchId === sketchId) {
+            setHandwrittenSketchSaveState('saved');
+          }
+        } catch (err) {
+          if (activeNoteRef.current?.primarySketchId === sketchId) {
+            setHandwrittenSketchSaveState('error');
+          }
+          onAnnounce(
+            err instanceof Error
+              ? err.message
+              : 'Could not save handwritten sketch',
+          );
+        }
+      });
+    },
+    [enqueueSketchSave, onAnnounce],
   );
 
   const flushHandwrittenSketch = useCallback(() => {
@@ -1619,54 +1697,80 @@ export function NotesPage({
       window.clearTimeout(handwrittenSaveTimerRef.current);
       handwrittenSaveTimerRef.current = null;
     }
-    const dirtySketchId = handwrittenDirtySketchIdRef.current;
-    if (dirtySketchId) {
-      void persistHandwrittenSketch(
-        dirtySketchId,
-        handwrittenDocRef.current,
-        draftTitleRef.current,
-      );
+    const dirty = handwrittenDirtyRef.current;
+    if (dirty) {
+      handwrittenDirtyRef.current = null;
+      void persistHandwrittenSketch(dirty.sketchId, dirty.doc, dirty.title);
     }
   }, [persistHandwrittenSketch]);
 
+  const activeNoteId = activeNote?.id ?? null;
+  const activeNoteKind = activeNote?.noteKind ?? 'markdown';
+  const activePrimarySketchId = activeNote?.primarySketchId ?? null;
+
   useEffect(() => {
-    const note = activeNote;
-    if (!note || note.noteKind !== 'handwritten' || !note.primarySketchId) {
+    if (
+      !activeNoteId ||
+      activeNoteKind !== 'handwritten' ||
+      !activePrimarySketchId
+    ) {
+      loadedHandwrittenSketchIdRef.current = null;
       setHandwrittenLoading(false);
+      setHandwrittenSketchSaveState('idle');
       setHandwrittenTranscriptNotice(null);
       return;
     }
 
-    const sketchId = note.primarySketchId;
+    const sketchId = activePrimarySketchId;
+    if (loadedHandwrittenSketchIdRef.current === sketchId) {
+      return;
+    }
+
     let cancelled = false;
     setHandwrittenLoading(true);
     setHandwrittenSketchSaveState('idle');
     setHandwrittenTranscriptNotice(null);
-    handwrittenDirtySketchIdRef.current = null;
 
-    void getNoteSketch(sketchId)
-      .then((sketch) => {
+    void (async () => {
+      try {
+        const pending = pendingSketchSavesRef.current.get(sketchId);
+        if (pending) {
+          await pending.catch(() => undefined);
+        }
         if (cancelled) return;
-        setHandwrittenDoc(
-          parseInkDocument(sketch.strokeJson, 'dots', 'portrait'),
-        );
-      })
-      .catch((err) => {
+        const sketch = await getNoteSketch(sketchId);
         if (cancelled) return;
-        setHandwrittenDoc(createEmptyInkDocument('dots', 'portrait'));
+        const parsed = parseInkDocument(sketch.strokeJson, 'dots', 'portrait');
+        loadedHandwrittenSketchIdRef.current = sketchId;
+        setHandwrittenDoc(parsed);
+        handwrittenDocRef.current = parsed;
+      } catch (err) {
+        if (cancelled) return;
+        const fallback = createEmptyInkDocument('dots', 'portrait');
+        loadedHandwrittenSketchIdRef.current = sketchId;
+        setHandwrittenDoc(fallback);
+        handwrittenDocRef.current = fallback;
         onAnnounce(
-          err instanceof Error ? err.message : 'Could not load handwritten note',
+          err instanceof Error
+            ? err.message
+            : 'Could not load handwritten note',
         );
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) setHandwrittenLoading(false);
-      });
+      }
+    })();
 
     return () => {
       cancelled = true;
       flushHandwrittenSketch();
     };
-  }, [activeNote, flushHandwrittenSketch, onAnnounce]);
+  }, [
+    activeNoteId,
+    activeNoteKind,
+    activePrimarySketchId,
+    flushHandwrittenSketch,
+    onAnnounce,
+  ]);
 
   const handleHandwrittenDocChange = useCallback(
     (nextDoc: InkDocument) => {
@@ -1674,7 +1778,12 @@ export function NotesPage({
       handwrittenDocRef.current = nextDoc;
       const sketchId = activeNoteRef.current?.primarySketchId;
       if (!sketchId) return;
-      handwrittenDirtySketchIdRef.current = sketchId;
+      const titleSnapshot = draftTitleRef.current;
+      handwrittenDirtyRef.current = {
+        sketchId,
+        doc: nextDoc,
+        title: titleSnapshot,
+      };
       setHandwrittenSketchSaveState('saving');
 
       if (handwrittenSaveTimerRef.current !== null) {
@@ -1682,19 +1791,16 @@ export function NotesPage({
       }
       handwrittenSaveTimerRef.current = window.setTimeout(() => {
         handwrittenSaveTimerRef.current = null;
-        void persistHandwrittenSketch(
-          sketchId,
-          nextDoc,
-          draftTitleRef.current,
-        );
+        flushHandwrittenSketch();
       }, 1500);
     },
-    [persistHandwrittenSketch],
+    [flushHandwrittenSketch],
   );
 
   const handleTranscribeHandwrittenPage = useCallback(async () => {
     const note = activeNoteRef.current;
     if (!note || transcribingHandwrittenPage) return;
+    const targetNoteId = note.id;
 
     setTranscribingHandwrittenPage(true);
     setSaveError(null);
@@ -1712,6 +1818,10 @@ export function NotesPage({
         pageIndex: handwrittenDocRef.current.activePageIndex,
         imageBase64,
       });
+
+      if (activeNoteRef.current?.id !== targetNoteId) {
+        return;
+      }
 
       const current = draftContentRef.current;
       const nextContent = current.trim()
@@ -1731,7 +1841,9 @@ export function NotesPage({
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Handwriting transcription failed.';
-      setSaveError(msg);
+      if (activeNoteRef.current?.id === targetNoteId) {
+        setSaveError(msg);
+      }
       onAnnounce(msg);
     } finally {
       setTranscribingHandwrittenPage(false);
@@ -1770,8 +1882,12 @@ export function NotesPage({
 
   const handleOpenEditSketch = useCallback(
     async (sketchId: string) => {
+      const targetNoteId = activeNoteRef.current?.id ?? null;
       try {
         const sketch = await getNoteSketch(sketchId);
+        if (targetNoteId && activeNoteRef.current?.id !== targetNoteId) {
+          return;
+        }
         setEditingSketchId(sketch.id);
         setEditingSketchTitle(sketch.title || 'Sketch');
         setSketchModalDoc(
@@ -1791,6 +1907,7 @@ export function NotesPage({
   const handleSaveSketchModal = useCallback(async () => {
     const note = activeNoteRef.current;
     if (!note || sketchModalSaving) return;
+    const targetNoteId = note.id;
 
     setSketchModalSaving(true);
     setSketchModalError(null);
@@ -1812,36 +1929,40 @@ export function NotesPage({
           pageCount: sketchModalDoc.pages.length,
         });
         invalidateSketchPreviewCache(editingSketchId);
-        const bustedUrl = `${updated.previewUrl ?? `/api/notes/sketches/${editingSketchId}/preview`}?v=${Date.now()}`;
-        const nextContent = replaceSketchPreviewVersion(
-          draftContentRef.current,
-          editingSketchId,
-          bustedUrl,
-        );
-        if (nextContent !== draftContentRef.current) {
-          handleContentChange(nextContent);
-          flushCurrentNote(true);
+        if (activeNoteRef.current?.id === targetNoteId) {
+          const bustedUrl = `${updated.previewUrl ?? `/api/notes/sketches/${editingSketchId}/preview`}?v=${Date.now()}`;
+          const nextContent = replaceSketchPreviewVersion(
+            draftContentRef.current,
+            editingSketchId,
+            bustedUrl,
+          );
+          if (nextContent !== draftContentRef.current) {
+            handleContentChange(nextContent);
+            flushCurrentNote(true);
+          }
         }
         onAnnounce('Updated sketch');
       } else {
         const created = await createNoteSketch({
-          noteId: note.id,
+          noteId: targetNoteId,
           title: editingSketchTitle.trim() || 'Sketch',
           strokeJson,
           previewPngBase64,
           pageCount: sketchModalDoc.pages.length,
         });
-        const url = `${created.previewUrl ?? `/api/notes/sketches/${created.id}/preview`}?v=${Date.now()}`;
-        if (editorRef.current && modeRef.current !== 'reading') {
-          editorRef.current.insertImageMarkdown(
-            created.title || 'Sketch',
-            url,
-          );
-        } else {
-          const snippet = `![${created.title || 'Sketch'}](${url})\n`;
-          const sep = draftContentRef.current.trim() ? '\n\n' : '';
-          handleContentChange(`${draftContentRef.current}${sep}${snippet}`);
-          flushCurrentNote(true);
+        if (activeNoteRef.current?.id === targetNoteId) {
+          const url = `${created.previewUrl ?? `/api/notes/sketches/${created.id}/preview`}?v=${Date.now()}`;
+          if (editorRef.current && modeRef.current !== 'reading') {
+            editorRef.current.insertImageMarkdown(
+              created.title || 'Sketch',
+              url,
+            );
+          } else {
+            const snippet = `![${created.title || 'Sketch'}](${url})\n`;
+            const sep = draftContentRef.current.trim() ? '\n\n' : '';
+            handleContentChange(`${draftContentRef.current}${sep}${snippet}`);
+            flushCurrentNote(true);
+          }
         }
         onAnnounce('Inserted sketch');
       }
@@ -1867,12 +1988,16 @@ export function NotesPage({
 
   const handleTranscribeEmbeddedSketch = useCallback(
     async (sketchId: string) => {
-      if (transcribingSketchId) return;
+      const targetNoteId = activeNoteRef.current?.id ?? null;
+      if (!targetNoteId || transcribingSketchId) return;
       setTranscribingSketchId(sketchId);
       setSaveError(null);
       onAnnounce('Transcribing sketch with Vision AI…');
       try {
         const res = await transcribeHandwriting({ sketchId });
+        if (activeNoteRef.current?.id !== targetNoteId) {
+          return;
+        }
         const nextContent = insertTranscriptBelowSketchImage(
           draftContentRef.current,
           sketchId,
@@ -1886,7 +2011,9 @@ export function NotesPage({
           err instanceof Error
             ? err.message
             : 'Could not transcribe sketch.';
-        setSaveError(msg);
+        if (activeNoteRef.current?.id === targetNoteId) {
+          setSaveError(msg);
+        }
         onAnnounce(msg);
       } finally {
         setTranscribingSketchId(null);
@@ -1897,6 +2024,7 @@ export function NotesPage({
 
   const handleCreateUniversityItemNote = async (itemId: string) => {
     flushCurrentNote(false);
+    flushHandwrittenSketch();
     try {
       const created = await createNote({
         title: 'Untitled',
@@ -1929,6 +2057,7 @@ export function NotesPage({
   const handleDeleteCurrentNote = async () => {
     if (!activeNote) return;
     clearSaveTimer();
+    clearPendingHandwrittenSketch();
     dirtyRef.current = false;
     try {
       await deleteNote(activeNote.id);
@@ -2185,6 +2314,7 @@ export function NotesPage({
         !nextTree.notes.some((n) => n.id === selectedNoteIdRef.current)
       ) {
         clearSaveTimer();
+        clearPendingHandwrittenSketch();
         dirtyRef.current = false;
         conflictRef.current = false;
         setConflictNote(null);
@@ -3719,6 +3849,7 @@ export function NotesPage({
           e.preventDefault();
           closeSketchModal();
         }}
+        onClose={closeSketchModal}
         {...({ closedby: 'any' } as Record<string, string>)}
       >
         <div className="dialog-header">

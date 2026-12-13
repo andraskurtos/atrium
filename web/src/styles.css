@@ -11309,7 +11309,7 @@ select {
 }
 
 .ink-canvas-shell.is-compact .ink-viewport {
-  min-height: 240px;
+  min-height: 120px;
 }
 
 .ink-page-stage {
@@ -11371,6 +11371,7 @@ select {
   gap: 8px;
   height: min(46dvh, 430px);
   min-height: 280px;
+  overflow: hidden;
   padding: 10px 16px;
   border-bottom: 1px solid var(--border);
   background: var(--surface-subtle);

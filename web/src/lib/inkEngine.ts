@@ -619,8 +619,6 @@ export function renderInkPageToCanvas(
   if (!options.transparentBackground) {
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, page.width, page.height);
-  } else {
-    ctx.clearRect(0, 0, page.width, page.height);
   }
 
   drawPaperPattern(ctx, page, patternColor);
