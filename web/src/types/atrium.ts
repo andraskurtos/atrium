@@ -145,9 +145,28 @@ export interface RecipeDetail {
   updatedAt: string;
 }
 
+export type NoteKind = 'markdown' | 'handwritten';
+
+export interface NoteSketch {
+  id: string;
+  noteId: string | null;
+  learnSessionId: string | null;
+  title: string;
+  strokeJson: string;
+  previewUrl: string | null;
+  pageCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TranscribeHandwritingResponse {
+  markdown: string;
+  modelDisplayName: string;
+}
+
 export interface AttachmentSummary {
   id: string;
-  kind: 'artifact' | 'inline_image' | 'generated_plot';
+  kind: 'artifact' | 'inline_image' | 'generated_plot' | 'sketch_preview';
   fileName: string;
   contentType: string;
   sizeBytes: number;
@@ -183,6 +202,8 @@ export interface NoteSummary {
   learningTopicId?: string | null;
   syncToKnowledgeGraph?: boolean | null;
   effectiveSyncToKnowledgeGraph?: boolean;
+  noteKind?: NoteKind;
+  primarySketchId?: string | null;
 }
 
 export interface NoteDetail {
@@ -209,6 +230,8 @@ export interface NoteDetail {
   learningTopicId?: string | null;
   syncToKnowledgeGraph?: boolean | null;
   effectiveSyncToKnowledgeGraph?: boolean;
+  noteKind?: NoteKind;
+  primarySketchId?: string | null;
 }
 
 export interface UniversityItemNotesTree {

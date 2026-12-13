@@ -4,6 +4,9 @@ import { ApiError, authenticatedRawFetch } from './authClient.ts';
 const INTERNAL_ATTACHMENT_URL_RE =
   /^\/api\/attachments\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
+const INTERNAL_SKETCH_PREVIEW_URL_RE =
+  /^\/api\/notes\/sketches\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/preview(?:\?[^\s#]*)?$/i;
+
 const blobUrlCache = new Map<string, string>();
 const inFlightBlobLoads = new Map<string, Promise<string | null>>();
 
@@ -29,7 +32,26 @@ export interface AttachmentFilter {
 }
 
 export function isInternalAttachmentUrl(url: string): boolean {
-  return INTERNAL_ATTACHMENT_URL_RE.test(url.trim());
+  const trimmed = url.trim();
+  return (
+    INTERNAL_ATTACHMENT_URL_RE.test(trimmed) ||
+    INTERNAL_SKETCH_PREVIEW_URL_RE.test(trimmed)
+  );
+}
+
+export function invalidateSketchPreviewCache(sketchId: string): void {
+  const prefix = `/api/notes/sketches/${sketchId.toLowerCase()}/preview`;
+  for (const [key, blobUrl] of blobUrlCache.entries()) {
+    if (key.toLowerCase().startsWith(prefix)) {
+      URL.revokeObjectURL(blobUrl);
+      blobUrlCache.delete(key);
+    }
+  }
+  for (const key of inFlightBlobLoads.keys()) {
+    if (key.toLowerCase().startsWith(prefix)) {
+      inFlightBlobLoads.delete(key);
+    }
+  }
 }
 
 export function formatFileSize(bytes: number): string {
