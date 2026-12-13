@@ -4,7 +4,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
   type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -299,30 +298,51 @@ export function InkCanvas({
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current);
       }
+      if (typeof document !== 'undefined') {
+        document.body.classList.remove('ink-pointer-active');
+      }
       offscreenRef.current = null;
     };
   }, []);
 
-  // Block iPadOS Safari native long-press text selection / blue highlight / callout
-  // on both the canvas AND the surrounding gray margin inside .ink-viewport.
+  // Block iPadOS Safari native touch/stylus text selection, blue canvas highlight,
+  // Scribble selection gestures, and callout menus on BOTH canvas and margin.
   useEffect(() => {
     const viewport = viewportRef.current;
+    const canvas = canvasRef.current;
     if (!viewport) return;
 
     const preventNativeTouchSelection = (ev: Event) => {
       ev.preventDefault();
     };
 
-    viewport.addEventListener('touchstart', preventNativeTouchSelection, {
-      passive: false,
-    });
-    viewport.addEventListener('selectstart', preventNativeTouchSelection);
-    viewport.addEventListener('contextmenu', preventNativeTouchSelection);
+    const targets: HTMLElement[] = canvas ? [viewport, canvas] : [viewport];
+    for (const el of targets) {
+      el.addEventListener('touchstart', preventNativeTouchSelection, {
+        passive: false,
+      });
+      el.addEventListener('touchmove', preventNativeTouchSelection, {
+        passive: false,
+      });
+      el.addEventListener('gesturestart', preventNativeTouchSelection, {
+        passive: false,
+      });
+      el.addEventListener('gesturechange', preventNativeTouchSelection, {
+        passive: false,
+      });
+      el.addEventListener('selectstart', preventNativeTouchSelection);
+      el.addEventListener('contextmenu', preventNativeTouchSelection);
+    }
 
     return () => {
-      viewport.removeEventListener('touchstart', preventNativeTouchSelection);
-      viewport.removeEventListener('selectstart', preventNativeTouchSelection);
-      viewport.removeEventListener('contextmenu', preventNativeTouchSelection);
+      for (const el of targets) {
+        el.removeEventListener('touchstart', preventNativeTouchSelection);
+        el.removeEventListener('touchmove', preventNativeTouchSelection);
+        el.removeEventListener('gesturestart', preventNativeTouchSelection);
+        el.removeEventListener('gesturechange', preventNativeTouchSelection);
+        el.removeEventListener('selectstart', preventNativeTouchSelection);
+        el.removeEventListener('contextmenu', preventNativeTouchSelection);
+      }
     };
   }, []);
 
@@ -507,6 +527,12 @@ export function InkCanvas({
 
     ev.preventDefault();
     ev.stopPropagation();
+    if (typeof window !== 'undefined') {
+      window.getSelection()?.removeAllRanges();
+    }
+    if (typeof document !== 'undefined') {
+      document.body.classList.add('ink-pointer-active');
+    }
     try {
       ev.currentTarget.setPointerCapture(ev.pointerId);
     } catch {
@@ -630,6 +656,9 @@ export function InkCanvas({
 
     if (activePointerIdRef.current !== ev.pointerId) return;
     activePointerIdRef.current = null;
+    if (typeof document !== 'undefined') {
+      document.body.classList.remove('ink-pointer-active');
+    }
     try {
       if (ev.currentTarget.hasPointerCapture(ev.pointerId)) {
         ev.currentTarget.releasePointerCapture(ev.pointerId);
@@ -715,38 +744,40 @@ export function InkCanvas({
     }
   };
 
-  const handleKeyDown = (ev: ReactKeyboardEvent<HTMLDivElement>) => {
-    const target = ev.target as HTMLElement | null;
-    if (
-      target &&
-      (target.tagName === 'INPUT' ||
-        target.tagName === 'TEXTAREA' ||
-        target.tagName === 'SELECT')
-    ) {
-      return;
-    }
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      const target = ev.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
 
-    const mod = ev.metaKey || ev.ctrlKey;
-    if (!mod) return;
-    const key = ev.key.toLowerCase();
-    if (key === 'z' && !ev.shiftKey) {
-      ev.preventDefault();
-      handleUndo();
-    } else if (key === 'y' || (key === 'z' && ev.shiftKey)) {
-      ev.preventDefault();
-      handleRedo();
-    }
-  };
+      const mod = ev.metaKey || ev.ctrlKey;
+      if (!mod) return;
+      const key = ev.key.toLowerCase();
+      if (key === 'z' && !ev.shiftKey) {
+        ev.preventDefault();
+        handleUndo();
+      } else if (key === 'y' || (key === 'z' && ev.shiftKey)) {
+        ev.preventDefault();
+        handleRedo();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleUndo, handleRedo]);
 
   const cssWidth = Math.round(activePage.width * zoom);
   const cssHeight = Math.round(activePage.height * zoom);
 
   return (
-    <div
-      className={`ink-canvas-shell${compact ? ' is-compact' : ''}`}
-      tabIndex={0}
-      onKeyDown={handleKeyDown}
-    >
+    <div className={`ink-canvas-shell${compact ? ' is-compact' : ''}`}>
       <div className="ink-toolbar" role="toolbar" aria-label="Drawing tools">
         <div className="ink-tool-group" role="group" aria-label="Tool">
           <button
@@ -922,6 +953,7 @@ export function InkCanvas({
         onPointerMove={handleViewportPointerMove}
         onPointerUp={handleViewportPointerUp}
         onPointerCancel={handleViewportPointerUp}
+        onDragStart={(e) => e.preventDefault()}
       >
         <div
           className="ink-page-stage"

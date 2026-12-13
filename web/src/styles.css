@@ -11209,6 +11209,13 @@ select {
 
 /* ===== Stylus Ink Canvas & Sketch Modals ===== */
 
+body.ink-pointer-active,
+body.ink-pointer-active * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -webkit-touch-callout: none !important;
+}
+
 .ink-canvas-shell {
   display: flex;
   flex-direction: column;

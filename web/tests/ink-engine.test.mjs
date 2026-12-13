@@ -382,11 +382,17 @@ test('InkCanvas viewport and margin prevent iPad Safari palm text-selection and 
     /\.ink-viewport\s*\{[^}]*-webkit-touch-callout:\s*none;/s,
   );
 
-  // Non-passive touchstart preventDefault on viewportRef kills Safari long-press blue canvas highlight
+  // Non-passive touchstart & touchmove preventDefault kill Safari Apple Pencil / palm blue highlight
   assert.match(
     inkCanvasSrc,
     /addEventListener\('touchstart',\s*preventNativeTouchSelection,\s*\{\s*passive:\s*false,?\s*\}\)/,
   );
+  assert.match(
+    inkCanvasSrc,
+    /addEventListener\('touchmove',\s*preventNativeTouchSelection,\s*\{\s*passive:\s*false,?\s*\}\)/,
+  );
+  assert.match(inkCanvasSrc, /getSelection\(\)\?\.removeAllRanges\(\)/);
+  assert.doesNotMatch(inkCanvasSrc, /className=\{`ink-canvas-shell[^`]*`\}\s*\n\s*tabIndex=\{0\}/);
   // Large palm contacts and touches during active pen strokes are rejected
   assert.match(inkCanvasSrc, /isLikelyPalmTouch/);
 });
