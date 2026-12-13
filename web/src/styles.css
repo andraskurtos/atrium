@@ -11216,6 +11216,10 @@ select {
   min-height: 0;
   height: 100%;
   outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .ink-toolbar {
@@ -11309,6 +11313,12 @@ select {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface-muted);
+  touch-action: none;
+  overscroll-behavior: contain;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .ink-canvas-shell.is-compact .ink-viewport {
@@ -11322,12 +11332,19 @@ select {
   box-shadow: var(--shadow-card);
   overflow: hidden;
   background: var(--surface);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .ink-canvas {
   display: block;
   touch-action: none;
   cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .ink-page-bar {
@@ -11478,6 +11495,9 @@ select {
     max(10px, env(safe-area-inset-left));
   background: var(--bg);
   gap: 8px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .ink-fullscreen-actions {

@@ -356,3 +356,37 @@ test('NotesPage handwritten workspace supports fullscreen mode hiding app chrome
     /\.notes-handwritten-workspace\.is-fullscreen\s*\{[^}]*env\(safe-area-inset-top\)/s,
   );
 });
+
+test('InkCanvas viewport and margin prevent iPad Safari palm text-selection and callout highlights', () => {
+  const webRoot = path.resolve(import.meta.dirname, '..');
+  const inkCanvasSrc = fs.readFileSync(
+    path.join(webRoot, 'src/components/InkCanvas.tsx'),
+    'utf8',
+  );
+  const stylesSrc = fs.readFileSync(
+    path.join(webRoot, 'src/styles.css'),
+    'utf8',
+  );
+
+  // CSS blocks native selection, callout, and browser touch gestures on the viewport margin too
+  assert.match(
+    stylesSrc,
+    /\.ink-viewport\s*\{[^}]*touch-action:\s*none;/s,
+  );
+  assert.match(
+    stylesSrc,
+    /\.ink-viewport\s*\{[^}]*-webkit-user-select:\s*none;/s,
+  );
+  assert.match(
+    stylesSrc,
+    /\.ink-viewport\s*\{[^}]*-webkit-touch-callout:\s*none;/s,
+  );
+
+  // Non-passive touchstart preventDefault on viewportRef kills Safari long-press blue canvas highlight
+  assert.match(
+    inkCanvasSrc,
+    /addEventListener\('touchstart',\s*preventNativeTouchSelection,\s*\{\s*passive:\s*false,?\s*\}\)/,
+  );
+  // Large palm contacts and touches during active pen strokes are rejected
+  assert.match(inkCanvasSrc, /isLikelyPalmTouch/);
+});

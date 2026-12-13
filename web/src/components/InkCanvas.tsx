@@ -81,6 +81,14 @@ function readCssToken(name: string, fallback: string): string {
   return value || fallback;
 }
 
+function isLikelyPalmTouch(ev: {
+  pointerType: string;
+  width: number;
+  height: number;
+}): boolean {
+  return ev.pointerType === 'touch' && (ev.width > 35 || ev.height > 35);
+}
+
 export function InkCanvas({
   document: inkDoc,
   onChange,
@@ -295,6 +303,29 @@ export function InkCanvas({
     };
   }, []);
 
+  // Block iPadOS Safari native long-press text selection / blue highlight / callout
+  // on both the canvas AND the surrounding gray margin inside .ink-viewport.
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+
+    const preventNativeTouchSelection = (ev: Event) => {
+      ev.preventDefault();
+    };
+
+    viewport.addEventListener('touchstart', preventNativeTouchSelection, {
+      passive: false,
+    });
+    viewport.addEventListener('selectstart', preventNativeTouchSelection);
+    viewport.addEventListener('contextmenu', preventNativeTouchSelection);
+
+    return () => {
+      viewport.removeEventListener('touchstart', preventNativeTouchSelection);
+      viewport.removeEventListener('selectstart', preventNativeTouchSelection);
+      viewport.removeEventListener('contextmenu', preventNativeTouchSelection);
+    };
+  }, []);
+
   const pushUndoSnapshot = useCallback((snapshot: InkDocument) => {
     const nextUndo = [...undoStackRef.current.slice(-(MAX_UNDO_STEPS - 1)), snapshot];
     undoStackRef.current = nextUndo;
@@ -367,7 +398,11 @@ export function InkCanvas({
     };
   };
 
-  const handleTouchNavigationDown = (ev: ReactPointerEvent<HTMLCanvasElement>) => {
+  const handleTouchNavigationDown = (ev: ReactPointerEvent<HTMLElement>) => {
+    ev.preventDefault();
+    if (activePointerIdRef.current !== null || isLikelyPalmTouch(ev)) {
+      return;
+    }
     try {
       ev.currentTarget.setPointerCapture(ev.pointerId);
     } catch {
@@ -381,7 +416,12 @@ export function InkCanvas({
     }
   };
 
-  const handleTouchNavigationMove = (ev: ReactPointerEvent<HTMLCanvasElement>) => {
+  const handleTouchNavigationMove = (ev: ReactPointerEvent<HTMLElement>) => {
+    if (activePointerIdRef.current !== null || isLikelyPalmTouch(ev)) {
+      touchPointsRef.current.delete(ev.pointerId);
+      pinchBaseRef.current = null;
+      return;
+    }
     const prev = touchPointsRef.current.get(ev.pointerId);
     if (!prev) return;
     const curr = { x: ev.clientX, y: ev.clientY };
@@ -396,14 +436,14 @@ export function InkCanvas({
       const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
       const nextZoom = Math.min(
         3,
-        Math.max(0.35, pinchBaseRef.current.zoom * (dist / pinchBaseRef.current.dist)),
+        Math.max(0.25, pinchBaseRef.current.zoom * (dist / pinchBaseRef.current.dist)),
       );
       setAutoFit(false);
       setZoom(Math.round(nextZoom * 100) / 100);
     }
   };
 
-  const handleTouchNavigationUp = (ev: ReactPointerEvent<HTMLCanvasElement>) => {
+  const handleTouchNavigationUp = (ev: ReactPointerEvent<HTMLElement>) => {
     try {
       if (ev.currentTarget.hasPointerCapture(ev.pointerId)) {
         ev.currentTarget.releasePointerCapture(ev.pointerId);
@@ -417,8 +457,32 @@ export function InkCanvas({
     }
   };
 
+  const handleViewportPointerDown = (ev: ReactPointerEvent<HTMLDivElement>) => {
+    if (ev.pointerType !== 'touch') return;
+    if (stylusOnly || ev.target !== canvasRef.current) {
+      handleTouchNavigationDown(ev);
+    }
+  };
+
+  const handleViewportPointerMove = (ev: ReactPointerEvent<HTMLDivElement>) => {
+    if (ev.pointerType !== 'touch') return;
+    if (touchPointsRef.current.has(ev.pointerId)) {
+      handleTouchNavigationMove(ev);
+    }
+  };
+
+  const handleViewportPointerUp = (ev: ReactPointerEvent<HTMLDivElement>) => {
+    if (ev.pointerType !== 'touch') return;
+    if (touchPointsRef.current.has(ev.pointerId)) {
+      handleTouchNavigationUp(ev);
+    }
+  };
+
   const handlePointerDown = (ev: ReactPointerEvent<HTMLCanvasElement>) => {
     if (ev.pointerType === 'pen') {
+      // Immediately cancel any palm pan/pinch when stylus contacts the page
+      touchPointsRef.current.clear();
+      pinchBaseRef.current = null;
       if (!stylusDetected) setStylusDetected(true);
       if (!stylusAutoEnabledRef.current) {
         stylusAutoEnabledRef.current = true;
@@ -433,8 +497,7 @@ export function InkCanvas({
       }
     }
 
-    if (stylusOnly && ev.pointerType === 'touch') {
-      handleTouchNavigationDown(ev);
+    if (ev.pointerType === 'touch' && (stylusOnly || isLikelyPalmTouch(ev))) {
       return;
     }
 
@@ -443,6 +506,7 @@ export function InkCanvas({
     }
 
     ev.preventDefault();
+    ev.stopPropagation();
     try {
       ev.currentTarget.setPointerCapture(ev.pointerId);
     } catch {
@@ -492,7 +556,6 @@ export function InkCanvas({
 
   const handlePointerMove = (ev: ReactPointerEvent<HTMLCanvasElement>) => {
     if (stylusOnly && ev.pointerType === 'touch') {
-      handleTouchNavigationMove(ev);
       return;
     }
 
@@ -562,7 +625,6 @@ export function InkCanvas({
 
   const finishStroke = (ev: ReactPointerEvent<HTMLCanvasElement>) => {
     if (stylusOnly && ev.pointerType === 'touch') {
-      handleTouchNavigationUp(ev);
       return;
     }
 
@@ -853,7 +915,14 @@ export function InkCanvas({
         {extraActions && <div className="ink-extra-actions">{extraActions}</div>}
       </div>
 
-      <div ref={viewportRef} className="ink-viewport">
+      <div
+        ref={viewportRef}
+        className="ink-viewport"
+        onPointerDown={handleViewportPointerDown}
+        onPointerMove={handleViewportPointerMove}
+        onPointerUp={handleViewportPointerUp}
+        onPointerCancel={handleViewportPointerUp}
+      >
         <div
           className="ink-page-stage"
           style={{ width: `${cssWidth}px`, height: `${cssHeight}px` }}
