@@ -97,6 +97,7 @@ interface NotesSidebarProps {
   ) => Promise<void>;
   onMoveNoteToFolder: (noteId: string, folderId: string | null) => Promise<void>;
   onCreateNote: (folderId: string | null) => Promise<void>;
+  onCreateHandwrittenNote?: (folderId: string | null) => Promise<void>;
   onCreateRecipe: () => Promise<void>;
   onCreateFolder: (name: string, parentFolderId: string | null) => Promise<void>;
   onRenameFolder: (folder: NoteFolder, name: string) => Promise<void>;
@@ -138,6 +139,7 @@ export function NotesSidebar({
   onUploadArtifact,
   onMoveNoteToFolder,
   onCreateNote,
+  onCreateHandwrittenNote,
   onCreateRecipe,
   onCreateFolder,
   onRenameFolder,
@@ -619,6 +621,15 @@ export function NotesSidebar({
     >
       <NoteIcon className="notes-tree-icon" />
       <span className="notes-tree-note-title">{note.title}</span>
+      {note.noteKind === 'handwritten' && (
+        <span
+          className="notes-tree-handwritten-badge"
+          title="Handwritten note"
+          aria-label="Handwritten note"
+        >
+          ✏️
+        </span>
+      )}
       {!note.effectiveAllowAgentRead && (
         <span
           className="notes-tree-agent-hidden"
@@ -869,6 +880,29 @@ export function NotesSidebar({
               <PlusIcon />
               <span>New note</span>
             </button>
+            {onCreateHandwrittenNote && (
+              <button
+                id="notes-new-handwritten-btn"
+                type="button"
+                className="btn btn-secondary btn-xs"
+                onClick={() => {
+                  const targetFolderId =
+                    selectedContainer?.kind === 'folder'
+                      ? selectedContainer.folderId
+                      : null;
+                  if (targetFolderId) {
+                    setExpandedNodes((prev) => ({
+                      ...prev,
+                      [targetFolderId]: true,
+                    }));
+                  }
+                  void onCreateHandwrittenNote(targetFolderId);
+                }}
+                title="New handwritten note"
+              >
+                <span>✏️ Handwritten</span>
+              </button>
+            )}
             <button
               id="notes-new-folder-btn"
               type="button"
@@ -1107,7 +1141,10 @@ export function NotesSidebar({
                       onCloseMobile();
                     }}
                   >
-                    <span className="notes-tree-note-title">{note.title}</span>
+                    <span className="notes-tree-note-title">
+                      {note.noteKind === 'handwritten' ? '✏️ ' : ''}
+                      {note.title}
+                    </span>
                     {note.linkLabel && (
                       <span className="meta-text notes-search-link-label">
                         {note.linkLabel}

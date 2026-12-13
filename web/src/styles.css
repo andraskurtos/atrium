@@ -11396,12 +11396,156 @@ select {
   padding: 24px;
 }
 
+.ink-modal-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ink-modal-title-input {
+  max-width: 360px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.ink-sketch-figure,
+.ink-sketch-inline {
+  position: relative;
+}
+
+.ink-sketch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  justify-content: center;
+  opacity: 0.82;
+  transition: opacity var(--duration-fast) var(--ease-tactile);
+}
+
+.ink-sketch-figure:hover .ink-sketch-actions,
+.ink-sketch-figure:focus-within .ink-sketch-actions,
+.ink-sketch-inline:hover .ink-sketch-actions,
+.ink-sketch-inline:focus-within .ink-sketch-actions {
+  opacity: 1;
+}
+
+.notes-tree-handwritten-badge {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  line-height: 1;
+  opacity: 0.85;
+}
+
+.notes-handwritten-toolbar-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.notes-handwritten-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: calc(100dvh - 170px);
+}
+
+.notes-handwritten-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.notes-handwritten-title-input {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 600;
+  background: transparent;
+  border-color: transparent;
+  padding-left: 4px;
+}
+
+.notes-handwritten-title-input:focus {
+  background: var(--surface);
+  border-color: var(--accent);
+}
+
+.notes-handwritten-split {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 16px;
+  min-height: 520px;
+}
+
+.notes-handwritten-canvas-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.notes-handwritten-drawer {
+  width: min(380px, 40%);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  overflow-y: auto;
+  max-height: 75dvh;
+}
+
+.notes-handwritten-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notes-handwritten-transcript-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.notes-handwritten-transcript-input {
+  resize: vertical;
+  min-height: 120px;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.notes-handwritten-transcript-preview {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 0.88rem;
+}
+
+@media (max-width: 960px) {
+  .notes-handwritten-split {
+    flex-direction: column;
+  }
+
+  .notes-handwritten-drawer {
+    width: 100%;
+    max-height: none;
+  }
+}
+
 @media (max-width: 767px) {
   .ink-modal-dialog {
-    width: 100vw;
-    max-width: 100vw;
-    height: 100dvh;
-    max-height: 100dvh;
+    width: 100%;
+    max-width: 100%;
+    height: var(--app-height);
+    max-height: var(--app-height);
     border-radius: 0;
     padding: 12px;
   }
@@ -11412,7 +11556,14 @@ select {
     height: 36px;
   }
 
-  .ink-paper-select {
+  .ink-sketch-actions {
+    opacity: 1;
+  }
+
+  .ink-paper-select,
+  .ink-modal-title-input,
+  .notes-handwritten-title-input,
+  .notes-handwritten-transcript-input {
     font-size: 16px;
   }
 }

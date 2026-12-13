@@ -23,6 +23,7 @@ import {
   resolveAttachmentImageUrl,
 } from './attachmentsClient.ts';
 import { findFrontmatterRange } from './frontmatter.ts';
+import { extractSketchIdFromPreviewUrl } from './inkEngine.ts';
 import { sanitizeSvgMarkup } from './svgSanitizer.ts';
 import {
   CALLOUT_GLYPHS,
@@ -303,8 +304,14 @@ class ImageWidget extends WidgetType {
   }
 
   override toDOM(): HTMLElement {
+    const sketchId = this.safeUrl
+      ? extractSketchIdFromPreviewUrl(this.safeUrl)
+      : null;
+
     const figure = document.createElement('figure');
-    figure.className = 'cm-md-image-figure';
+    figure.className = sketchId
+      ? 'cm-md-image-figure ink-sketch-figure'
+      : 'cm-md-image-figure';
 
     if (!this.safeUrl) {
       const fallback = document.createElement('div');
@@ -349,6 +356,53 @@ class ImageWidget extends WidgetType {
 
     figure.appendChild(img);
 
+    if (sketchId) {
+      const actions = document.createElement('div');
+      actions.className = 'ink-sketch-actions';
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn btn-secondary btn-xs';
+      editBtn.textContent = '✏️ Edit Sketch';
+      editBtn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      editBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        editBtn.dispatchEvent(
+          new CustomEvent('atrium:edit-sketch', {
+            detail: { sketchId, rawUrl: this.rawUrl },
+            bubbles: true,
+          }),
+        );
+      });
+      actions.appendChild(editBtn);
+
+      const transcribeBtn = document.createElement('button');
+      transcribeBtn.type = 'button';
+      transcribeBtn.className = 'btn btn-secondary btn-xs';
+      transcribeBtn.textContent = '✨ Transcribe to Markdown';
+      transcribeBtn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      transcribeBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        transcribeBtn.dispatchEvent(
+          new CustomEvent('atrium:transcribe-sketch', {
+            detail: { sketchId, rawUrl: this.rawUrl },
+            bubbles: true,
+          }),
+        );
+      });
+      actions.appendChild(transcribeBtn);
+
+      figure.appendChild(actions);
+    }
+
     if (this.alt.trim()) {
       const caption = document.createElement('figcaption');
       caption.className = 'cm-md-image-caption';
@@ -359,8 +413,11 @@ class ImageWidget extends WidgetType {
     return figure;
   }
 
-  override ignoreEvent(): boolean {
-    return false;
+  override ignoreEvent(event: Event): boolean {
+    return (
+      event.target instanceof Element &&
+      Boolean(event.target.closest('.ink-sketch-actions'))
+    );
   }
 }
 

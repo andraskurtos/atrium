@@ -16,6 +16,7 @@ import {
   isInternalAttachmentUrl,
   resolveAttachmentImageUrl,
 } from './attachmentsClient.ts';
+import { extractSketchIdFromPreviewUrl } from './inkEngine.ts';
 import { StaticSvgFigure } from './staticSvgFigure.ts';
 import {
   CALLOUT_GLYPHS,
@@ -182,12 +183,17 @@ export function SafeReadingImage({
   src,
   alt,
   standalone = false,
+  onEditSketch,
+  onTranscribeSketch,
 }: {
   src?: string;
   alt?: string;
   standalone?: boolean;
+  onEditSketch?: (sketchId: string) => void;
+  onTranscribeSketch?: (sketchId: string) => void;
 }) {
   const safeSrc = src ? sanitizeMarkdownUrl(src, 'image') : null;
+  const sketchId = safeSrc ? extractSketchIdFromPreviewUrl(safeSrc) : null;
   const isInternal = safeSrc ? isInternalAttachmentUrl(safeSrc) : false;
   const [resolvedSrc, setResolvedSrc] = useState<string | null>(
     isInternal ? null : safeSrc,
@@ -255,11 +261,46 @@ export function SafeReadingImage({
     onError: () => setFailed(true),
   });
 
+  const sketchActionsBar =
+    sketchId && (onEditSketch || onTranscribeSketch)
+      ? createElement(
+          'div',
+          { className: 'ink-sketch-actions' },
+          onEditSketch
+            ? createElement(
+                'button',
+                {
+                  type: 'button',
+                  className: 'btn btn-secondary btn-xs',
+                  onClick: () => onEditSketch(sketchId),
+                },
+                '✏️ Edit Sketch',
+              )
+            : null,
+          onTranscribeSketch
+            ? createElement(
+                'button',
+                {
+                  type: 'button',
+                  className: 'btn btn-secondary btn-xs',
+                  onClick: () => onTranscribeSketch(sketchId),
+                },
+                '✨ Transcribe to Markdown',
+              )
+            : null,
+        )
+      : null;
+
   if (standalone) {
     return createElement(
       'figure',
-      { className: 'cm-md-image-figure' },
+      {
+        className: sketchId
+          ? 'cm-md-image-figure ink-sketch-figure'
+          : 'cm-md-image-figure',
+      },
       imgEl,
+      sketchActionsBar,
       alt && alt.trim().length > 0
         ? createElement('figcaption', { className: 'cm-md-image-caption' }, alt)
         : null,
@@ -268,17 +309,26 @@ export function SafeReadingImage({
 
   return createElement(
     'span',
-    { className: 'notes-reading-inline-image' },
+    {
+      className: sketchId
+        ? 'notes-reading-inline-image ink-sketch-inline'
+        : 'notes-reading-inline-image',
+    },
     imgEl,
+    sketchActionsBar,
   );
 }
 
 function ReadingParagraph({
   node,
   children,
+  onEditSketch,
+  onTranscribeSketch,
 }: {
   node?: HastNodeProp;
   children?: ReactNode;
+  onEditSketch?: (sketchId: string) => void;
+  onTranscribeSketch?: (sketchId: string) => void;
 }) {
   const singleImg = getSingleImageProps(node);
   if (singleImg) {
@@ -287,6 +337,8 @@ function ReadingParagraph({
       src: singleImg.src,
       alt: singleImg.alt,
       standalone: true,
+      onEditSketch,
+      onTranscribeSketch,
     });
   }
   return createElement('p', null, children);
@@ -450,6 +502,8 @@ export function createReadingMarkdownComponents(options?: {
   onOpenWikilink?: (detail: OpenWikilinkDetail) => void;
   wikilinkNotes?: readonly WikilinkNoteEntry[];
   renderImage?: (props: ReadingImageRenderProps) => ReactNode;
+  onEditSketch?: (sketchId: string) => void;
+  onTranscribeSketch?: (sketchId: string) => void;
 }): Components {
   let citationCounter = 0;
   const fallbackNums = new Map<string, number>();
@@ -468,7 +522,13 @@ export function createReadingMarkdownComponents(options?: {
           }
           return createElement('p', null, children);
         }
-      : ReadingParagraph,
+      : ({ node, children }) =>
+          createElement(ReadingParagraph, {
+            node,
+            onEditSketch: options?.onEditSketch,
+            onTranscribeSketch: options?.onTranscribeSketch,
+            children,
+          }),
     pre({ children }) {
       return createElement(ReadingCodeBlock, null, children);
     },
@@ -631,6 +691,8 @@ export function createReadingMarkdownComponents(options?: {
         src,
         alt,
         standalone: false,
+        onEditSketch: options?.onEditSketch,
+        onTranscribeSketch: options?.onTranscribeSketch,
       });
     },
   };
