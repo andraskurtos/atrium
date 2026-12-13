@@ -16,6 +16,12 @@ public sealed class AiConfigService(
         bool UsingOwnerConfig,
         Guid EffectiveConfigUserId);
 
+    public sealed record VoiceSharingResolution(
+        bool UsingOwnerConfig,
+        Guid EffectiveConfigUserId,
+        UserPreferences? CallerPreferences,
+        UserPreferences? OwnerPreferences);
+
     private sealed record AiSharingContext(
         bool IsOwner,
         bool ShareWithHousehold,
@@ -30,6 +36,16 @@ public sealed class AiConfigService(
     {
         var ctx = await ResolveSharingContextAsync(userId, ct);
         return new EffectiveAiSharingState(ctx.UsingOwnerConfig, ctx.EffectiveConfigUserId);
+    }
+
+    public async Task<VoiceSharingResolution> GetEffectiveVoiceOwnerAsync(Guid userId, CancellationToken ct)
+    {
+        var ctx = await ResolveSharingContextAsync(userId, ct);
+        return new VoiceSharingResolution(
+            ctx.UsingOwnerConfig,
+            ctx.EffectiveConfigUserId,
+            ctx.CallerPreferences,
+            ctx.OwnerPreferences);
     }
 
     public async Task<AiConfigResponse> GetConfigAsync(Guid userId, CancellationToken ct)

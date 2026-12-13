@@ -1319,3 +1319,44 @@ export interface KnowledgeGraphQueryResult {
   currentDomain: string | null;
   hits: KnowledgeGraphQueryHit[];
 }
+
+export type TtsProviderKind = 'browser' | 'elevenlabs' | 'openai_compatible';
+export type SttProviderKind = 'browser' | 'openai_compatible';
+
+export interface VoiceConfig {
+  ttsProvider: TtsProviderKind;
+  ttsBaseUrl: string | null;
+  hasTtsApiKey: boolean;
+  ttsModel: string | null;
+  ttsVoice: string | null;
+  ttsRate: number;
+  sttProvider: SttProviderKind;
+  sttBaseUrl: string | null;
+  hasSttApiKey: boolean;
+  sttModel: string | null;
+  sttLanguage: string | null;
+  usingOwnerConfig: boolean;
+}
+
+export interface UpdateVoiceConfigInput {
+  ttsProvider?: TtsProviderKind | null;
+  ttsBaseUrl?: string | null;
+  ttsApiKey?: string | null;
+  clearTtsApiKey?: boolean;
+  ttsModel?: string | null;
+  ttsVoice?: string | null;
+  ttsRate?: number | null;
+  sttProvider?: SttProviderKind | null;
+  sttBaseUrl?: string | null;
+  sttApiKey?: string | null;
+  clearSttApiKey?: boolean;
+  sttModel?: string | null;
+  sttLanguage?: string | null;
+}
+
+export interface ElevenLabsVoice {
+  voiceId: string;
+  name: string;
+  category: string | null;
+  previewUrl: string | null;
+}

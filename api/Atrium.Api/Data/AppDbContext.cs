@@ -101,6 +101,17 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(p => p.WebSearchApiKeyEncrypted).HasColumnName("web_search_api_key_encrypted").HasColumnType("text");
             entity.Property(p => p.ShareAiConfigWithHousehold).HasColumnName("share_ai_config_with_household").HasDefaultValue(false);
             entity.Property(p => p.UseOwnerAiConfig).HasColumnName("use_owner_ai_config");
+            entity.Property(p => p.TtsProvider).HasColumnName("tts_provider").HasMaxLength(32).HasDefaultValue("browser").ValueGeneratedNever().IsRequired();
+            entity.Property(p => p.TtsBaseUrl).HasColumnName("tts_base_url").HasMaxLength(500);
+            entity.Property(p => p.TtsApiKeyEncrypted).HasColumnName("tts_api_key_encrypted").HasColumnType("text");
+            entity.Property(p => p.TtsModel).HasColumnName("tts_model").HasMaxLength(120);
+            entity.Property(p => p.TtsVoice).HasColumnName("tts_voice").HasMaxLength(160);
+            entity.Property(p => p.TtsRate).HasColumnName("tts_rate").HasPrecision(3, 2).HasDefaultValue(1.00m).ValueGeneratedNever();
+            entity.Property(p => p.SttProvider).HasColumnName("stt_provider").HasMaxLength(32).HasDefaultValue("browser").ValueGeneratedNever().IsRequired();
+            entity.Property(p => p.SttBaseUrl).HasColumnName("stt_base_url").HasMaxLength(500);
+            entity.Property(p => p.SttApiKeyEncrypted).HasColumnName("stt_api_key_encrypted").HasColumnType("text");
+            entity.Property(p => p.SttModel).HasColumnName("stt_model").HasMaxLength(120);
+            entity.Property(p => p.SttLanguage).HasColumnName("stt_language").HasMaxLength(24);
 
             entity.HasOne(p => p.User)
                 .WithOne(u => u.Preferences)

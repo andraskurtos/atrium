@@ -123,6 +123,18 @@ public sealed class MigrationModelTests
         Assert.Contains("ix_note_sketches_user_note", sql, StringComparison.Ordinal);
         Assert.Contains("ix_note_sketches_user_learn_session", sql, StringComparison.Ordinal);
         Assert.Contains("IX_notes_primary_sketch_id", sql, StringComparison.Ordinal);
+        Assert.Contains("20261215120000_AddVoiceConfigPreferences", sql, StringComparison.Ordinal);
+        Assert.Contains("tts_provider", sql, StringComparison.Ordinal);
+        Assert.Contains("tts_base_url", sql, StringComparison.Ordinal);
+        Assert.Contains("tts_api_key_encrypted", sql, StringComparison.Ordinal);
+        Assert.Contains("tts_model", sql, StringComparison.Ordinal);
+        Assert.Contains("tts_voice", sql, StringComparison.Ordinal);
+        Assert.Contains("tts_rate", sql, StringComparison.Ordinal);
+        Assert.Contains("stt_provider", sql, StringComparison.Ordinal);
+        Assert.Contains("stt_base_url", sql, StringComparison.Ordinal);
+        Assert.Contains("stt_api_key_encrypted", sql, StringComparison.Ordinal);
+        Assert.Contains("stt_model", sql, StringComparison.Ordinal);
+        Assert.Contains("stt_language", sql, StringComparison.Ordinal);
     }
 
     [Fact]

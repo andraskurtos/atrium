@@ -25,6 +25,7 @@ import {
   uploadChatAttachment,
 } from '../lib/chatClient';
 import { normalizeBlockMathFences } from '../lib/markdownUtils';
+import { useVoice } from '../lib/useVoice';
 import type {
   AiModel,
   ChatAttachment,
@@ -34,6 +35,7 @@ import type {
   ChatThreadSummary,
   LearnScope,
   ThemePreference,
+  VoiceConfig,
 } from '../types/atrium';
 import { ChatIcon, CloseIcon, PlusIcon } from './Icons';
 import { InlineExplainerFrame } from './InlineExplainerFrame';
@@ -198,6 +200,7 @@ interface ChatSidebarProps {
   onOpenNote: (noteId: string) => void;
   onOpenLearnPicker?: (initialScope?: Partial<LearnScope>) => void;
   theme?: ThemePreference;
+  voiceConfig?: VoiceConfig | null;
   prefillDraft?: { text: string; nonce: number } | null;
 }
 
@@ -233,6 +236,7 @@ export function ChatSidebar({
   onOpenNote,
   onOpenLearnPicker,
   theme = 'system',
+  voiceConfig = null,
   prefillDraft = null,
 }: ChatSidebarProps) {
   const [draft, setDraft] = useState('');
@@ -241,6 +245,22 @@ export function ChatSidebar({
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [voiceMode, setVoiceMode] = useState(false);
+  const [voiceHeardBanner, setVoiceHeardBanner] = useState<string | null>(null);
+  const voiceModeRef = useRef(false);
+  voiceModeRef.current = voiceMode;
+  const lastSpokenAssistantIdRef = useRef<string | null>(null);
+  const prevThreadIdRef = useRef<string | null>(activeThreadId);
+  const prevLoadingThreadRef = useRef<boolean>(loadingThread);
+  const voiceBannerTimerRef = useRef<number | null>(null);
+  const handleVoiceTurnTranscriptRef = useRef<(text: string) => void>(() => {});
+  const voice = useVoice(voiceConfig);
+
+  const findLatestSpeakableAssistantId = (list: ChatMessage[]): string | null =>
+    [...list]
+      .reverse()
+      .find((m) => m.role === 'assistant' && !m.error && m.content.trim().length > 0)
+      ?.id ?? null;
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const isNearBottomRef = useRef(true);
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -294,8 +314,80 @@ export function ChatSidebar({
   useEffect(() => {
     if (!isOpen) {
       setMobileHistoryOpen(false);
+      setVoiceMode(false);
+      voice.stopSpeaking();
+      voice.cancelListening();
     }
-  }, [isOpen]);
+  }, [isOpen, voice.cancelListening, voice.stopSpeaking]);
+
+  useEffect(() => {
+    return () => {
+      if (voiceBannerTimerRef.current !== null) {
+        window.clearTimeout(voiceBannerTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const prevThreadId = prevThreadIdRef.current;
+    const prevLoading = prevLoadingThreadRef.current;
+    prevThreadIdRef.current = activeThreadId;
+    prevLoadingThreadRef.current = loadingThread;
+
+    // When a brand new chat transitions null -> thread.id mid-stream, do NOT seed
+    // lastSpokenAssistantIdRef with the streaming placeholder so Voice Mode speaks it on completion.
+    const isNewThreadCreatedMidStream =
+      prevThreadId === null && activeThreadId !== null && streaming;
+
+    if (prevThreadId !== activeThreadId && !isNewThreadCreatedMidStream) {
+      voice.stopSpeaking();
+      voice.cancelListening();
+      if (!loadingThread) {
+        lastSpokenAssistantIdRef.current = findLatestSpeakableAssistantId(messages);
+      }
+      return;
+    }
+
+    if (prevLoading && !loadingThread) {
+      lastSpokenAssistantIdRef.current = findLatestSpeakableAssistantId(messages);
+    }
+  }, [activeThreadId, loadingThread, messages, streaming, voice.cancelListening, voice.stopSpeaking]);
+
+  const handleVoiceTurnTranscript = (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    setVoiceHeardBanner(trimmed);
+    if (voiceBannerTimerRef.current !== null) {
+      window.clearTimeout(voiceBannerTimerRef.current);
+    }
+    voiceBannerTimerRef.current = window.setTimeout(() => {
+      voiceBannerTimerRef.current = null;
+      setVoiceHeardBanner((prev) => (prev === trimmed ? null : prev));
+    }, 4500);
+    if (voiceModeRef.current && isConfigured && !streaming && !loadingThread) {
+      isNearBottomRef.current = true;
+      onSend(trimmed, []);
+    } else {
+      setDraft((prev) => (prev.trim() ? `${prev.trim()} ${trimmed}` : trimmed));
+    }
+  };
+  handleVoiceTurnTranscriptRef.current = handleVoiceTurnTranscript;
+
+  useEffect(() => {
+    if (!isOpen || !voiceMode || streaming || loadingThread) return;
+    const latestAssistant = [...messages]
+      .reverse()
+      .find((m) => m.role === 'assistant' && !m.error && m.content.trim().length > 0);
+    if (!latestAssistant) return;
+    if (lastSpokenAssistantIdRef.current === latestAssistant.id) return;
+    lastSpokenAssistantIdRef.current = latestAssistant.id;
+    voice.speak(latestAssistant.content, latestAssistant.id, () => {
+      if (voiceModeRef.current) {
+        voice.startListening((t) => handleVoiceTurnTranscriptRef.current(t));
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Justification: auto-speak triggers specifically when streaming finishes on a new assistant message in Voice Mode.
+  }, [isOpen, voiceMode, streaming, loadingThread, messages]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -381,6 +473,8 @@ export function ChatSidebar({
   }
 
   function submitDraft() {
+    voice.stopSpeaking();
+    voice.cancelListening();
     const trimmed = draft.trim();
     if ((!trimmed && pendingAttachments.length === 0) || streaming || !isConfigured || uploadingFiles) {
       return;
@@ -461,6 +555,29 @@ export function ChatSidebar({
             </div>
           </div>
           <div className="chat-sidebar-header-actions">
+            <button
+              type="button"
+              className={`btn btn-ghost btn-xs voice-mode-toggle ${voiceMode ? 'is-active' : ''}`}
+              aria-pressed={voiceMode}
+              onClick={() => {
+                const next = !voiceMode;
+                setVoiceMode(next);
+                if (next) {
+                  lastSpokenAssistantIdRef.current =
+                    findLatestSpeakableAssistantId(messages);
+                } else {
+                  voice.stopSpeaking();
+                  voice.cancelListening();
+                }
+              }}
+              title={
+                voiceMode
+                  ? 'Turn off hands-free Voice Mode'
+                  : 'Enable Voice Mode (auto-read replies and listen)'
+              }
+            >
+              🎙️ Voice{voiceMode ? ' On' : ''}
+            </button>
             {(messages.length > 0 || activeThreadId) && (
               <button
                 type="button"
@@ -682,6 +799,34 @@ export function ChatSidebar({
                                 </span>
                               )}
                             </div>
+                            {msg.content &&
+                              !(streaming && msg.id === messages[messages.length - 1]?.id) && (
+                                <div className="voice-msg-actions">
+                                  <button
+                                    type="button"
+                                    className={`btn btn-ghost btn-xs voice-listen-btn ${
+                                      voice.speakingId === msg.id ? 'is-speaking' : ''
+                                    }`}
+                                    aria-pressed={voice.speakingId === msg.id}
+                                    onClick={() => {
+                                      if (
+                                        voice.speakingId === msg.id ||
+                                        voice.ttsLoadingId === msg.id
+                                      ) {
+                                        voice.stopSpeaking();
+                                      } else {
+                                        voice.speak(msg.content, msg.id);
+                                      }
+                                    }}
+                                  >
+                                    {voice.ttsLoadingId === msg.id
+                                      ? 'Loading…'
+                                      : voice.speakingId === msg.id
+                                        ? '⏹ Stop'
+                                        : '🔊 Listen'}
+                                  </button>
+                                </div>
+                              )}
                           </>
                         ) : (
                           <>
@@ -806,6 +951,27 @@ export function ChatSidebar({
                   </p>
                 )}
 
+                {(voice.ttsError || voice.sttError) && (
+                  <p className="field-error chat-upload-error" role="alert">
+                    {voice.ttsError || voice.sttError}
+                  </p>
+                )}
+
+                {(voice.isListening || voice.sttBusy || voiceHeardBanner) && (
+                  <div className="voice-live-banner" aria-live="polite">
+                    {voice.sttBusy ? (
+                      <span>Transcribing speech…</span>
+                    ) : voice.isListening ? (
+                      <span>
+                        <span className="voice-live-dot" aria-hidden="true" />{' '}
+                        {voice.interimText || 'Listening…'}
+                      </span>
+                    ) : (
+                      <span>Heard: &ldquo;{voiceHeardBanner}&rdquo;</span>
+                    )}
+                  </div>
+                )}
+
                 {(() => {
                   const hasPendingImage = pendingAttachments.some(
                     (a) => a.kind === 'image',
@@ -831,7 +997,12 @@ export function ChatSidebar({
                   rows={2}
                   value={draft}
                   disabled={!isConfigured || streaming || loadingThread}
-                  onChange={(e) => setDraft(e.target.value)}
+                  onChange={(e) => {
+                    if (voice.speakingId || voice.ttsLoadingId) {
+                      voice.stopSpeaking();
+                    }
+                    setDraft(e.target.value);
+                  }}
                   onKeyDown={handleKeyDown}
                   onPaste={handlePaste}
                   placeholder={
@@ -844,6 +1015,28 @@ export function ChatSidebar({
                 />
                 <div className="chat-composer-footer">
                   <div className="chat-composer-tools">
+                    <button
+                      type="button"
+                      className={`btn btn-ghost btn-xs voice-dictate-btn ${
+                        voice.isListening ? 'is-recording voice-recording-pulse' : ''
+                      }`}
+                      disabled={!isConfigured || streaming || loadingThread || voice.sttBusy}
+                      aria-pressed={voice.isListening}
+                      aria-label={voice.isListening ? 'Stop dictation' : 'Dictate message'}
+                      title={voice.isListening ? 'Stop dictation' : 'Dictate with microphone'}
+                      onClick={() => {
+                        if (voice.isListening) {
+                          voice.stopListening();
+                        } else {
+                          voice.stopSpeaking();
+                          voice.startListening((t) =>
+                            handleVoiceTurnTranscriptRef.current(t),
+                          );
+                        }
+                      }}
+                    >
+                      {voice.sttBusy ? '…' : voice.isListening ? '⏹ Stop' : '🎤'}
+                    </button>
                     <button
                       type="button"
                       className="btn btn-ghost btn-xs chat-attach-btn"
