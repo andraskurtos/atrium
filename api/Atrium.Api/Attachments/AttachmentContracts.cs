@@ -5,6 +5,7 @@ public static class AttachmentKinds
     public const string Artifact = "artifact";
     public const string InlineImage = "inline_image";
     public const string GeneratedPlot = "generated_plot";
+    public const string SketchPreview = "sketch_preview";
 }
 
 public static class AttachmentExtractionStatuses

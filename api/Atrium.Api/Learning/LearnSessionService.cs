@@ -8,6 +8,7 @@ using Atrium.Api.Data;
 using Atrium.Api.Data.Entities;
 using Atrium.Api.Endpoints;
 using Atrium.Api.Knowledge;
+using Atrium.Api.Notes;
 using Microsoft.EntityFrameworkCore;
 
 namespace Atrium.Api.Learning;
@@ -16,6 +17,7 @@ public sealed class LearnSessionService(
     AppDbContext db,
     ChatAttachmentService attachmentService,
     KnowledgeGraphService knowledgeGraphService,
+    NoteSketchService sketchService,
     TimeProvider? timeProvider = null)
 {
     private const int MaxSessionTitleLength = 200;
@@ -365,6 +367,7 @@ public sealed class LearnSessionService(
 
         var threadId = session.ChatThreadId;
         await attachmentService.DeleteThreadFilesAsync(userId, threadId, ct);
+        await sketchService.CleanupLearnScratchpadAsync(userId, sessionId, ct);
 
         // Delete LearnSession first (cascades LearnPages and SetNulls Quizzes/Decks/Explainers/Attempts),
         // then remove the backing ChatThread to avoid cascade concurrency conflicts.

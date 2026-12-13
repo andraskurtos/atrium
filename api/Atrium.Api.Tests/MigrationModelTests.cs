@@ -129,6 +129,7 @@ public sealed class MigrationModelTests
     public async Task StructuredLearningSchema_EnforcesDeleteBehaviorsDefaultsAndUniqueConstraints()
     {
         Assert.Equal("generated_plot", AttachmentKinds.GeneratedPlot);
+        Assert.Equal("sketch_preview", AttachmentKinds.SketchPreview);
 
         await using var conn = new SqliteConnection("DataSource=:memory:");
         await conn.OpenAsync();

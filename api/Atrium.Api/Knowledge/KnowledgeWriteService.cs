@@ -2310,7 +2310,9 @@ public sealed partial class KnowledgeWriteService(
             n.DailyDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             RecipeId: n.Recipe is { DeletedAt: null } ? n.Recipe.Id : null,
             LearningCurriculumId: n.LearningCurriculumId,
-            LearningTopicId: n.LearningTopicId);
+            LearningTopicId: n.LearningTopicId,
+            NoteKind: n.NoteKind,
+            PrimarySketchId: n.PrimarySketchId);
     }
 }
 

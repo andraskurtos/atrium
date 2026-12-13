@@ -502,6 +502,7 @@ public static class NoteEndpoints
             ClaimsPrincipal principal,
             AppDbContext db,
             KnowledgeGraphService graphService,
+            NoteSketchService sketchService,
             CancellationToken ct) =>
         {
             var userId = principal.GetUserId();
@@ -545,6 +546,11 @@ public static class NoteEndpoints
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
 
+            await sketchService.CleanupNoteSketchesAsync(
+                userId.Value,
+                subtreeNotes.Select(n => n.Id).ToList(),
+                ct);
+
             foreach (var note in subtreeNotes)
             {
                 await graphService.RemoveSourceProvenanceAndPruneAsync(
@@ -581,6 +587,24 @@ public static class NoteEndpoints
             if (title.Length == 0 || title.Length > MaxNoteTitleLength)
             {
                 return Results.BadRequest(new { error = $"Note title must be 1–{MaxNoteTitleLength} characters." });
+            }
+
+            string noteKind;
+            if (string.IsNullOrWhiteSpace(request.NoteKind))
+            {
+                noteKind = NoteKinds.Markdown;
+            }
+            else if (string.Equals(request.NoteKind.Trim(), NoteKinds.Markdown, StringComparison.OrdinalIgnoreCase))
+            {
+                noteKind = NoteKinds.Markdown;
+            }
+            else if (string.Equals(request.NoteKind.Trim(), NoteKinds.Handwritten, StringComparison.OrdinalIgnoreCase))
+            {
+                noteKind = NoteKinds.Handwritten;
+            }
+            else
+            {
+                return Results.BadRequest(new { error = "noteKind must be 'markdown' or 'handwritten'." });
             }
 
             var hasUniLink = request.UniversityCourseId.HasValue || request.UniversityActivityItemId.HasValue;
@@ -690,6 +714,7 @@ public static class NoteEndpoints
                 Version = 1,
                 AllowAgentRead = request.AllowAgentRead,
                 SyncToKnowledgeGraph = request.SyncToKnowledgeGraph,
+                NoteKind = noteKind,
                 CreatedAt = now,
                 UpdatedAt = now,
             };
@@ -704,8 +729,37 @@ public static class NoteEndpoints
                 });
             }
 
-            db.Notes.Add(note);
-            await db.SaveChangesAsync(ct);
+            if (noteKind == NoteKinds.Handwritten)
+            {
+                await using var tx = await db.Database.BeginTransactionAsync(ct);
+                db.Notes.Add(note);
+                await db.SaveChangesAsync(ct);
+
+                var sketch = new NoteSketch
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = userId.Value,
+                    NoteId = note.Id,
+                    Title = title.Length <= NoteSketchService.MaxTitleLength
+                        ? title
+                        : title[..NoteSketchService.MaxTitleLength],
+                    StrokeJson = NoteSketchService.DefaultHandwrittenStrokeJson,
+                    PageCount = 1,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                };
+                db.NoteSketches.Add(sketch);
+                await db.SaveChangesAsync(ct);
+
+                note.PrimarySketchId = sketch.Id;
+                await db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+            }
+            else
+            {
+                db.Notes.Add(note);
+                await db.SaveChangesAsync(ct);
+            }
 
             var effectiveFolderAccess = ComputeEffectiveFolderAccess(folderMap);
             var effectiveAgent = IsNoteAgentReadable(note, effectiveFolderAccess);
@@ -1198,6 +1252,7 @@ public static class NoteEndpoints
             ClaimsPrincipal principal,
             AppDbContext db,
             KnowledgeGraphService graphService,
+            NoteSketchService sketchService,
             CancellationToken ct) =>
         {
             var userId = principal.GetUserId();
@@ -1224,6 +1279,8 @@ public static class NoteEndpoints
             }
 
             await db.SaveChangesAsync(ct);
+
+            await sketchService.CleanupNoteSketchesAsync(userId.Value, [note.Id], ct);
 
             await graphService.RemoveSourceProvenanceAndPruneAsync(
                 userId.Value,
