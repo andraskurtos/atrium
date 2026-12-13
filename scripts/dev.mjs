@@ -1,8 +1,23 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { ensurePostgres } from './ensure-postgres.mjs';
 import { COLORS, ROOT_DIR, loadAtriumEnv, logLine, pipePrefixed } from './env.mjs';
+
+function getLanIpv4Addresses() {
+  const nets = os.networkInterfaces();
+  const addresses = [];
+  for (const entries of Object.values(nets)) {
+    if (!entries) continue;
+    for (const info of entries) {
+      if (info.family === 'IPv4' && !info.internal) {
+        addresses.push(info.address);
+      }
+    }
+  }
+  return addresses;
+}
 
 const env = loadAtriumEnv();
 const children = [];
@@ -91,11 +106,11 @@ async function main() {
   const apiEnv = {
     ...env,
     ASPNETCORE_ENVIRONMENT: 'Development',
-    ASPNETCORE_URLS: `http://localhost:${env.API_PORT}`,
+    ASPNETCORE_URLS: `http://0.0.0.0:${env.API_PORT}`,
     DOTNET_WATCH_RESTART_ON_RUDE_EDIT: 'true',
   };
 
-  logLine('api', COLORS.green, `Starting .NET API (watch) on http://localhost:${env.API_PORT}...`);
+  logLine('api', COLORS.green, `Starting .NET API (watch) on http://0.0.0.0:${env.API_PORT}...`);
   const api = spawn(
     'dotnet',
     [
@@ -116,8 +131,12 @@ async function main() {
   children.push(api);
   pipePrefixed(api, 'api', COLORS.green);
 
-  logLine('web', COLORS.magenta, 'Starting Vite PWA dev server on http://localhost:5173...');
-  const web = spawn('npm', ['--prefix', 'web', 'run', 'dev'], {
+  const lanIps = getLanIpv4Addresses();
+  logLine('web', COLORS.magenta, 'Starting Vite PWA dev server on http://localhost:5173 (LAN enabled)...');
+  for (const ip of lanIps) {
+    logLine('dev', COLORS.cyan, `Network (iPad / LAN): http://${ip}:5173`);
+  }
+  const web = spawn('npm', ['--prefix', 'web', 'run', 'dev', '--', '--host'], {
     cwd: ROOT_DIR,
     env,
     detached: true,

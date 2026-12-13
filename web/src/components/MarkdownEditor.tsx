@@ -54,6 +54,7 @@ export interface MarkdownEditorHandle {
   replaceCurrentMatch: (replacement: string, index: number) => boolean;
   replaceAllMatches: (replacement: string) => number;
   insertImageMarkdown: (alt: string, url: string) => void;
+  insertTextAtCursor: (text: string) => void;
 }
 
 interface MarkdownEditorProps {
@@ -537,6 +538,17 @@ export const MarkdownEditor = forwardRef<
         view.dispatch({
           changes: { from, to, insert: snippet },
           selection: EditorSelection.cursor(from + snippet.length),
+          scrollIntoView: true,
+        });
+        view.focus();
+      },
+      insertTextAtCursor(text: string) {
+        const view = viewRef.current;
+        if (!view) return;
+        const { from, to } = view.state.selection.main;
+        view.dispatch({
+          changes: { from, to, insert: text },
+          selection: EditorSelection.cursor(from + text.length),
           scrollIntoView: true,
         });
         view.focus();

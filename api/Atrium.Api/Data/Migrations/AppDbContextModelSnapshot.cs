@@ -1617,6 +1617,17 @@ namespace Atrium.Api.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("learning_topic_id");
 
+                    b.Property<string>("NoteKind")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasDefaultValue("markdown")
+                        .HasColumnName("note_kind");
+
+                    b.Property<Guid?>("PrimarySketchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("primary_sketch_id");
+
                     b.Property<bool?>("SyncToKnowledgeGraph")
                         .HasColumnType("boolean")
                         .HasColumnName("sync_to_knowledge_graph");
@@ -1662,6 +1673,8 @@ namespace Atrium.Api.Data.Migrations
                     b.HasIndex("LearningCurriculumId");
 
                     b.HasIndex("LearningTopicId");
+
+                    b.HasIndex("PrimarySketchId");
 
                     b.HasIndex("UniversityActivityItemId");
 
@@ -1755,6 +1768,73 @@ namespace Atrium.Api.Data.Migrations
                         .HasDatabaseName("ix_note_folders_user_parent");
 
                     b.ToTable("note_folders", (string)null);
+                });
+
+            modelBuilder.Entity("Atrium.Api.Data.Entities.NoteSketch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("LearnSessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("learn_session_id");
+
+                    b.Property<Guid?>("NoteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("note_id");
+
+                    b.Property<int>("PageCount")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("page_count");
+
+                    b.Property<Guid?>("PreviewAttachmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("preview_attachment_id");
+
+                    b.Property<string>("StrokeJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasDefaultValue("{}")
+                        .HasColumnName("stroke_json");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasDefaultValue("Sketch")
+                        .HasColumnName("title");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LearnSessionId")
+                        .IsUnique();
+
+                    b.HasIndex("NoteId");
+
+                    b.HasIndex("PreviewAttachmentId");
+
+                    b.HasIndex("UserId", "LearnSessionId")
+                        .HasDatabaseName("ix_note_sketches_user_learn_session");
+
+                    b.HasIndex("UserId", "NoteId")
+                        .HasDatabaseName("ix_note_sketches_user_note");
+
+                    b.ToTable("note_sketches", (string)null);
                 });
 
             modelBuilder.Entity("Atrium.Api.Data.Entities.NoteTag", b =>
@@ -3445,6 +3525,11 @@ namespace Atrium.Api.Data.Migrations
                         .HasForeignKey("LearningTopicId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("Atrium.Api.Data.Entities.NoteSketch", "PrimarySketch")
+                        .WithMany()
+                        .HasForeignKey("PrimarySketchId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Atrium.Api.Data.Entities.UniversityActivityItem", "UniversityActivityItem")
                         .WithMany()
                         .HasForeignKey("UniversityActivityItemId")
@@ -3469,6 +3554,8 @@ namespace Atrium.Api.Data.Migrations
 
                     b.Navigation("LearningTopic");
 
+                    b.Navigation("PrimarySketch");
+
                     b.Navigation("UniversityActivityItem");
 
                     b.Navigation("UniversityCourse");
@@ -3490,6 +3577,38 @@ namespace Atrium.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("ParentFolder");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Atrium.Api.Data.Entities.NoteSketch", b =>
+                {
+                    b.HasOne("Atrium.Api.Data.Entities.LearnSession", "LearnSession")
+                        .WithOne("Scratchpad")
+                        .HasForeignKey("Atrium.Api.Data.Entities.NoteSketch", "LearnSessionId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Atrium.Api.Data.Entities.Note", "Note")
+                        .WithMany("Sketches")
+                        .HasForeignKey("NoteId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Atrium.Api.Data.Entities.Attachment", "PreviewAttachment")
+                        .WithMany()
+                        .HasForeignKey("PreviewAttachmentId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Atrium.Api.Data.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("LearnSession");
+
+                    b.Navigation("Note");
+
+                    b.Navigation("PreviewAttachment");
 
                     b.Navigation("User");
                 });
@@ -3906,6 +4025,8 @@ namespace Atrium.Api.Data.Migrations
             modelBuilder.Entity("Atrium.Api.Data.Entities.LearnSession", b =>
                 {
                     b.Navigation("Pages");
+
+                    b.Navigation("Scratchpad");
                 });
 
             modelBuilder.Entity("Atrium.Api.Data.Entities.LearningCurriculum", b =>
@@ -3921,6 +4042,8 @@ namespace Atrium.Api.Data.Migrations
             modelBuilder.Entity("Atrium.Api.Data.Entities.Note", b =>
                 {
                     b.Navigation("Recipe");
+
+                    b.Navigation("Sketches");
 
                     b.Navigation("Tags");
                 });

@@ -30,6 +30,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<DailyNote> DailyNotes => Set<DailyNote>();
     public DbSet<NoteFolder> NoteFolders => Set<NoteFolder>();
     public DbSet<Note> Notes => Set<Note>();
+    public DbSet<NoteSketch> NoteSketches => Set<NoteSketch>();
     public DbSet<NoteTag> NoteTags => Set<NoteTag>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<AttachmentTextChunk> AttachmentTextChunks => Set<AttachmentTextChunk>();
@@ -492,6 +493,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(n => n.Version).HasColumnName("version").HasDefaultValue(1).IsConcurrencyToken();
             entity.Property(n => n.AllowAgentRead).HasColumnName("allow_agent_read").HasDefaultValue(true);
             entity.Property(n => n.SyncToKnowledgeGraph).HasColumnName("sync_to_knowledge_graph");
+            entity.Property(n => n.NoteKind).HasColumnName("note_kind").HasMaxLength(24).HasDefaultValue("markdown").ValueGeneratedNever().IsRequired();
+            entity.Property(n => n.PrimarySketchId).HasColumnName("primary_sketch_id");
             entity.Property(n => n.CreatedAt).HasColumnName("created_at");
             entity.Property(n => n.UpdatedAt).HasColumnName("updated_at");
             entity.Property(n => n.DeletedAt).HasColumnName("deleted_at");
@@ -555,6 +558,52 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasOne(n => n.CalendarEvent)
                 .WithMany()
                 .HasForeignKey(n => n.CalendarEventId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(n => n.PrimarySketch)
+                .WithMany()
+                .HasForeignKey(n => n.PrimarySketchId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<NoteSketch>(entity =>
+        {
+            entity.ToTable("note_sketches");
+            entity.HasKey(s => s.Id);
+            entity.Property(s => s.Id).HasColumnName("id");
+            entity.Property(s => s.UserId).HasColumnName("user_id");
+            entity.Property(s => s.NoteId).HasColumnName("note_id");
+            entity.Property(s => s.LearnSessionId).HasColumnName("learn_session_id");
+            entity.Property(s => s.Title).HasColumnName("title").HasMaxLength(160).HasDefaultValue("Sketch").ValueGeneratedNever().IsRequired();
+            entity.Property(s => s.StrokeJson).HasColumnName("stroke_json").HasColumnType("text").HasDefaultValue("{}").ValueGeneratedNever().IsRequired();
+            entity.Property(s => s.PreviewAttachmentId).HasColumnName("preview_attachment_id");
+            entity.Property(s => s.PageCount).HasColumnName("page_count").HasDefaultValue(1).ValueGeneratedNever();
+            entity.Property(s => s.CreatedAt).HasColumnName("created_at");
+            entity.Property(s => s.UpdatedAt).HasColumnName("updated_at");
+
+            entity.HasIndex(s => new { s.UserId, s.NoteId })
+                .HasDatabaseName("ix_note_sketches_user_note");
+            entity.HasIndex(s => new { s.UserId, s.LearnSessionId })
+                .HasDatabaseName("ix_note_sketches_user_learn_session");
+
+            entity.HasOne(s => s.User)
+                .WithMany()
+                .HasForeignKey(s => s.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(s => s.Note)
+                .WithMany(n => n.Sketches)
+                .HasForeignKey(s => s.NoteId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(s => s.LearnSession)
+                .WithOne(l => l.Scratchpad)
+                .HasForeignKey<NoteSketch>(s => s.LearnSessionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(s => s.PreviewAttachment)
+                .WithMany()
+                .HasForeignKey(s => s.PreviewAttachmentId)
                 .OnDelete(DeleteBehavior.SetNull);
         });
 

@@ -760,7 +760,9 @@ public sealed class KnowledgeReadService(
             note.DailyDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             RecipeId: note.Recipe is { DeletedAt: null } ? note.Recipe.Id : null,
             LearningCurriculumId: note.LearningCurriculumId,
-            LearningTopicId: note.LearningTopicId);
+            LearningTopicId: note.LearningTopicId,
+            NoteKind: note.NoteKind,
+            PrimarySketchId: note.PrimarySketchId);
 
         var artifactsRaw = await db.Attachments
             .AsNoTracking()
@@ -1678,7 +1680,9 @@ public sealed class KnowledgeReadService(
             n.DailyDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             RecipeId: n.Recipe is { DeletedAt: null } ? n.Recipe.Id : null,
             LearningCurriculumId: n.LearningCurriculumId,
-            LearningTopicId: n.LearningTopicId);
+            LearningTopicId: n.LearningTopicId,
+            NoteKind: n.NoteKind,
+            PrimarySketchId: n.PrimarySketchId);
     }
 
     private async Task<Dictionary<Guid, string>> BuildLinkLabelsAsync(

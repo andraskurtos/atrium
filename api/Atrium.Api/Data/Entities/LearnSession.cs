@@ -25,5 +25,6 @@ public sealed class LearnSession
     public UniversityQuiz? DiagnosticQuiz { get; set; }
     public UniversityQuiz? VerificationQuiz { get; set; }
     public Note? SavedReferenceNote { get; set; }
+    public NoteSketch? Scratchpad { get; set; }
     public ICollection<LearnPage> Pages { get; } = [];
 }

@@ -2,6 +2,7 @@ import { ApiError, apiFetch } from './authClient';
 import type {
   NoteDetail,
   NoteFolder,
+  NoteKind,
   NoteSummary,
   NotesTreeResponse,
 } from '../types/atrium';
@@ -97,6 +98,7 @@ export async function createNote(input: {
   content?: string;
   allowAgentRead?: boolean;
   syncToKnowledgeGraph?: boolean | null;
+  noteKind?: NoteKind | null;
 }): Promise<NoteDetail> {
   return apiFetch<NoteDetail>('/api/notes', {
     method: 'POST',
@@ -110,6 +112,7 @@ export async function createNote(input: {
       content: input.content ?? '',
       allowAgentRead: input.allowAgentRead ?? true,
       syncToKnowledgeGraph: input.syncToKnowledgeGraph ?? null,
+      noteKind: input.noteKind ?? null,
     }),
   });
 }

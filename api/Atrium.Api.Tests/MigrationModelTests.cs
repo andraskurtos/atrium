@@ -1,6 +1,7 @@
 using Atrium.Api.Attachments;
 using Atrium.Api.Data;
 using Atrium.Api.Data.Entities;
+using Atrium.Api.Notes;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -115,12 +116,20 @@ public sealed class MigrationModelTests
         Assert.Contains("default_fast_model_id", sql, StringComparison.Ordinal);
         Assert.Contains("auto_extract_notes_to_graph", sql, StringComparison.Ordinal);
         Assert.Contains("sync_to_knowledge_graph", sql, StringComparison.Ordinal);
+        Assert.Contains("20261214120000_AddNoteSketchesAndHandwrittenNotes", sql, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE note_sketches", sql, StringComparison.Ordinal);
+        Assert.Contains("note_kind", sql, StringComparison.Ordinal);
+        Assert.Contains("primary_sketch_id", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_note_sketches_user_note", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_note_sketches_user_learn_session", sql, StringComparison.Ordinal);
+        Assert.Contains("IX_notes_primary_sketch_id", sql, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task StructuredLearningSchema_EnforcesDeleteBehaviorsDefaultsAndUniqueConstraints()
     {
         Assert.Equal("generated_plot", AttachmentKinds.GeneratedPlot);
+        Assert.Equal("sketch_preview", AttachmentKinds.SketchPreview);
 
         await using var conn = new SqliteConnection("DataSource=:memory:");
         await conn.OpenAsync();
@@ -936,6 +945,231 @@ public sealed class MigrationModelTests
             Assert.Empty(await db.KnowledgeEdges.ToListAsync());
             Assert.Empty(await db.KnowledgeSourceLinks.ToListAsync());
             Assert.Single(await db.KnowledgeConcepts.ToListAsync());
+        }
+    }
+
+    [Fact]
+    public async Task NoteSketchSchema_EnforcesDefaultsRelationshipsAndDeleteBehaviors()
+    {
+        Assert.Equal("markdown", NoteKinds.Markdown);
+        Assert.Equal("handwritten", NoteKinds.Handwritten);
+
+        await using var conn = new SqliteConnection("DataSource=:memory:");
+        await conn.OpenAsync();
+
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(conn)
+            .Options;
+
+        var now = DateTimeOffset.UtcNow;
+        var userId = Guid.NewGuid();
+        var threadId = Guid.NewGuid();
+        var sessionId = Guid.NewGuid();
+        var markdownNoteId = Guid.NewGuid();
+        var handwrittenNoteId = Guid.NewGuid();
+        var attachmentId = Guid.NewGuid();
+        var embeddedSketch1Id = Guid.NewGuid();
+        var embeddedSketch2Id = Guid.NewGuid();
+        var primarySketchId = Guid.NewGuid();
+        var scratchpadSketchId = Guid.NewGuid();
+
+        await using (var db = new AppDbContext(options))
+        {
+            await db.Database.EnsureCreatedAsync();
+
+            db.Users.Add(new User
+            {
+                Id = userId,
+                Username = "sketcher",
+                Email = "sketcher@atrium.local",
+                DisplayName = "Sketcher",
+                PasswordHash = "hash",
+                PasswordUpdatedAt = now,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+
+            db.ChatThreads.Add(new ChatThread
+            {
+                Id = threadId,
+                UserId = userId,
+                Title = "Sketch Learn",
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+
+            db.LearnSessions.Add(new LearnSession
+            {
+                Id = sessionId,
+                UserId = userId,
+                ChatThreadId = threadId,
+                Title = "Calculus",
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+
+            db.Notes.AddRange(
+                new Note
+                {
+                    Id = markdownNoteId,
+                    UserId = userId,
+                    Title = "Markdown Note",
+                    Content = "Body",
+                    ContentHash = "h1",
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                },
+                new Note
+                {
+                    Id = handwrittenNoteId,
+                    UserId = userId,
+                    Title = "Handwritten Note",
+                    Content = string.Empty,
+                    ContentHash = "h2",
+                    NoteKind = NoteKinds.Handwritten,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                });
+
+            db.Attachments.Add(new Attachment
+            {
+                Id = attachmentId,
+                UserId = userId,
+                Kind = "sketch_preview",
+                FileName = "preview.png",
+                ContentType = "image/png",
+                SizeBytes = 100,
+                Sha256 = "abc",
+                StorageKey = "sketches/preview.png",
+                CreatedAt = now,
+            });
+
+            await db.SaveChangesAsync();
+
+            db.NoteSketches.AddRange(
+                new NoteSketch
+                {
+                    Id = embeddedSketch1Id,
+                    UserId = userId,
+                    NoteId = markdownNoteId,
+                    PreviewAttachmentId = attachmentId,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                },
+                new NoteSketch
+                {
+                    Id = embeddedSketch2Id,
+                    UserId = userId,
+                    NoteId = markdownNoteId,
+                    Title = "Second Sketch",
+                    StrokeJson = "{\"version\":1}",
+                    PageCount = 2,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                },
+                new NoteSketch
+                {
+                    Id = primarySketchId,
+                    UserId = userId,
+                    NoteId = handwrittenNoteId,
+                    Title = "Primary Sketch",
+                    StrokeJson = "{\"version\":1,\"pages\":[]}",
+                    PageCount = 3,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                },
+                new NoteSketch
+                {
+                    Id = scratchpadSketchId,
+                    UserId = userId,
+                    LearnSessionId = sessionId,
+                    Title = "Scratchpad",
+                    PageCount = 4,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                });
+
+            await db.SaveChangesAsync();
+
+            var hwNote = await db.Notes.SingleAsync(n => n.Id == handwrittenNoteId);
+            hwNote.PrimarySketchId = primarySketchId;
+            await db.SaveChangesAsync();
+        }
+
+        // Verify defaults and explicit non-default values are preserved
+        await using (var db = new AppDbContext(options))
+        {
+            var md = await db.Notes.SingleAsync(n => n.Id == markdownNoteId);
+            Assert.Equal(NoteKinds.Markdown, md.NoteKind);
+            Assert.Null(md.PrimarySketchId);
+
+            var hw = await db.Notes.SingleAsync(n => n.Id == handwrittenNoteId);
+            Assert.Equal(NoteKinds.Handwritten, hw.NoteKind);
+            Assert.Equal(primarySketchId, hw.PrimarySketchId);
+
+            var s1 = await db.NoteSketches.SingleAsync(s => s.Id == embeddedSketch1Id);
+            Assert.Equal("Sketch", s1.Title);
+            Assert.Equal("{}", s1.StrokeJson);
+            Assert.Equal(1, s1.PageCount);
+
+            var s2 = await db.NoteSketches.SingleAsync(s => s.Id == embeddedSketch2Id);
+            Assert.Equal("Second Sketch", s2.Title);
+            Assert.Equal("{\"version\":1}", s2.StrokeJson);
+            Assert.Equal(2, s2.PageCount);
+
+            // Unique LearnSessionId prevents duplicate scratchpad rows for the same session
+            db.NoteSketches.Add(new NoteSketch
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                LearnSessionId = sessionId,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        }
+
+        // Deleting PreviewAttachment sets PreviewAttachmentId to null without deleting NoteSketch
+        await using (var db = new AppDbContext(options))
+        {
+            var att = await db.Attachments.SingleAsync(a => a.Id == attachmentId);
+            db.Attachments.Remove(att);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = new AppDbContext(options))
+        {
+            var s1 = await db.NoteSketches.SingleAsync(s => s.Id == embeddedSketch1Id);
+            Assert.Null(s1.PreviewAttachmentId);
+        }
+
+        // Deleting primary sketch sets Note.PrimarySketchId to null without deleting Note
+        await using (var db = new AppDbContext(options))
+        {
+            var primary = await db.NoteSketches.SingleAsync(s => s.Id == primarySketchId);
+            db.NoteSketches.Remove(primary);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = new AppDbContext(options))
+        {
+            var hw = await db.Notes.SingleAsync(n => n.Id == handwrittenNoteId);
+            Assert.Null(hw.PrimarySketchId);
+        }
+
+        // Deleting Note cascades its NoteSketches; deleting LearnSession cascades its Scratchpad
+        await using (var db = new AppDbContext(options))
+        {
+            var md = await db.Notes.SingleAsync(n => n.Id == markdownNoteId);
+            db.Notes.Remove(md);
+            var session = await db.LearnSessions.SingleAsync(s => s.Id == sessionId);
+            db.LearnSessions.Remove(session);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = new AppDbContext(options))
+        {
+            Assert.Empty(await db.NoteSketches.ToListAsync());
         }
     }
 }

@@ -13,12 +13,28 @@ import {
   downloadAttachment,
   formatFileSize,
   getAttachmentMeta,
+  invalidateSketchPreviewCache,
   isPdfAttachment,
   listAttachments,
   uploadAttachment,
   type AttachmentFilter,
   type UploadAttachmentOptions,
 } from '../lib/attachmentsClient';
+import { attachClosedByFallback } from '../lib/dialogDismiss';
+import {
+  createEmptyInkDocument,
+  exportInkPageToPngBlob,
+  parseInkDocument,
+  serializeInkDocument,
+  type InkDocument,
+} from '../lib/inkEngine';
+import {
+  blobToBase64,
+  createNoteSketch,
+  getNoteSketch,
+  transcribeHandwriting,
+  updateNoteSketch,
+} from '../lib/sketchClient';
 import {
   parseFrontmatter,
   stripFrontmatterForReading,
@@ -104,6 +120,7 @@ import type {
 } from '../types/atrium';
 import { ExplainerViewerModal } from './ExplainerViewerModal';
 import { MenuIcon, MoreHorizontalIcon } from './Icons';
+import { InkCanvas } from './InkCanvas';
 import {
   MarkdownEditor,
   type MarkdownEditorHandle,
@@ -179,6 +196,42 @@ function getArtifactOwnerForNote(
     filter: { noteId: note.id },
     upload: { noteId: note.id },
   };
+}
+
+function replaceSketchPreviewVersion(
+  content: string,
+  sketchId: string,
+  newUrl: string,
+): string {
+  const escaped = sketchId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(
+    `/api/notes/sketches/${escaped}/preview(?:\\?[^)\\s]*)?`,
+    'gi',
+  );
+  return content.replace(re, newUrl);
+}
+
+function insertTranscriptBelowSketchImage(
+  content: string,
+  sketchId: string,
+  transcript: string,
+): string {
+  const cleanTranscript = transcript.trim();
+  if (!cleanTranscript) return content;
+  const targetPrefix = `/api/notes/sketches/${sketchId.toLowerCase()}/preview`;
+  const lines = content.split('\n');
+  const lineIdx = lines.findIndex((line) =>
+    line.toLowerCase().includes(targetPrefix),
+  );
+  if (lineIdx === -1) {
+    const sep = content.trim().length > 0 ? '\n\n' : '';
+    return `${content}${sep}${cleanTranscript}\n`;
+  }
+  const before = lines.slice(0, lineIdx + 1).join('\n');
+  const after = lines.slice(lineIdx + 1).join('\n');
+  return after.trim().length > 0
+    ? `${before}\n\n${cleanTranscript}\n\n${after.replace(/^\n+/, '')}`
+    : `${before}\n\n${cleanTranscript}\n`;
 }
 
 function readInitialSidebarOpen(): boolean {
@@ -335,6 +388,47 @@ export function NotesPage({
   const [splitSide, setSplitSide] = useState<'left' | 'right'>('right');
   const inlineImageInputRef = useRef<HTMLInputElement | null>(null);
   const noteArtifactInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Embedded sketch modal state
+  const [sketchModalOpen, setSketchModalOpen] = useState(false);
+  const [editingSketchId, setEditingSketchId] = useState<string | null>(null);
+  const [editingSketchTitle, setEditingSketchTitle] = useState('Sketch');
+  const [sketchModalDoc, setSketchModalDoc] = useState<InkDocument>(() =>
+    createEmptyInkDocument('dots', 'landscape'),
+  );
+  const [sketchModalSaving, setSketchModalSaving] = useState(false);
+  const [sketchModalError, setSketchModalError] = useState<string | null>(null);
+  const [transcribingSketchId, setTranscribingSketchId] = useState<string | null>(
+    null,
+  );
+  const sketchModalDialogRef = useRef<HTMLDialogElement | null>(null);
+  const sketchModalExportPngRef = useRef<(() => Promise<Blob>) | null>(null);
+
+  // Full-page handwritten note workspace state
+  const [handwrittenDoc, setHandwrittenDoc] = useState<InkDocument>(() =>
+    createEmptyInkDocument('dots', 'portrait'),
+  );
+  const [handwrittenLoading, setHandwrittenLoading] = useState(false);
+  const [handwrittenSketchSaveState, setHandwrittenSketchSaveState] = useState<
+    'idle' | 'saving' | 'saved' | 'error'
+  >('idle');
+  const [handwrittenDrawerOpen, setHandwrittenDrawerOpen] = useState(false);
+  const [handwrittenFullscreen, setHandwrittenFullscreen] = useState(false);
+  const [transcribingHandwrittenPage, setTranscribingHandwrittenPage] =
+    useState(false);
+  const [handwrittenTranscriptNotice, setHandwrittenTranscriptNotice] =
+    useState<string | null>(null);
+  const handwrittenSaveTimerRef = useRef<number | null>(null);
+  const handwrittenExportPngRef = useRef<(() => Promise<Blob>) | null>(null);
+  const handwrittenDirtyRef = useRef<{
+    sketchId: string;
+    doc: InkDocument;
+    title: string;
+  } | null>(null);
+  const pendingSketchSavesRef = useRef<Map<string, Promise<void>>>(new Map());
+  const loadedHandwrittenSketchIdRef = useRef<string | null>(null);
+  const handwrittenDocRef = useRef<InkDocument>(handwrittenDoc);
+  handwrittenDocRef.current = handwrittenDoc;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchMode, setSearchMode] = useState<NoteSearchMode>('titles');
@@ -554,6 +648,45 @@ export function NotesPage({
     async (noteId: string) => {
       if (selectedNoteIdRef.current && selectedNoteIdRef.current !== noteId) {
         flushCurrentNote(false);
+        if (handwrittenSaveTimerRef.current !== null) {
+          window.clearTimeout(handwrittenSaveTimerRef.current);
+          handwrittenSaveTimerRef.current = null;
+        }
+        const dirtySketch = handwrittenDirtyRef.current;
+        if (dirtySketch) {
+          handwrittenDirtyRef.current = null;
+          const prev =
+            pendingSketchSavesRef.current.get(dirtySketch.sketchId) ??
+            Promise.resolve();
+          const task = prev
+            .catch(() => undefined)
+            .then(async () => {
+              const page =
+                dirtySketch.doc.pages[dirtySketch.doc.activePageIndex] ??
+                dirtySketch.doc.pages[0];
+              let previewPngBase64: string | null = null;
+              if (page) {
+                const blob = await exportInkPageToPngBlob(page);
+                previewPngBase64 = await blobToBase64(blob);
+              }
+              await updateNoteSketch(dirtySketch.sketchId, {
+                title: dirtySketch.title.trim() || 'Sketch',
+                strokeJson: serializeInkDocument(dirtySketch.doc),
+                previewPngBase64,
+                pageCount: dirtySketch.doc.pages.length,
+              });
+              invalidateSketchPreviewCache(dirtySketch.sketchId);
+            });
+          const tracked = task.finally(() => {
+            if (
+              pendingSketchSavesRef.current.get(dirtySketch.sketchId) ===
+              tracked
+            ) {
+              pendingSketchSavesRef.current.delete(dirtySketch.sketchId);
+            }
+          });
+          pendingSketchSavesRef.current.set(dirtySketch.sketchId, tracked);
+        }
       }
 
       const seq = ++loadSeqRef.current;
@@ -1444,6 +1577,7 @@ export function NotesPage({
     initialContent = '',
   ) => {
     flushCurrentNote(false);
+    flushHandwrittenSketch();
     try {
       const created = await createNote({
         title: initialTitle,
@@ -1473,8 +1607,438 @@ export function NotesPage({
     }
   };
 
+  const handleCreateHandwrittenNote = async (folderId: string | null) => {
+    flushCurrentNote(false);
+    flushHandwrittenSketch();
+    try {
+      const created = await createNote({
+        title: 'Untitled Handwritten Note',
+        folderId,
+        content: '',
+        noteKind: 'handwritten',
+      });
+      latestVersionByNoteRef.current.set(created.id, created.version);
+      await refreshTree();
+      await openNote(created.id);
+      closeMobileSidebar();
+      onAnnounce(`Created handwritten note "${created.title}"`);
+    } catch (err) {
+      onAnnounce(
+        err instanceof Error ? err.message : 'Could not create handwritten note',
+      );
+    }
+  };
+
+  const enqueueSketchSave = useCallback(
+    (sketchId: string, task: () => Promise<void>) => {
+      const prev =
+        pendingSketchSavesRef.current.get(sketchId) ?? Promise.resolve();
+      const next = prev.catch(() => undefined).then(task);
+      const tracked = next.finally(() => {
+        if (pendingSketchSavesRef.current.get(sketchId) === tracked) {
+          pendingSketchSavesRef.current.delete(sketchId);
+        }
+      });
+      pendingSketchSavesRef.current.set(sketchId, tracked);
+      return tracked;
+    },
+    [],
+  );
+
+  const clearPendingHandwrittenSketch = useCallback(() => {
+    if (handwrittenSaveTimerRef.current !== null) {
+      window.clearTimeout(handwrittenSaveTimerRef.current);
+      handwrittenSaveTimerRef.current = null;
+    }
+    handwrittenDirtyRef.current = null;
+    loadedHandwrittenSketchIdRef.current = null;
+    setHandwrittenSketchSaveState('idle');
+  }, []);
+
+  const persistHandwrittenSketch = useCallback(
+    (sketchId: string, doc: InkDocument, title: string) => {
+      return enqueueSketchSave(sketchId, async () => {
+        if (activeNoteRef.current?.primarySketchId === sketchId) {
+          setHandwrittenSketchSaveState('saving');
+        }
+        try {
+          const page = doc.pages[doc.activePageIndex] ?? doc.pages[0];
+          let previewPngBase64: string | null = null;
+          if (page) {
+            const blob = await exportInkPageToPngBlob(page);
+            previewPngBase64 = await blobToBase64(blob);
+          }
+          await updateNoteSketch(sketchId, {
+            title: title.trim() || 'Sketch',
+            strokeJson: serializeInkDocument(doc),
+            previewPngBase64,
+            pageCount: doc.pages.length,
+          });
+          invalidateSketchPreviewCache(sketchId);
+          if (activeNoteRef.current?.primarySketchId === sketchId) {
+            setHandwrittenSketchSaveState('saved');
+          }
+        } catch (err) {
+          if (activeNoteRef.current?.primarySketchId === sketchId) {
+            setHandwrittenSketchSaveState('error');
+          }
+          onAnnounce(
+            err instanceof Error
+              ? err.message
+              : 'Could not save handwritten sketch',
+          );
+        }
+      });
+    },
+    [enqueueSketchSave, onAnnounce],
+  );
+
+  const flushHandwrittenSketch = useCallback(() => {
+    if (handwrittenSaveTimerRef.current !== null) {
+      window.clearTimeout(handwrittenSaveTimerRef.current);
+      handwrittenSaveTimerRef.current = null;
+    }
+    const dirty = handwrittenDirtyRef.current;
+    if (dirty) {
+      handwrittenDirtyRef.current = null;
+      void persistHandwrittenSketch(dirty.sketchId, dirty.doc, dirty.title);
+    }
+  }, [persistHandwrittenSketch]);
+
+  const activeNoteId = activeNote?.id ?? null;
+  const activeNoteKind = activeNote?.noteKind ?? 'markdown';
+  const activePrimarySketchId = activeNote?.primarySketchId ?? null;
+
+  useEffect(() => {
+    if (!handwrittenFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
+        e.preventDefault();
+        setHandwrittenFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handwrittenFullscreen]);
+
+  useEffect(() => {
+    if (
+      !activeNoteId ||
+      activeNoteKind !== 'handwritten' ||
+      !activePrimarySketchId
+    ) {
+      loadedHandwrittenSketchIdRef.current = null;
+      setHandwrittenLoading(false);
+      setHandwrittenSketchSaveState('idle');
+      setHandwrittenTranscriptNotice(null);
+      setHandwrittenFullscreen(false);
+      return;
+    }
+
+    const sketchId = activePrimarySketchId;
+    if (loadedHandwrittenSketchIdRef.current === sketchId) {
+      return;
+    }
+
+    let cancelled = false;
+    setHandwrittenLoading(true);
+    setHandwrittenSketchSaveState('idle');
+    setHandwrittenTranscriptNotice(null);
+
+    void (async () => {
+      try {
+        const pending = pendingSketchSavesRef.current.get(sketchId);
+        if (pending) {
+          await pending.catch(() => undefined);
+        }
+        if (cancelled) return;
+        const sketch = await getNoteSketch(sketchId);
+        if (cancelled) return;
+        const parsed = parseInkDocument(sketch.strokeJson, 'dots', 'portrait');
+        loadedHandwrittenSketchIdRef.current = sketchId;
+        setHandwrittenDoc(parsed);
+        handwrittenDocRef.current = parsed;
+      } catch (err) {
+        if (cancelled) return;
+        const fallback = createEmptyInkDocument('dots', 'portrait');
+        loadedHandwrittenSketchIdRef.current = sketchId;
+        setHandwrittenDoc(fallback);
+        handwrittenDocRef.current = fallback;
+        onAnnounce(
+          err instanceof Error
+            ? err.message
+            : 'Could not load handwritten note',
+        );
+      } finally {
+        if (!cancelled) setHandwrittenLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      flushHandwrittenSketch();
+    };
+  }, [
+    activeNoteId,
+    activeNoteKind,
+    activePrimarySketchId,
+    flushHandwrittenSketch,
+    onAnnounce,
+  ]);
+
+  const handleHandwrittenDocChange = useCallback(
+    (nextDoc: InkDocument) => {
+      setHandwrittenDoc(nextDoc);
+      handwrittenDocRef.current = nextDoc;
+      const sketchId = activeNoteRef.current?.primarySketchId;
+      if (!sketchId) return;
+      const titleSnapshot = draftTitleRef.current;
+      handwrittenDirtyRef.current = {
+        sketchId,
+        doc: nextDoc,
+        title: titleSnapshot,
+      };
+      setHandwrittenSketchSaveState('saving');
+
+      if (handwrittenSaveTimerRef.current !== null) {
+        window.clearTimeout(handwrittenSaveTimerRef.current);
+      }
+      handwrittenSaveTimerRef.current = window.setTimeout(() => {
+        handwrittenSaveTimerRef.current = null;
+        flushHandwrittenSketch();
+      }, 1500);
+    },
+    [flushHandwrittenSketch],
+  );
+
+  const handleTranscribeHandwrittenPage = useCallback(async () => {
+    const note = activeNoteRef.current;
+    if (!note || transcribingHandwrittenPage) return;
+    const targetNoteId = note.id;
+
+    setTranscribingHandwrittenPage(true);
+    setSaveError(null);
+    setHandwrittenTranscriptNotice(null);
+    try {
+      const page =
+        handwrittenDocRef.current.pages[
+          handwrittenDocRef.current.activePageIndex
+        ] ?? handwrittenDocRef.current.pages[0];
+      const blob = handwrittenExportPngRef.current
+        ? await handwrittenExportPngRef.current()
+        : await exportInkPageToPngBlob(page);
+      const imageBase64 = await blobToBase64(blob);
+      const res = await transcribeHandwriting({
+        pageIndex: handwrittenDocRef.current.activePageIndex,
+        imageBase64,
+      });
+
+      if (activeNoteRef.current?.id !== targetNoteId) {
+        return;
+      }
+
+      const current = draftContentRef.current;
+      const nextContent = current.trim()
+        ? `${current.trimEnd()}\n\n${res.markdown.trim()}\n`
+        : `${res.markdown.trim()}\n`;
+
+      setDraftContent(nextContent);
+      draftContentRef.current = nextContent;
+      dirtyRef.current = true;
+      editSeqRef.current += 1;
+      flushCurrentNote(true);
+
+      setHandwrittenDrawerOpen(true);
+      const msg = `Transcribed with ${res.modelDisplayName}`;
+      setHandwrittenTranscriptNotice(msg);
+      onAnnounce(msg);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Handwriting transcription failed.';
+      if (activeNoteRef.current?.id === targetNoteId) {
+        setSaveError(msg);
+      }
+      onAnnounce(msg);
+    } finally {
+      setTranscribingHandwrittenPage(false);
+    }
+  }, [flushCurrentNote, onAnnounce, transcribingHandwrittenPage]);
+
+  const closeSketchModal = useCallback(() => {
+    setSketchModalOpen(false);
+    setEditingSketchId(null);
+    setSketchModalError(null);
+  }, []);
+
+  useEffect(() => {
+    const dialog = sketchModalDialogRef.current;
+    if (!dialog) return;
+    return attachClosedByFallback(dialog, closeSketchModal);
+  }, [closeSketchModal]);
+
+  useEffect(() => {
+    const dialog = sketchModalDialogRef.current;
+    if (!dialog) return;
+    if (sketchModalOpen && !dialog.open) {
+      dialog.showModal();
+    } else if (!sketchModalOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [sketchModalOpen]);
+
+  const handleOpenInsertSketch = useCallback(() => {
+    setEditingSketchId(null);
+    setEditingSketchTitle('Sketch');
+    setSketchModalDoc(createEmptyInkDocument('dots', 'landscape'));
+    setSketchModalError(null);
+    setSketchModalOpen(true);
+  }, []);
+
+  const handleOpenEditSketch = useCallback(
+    async (sketchId: string) => {
+      const targetNoteId = activeNoteRef.current?.id ?? null;
+      try {
+        const sketch = await getNoteSketch(sketchId);
+        if (targetNoteId && activeNoteRef.current?.id !== targetNoteId) {
+          return;
+        }
+        setEditingSketchId(sketch.id);
+        setEditingSketchTitle(sketch.title || 'Sketch');
+        setSketchModalDoc(
+          parseInkDocument(sketch.strokeJson, 'dots', 'landscape'),
+        );
+        setSketchModalError(null);
+        setSketchModalOpen(true);
+      } catch (err) {
+        onAnnounce(
+          err instanceof Error ? err.message : 'Could not load sketch',
+        );
+      }
+    },
+    [onAnnounce],
+  );
+
+  const handleSaveSketchModal = useCallback(async () => {
+    const note = activeNoteRef.current;
+    if (!note || sketchModalSaving) return;
+    const targetNoteId = note.id;
+
+    setSketchModalSaving(true);
+    setSketchModalError(null);
+    try {
+      const activePage =
+        sketchModalDoc.pages[sketchModalDoc.activePageIndex] ??
+        sketchModalDoc.pages[0];
+      const blob = sketchModalExportPngRef.current
+        ? await sketchModalExportPngRef.current()
+        : await exportInkPageToPngBlob(activePage);
+      const previewPngBase64 = await blobToBase64(blob);
+      const strokeJson = serializeInkDocument(sketchModalDoc);
+
+      if (editingSketchId) {
+        const updated = await updateNoteSketch(editingSketchId, {
+          title: editingSketchTitle.trim() || 'Sketch',
+          strokeJson,
+          previewPngBase64,
+          pageCount: sketchModalDoc.pages.length,
+        });
+        invalidateSketchPreviewCache(editingSketchId);
+        if (activeNoteRef.current?.id === targetNoteId) {
+          const bustedUrl = `${updated.previewUrl ?? `/api/notes/sketches/${editingSketchId}/preview`}?v=${Date.now()}`;
+          const nextContent = replaceSketchPreviewVersion(
+            draftContentRef.current,
+            editingSketchId,
+            bustedUrl,
+          );
+          if (nextContent !== draftContentRef.current) {
+            handleContentChange(nextContent);
+            flushCurrentNote(true);
+          }
+        }
+        onAnnounce('Updated sketch');
+      } else {
+        const created = await createNoteSketch({
+          noteId: targetNoteId,
+          title: editingSketchTitle.trim() || 'Sketch',
+          strokeJson,
+          previewPngBase64,
+          pageCount: sketchModalDoc.pages.length,
+        });
+        if (activeNoteRef.current?.id === targetNoteId) {
+          const url = `${created.previewUrl ?? `/api/notes/sketches/${created.id}/preview`}?v=${Date.now()}`;
+          if (editorRef.current && modeRef.current !== 'reading') {
+            editorRef.current.insertImageMarkdown(
+              created.title || 'Sketch',
+              url,
+            );
+          } else {
+            const snippet = `![${created.title || 'Sketch'}](${url})\n`;
+            const sep = draftContentRef.current.trim() ? '\n\n' : '';
+            handleContentChange(`${draftContentRef.current}${sep}${snippet}`);
+            flushCurrentNote(true);
+          }
+        }
+        onAnnounce('Inserted sketch');
+      }
+
+      closeSketchModal();
+    } catch (err) {
+      setSketchModalError(
+        err instanceof Error ? err.message : 'Could not save sketch.',
+      );
+    } finally {
+      setSketchModalSaving(false);
+    }
+  }, [
+    closeSketchModal,
+    editingSketchId,
+    editingSketchTitle,
+    flushCurrentNote,
+    handleContentChange,
+    onAnnounce,
+    sketchModalDoc,
+    sketchModalSaving,
+  ]);
+
+  const handleTranscribeEmbeddedSketch = useCallback(
+    async (sketchId: string) => {
+      const targetNoteId = activeNoteRef.current?.id ?? null;
+      if (!targetNoteId || transcribingSketchId) return;
+      setTranscribingSketchId(sketchId);
+      setSaveError(null);
+      onAnnounce('Transcribing sketch with Vision AI…');
+      try {
+        const res = await transcribeHandwriting({ sketchId });
+        if (activeNoteRef.current?.id !== targetNoteId) {
+          return;
+        }
+        const nextContent = insertTranscriptBelowSketchImage(
+          draftContentRef.current,
+          sketchId,
+          res.markdown,
+        );
+        handleContentChange(nextContent);
+        flushCurrentNote(true);
+        onAnnounce(`Transcribed with ${res.modelDisplayName}`);
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Could not transcribe sketch.';
+        if (activeNoteRef.current?.id === targetNoteId) {
+          setSaveError(msg);
+        }
+        onAnnounce(msg);
+      } finally {
+        setTranscribingSketchId(null);
+      }
+    },
+    [flushCurrentNote, handleContentChange, onAnnounce, transcribingSketchId],
+  );
+
   const handleCreateUniversityItemNote = async (itemId: string) => {
     flushCurrentNote(false);
+    flushHandwrittenSketch();
     try {
       const created = await createNote({
         title: 'Untitled',
@@ -1507,6 +2071,7 @@ export function NotesPage({
   const handleDeleteCurrentNote = async () => {
     if (!activeNote) return;
     clearSaveTimer();
+    clearPendingHandwrittenSketch();
     dirtyRef.current = false;
     try {
       await deleteNote(activeNote.id);
@@ -1763,6 +2328,7 @@ export function NotesPage({
         !nextTree.notes.some((n) => n.id === selectedNoteIdRef.current)
       ) {
         clearSaveTimer();
+        clearPendingHandwrittenSketch();
         dirtyRef.current = false;
         conflictRef.current = false;
         setConflictNote(null);
@@ -2047,11 +2613,32 @@ export function NotesPage({
       if (!custom.detail) return;
       void handleOpenCitation(custom.detail);
     };
+    const onEditSketchEvent = (event: Event) => {
+      const custom = event as CustomEvent<{ sketchId?: string }>;
+      if (!custom.detail?.sketchId) return;
+      void handleOpenEditSketch(custom.detail.sketchId);
+    };
+    const onTranscribeSketchEvent = (event: Event) => {
+      const custom = event as CustomEvent<{ sketchId?: string }>;
+      if (!custom.detail?.sketchId) return;
+      void handleTranscribeEmbeddedSketch(custom.detail.sketchId);
+    };
     window.addEventListener('atrium:open-citation', onOpenCitationEvent);
+    window.addEventListener('atrium:edit-sketch', onEditSketchEvent);
+    window.addEventListener('atrium:transcribe-sketch', onTranscribeSketchEvent);
     return () => {
       window.removeEventListener('atrium:open-citation', onOpenCitationEvent);
+      window.removeEventListener('atrium:edit-sketch', onEditSketchEvent);
+      window.removeEventListener(
+        'atrium:transcribe-sketch',
+        onTranscribeSketchEvent,
+      );
     };
-  }, [handleOpenCitation]);
+  }, [
+    handleOpenCitation,
+    handleOpenEditSketch,
+    handleTranscribeEmbeddedSketch,
+  ]);
 
   const readingBody = useMemo(
     () => stripFrontmatterForReading(draftContent),
@@ -2068,8 +2655,18 @@ export function NotesPage({
         citationIndex: readingCitationIndex,
         wikilinkNotes,
         onOpenWikilink: (detail) => void handleOpenWikilink(detail),
+        onEditSketch: (sketchId) => void handleOpenEditSketch(sketchId),
+        onTranscribeSketch: (sketchId) =>
+          void handleTranscribeEmbeddedSketch(sketchId),
       }),
-    [handleOpenCitation, handleOpenWikilink, readingCitationIndex, wikilinkNotes],
+    [
+      handleOpenCitation,
+      handleOpenEditSketch,
+      handleOpenWikilink,
+      handleTranscribeEmbeddedSketch,
+      readingCitationIndex,
+      wikilinkNotes,
+    ],
   );
 
   const handleSplitOpenInEditor = async (noteId: string) => {
@@ -2294,6 +2891,15 @@ export function NotesPage({
         <button
           type="button"
           className="btn btn-ghost btn-xs notes-fmt-btn"
+          title="Insert handwritten sketch"
+          onMouseDown={keepFocus}
+          onClick={handleOpenInsertSketch}
+        >
+          ✏️ Sketch
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs notes-fmt-btn"
           title="Horizontal rule"
           onMouseDown={keepFocus}
           onClick={() => editorRef.current?.runCommand(insertHorizontalRule)}
@@ -2323,7 +2929,7 @@ export function NotesPage({
             <span className="notes-label-mobile">Files</span>
           </button>
 
-          {activeNote && (
+          {activeNote && activeNote.noteKind !== 'handwritten' && (
             <>
               <div
                 className="notes-mode-switcher"
@@ -2368,7 +2974,56 @@ export function NotesPage({
                   {renderFormatButtons()}
                 </div>
               )}
+            </>
+          )}
 
+          {activeNote && activeNote.noteKind === 'handwritten' && (
+            <div className="notes-handwritten-toolbar-group">
+              <span className="pill-neutral">✏️ Handwritten</span>
+              <button
+                type="button"
+                className={`btn btn-xs ${handwrittenDrawerOpen ? 'btn-primary' : 'btn-secondary'}`}
+                aria-expanded={handwrittenDrawerOpen}
+                onClick={() => setHandwrittenDrawerOpen((prev) => !prev)}
+              >
+                Transcript &amp; Properties
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-xs"
+                disabled={transcribingHandwrittenPage || handwrittenLoading}
+                onClick={() => void handleTranscribeHandwrittenPage()}
+              >
+                {transcribingHandwrittenPage
+                  ? 'Transcribing…'
+                  : '✨ Transcribe Page'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-xs"
+                disabled={handwrittenLoading || !activeNote.primarySketchId}
+                onClick={() => {
+                  if (activeNote.primarySketchId) {
+                    if (handwrittenSaveTimerRef.current !== null) {
+                      window.clearTimeout(handwrittenSaveTimerRef.current);
+                      handwrittenSaveTimerRef.current = null;
+                    }
+                    void persistHandwrittenSketch(
+                      activeNote.primarySketchId,
+                      handwrittenDocRef.current,
+                      draftTitleRef.current,
+                    );
+                  }
+                  flushCurrentNote(true);
+                }}
+              >
+                Save
+              </button>
+            </div>
+          )}
+
+          {activeNote && (
+            <>
               <div className="notes-toolbar-right">
                 <div className="notes-split-controls notes-desktop-only">
                   <select
@@ -2418,12 +3073,16 @@ export function NotesPage({
                     </>
                   )}
                 </div>
-                {saveState === 'saving' && (
+                {(saveState === 'saving' ||
+                  handwrittenSketchSaveState === 'saving') && (
                   <span className="pill-neutral daily-note-status">Saving…</span>
                 )}
-                {saveState === 'saved' && (
-                  <span className="pill-neutral daily-note-status">Saved</span>
-                )}
+                {saveState !== 'saving' &&
+                  handwrittenSketchSaveState !== 'saving' &&
+                  (saveState === 'saved' ||
+                    handwrittenSketchSaveState === 'saved') && (
+                    <span className="pill-neutral daily-note-status">Saved</span>
+                  )}
                 {saveState === 'error' && (
                   <button
                     type="button"
@@ -2477,7 +3136,9 @@ export function NotesPage({
           )}
         </div>
 
-        {activeNote && mode !== 'reading' && (
+        {activeNote &&
+          activeNote.noteKind !== 'handwritten' &&
+          mode !== 'reading' && (
           <div
             className="notes-mobile-format-row notes-mobile-only"
             role="toolbar"
@@ -2524,6 +3185,7 @@ export function NotesPage({
           onUploadArtifact={handleUploadSidebarArtifact}
           onMoveNoteToFolder={handleMoveAnyNoteToFolder}
           onCreateNote={(folderId) => handleCreateNote(folderId)}
+          onCreateHandwrittenNote={handleCreateHandwrittenNote}
           onCreateRecipe={async () => {
             try {
               const created = await createRecipe({
@@ -2609,6 +3271,13 @@ export function NotesPage({
                   >
                     Create first note
                   </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => void handleCreateHandwrittenNote(null)}
+                  >
+                    ✏️ New Handwritten Note
+                  </button>
                   {localPr1Draft && (
                     <button
                       type="button"
@@ -2628,6 +3297,178 @@ export function NotesPage({
               </div>
             ) : noteLoading ? (
               <p className="meta-text empty-state">Loading note…</p>
+            ) : activeNote.noteKind === 'handwritten' ? (
+              <div
+                className={`notes-handwritten-workspace${handwrittenFullscreen ? ' is-fullscreen' : ''}`}
+              >
+                {!handwrittenFullscreen && (
+                  <div className="notes-handwritten-title-row">
+                    <input
+                      type="text"
+                      className="input notes-handwritten-title-input"
+                      value={draftTitle}
+                      onChange={(e) => handleTitleChange(e.target.value)}
+                      placeholder="Untitled Handwritten Note"
+                      aria-label="Handwritten note title"
+                    />
+                  </div>
+                )}
+
+                <div className="notes-handwritten-split">
+                  <div className="notes-handwritten-canvas-pane">
+                    {handwrittenLoading ? (
+                      <p className="meta-text empty-state">
+                        Loading handwritten pages…
+                      </p>
+                    ) : (
+                      <InkCanvas
+                        key={activeNote.primarySketchId ?? activeNote.id}
+                        document={handwrittenDoc}
+                        onChange={handleHandwrittenDocChange}
+                        theme={theme}
+                        multiPage
+                        onExportPngRef={handwrittenExportPngRef}
+                        extraActions={
+                          <span className="ink-fullscreen-actions">
+                            {handwrittenFullscreen &&
+                              handwrittenSketchSaveState === 'saving' && (
+                                <span className="pill-neutral daily-note-status">
+                                  Saving…
+                                </span>
+                              )}
+                            {handwrittenFullscreen &&
+                              handwrittenSketchSaveState === 'saved' && (
+                                <span className="pill-neutral daily-note-status">
+                                  Saved
+                                </span>
+                              )}
+                            <button
+                              type="button"
+                              className={`btn btn-xs ${handwrittenFullscreen ? 'btn-primary' : 'btn-secondary'}`}
+                              aria-pressed={handwrittenFullscreen}
+                              title={
+                                handwrittenFullscreen
+                                  ? 'Exit fullscreen (Esc)'
+                                  : 'Expand canvas to fullscreen'
+                              }
+                              onClick={() =>
+                                setHandwrittenFullscreen((prev) => !prev)
+                              }
+                            >
+                              {handwrittenFullscreen
+                                ? '✕ Exit Fullscreen'
+                                : '⤢ Fullscreen'}
+                            </button>
+                          </span>
+                        }
+                      />
+                    )}
+                  </div>
+
+                  {!handwrittenFullscreen && handwrittenDrawerOpen && (
+                    <aside
+                      className="notes-handwritten-drawer"
+                      aria-label="Transcript and Properties"
+                    >
+                      <div className="notes-handwritten-drawer-header">
+                        <span className="kicker">
+                          Transcript &amp; Properties
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-xs"
+                          onClick={() => setHandwrittenDrawerOpen(false)}
+                        >
+                          Hide
+                        </button>
+                      </div>
+
+                      <NotePropertiesBar
+                        title={draftTitle}
+                        tags={parsedFm.tags}
+                        folderId={activeNote.folderId}
+                        folders={folders}
+                        linkKind={activeNote.linkKind}
+                        linkLabel={activeNote.linkLabel}
+                        universityCourseId={activeNote.universityCourseId}
+                        learningCurriculumId={activeNote.learningCurriculumId}
+                        allowAgentRead={activeNote.allowAgentRead}
+                        effectiveAllowAgentRead={
+                          activeNote.effectiveAllowAgentRead
+                        }
+                        syncToKnowledgeGraph={
+                          activeNote.syncToKnowledgeGraph ?? null
+                        }
+                        effectiveSyncToKnowledgeGraph={
+                          activeNote.effectiveSyncToKnowledgeGraph ?? false
+                        }
+                        readOnly={false}
+                        onTitleChange={handleTitleChange}
+                        onAddTag={handleAddTag}
+                        onRemoveTag={handleRemoveTag}
+                        onFolderChange={(fid) =>
+                          void handleMoveNoteFolder(fid)
+                        }
+                        onToggleAgentRead={() =>
+                          void handleToggleNoteAgentRead()
+                        }
+                        onSyncChange={(v) => void handleChangeNoteSync(v)}
+                        onJumpToUniversityCourse={onJumpToUniversityCourse}
+                        onJumpToLearningCurriculum={onJumpToLearningCurriculum}
+                      />
+
+                      <div className="notes-handwritten-transcript-actions">
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-xs"
+                          disabled={
+                            transcribingHandwrittenPage || handwrittenLoading
+                          }
+                          onClick={() => void handleTranscribeHandwrittenPage()}
+                        >
+                          {transcribingHandwrittenPage
+                            ? 'Transcribing…'
+                            : '✨ Transcribe Page with Vision AI'}
+                        </button>
+                        {handwrittenTranscriptNotice && (
+                          <span className="meta-text">
+                            {handwrittenTranscriptNotice}
+                          </span>
+                        )}
+                      </div>
+
+                      <label
+                        className="field-label"
+                        htmlFor="notes-handwritten-transcript"
+                      >
+                        Searchable Markdown Transcript
+                      </label>
+                      <textarea
+                        id="notes-handwritten-transcript"
+                        className="input notes-handwritten-transcript-input"
+                        rows={7}
+                        value={draftContent}
+                        onChange={(e) => handleContentChange(e.target.value)}
+                        onBlur={() => flushCurrentNote(true)}
+                        placeholder="Transcribe handwriting with Vision AI or add searchable Markdown notes and [[wikilinks]]…"
+                      />
+
+                      {readingBody.trim().length > 0 && (
+                        <div className="notes-handwritten-transcript-preview notes-reading-prose">
+                          <ReactMarkdown
+                            remarkPlugins={readingRemarkPlugins}
+                            rehypePlugins={readingRehypePlugins}
+                            components={readingComponents}
+                            urlTransform={readingUrlTransform}
+                          >
+                            {normalizeBlockMathFences(readingBody)}
+                          </ReactMarkdown>
+                        </div>
+                      )}
+                    </aside>
+                  )}
+                </div>
+              </div>
             ) : (
               <>
                 {findOpen && mode !== 'reading' && (
@@ -3050,6 +3891,68 @@ export function NotesPage({
         onRestoreRevision={handleRestoreExplainerRevision}
         onDelete={handleDeleteExplainer}
       />
+
+      <dialog
+        ref={sketchModalDialogRef}
+        className="atrium-dialog ink-modal-dialog"
+        aria-label={editingSketchId ? 'Edit Sketch' : 'Insert Sketch'}
+        onCancel={(e) => {
+          e.preventDefault();
+          closeSketchModal();
+        }}
+        onClose={closeSketchModal}
+        {...({ closedby: 'any' } as Record<string, string>)}
+      >
+        <div className="dialog-header">
+          <div className="ink-modal-title-group">
+            <span className="kicker">
+              {editingSketchId ? 'Edit Sketch' : 'Insert Sketch'}
+            </span>
+            <input
+              type="text"
+              className="input ink-modal-title-input"
+              value={editingSketchTitle}
+              maxLength={160}
+              aria-label="Sketch title"
+              placeholder="Sketch title…"
+              onChange={(e) => setEditingSketchTitle(e.target.value)}
+            />
+          </div>
+          <div className="dialog-header-actions">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={sketchModalSaving}
+              onClick={closeSketchModal}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={sketchModalSaving}
+              onClick={() => void handleSaveSketchModal()}
+            >
+              {sketchModalSaving ? 'Saving…' : 'Save Sketch'}
+            </button>
+          </div>
+        </div>
+        {sketchModalError && (
+          <div className="alert alert-danger">{sketchModalError}</div>
+        )}
+        <div className="ink-modal-body">
+          {sketchModalOpen && (
+            <InkCanvas
+              key={editingSketchId ?? 'new-note-sketch'}
+              document={sketchModalDoc}
+              onChange={setSketchModalDoc}
+              theme={theme}
+              multiPage={false}
+              onExportPngRef={sketchModalExportPngRef}
+            />
+          )}
+        </div>
+      </dialog>
     </main>
   );
 }
