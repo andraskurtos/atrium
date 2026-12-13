@@ -3,6 +3,12 @@ using Atrium.Api.Recipes;
 
 namespace Atrium.Api.Notes;
 
+public static class NoteKinds
+{
+    public const string Markdown = "markdown";
+    public const string Handwritten = "handwritten";
+}
+
 public static class NoteLinkKinds
 {
     public const string General = "general";
@@ -53,7 +59,9 @@ public sealed record NoteSummaryDto(
     Guid? LearningCurriculumId = null,
     Guid? LearningTopicId = null,
     bool? SyncToKnowledgeGraph = null,
-    bool EffectiveSyncToKnowledgeGraph = false);
+    bool EffectiveSyncToKnowledgeGraph = false,
+    string NoteKind = NoteKinds.Markdown,
+    Guid? PrimarySketchId = null);
 
 public sealed record NoteDetailDto(
     Guid Id,
@@ -78,7 +86,9 @@ public sealed record NoteDetailDto(
     Guid? LearningCurriculumId = null,
     Guid? LearningTopicId = null,
     bool? SyncToKnowledgeGraph = null,
-    bool EffectiveSyncToKnowledgeGraph = false);
+    bool EffectiveSyncToKnowledgeGraph = false,
+    string NoteKind = NoteKinds.Markdown,
+    Guid? PrimarySketchId = null);
 
 public sealed record UniversityItemNotesTreeDto(
     Guid Id,
@@ -181,7 +191,8 @@ public sealed record CreateNoteRequest(
     Guid? UniversityActivityItemId = null,
     Guid? LearningCurriculumId = null,
     Guid? LearningTopicId = null,
-    bool? SyncToKnowledgeGraph = null);
+    bool? SyncToKnowledgeGraph = null,
+    string? NoteKind = null);
 
 public sealed record UpdateNoteRequest(
     string? Title = null,

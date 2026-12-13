@@ -1999,7 +1999,9 @@ public static class NoteEndpoints
             n.LearningCurriculumId,
             n.LearningTopicId,
             n.SyncToKnowledgeGraph,
-            effSync);
+            effSync,
+            n.NoteKind,
+            n.PrimarySketchId);
     }
 
     private static NoteDetailDto ToDetailDto(Note n, bool effectiveAgent, string? linkLabel = null, bool? effectiveSync = null) =>
@@ -2026,6 +2028,8 @@ public static class NoteEndpoints
             n.LearningCurriculumId,
             n.LearningTopicId,
             n.SyncToKnowledgeGraph,
-            effectiveSync ?? (effectiveAgent && (n.SyncToKnowledgeGraph ?? false)));
+            effectiveSync ?? (effectiveAgent && (n.SyncToKnowledgeGraph ?? false)),
+            n.NoteKind,
+            n.PrimarySketchId);
 }
 
