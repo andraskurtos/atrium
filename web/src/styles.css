@@ -4300,13 +4300,13 @@ select {
 }
 
 .notes-toolbar-inner {
-  max-width: 1120px;
+  max-width: 1360px;
   margin: 0 auto;
-  padding: var(--space-2) var(--space-5);
+  padding: var(--space-2) var(--space-4);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
 .notes-mode-switcher {
@@ -4323,8 +4323,8 @@ select {
 }
 
 .notes-fmt-btn {
-  min-width: 28px;
-  padding: 4px 8px;
+  min-width: 26px;
+  padding: 4px 6px;
   font-size: 0.8125rem;
 }
 
@@ -4823,12 +4823,15 @@ select {
 
 .notes-sidebar-actions {
   display: flex;
-  gap: var(--space-2);
+  flex-wrap: wrap;
+  gap: var(--space-1);
 }
 
 .notes-sidebar-actions .btn {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
   justify-content: center;
+  white-space: nowrap;
 }
 
 .notes-new-folder-form {
@@ -11447,11 +11450,17 @@ select {
   gap: 6px;
 }
 
+.notes-canvas:has(.notes-handwritten-workspace) {
+  max-width: 1320px;
+  padding: var(--space-4) var(--space-5) var(--space-5);
+}
+
 .notes-handwritten-workspace {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  min-height: calc(100dvh - 170px);
+  gap: 10px;
+  height: calc(100dvh - 165px);
+  min-height: 460px;
 }
 
 .notes-handwritten-title-row {
@@ -11478,28 +11487,61 @@ select {
   display: flex;
   flex: 1 1 auto;
   gap: 16px;
-  min-height: 520px;
+  min-height: 0;
 }
 
 .notes-handwritten-canvas-pane {
   flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
 .notes-handwritten-drawer {
-  width: min(380px, 40%);
+  width: min(380px, 36%);
+  min-width: 300px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px;
+  padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
+  overflow-x: hidden;
   overflow-y: auto;
-  max-height: 75dvh;
+  max-height: 100%;
+}
+
+.notes-handwritten-drawer .notes-properties-bar {
+  margin-bottom: 4px;
+  padding-bottom: 10px;
+}
+
+.notes-handwritten-drawer .notes-title-input,
+.notes-handwritten-drawer .notes-title-heading {
+  font-size: 1.125rem;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.notes-handwritten-drawer .notes-properties-meta-row,
+.notes-handwritten-drawer .notes-properties-controls {
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.notes-handwritten-drawer .notes-folder-select,
+.notes-handwritten-drawer .notes-graph-sync-select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.notes-handwritten-drawer .notes-graph-sync {
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 
 .notes-handwritten-drawer-header {
@@ -11547,18 +11589,37 @@ select {
     max-width: 100%;
     height: var(--app-height);
     max-height: var(--app-height);
+    margin: 0;
+    border: none;
     border-radius: 0;
-    padding: 12px;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
   }
 
   .ink-size-btn,
   .ink-swatch-btn {
-    width: 36px;
-    height: 36px;
+    width: 40px;
+    height: 40px;
   }
 
   .ink-sketch-actions {
     opacity: 1;
+  }
+
+  .notes-canvas:has(.notes-handwritten-workspace) {
+    padding: var(--space-3);
+  }
+
+  .notes-handwritten-workspace {
+    height: auto;
+    min-height: calc(var(--app-height) - 210px);
+  }
+
+  .notes-handwritten-drawer {
+    min-width: 0;
+  }
+
+  .notes-handwritten-toolbar-group .pill-neutral {
+    display: none;
   }
 
   .ink-paper-select,

@@ -160,10 +160,10 @@ export function InkCanvas({
   const computeFitZoom = useCallback(
     (containerWidth: number, containerHeight: number): number => {
       if (containerWidth <= 40 || containerHeight <= 40) return 1;
-      const availW = Math.max(120, containerWidth - 24);
-      const availH = Math.max(120, containerHeight - 24);
+      const availW = Math.max(120, containerWidth - 28);
+      const availH = Math.max(120, containerHeight - 28);
       const fit = Math.min(availW / activePage.width, availH / activePage.height);
-      return Math.min(2.5, Math.max(0.35, Math.round(fit * 100) / 100));
+      return Math.min(2.5, Math.max(0.25, Math.round(fit * 100) / 100));
     },
     [activePage.width, activePage.height],
   );
