@@ -11365,6 +11365,37 @@ select {
   flex-direction: column;
 }
 
+.learn-scratchpad-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: min(46dvh, 430px);
+  min-height: 280px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
+  flex-shrink: 0;
+}
+
+.learn-scratchpad-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.learn-scratchpad-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.learn-scratchpad-loading {
+  margin: auto;
+  padding: 24px;
+}
+
 @media (max-width: 767px) {
   .ink-modal-dialog {
     width: 100vw;

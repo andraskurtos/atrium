@@ -33,6 +33,19 @@ import {
   getFlashcardDeck,
   recordFlashcardAttempt,
 } from '../lib/flashcardClient';
+import { attachClosedByFallback } from '../lib/dialogDismiss';
+import {
+  createEmptyInkDocument,
+  exportInkPageToPngBlob,
+  parseInkDocument,
+  serializeInkDocument,
+  type InkDocument,
+} from '../lib/inkEngine';
+import {
+  blobToBase64,
+  getLearnScratchpad,
+  saveLearnScratchpad,
+} from '../lib/sketchClient';
 import {
   getLearnSession,
   setLearnSessionPage,
@@ -81,6 +94,7 @@ import type {
 import { FlashcardPlayerModal } from './FlashcardPlayerModal';
 import { ChevronLeftIcon, CloseIcon, PlusIcon } from './Icons';
 import { InlineExplainerFrame } from './InlineExplainerFrame';
+import { InkCanvas } from './InkCanvas';
 import {
   ChatAttachmentThumb,
   MarkdownAttachmentImage,
@@ -238,6 +252,21 @@ export function LearnWorkspace({
     useState<UniversityFlashcardDeckDetail | null>(null);
   const [loadingFlashcardDeck, setLoadingFlashcardDeck] = useState(false);
 
+  const [scratchpadOpen, setScratchpadOpen] = useState(false);
+  const [scratchpadDoc, setScratchpadDoc] = useState<InkDocument>(() =>
+    createEmptyInkDocument('dots', 'landscape'),
+  );
+  const [scratchpadLoading, setScratchpadLoading] = useState(false);
+  const [scratchpadSaveStatus, setScratchpadSaveStatus] = useState<
+    'idle' | 'saving' | 'saved' | 'error'
+  >('idle');
+  const [scratchpadError, setScratchpadError] = useState<string | null>(null);
+  const [sendingScratchpad, setSendingScratchpad] = useState(false);
+  const [showVisionChips, setShowVisionChips] = useState(false);
+  const [isMobileScratchpad, setIsMobileScratchpad] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false,
+  );
+
   const abortRef = useRef<AbortController | null>(null);
   const loadSeqRef = useRef(0);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
@@ -251,6 +280,10 @@ export function LearnWorkspace({
   const consumedAutoPromptKeyRef = useRef<string | null>(null);
   const mobilePaneRef = useRef(mobilePane);
   mobilePaneRef.current = mobilePane;
+  const scratchpadLoadedSessionRef = useRef<string | null>(null);
+  const scratchpadSaveTimerRef = useRef<number | null>(null);
+  const scratchpadExportPngRef = useRef<(() => Promise<Blob>) | null>(null);
+  const scratchpadDialogRef = useRef<HTMLDialogElement | null>(null);
 
   const abortCurrentStream = useCallback(() => {
     abortRef.current?.abort();
@@ -273,6 +306,15 @@ export function LearnWorkspace({
       inFlightQuizAttemptIdsRef.current.clear();
       setActiveFlashcardDeck(null);
       consumedAutoPromptKeyRef.current = null;
+      if (scratchpadSaveTimerRef.current !== null) {
+        window.clearTimeout(scratchpadSaveTimerRef.current);
+        scratchpadSaveTimerRef.current = null;
+      }
+      setScratchpadOpen(false);
+      scratchpadLoadedSessionRef.current = null;
+      setScratchpadSaveStatus('idle');
+      setScratchpadError(null);
+      setShowVisionChips(false);
       return;
     }
 
@@ -285,6 +327,16 @@ export function LearnWorkspace({
     setCheckInInput('');
     setPendingAttachments([]);
     setUploadError(null);
+    if (scratchpadSaveTimerRef.current !== null) {
+      window.clearTimeout(scratchpadSaveTimerRef.current);
+      scratchpadSaveTimerRef.current = null;
+    }
+    setScratchpadOpen(false);
+    scratchpadLoadedSessionRef.current = null;
+    setScratchpadDoc(createEmptyInkDocument('dots', 'landscape'));
+    setScratchpadSaveStatus('idle');
+    setScratchpadError(null);
+    setShowVisionChips(false);
 
     if (initialSession && initialSession.id === sessionId) {
       setSession(initialSession);
@@ -324,6 +376,158 @@ export function LearnWorkspace({
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps Justification: reload when session ID changes
   }, [isOpen, sessionId]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobileScratchpad(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  useEffect(() => {
+    const dialog = scratchpadDialogRef.current;
+    if (!dialog) return;
+    return attachClosedByFallback(dialog, () => setScratchpadOpen(false));
+  }, []);
+
+  useEffect(() => {
+    const dialog = scratchpadDialogRef.current;
+    if (!dialog) return;
+    const shouldShow = scratchpadOpen && isMobileScratchpad;
+    if (shouldShow && !dialog.open) {
+      dialog.showModal();
+    } else if (!shouldShow && dialog.open) {
+      dialog.close();
+    }
+  }, [scratchpadOpen, isMobileScratchpad]);
+
+  useEffect(() => {
+    if (!scratchpadOpen || !session) return;
+    if (scratchpadLoadedSessionRef.current === session.id) return;
+
+    let cancelled = false;
+    const targetSessionId = session.id;
+    setScratchpadLoading(true);
+    setScratchpadError(null);
+
+    void getLearnScratchpad(targetSessionId)
+      .then((sketch) => {
+        if (cancelled) return;
+        scratchpadLoadedSessionRef.current = targetSessionId;
+        if (sketch) {
+          setScratchpadDoc(
+            parseInkDocument(sketch.strokeJson, 'dots', 'landscape'),
+          );
+        } else {
+          setScratchpadDoc(createEmptyInkDocument('dots', 'landscape'));
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setScratchpadError(
+          err instanceof Error ? err.message : 'Could not load scratchpad.',
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setScratchpadLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [scratchpadOpen, session]);
+
+  useEffect(() => {
+    return () => {
+      if (scratchpadSaveTimerRef.current !== null) {
+        window.clearTimeout(scratchpadSaveTimerRef.current);
+        scratchpadSaveTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleScratchpadChange = useCallback(
+    (nextDoc: InkDocument) => {
+      setScratchpadDoc(nextDoc);
+      if (!session) return;
+      const targetSessionId = session.id;
+      setScratchpadSaveStatus('saving');
+      setScratchpadError(null);
+
+      if (scratchpadSaveTimerRef.current !== null) {
+        window.clearTimeout(scratchpadSaveTimerRef.current);
+      }
+
+      scratchpadSaveTimerRef.current = window.setTimeout(() => {
+        scratchpadSaveTimerRef.current = null;
+        const page =
+          nextDoc.pages[nextDoc.activePageIndex] ?? nextDoc.pages[0];
+        void (async () => {
+          try {
+            let previewPngBase64: string | null = null;
+            if (page) {
+              const blob = await exportInkPageToPngBlob(page);
+              previewPngBase64 = await blobToBase64(blob);
+            }
+            await saveLearnScratchpad(targetSessionId, {
+              title: 'Scratchpad',
+              strokeJson: serializeInkDocument(nextDoc),
+              previewPngBase64,
+              pageCount: nextDoc.pages.length,
+            });
+            setScratchpadSaveStatus('saved');
+          } catch (err) {
+            setScratchpadSaveStatus('error');
+            setScratchpadError(
+              err instanceof Error
+                ? err.message
+                : 'Failed to auto-save scratchpad.',
+            );
+          }
+        })();
+      }, 1500);
+    },
+    [session],
+  );
+
+  const handleSendScratchpadToTutor = useCallback(async () => {
+    if (!session || sendingScratchpad) return;
+    if (pendingAttachments.length >= 5) {
+      setScratchpadError('Maximum 5 attachments per message.');
+      return;
+    }
+
+    setSendingScratchpad(true);
+    setScratchpadError(null);
+    setUploadError(null);
+    try {
+      const page =
+        scratchpadDoc.pages[scratchpadDoc.activePageIndex] ??
+        scratchpadDoc.pages[0];
+      const blob = scratchpadExportPngRef.current
+        ? await scratchpadExportPngRef.current()
+        : await exportInkPageToPngBlob(page);
+      const file = new File([blob], 'scratchpad.png', { type: 'image/png' });
+      const uploaded = await uploadChatAttachment(file);
+      setPendingAttachments((prev) => [...prev, uploaded]);
+      setShowVisionChips(true);
+      if (isMobileScratchpad) {
+        setScratchpadOpen(false);
+        setMobilePane('chat');
+      }
+      window.setTimeout(() => composerRef.current?.focus(), 60);
+    } catch (err) {
+      setScratchpadError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to attach scratchpad snapshot.',
+      );
+    } finally {
+      setSendingScratchpad(false);
+    }
+  }, [session, sendingScratchpad, pendingAttachments.length, scratchpadDoc, isMobileScratchpad]);
 
   useEffect(() => {
     if (!isOpen || !isNearBottomRef.current) return;
@@ -860,6 +1064,17 @@ export function LearnWorkspace({
     }
   }
 
+  function handleComposerVisionChip(prompt: string) {
+    if (streaming || pendingAttachments.length === 0) return;
+    const attached = pendingAttachments;
+    setPendingAttachments([]);
+    setShowVisionChips(false);
+    void runStreamTurn(prompt, {
+      attachments: attached,
+      eventKind: session?.stage === 'teaching' ? 'side_question' : null,
+    });
+  }
+
   function handleCheckInSubmit(e: FormEvent) {
     e.preventDefault();
     const trimmed = checkInInput.trim();
@@ -1178,6 +1393,17 @@ export function LearnWorkspace({
         </div>
 
         <div className="learn-ws-header-right">
+          {session && (
+            <button
+              type="button"
+              className={`btn btn-sm ${scratchpadOpen ? 'btn-primary' : 'btn-outline'}`}
+              onClick={() => setScratchpadOpen((prev) => !prev)}
+              aria-expanded={scratchpadOpen}
+            >
+              ✏️ Scratchpad
+            </button>
+          )}
+
           {session && session.pages.length > 0 && (
             <button
               type="button"
@@ -1280,6 +1506,60 @@ export function LearnWorkspace({
               );
             })}
           </ol>
+        </aside>
+      )}
+
+      {/* Collapsible Desktop Scratchpad Drawer */}
+      {scratchpadOpen && !isMobileScratchpad && session && (
+        <aside className="learn-scratchpad-drawer" aria-label="Scratchpad">
+          <div className="learn-scratchpad-header">
+            <div className="learn-scratchpad-title-row">
+              <span className="kicker">Scratchpad</span>
+              {scratchpadSaveStatus === 'saving' && (
+                <span className="meta-text">Saving…</span>
+              )}
+              {scratchpadSaveStatus === 'saved' && (
+                <span className="meta-text">Saved</span>
+              )}
+              {scratchpadError && (
+                <span className="chat-upload-error">{scratchpadError}</span>
+              )}
+            </div>
+            <button
+              type="button"
+              className="btn btn-ghost btn-xs"
+              onClick={() => setScratchpadOpen(false)}
+            >
+              Hide
+            </button>
+          </div>
+          {scratchpadLoading ? (
+            <div className="learn-scratchpad-loading muted">
+              Loading scratchpad…
+            </div>
+          ) : (
+            <InkCanvas
+              key={`learn-pad-${session.id}`}
+              document={scratchpadDoc}
+              onChange={handleScratchpadChange}
+              theme={theme}
+              multiPage
+              compact
+              onExportPngRef={scratchpadExportPngRef}
+              extraActions={
+                <button
+                  type="button"
+                  className="btn btn-primary btn-xs"
+                  disabled={sendingScratchpad || uploadingFiles}
+                  onClick={() => void handleSendScratchpadToTutor()}
+                >
+                  {sendingScratchpad
+                    ? 'Attaching…'
+                    : 'Send Sketch to Tutor'}
+                </button>
+              }
+            />
+          )}
         </aside>
       )}
 
@@ -2041,6 +2321,27 @@ export function LearnWorkspace({
 
             {/* Quick Replies + Composer */}
             <div className="learn-chat-composer-wrap">
+              {showVisionChips &&
+                pendingAttachments.some((a) => a.kind === 'image') && (
+                  <div className="learn-quick-replies">
+                    {[
+                      'Check my steps',
+                      'Where did I go wrong?',
+                      'Give me a hint',
+                    ].map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        className="btn btn-ghost btn-xs learn-quick-reply-chip"
+                        disabled={streaming}
+                        onClick={() => handleComposerVisionChip(chip)}
+                      >
+                        ✨ {chip}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
               {quickReplies.length > 0 && (
                 <div className="learn-quick-replies">
                   {quickReplies.map((qr) => (
@@ -2189,6 +2490,70 @@ export function LearnWorkspace({
           if (session) await reloadSessionQuietly(session.id);
         }}
       />
+
+      <dialog
+        ref={scratchpadDialogRef}
+        className="atrium-dialog ink-modal-dialog"
+        aria-label="Scratchpad"
+        onCancel={(e) => {
+          e.preventDefault();
+          setScratchpadOpen(false);
+        }}
+        {...({ closedby: 'any' } as Record<string, string>)}
+      >
+        <div className="dialog-header">
+          <div>
+            <h2 className="dialog-title">Scratchpad</h2>
+            <span className="meta-text">
+              {scratchpadSaveStatus === 'saving'
+                ? 'Saving…'
+                : scratchpadSaveStatus === 'saved'
+                  ? 'Saved'
+                  : 'Draw work to share with your Vision Tutor'}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon-sm"
+            aria-label="Close scratchpad"
+            onClick={() => setScratchpadOpen(false)}
+          >
+            <CloseIcon />
+          </button>
+        </div>
+        {scratchpadError && (
+          <div className="alert alert-danger">{scratchpadError}</div>
+        )}
+        <div className="ink-modal-body">
+          {session && !scratchpadLoading ? (
+            <InkCanvas
+              key={`learn-pad-mobile-${session.id}`}
+              document={scratchpadDoc}
+              onChange={handleScratchpadChange}
+              theme={theme}
+              multiPage
+              compact
+              onExportPngRef={scratchpadExportPngRef}
+              extraActions={
+                <button
+                  type="button"
+                  className="btn btn-primary btn-xs"
+                  disabled={sendingScratchpad || uploadingFiles}
+                  onClick={() => void handleSendScratchpadToTutor()}
+                >
+                  {sendingScratchpad
+                    ? 'Attaching…'
+                    : 'Send Sketch to Tutor'}
+                </button>
+              }
+            />
+          ) : (
+            <div className="learn-scratchpad-loading muted">
+              Loading scratchpad…
+            </div>
+          )}
+        </div>
+      </dialog>
     </div>
   );
 }
