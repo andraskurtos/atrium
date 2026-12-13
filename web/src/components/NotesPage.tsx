@@ -413,6 +413,7 @@ export function NotesPage({
     'idle' | 'saving' | 'saved' | 'error'
   >('idle');
   const [handwrittenDrawerOpen, setHandwrittenDrawerOpen] = useState(false);
+  const [handwrittenFullscreen, setHandwrittenFullscreen] = useState(false);
   const [transcribingHandwrittenPage, setTranscribingHandwrittenPage] =
     useState(false);
   const [handwrittenTranscriptNotice, setHandwrittenTranscriptNotice] =
@@ -1709,6 +1710,18 @@ export function NotesPage({
   const activePrimarySketchId = activeNote?.primarySketchId ?? null;
 
   useEffect(() => {
+    if (!handwrittenFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
+        e.preventDefault();
+        setHandwrittenFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handwrittenFullscreen]);
+
+  useEffect(() => {
     if (
       !activeNoteId ||
       activeNoteKind !== 'handwritten' ||
@@ -1718,6 +1731,7 @@ export function NotesPage({
       setHandwrittenLoading(false);
       setHandwrittenSketchSaveState('idle');
       setHandwrittenTranscriptNotice(null);
+      setHandwrittenFullscreen(false);
       return;
     }
 
@@ -3284,17 +3298,21 @@ export function NotesPage({
             ) : noteLoading ? (
               <p className="meta-text empty-state">Loading note…</p>
             ) : activeNote.noteKind === 'handwritten' ? (
-              <div className="notes-handwritten-workspace">
-                <div className="notes-handwritten-title-row">
-                  <input
-                    type="text"
-                    className="input notes-handwritten-title-input"
-                    value={draftTitle}
-                    onChange={(e) => handleTitleChange(e.target.value)}
-                    placeholder="Untitled Handwritten Note"
-                    aria-label="Handwritten note title"
-                  />
-                </div>
+              <div
+                className={`notes-handwritten-workspace${handwrittenFullscreen ? ' is-fullscreen' : ''}`}
+              >
+                {!handwrittenFullscreen && (
+                  <div className="notes-handwritten-title-row">
+                    <input
+                      type="text"
+                      className="input notes-handwritten-title-input"
+                      value={draftTitle}
+                      onChange={(e) => handleTitleChange(e.target.value)}
+                      placeholder="Untitled Handwritten Note"
+                      aria-label="Handwritten note title"
+                    />
+                  </div>
+                )}
 
                 <div className="notes-handwritten-split">
                   <div className="notes-handwritten-canvas-pane">
@@ -3310,11 +3328,44 @@ export function NotesPage({
                         theme={theme}
                         multiPage
                         onExportPngRef={handwrittenExportPngRef}
+                        extraActions={
+                          <span className="ink-fullscreen-actions">
+                            {handwrittenFullscreen &&
+                              handwrittenSketchSaveState === 'saving' && (
+                                <span className="pill-neutral daily-note-status">
+                                  Saving…
+                                </span>
+                              )}
+                            {handwrittenFullscreen &&
+                              handwrittenSketchSaveState === 'saved' && (
+                                <span className="pill-neutral daily-note-status">
+                                  Saved
+                                </span>
+                              )}
+                            <button
+                              type="button"
+                              className={`btn btn-xs ${handwrittenFullscreen ? 'btn-primary' : 'btn-secondary'}`}
+                              aria-pressed={handwrittenFullscreen}
+                              title={
+                                handwrittenFullscreen
+                                  ? 'Exit fullscreen (Esc)'
+                                  : 'Expand canvas to fullscreen'
+                              }
+                              onClick={() =>
+                                setHandwrittenFullscreen((prev) => !prev)
+                              }
+                            >
+                              {handwrittenFullscreen
+                                ? '✕ Exit Fullscreen'
+                                : '⤢ Fullscreen'}
+                            </button>
+                          </span>
+                        }
                       />
                     )}
                   </div>
 
-                  {handwrittenDrawerOpen && (
+                  {!handwrittenFullscreen && handwrittenDrawerOpen && (
                     <aside
                       className="notes-handwritten-drawer"
                       aria-label="Transcript and Properties"

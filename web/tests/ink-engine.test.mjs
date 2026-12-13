@@ -331,3 +331,28 @@ test('InkCanvas, NotesPage, LearnWorkspace, and CSS enforce Milestone 4A review 
     /\.learn-scratchpad-drawer\s*\{[^}]*overflow:\s*hidden;/,
   );
 });
+
+test('NotesPage handwritten workspace supports fullscreen mode hiding app chrome while keeping InkCanvas toolbar', () => {
+  const webRoot = path.resolve(import.meta.dirname, '..');
+  const notesPageSrc = fs.readFileSync(
+    path.join(webRoot, 'src/components/NotesPage.tsx'),
+    'utf8',
+  );
+  const stylesSrc = fs.readFileSync(
+    path.join(webRoot, 'src/styles.css'),
+    'utf8',
+  );
+
+  assert.match(notesPageSrc, /handwrittenFullscreen/);
+  assert.match(notesPageSrc, /notes-handwritten-workspace\$\{handwrittenFullscreen \? ' is-fullscreen' : ''\}/);
+  assert.match(notesPageSrc, /Exit Fullscreen/);
+  assert.match(notesPageSrc, /e\.key === 'Escape'/);
+  assert.match(
+    stylesSrc,
+    /\.notes-handwritten-workspace\.is-fullscreen\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;/s,
+  );
+  assert.match(
+    stylesSrc,
+    /\.notes-handwritten-workspace\.is-fullscreen\s*\{[^}]*env\(safe-area-inset-top\)/s,
+  );
+});

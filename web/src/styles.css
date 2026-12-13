@@ -11463,6 +11463,29 @@ select {
   min-height: 460px;
 }
 
+.notes-handwritten-workspace.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  width: 100%;
+  height: var(--app-height, 100dvh);
+  max-height: var(--app-height, 100dvh);
+  min-height: 0;
+  margin: 0;
+  padding: max(8px, env(safe-area-inset-top))
+    max(10px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom))
+    max(10px, env(safe-area-inset-left));
+  background: var(--bg);
+  gap: 8px;
+}
+
+.ink-fullscreen-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .notes-handwritten-title-row {
   display: flex;
   align-items: center;
