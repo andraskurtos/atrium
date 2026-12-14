@@ -7,23 +7,23 @@ import {
   useRef,
   useState,
 } from 'react';
-import { AccountPage } from './components/AccountPage';
-import { AuthScreen } from './components/AuthScreen';
-import { CalendarCard } from './components/CalendarCard';
-import { ChatSidebar } from './components/ChatSidebar';
-import { ChecklistCard } from './components/ChecklistCard';
-import { CommandPalette, type CommandItem } from './components/CommandPalette';
-import { DailyNoteCard } from './components/DailyNoteCard';
-import { ChevronLeftIcon, ChevronRightIcon } from './components/Icons';
-import { LearnSourcePickerModal } from './components/LearnSourcePickerModal';
-import { LearnWorkspace } from './components/LearnWorkspace';
-import { LearningPage, type LearningSubTab } from './components/LearningPage';
-import { LocalStatusCard } from './components/LocalStatusCard';
-import { MobileTabBar } from './components/MobileTabBar';
-import { QuickCapture } from './components/QuickCapture';
-import { TopBar } from './components/TopBar';
-import { UniversityPage } from './components/UniversityPage';
-import { UniversityTileCard } from './components/UniversityTileCard';
+import { AccountPage } from './features/account/AccountPage';
+import { AuthScreen } from './features/account/AuthScreen';
+import { CalendarCard } from './features/calendar/CalendarCard';
+import { ChatSidebar } from './features/chat/ChatSidebar';
+import { ChecklistCard } from './features/dashboard/ChecklistCard';
+import { CommandPalette, type CommandItem } from './shared/components/CommandPalette';
+import { DailyNoteCard } from './features/dashboard/DailyNoteCard';
+import { ChevronLeftIcon, ChevronRightIcon } from './shared/components/Icons';
+import { LearnSourcePickerModal } from './features/learning/LearnSourcePickerModal';
+import { LearnWorkspace } from './features/learning/LearnWorkspace';
+import { LearningPage, type LearningSubTab } from './features/learning/LearningPage';
+import { LocalStatusCard } from './features/dashboard/LocalStatusCard';
+import { MobileTabBar } from './shared/components/MobileTabBar';
+import { QuickCapture } from './features/dashboard/QuickCapture';
+import { TopBar } from './shared/components/TopBar';
+import { UniversityPage } from './features/university/UniversityPage';
+import { UniversityTileCard } from './features/university/UniversityTileCard';
 import {
   formatLongDate,
   formatShortDate,
@@ -31,11 +31,11 @@ import {
   parseDateKey,
   toDateKey,
 } from './data/mockData';
-import { useApiHealth } from './hooks/useApiHealth';
-import { useTheme } from './hooks/useTheme';
-import { useVisualViewport } from './hooks/useVisualViewport';
-import { getAiConfig } from './lib/aiConfigClient';
-import { getVoiceConfig } from './lib/voiceClient';
+import { useApiHealth } from './shared/hooks/useApiHealth';
+import { useTheme } from './shared/hooks/useTheme';
+import { useVisualViewport } from './shared/hooks/useVisualViewport';
+import { getAiConfig } from './features/chat/aiConfigClient';
+import { getVoiceConfig } from './features/chat/voiceClient';
 import {
   changePassword,
   clearAccessToken,
@@ -60,7 +60,7 @@ import {
   updateProfile,
   type AuthSessionPayload,
   type CreateInvitePayload,
-} from './lib/authClient';
+} from './features/account/authClient';
 import {
   createCalendar,
   createEvent,
@@ -78,7 +78,7 @@ import {
   type CreateCalendarInput,
   type CreateEventInput,
   type UpdateEventInput,
-} from './lib/calendarClient';
+} from './features/calendar/calendarClient';
 import {
   createDailyCheckItem,
   deleteDailyCheckItem,
@@ -87,7 +87,7 @@ import {
   shiftDateKey,
   updateDailyCheckItem,
   upsertDailyNote,
-} from './lib/dayClient';
+} from './features/dashboard/dayClient';
 import {
   createUniversityActivity,
   createUniversityCourse,
@@ -112,20 +112,20 @@ import {
   type UpdateCourseGradingInput,
   type UpdateCourseInput,
   type UpdateItemGradeInput,
-} from './lib/universityClient';
-import { clearNotesDraft } from './lib/markdownUtils';
-import { createLearnSession } from './lib/learnClient';
-import { listCurriculums } from './lib/learningClient';
+} from './features/university/universityClient';
+import { clearNotesDraft } from './features/notes/markdownUtils';
+import { createLearnSession } from './features/learning/learnClient';
+import { listCurriculums } from './features/learning/learningClient';
 import {
   buildCurriculumBuilderPrompt,
   computeNextReviewEventWindow,
-} from './lib/learningHelpers';
+} from './features/learning/learningHelpers';
 import {
   deleteChatThread,
   getChatThread,
   listChatThreads,
   streamChat,
-} from './lib/chatClient';
+} from './features/chat/chatClient';
 import type {
   AccountPreferences,
   AgentToken,
@@ -167,7 +167,7 @@ import type {
 } from './types/atrium';
 
 const NotesPage = lazy(() =>
-  import('./components/NotesPage').then((m) => ({ default: m.NotesPage })),
+  import('./features/notes/NotesPage').then((m) => ({ default: m.NotesPage })),
 );
 
 function readInviteCodeFromHash(): string {

@@ -1,0 +1,169 @@
+# Atrium — Module & Feature Architecture Guide
+
+This is the **living functional reference** for every domain in Atrium. It describes *what exists today* and *where it lives*, so contributors and AI agents can jump directly to the right files without scanning the repository.
+
+For the exact auto-generated list of every route, entity, migration, MCP tool, and source file (with line counts), see **[codebase-map.md](./codebase-map.md)**.
+
+> **Maintenance rule:** Whenever you add or substantially change a feature, route group, entity, background worker, or MCP tool, update the relevant section below and run `npm run gen:map && npm run check:docs`.
+
+---
+
+## 1. Auth, Accounts, Household & Agent Tokens
+
+- **Backend:** `api/Atrium.Api/Auth/` (`AuthEndpoints.cs`, `AccountEndpoints.cs`, `TokenEndpoints.cs`, `HouseholdEndpoints.cs`, `AuthConstants.cs`, `AuthOptions.cs`, `JwtTokenService.cs`, `PatAuthenticationHandler.cs`, `RefreshCookieHelper.cs`, `SecretProtector.cs`, `TokenCrypto.cs`)
+- **Entities:** `api/Atrium.Api/Data/Entities/Auth/` (`User`, `UserPreferences`, `RefreshSession`, `Invite`, `AgentToken`)
+- **Frontend:** `web/src/features/account/` (`AuthScreen.tsx`, `AccountPage.tsx`, `authClient.ts`), `web/src/types/account.ts`, `web/src/styles/account.css`
+
+**Key mechanics & invariants:**
+- **Composite authentication:** `AuthConstants.CompositeScheme` routes `Bearer atr_...` to `PatAuthenticationHandler` (`AtriumPat`) and all other `Bearer` tokens to `JwtBearer` (`AtriumJwt`).
+- **Authorization policies:** `HumanJwtOnly`, `OwnerOnly` (single household Owner enforced by unique filtered index `ix_users_single_owner`), `HumanOrAgent`, and `AgentPatOnly` (used by `/mcp`).
+- **Refresh sessions:** Stored hashed in `refresh_sessions` with token-family reuse detection, `HttpOnly` cookie (`atrium_refresh`), and `X-Atrium-CSRF: 1` header enforcement. Every validated JWT checks live session revocation and `User.IsActive`.
+- **Encrypted secrets:** `SecretProtector` encrypts AI provider keys, web-search keys, and voice TTS/STT keys with AES-GCM using a key derived from `ATRIUM_JWT_SECRET` (`Atrium:Auth:JwtSigningKey`).
+- **PAT scopes:** Defined in `AuthConstants.AllowedScopes` (`calendar:*`, `tasks:*`, `vault:read`, `notes:read/write`, `university:*`, `learning:read/write`). Every PAT-accessible endpoint and service must enforce both scope and per-resource `allowAgentRead` privacy.
+
+---
+
+## 2. Day Tracker & Dashboard Focus Stream
+
+- **Backend:** `api/Atrium.Api/Days/` (`DayEndpoints.cs`, `DayContracts.cs`)
+- **Entities:** `api/Atrium.Api/Data/Entities/Days/` (`DailyCheckItem`, `DailyNote`)
+- **Frontend:** `web/src/features/dashboard/` (`QuickCapture.tsx`, `ChecklistCard.tsx`, `DailyNoteCard.tsx`, `AgentProposalsCard.tsx`, `NotesCard.tsx`, `VaultCard.tsx`, `LocalStatusCard.tsx`, `dayClient.ts`), `web/src/styles/days.css`, `web/src/styles/shell.css`
+
+**Key mechanics:**
+- `/api/days/{date}` returns checklist items (`daily_check_items`) and the linked daily note (`notes.daily_date` / `daily_notes`) for a given ISO date (`YYYY-MM-DD`).
+- Inline checklist create/edit/toggle/reorder/delete with optional due time; daily notes open directly into the full Notes vault.
+
+---
+
+## 3. Multi-Calendar & Recurring Events
+
+- **Backend:** `api/Atrium.Api/Calendar/` (`CalendarEndpoints.cs`, `CalendarContracts.cs`, `IcsParser.cs`, `RRuleExpander.cs`)
+- **Entities:** `api/Atrium.Api/Data/Entities/Calendar/` (`UserCalendar`, `CalendarEvent`)
+- **Frontend:** `web/src/features/calendar/` (`CalendarCard.tsx`, `calendarClient.ts`), `web/src/types/calendar.ts`, `web/src/styles/calendar.css`
+
+**Key mechanics:**
+- Multiple user calendars (`Personal` created lazily on first access; dedicated `university` module calendar).
+- RFC 5545 `RRULE` expansion (`RRuleExpander`) with single-occurrence overrides (`recurrence_master_id`, `recurrence_original_start_at`) and soft-deleted single occurrences (`is_recurrence_exception_deleted`), supporting `scope=single|series` edits/deletes.
+- Idempotent `.ics` import (matched by `external_uid`) and `.ics` export.
+
+---
+
+## 4. Notes Vault, Markdown, Citations, Wikilinks & Stylus Ink
+
+- **Backend:**
+  - `api/Atrium.Api/Notes/` (`NoteEndpoints.cs`, `NoteSketchEndpoints.cs`, `NoteContracts.cs`, `NoteFrontmatter.cs`, `NoteSketchContracts.cs`, `NoteSketchService.cs`)
+  - `api/Atrium.Api/Storage/` (`AttachmentEndpoints.cs`, `IAttachmentStorage.cs`, `StorageOptions.cs`)
+- **Entities:** `api/Atrium.Api/Data/Entities/Notes/` (`NoteFolder`, `Note`, `NoteTag`, `NoteSketch`) and `Data/Entities/Knowledge/` (`Attachment`)
+- **Frontend:** `web/src/features/notes/` (`NotesPage.tsx`, `NotesSidebar.tsx`, `NotePropertiesBar.tsx`, `NoteSourcesFooter.tsx`, `MarkdownEditor.tsx`, `MarkdownAttachmentImage.tsx`, `SplitPanes.tsx`, `InkCanvas.tsx`, `inkEngine.ts`, `markdownLivePreview.ts`, `markdownReading.ts`, `markdownCommands.ts`, `markdownUtils.ts`, `frontmatter.ts`, `noteCitations.ts`, `noteWikilinks.ts`, `notesClient.ts`, `sketchClient.ts`, `attachmentsClient.ts`), `web/src/types/notes.ts`, `web/src/styles/notes.css`, `web/src/styles/notes-citations-wikilinks.css`, `web/src/styles/ink.css`
+
+**Key mechanics:**
+- **Unified vault tree (`/api/notes/tree`):** Organizes general folders/notes alongside linked notes for University courses/lectures, Calendar events/occurrences, Daily notes, Recipes, and Structured Learning curriculums/topics.
+- **Optimistic concurrency & privacy:** Notes track `version` + `contentHash` (conflict banner on stale writes). Folders and notes support cascading `allowAgentRead` (and `syncToKnowledgeGraph` overrides).
+- **Markdown editing:** CodeMirror 6 Live Preview, Reading view, and raw Source mode with KaTeX math, highlight.js code blocks, Obsidian callouts (`> [!note]`), GFM tables, and split-pane reference view (note+note or note+PDF).
+- **Wikilinks & Citations:** Obsidian-style `[[Note name]]` / `[[Note name|Display]]` with `[[` autocomplete (`noteWikilinks.ts`); compact superscript numbered citations (`atrium://pdf?...`, `atrium://note?...`, `atrium://web?...`) with hover popover, numbered Sources footer, and split-pane PDF jump/highlight (`noteCitations.ts`).
+- **Stylus Ink, Handwritten Notes & Vision OCR (Milestone 4A):**
+  - `InkCanvas` + pure `inkEngine.ts` render pressure-sensitive strokes with offscreen blit + direct live stroke draw (`drawInkStroke`) and iPadOS Safari palm/Scribble touch guards (`touch-action: none`, non-passive `touchstart`/`touchmove` `preventDefault`).
+  - Supports re-editable sketches embedded inside Markdown notes, full-page handwritten notes (`noteKind: 'handwritten'`, `primarySketchId`, fullscreen mode), Learn scratchpads (`/api/learn/sessions/{id}/scratchpad`), and Vision OCR transcription (`/api/ai/transcribe-handwriting`).
+
+---
+
+## 5. Recipes & Household Canonical Ingredients
+
+- **Backend:** `api/Atrium.Api/Recipes/` (`RecipeEndpoints.cs`, `RecipeService.cs`, `RecipeMarkdownSync.cs`, `RecipeContracts.cs`)
+- **Entities:** `api/Atrium.Api/Data/Entities/Recipes/` (`Ingredient`, `Recipe`, `RecipeIngredient`)
+- **Frontend:** `web/src/features/notes/RecipeIngredientsPanel.tsx`, `web/src/features/notes/recipesClient.ts`, `web/src/types/recipes.ts`, `web/src/styles/recipes.css`
+
+**Key mechanics:**
+- Shared household canonical `ingredients` table (deduplicated by `normalized_name`) with category & default unit.
+- Recipes pair structured DB metadata (`servings`, `prepMinutes`, `cookMinutes`, validated `sourceUrl`, `isShared` read-only household sharing) + `recipe_ingredients` with a synced Markdown note (`RecipeMarkdownSync` maintains a hidden-comment-delimited `## Ingredients` block).
+
+---
+
+## 6. University Workspace, Grading & Study Artifacts
+
+- **Backend:** `api/Atrium.Api/University/` (`UniversityEndpoints.cs`, `QuizEndpoints.cs`, `FlashcardEndpoints.cs`, `ExplainerEndpoints.cs`, `UniversityAttendanceCalculator.cs`, `UniversityGradeCalculator.cs`, `*Contracts.cs`)
+- **Entities:** `api/Atrium.Api/Data/Entities/University/` (`UniversityCourse`, `UniversityCourseActivity`, `UniversityActivityItem`, `UniversityQuiz`, `UniversityFlashcardDeck`, `UniversityExplainer`)
+- **Frontend:**
+  - `web/src/features/university/` (`UniversityPage.tsx`, `UniversityCalendarCard.tsx`, `UniversityTileCard.tsx`, `CourseGradingCard.tsx`, `CourseGradingModal.tsx`, `ItemGradeModal.tsx`, `universityClient.ts`), `web/src/types/university.ts`, `web/src/styles/university.css`
+  - `web/src/features/study/` (`QuizGeneratorModal.tsx`, `QuizPlayerModal.tsx`, `FlashcardGeneratorModal.tsx`, `FlashcardPlayerModal.tsx`, `ExplainerGeneratorModal.tsx`, `ExplainerViewerModal.tsx`, `InlineExplainerFrame.tsx`, `StaticSvgFigure.tsx`, `quizClient.ts`, `flashcardClient.ts`, `explainerClient.ts`, `explainerHtml.ts`, `explainerShell.ts`, `staticSvgFigure.ts`, `svgSanitizer.ts`), `web/src/types/study.ts`, `web/src/styles/study.css`
+
+**Key mechanics:**
+- **Courses & Attendance:** Courses contain typed activities (`lecture`, `practice`, `laboratory`, `homework_assignment`, `semester_assignment`, `midterm`, `exam`) with recurring series item generation and `UniversityAttendanceCalculator` tracking `met` / `on_track` / `at_risk` / `impossible`.
+- **Grading & Signature (`UniversityGradeCalculator`):** Per-item grades (percent or score/max), custom course final grade equation evaluator, configurable grade scale bands, target-grade minimum required average solver, and course signature requirement checks (combining attendance & grade gates).
+- **Study Artifacts (shared with Structured Learning):**
+  - **Quizzes:** AI-generated or manual MCQs with explanations, concepts, `practice`/`diagnostic`/`verification` purposes, per-question attempt tracking, and one-click flashcards from missed questions.
+  - **Flashcards:** Swipeable player modal with mastered counts and optional hints/categories.
+  - **Interactive Explainers & Static SVGs:** Sandboxed Atelier Shell HTML interactive explainers with versioned revisions and chat iteration threads, plus sanitized inline static SVG figures (`svgSanitizer.ts`).
+
+---
+
+## 7. Structured Learning, Mastery Engine & Learn Workspace
+
+- **Backend:** `api/Atrium.Api/Learning/` (`LearningEndpoints.cs`, `LearnEndpoints.cs`, `LearningService.cs`, `LearnSessionService.cs`, `LearnHarnessService.cs`, `LearnScopeFilter.cs`, `MasteryService.cs`, `*Contracts.cs`)
+- **Entities:** `api/Atrium.Api/Data/Entities/Learning/` (`LearningCurriculum`, `LearningModule`, `LearningTopic`, `LearnSession`, `LearnPage`, `QuizAttempt`, `QuizQuestionAttempt`, `TopicMasteryState`)
+- **Frontend:** `web/src/features/learning/` (`LearningPage.tsx`, `LearnWorkspace.tsx`, `LearnSourcePickerModal.tsx`, `learningClient.ts`, `learningHelpers.ts`, `learnClient.ts`, `learnHelpers.ts`), `web/src/types/learning.ts`, `web/src/styles/learning.css`
+
+**Key mechanics:**
+- **Structured Learning:** Self-directed curriculums → modules → topics with prerequisite links, external links, linked notes/artifacts/quizzes/flashcards/explainers.
+- **Mastery & Review Engine (`MasteryService`):** Tracks per-target (`uni_item` or `learning_topic`) mastery percent, decay/effective mastery, spaced review scheduling (`nextReviewAt`), weak concepts, prioritized Review Queue (`/api/learning/recommendations`), and University Pre-Exam Readiness (`/api/university/courses/{id}/exam-readiness`).
+- **Guided Split-View Learn Workspace (`LearnHarnessService` + `LearnWorkspace.tsx`):**
+  - 6-stage state machine: `intake` → `diagnostic` → `planning` → `teaching` → `verifying` → `completed`.
+  - Multi-source scope filtering (`LearnScopeFilter`: courses, activity items, curriculums, topics, freeform topic, optional web search) — isolates chat threads from regular `ChatSidebar`.
+  - Split-view interactive textbook pages (`learn_pages`) with highlight-to-ask side Q&A, hydrated Personal Knowledge Graph analogy pills, inline diagnostic/verification quizzes, save-to-reference-note, and stylus scratchpad drawer with Vision Tutor snapshot upload.
+
+---
+
+## 8. Personal Knowledge Graph & Note Sync
+
+- **Backend:** `api/Atrium.Api/Learning/` (`KnowledgeGraphEndpoints.cs`, `KnowledgeGraphService.cs`, `KnowledgeGraphExtractor.cs`, `KnowledgeGraphExtractionWorker.cs`, `KnowledgeGraphExtractionSignal.cs`, `KnowledgeGraphContracts.cs`)
+- **Entities:** `api/Atrium.Api/Data/Entities/Knowledge/` (`KnowledgeConcept`, `KnowledgeEdge`, `KnowledgeSourceLink`, `KnowledgeConceptTombstone`, `KnowledgeExtractionJob`)
+- **Frontend:** `web/src/features/learning/KnowledgeMapView.tsx`, `knowledgeGraphClient.ts`, `knowledgeGraphHelpers.ts`, `web/src/types/knowledgeGraph.ts`, `web/src/styles/knowledge-graph.css`
+
+**Key mechanics:**
+- **Async extraction pipeline:** `KnowledgeGraphExtractionWorker` (`IHostedService`) drains `knowledge_extraction_jobs` signaled by Learn session completion, quiz attempts, and note updates (using the optional `DefaultFastModelId` AI slot).
+- **Manual curation & tombstones:** Interactive Obsidian-style `d3-force` canvas (`KnowledgeMapView`) supports searching/filtering by domain & mastery band, editing/merging/deleting concepts (creating `KnowledgeConceptTombstone` records so deleted concepts aren't silently resurrected), and managing typed edges (`prerequisite`, `builds_on`, `contrasts_with`, `analogy_to`, `part_of`, `related`).
+- **Note/folder opt-in/out:** `autoExtractNotesToGraph` global preference plus cascading per-folder/per-note `syncToKnowledgeGraph` toggles (private notes with `allowAgentRead=false` are guarded).
+- **Analogy query engine:** `query_knowledge_graph` is wired into the Learn harness, Chat assistant, and MCP tools to surface cross-domain mastered analogies.
+
+---
+
+## 9. AI Chat, Multi-Provider Config, Web Tools, Plot Runner & Voice
+
+- **Backend:** `api/Atrium.Api/Chat/` (`ChatEndpoints.cs`, `AiConfigEndpoints.cs`, `VoiceEndpoints.cs`, `OpenAiChatService.cs`, `AiConfigService.cs`, `ChatAttachmentService.cs`, `WebToolsService.cs`, `SafeHttpFetcher.cs`, `HtmlMarkdownConverter.cs`, `PlotRunnerService.cs`, `PlotRunnerOptions.cs`, `VoiceService.cs`, `*Contracts.cs`)
+- **Plot Runner Sidecar:** `plot-runner/` (`plot_runner.py`, `Dockerfile`, `requirements.txt`, `test_plot_runner.py`)
+- **Entities:** `api/Atrium.Api/Data/Entities/Chat/` (`AiProvider`, `AiModel`, `ChatThread`, `ChatMessageEntity`, `ChatAttachment`)
+- **Frontend:** `web/src/features/chat/` (`ChatSidebar.tsx`, `VoiceSettingsCard.tsx`, `aiConfigClient.ts`, `chatClient.ts`, `voiceClient.ts`, `voiceHelpers.ts`, `useVoice.ts`), `web/src/types/ai.ts`, `web/src/styles/chat.css`, `web/src/styles/voice.css`
+
+**Key mechanics:**
+- **Multi-provider AI & Household sharing:** Users configure OpenAI-compatible providers and models with default chat, vision, and fast model slots. Owners can opt in to share AI/web-search/voice configuration with household members (`shareAiConfigWithHousehold` / `useOwnerAiConfig`).
+- **SSE streaming chat + tool calling:** `OpenAiChatService` streams tokens, reasoning blocks, citations, and live mutation events (`ChatMutationEvent`) with optional write-tool execution and course scoping.
+- **Safe web tools:** Configurable DuckDuckGo / Tavily / Brave / SearXNG search plus SSRF-hardened `SafeHttpFetcher` (no auto-redirects, private IP blocks) and `HtmlMarkdownConverter`.
+- **Isolated `render_plot` sidecar:** `PlotRunnerService` sends Python plotting scripts to `atrium-plot-runner` (Docker `internal_plot` network, `read_only: true`, `cap_drop: ALL`, AST import/builtin validator, 10s timeout, SVG sanitizer) and saves rendered figures as authenticated `generated_plot` attachments.
+- **Voice TTS & STT (Milestone 4B):** `/api/voice/*` supports Browser Web Speech, ElevenLabs TTS (with voice list proxy), and OpenAI-compatible TTS/STT (`multipart/form-data` up to 25 MB), paired with `useVoice.ts` and `voiceHelpers.ts` (Markdown/LaTeX/code stripping & sentence chunking).
+
+---
+
+## 10. Knowledge Indexing & Scoped MCP Server
+
+- **Backend:**
+  - `api/Atrium.Api/Knowledge/` (`KnowledgeEndpoints.cs`, `KnowledgeReadService.cs`, `KnowledgeWriteService.cs`, `ArtifactTextExtractor.cs`, `ArtifactTextService.cs`, `KnowledgeContracts.cs`)
+  - `api/Atrium.Api/Mcp/AtriumMcpTools.cs`
+- **Entities:** `api/Atrium.Api/Data/Entities/Knowledge/` (`Attachment`, `AttachmentTextChunk`)
+
+**Key mechanics:**
+- **PDF/artifact text extraction:** `ArtifactTextExtractor` (PdfPig) + `ArtifactTextBackfillService` (`IHostedService`) chunk uploaded PDFs/documents into `attachment_text_chunks` for full-text search and page-cited reading.
+- **Unified knowledge layer:** `KnowledgeReadService` and `KnowledgeWriteService` power `/api/knowledge/*`, the built-in AI Chat tool loop, and all 32 MCP tools exposed at `/mcp` (stateless HTTP transport, `AgentPatOnly` policy). See [codebase-map.md](./codebase-map.md) for the exact live list of MCP tools.
+
+---
+
+## 11. Mobile App-Like PWA Architecture & Decomposition Backlog
+
+### Mobile PWA Invariants
+- **Locked app frame:** `useVisualViewport` tracks `--app-height` and `data-keyboard-open`; `web/index.html` locks viewport scaling; `web/src/styles/mobile-guard.css` MUST stay imported **last** in `web/src/styles.css` so `font-size: 16px` prevents iOS Safari zoom on inputs/selects.
+- **Native dialogs & sheets:** Modals and `MobileActionSheet` use native `<dialog>` with `closedby="any"` + `attachClosedByFallback` (`web/src/shared/lib/dialogDismiss.ts`). Never use `100vw` or hardcoded `100dvh - 53px - 58px` offsets.
+- **Atelier tokens only:** All colors/surfaces must use defined tokens from `web/src/styles/tokens.css` (tested by `web/tests/mobile-ui.test.mjs`).
+
+### Recommended Future Decomposition Targets
+While folders, CSS, and TS types are now modular by domain, a few large files remain candidates for incremental splitting whenever you make substantial changes inside them:
+- **Backend:** `api/Atrium.Api/Chat/OpenAiChatService.cs` (~4.2k lines — candidate to split tool definitions/dispatchers vs SSE streaming loop), `KnowledgeReadService.cs` / `KnowledgeWriteService.cs` (~2.2k lines each), `Notes/NoteEndpoints.cs` (~2.1k lines), `Data/AppDbContext.cs` (~1.6k lines — candidate for `IEntityTypeConfiguration<T>` classes per domain).
+- **Frontend:** `features/university/UniversityPage.tsx` (~5.1k lines), `features/notes/NotesPage.tsx` (~4.0k lines), `App.tsx` (~3.9k lines), `features/learning/LearningPage.tsx` (~3.5k lines), `features/learning/LearnWorkspace.tsx` (~2.8k lines), `features/account/AccountPage.tsx` (~2.3k lines).

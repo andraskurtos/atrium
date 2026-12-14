@@ -1,6 +1,6 @@
-# Atrium — Branching, Pull Requests, CI & Warning Justification Policy
+# Atrium — Branching, Pull Requests, CI, Docs & Warning Policy
 
-This document defines how changes reach `main`, what GitHub Actions enforces on every Pull Request, and how unavoidable compiler/linter warnings must be justified. Any human developer or AI agent working in this repository **must** follow these rules.
+This document defines how changes reach `main`, what GitHub Actions enforces on every Pull Request, how documentation and agent maps must be kept up to date, and how unavoidable compiler/linter warnings must be justified. Any human developer or AI agent working in this repository **must** follow these rules.
 
 ---
 
@@ -24,43 +24,59 @@ npm run hooks:install
 This configures `core.hooksPath` to `.githooks`, blocking direct pushes to `main` and validating `feature/*` / `bugfix/*` branch names via `scripts/check-branch-name.mjs`.
 
 ### Enabling Branch Protection on GitHub (`andraskurtos/atrium`)
-Because GitHub admin branch-protection settings cannot be written by local git alone, enable them once in **GitHub → Settings → Rules → Rulesets → New branch ruleset** (or **Settings → Branches → Add branch protection rule**):
-
-1. **Target branch:** `main` (Default branch)
-2. **Enable:**
-   - **Restrict deletions** & **Block force pushes**
-   - **Require a pull request before merging** (blocks direct pushes to `main`)
-   - **Require status checks to pass before merging** (and **Require branches to be up to date before merging**)
-3. **Add all 4 required status checks** (these appear once `.github/workflows/pr-checks.yml` has run on at least one PR):
+Enable these settings once in **GitHub → Settings → Rules → Rulesets → New branch ruleset** targeting `main`:
+1. **Restrict deletions**, **Block force pushes**, and **Require a pull request before merging**.
+2. **Require status checks to pass before merging**:
    - `Branch Policy`
    - `Suppression Audit`
+   - `Docs & Map Freshness`
    - `Backend (.NET 10)`
    - `Frontend (Web PWA)`
-4. *(Optional)* Restrict branch creation matching `^(feature|bugfix)/.*` if you also want GitHub itself to block pushing other branch prefixes.
-
-> **Note for private repositories:** GitHub Branch Protection / Rulesets on *private* repositories require a GitHub Pro/Team/Enterprise plan (or making the repo public). On GitHub Free for private repos, the `.github/workflows/pr-checks.yml` checks still run on every PR and `.githooks/pre-push` enforces the policy locally.
+   - `Plot Runner (Python)`
 
 ---
 
 ## 2. GitHub Actions PR Checks (`.github/workflows/pr-checks.yml`)
 
-Every Pull Request targeting `main` runs four independent jobs:
+Every Pull Request targeting `main` runs six independent jobs:
 
 | Job Name | What It Verifies | Fails Merge When |
 | :--- | :--- | :--- |
 | **Branch Policy** | Validates `github.head_ref` via `scripts/check-branch-name.mjs` | Source branch is not `feature/*` or `bugfix/*` |
 | **Suppression Audit** | Runs `scripts/check-suppressions.test.mjs` and `scripts/check-suppressions.mjs` | Any undocumented warning/error suppression or banned directive exists |
-| **Backend (.NET 10)** | `dotnet restore`, `dotnet build -c Release -warnaserror`, `dotnet test -c Release` | Any C# compiler/analyzer warning, build error, or test failure |
-| **Frontend (Web PWA)** | `npm ci`, `npm run typecheck`, `npm run build`, PWA artifact check, `docker compose config --quiet` | Any TypeScript strict error, unused local/param, Vite build failure, missing `manifest.webmanifest`/`sw.js`, or invalid Compose file |
+| **Docs & Map Freshness** | Runs `scripts/check-docs.test.mjs` and `scripts/check-docs.mjs` | `docs/architecture/codebase-map.md` is stale, any EF migration is missing from `database-migrations.md`, or a relative Markdown doc link is broken |
+| **Backend (.NET 10)** | `dotnet restore`, `dotnet build -c Release -warnaserror`, `dotnet test -c Release` | Any C# compiler/analyzer warning, build error, or test failure (including `MigrationModelTests`) |
+| **Frontend (Web PWA)** | `npm ci`, `npm test`, `npm run typecheck`, `npm run build`, PWA artifact check, `docker compose config --quiet` | Any unit test failure, TypeScript strict error, unused local/param, Vite build failure, missing `manifest.webmanifest`/`sw.js`, or invalid Compose file |
+| **Plot Runner (Python)** | `python3 -m unittest discover -s plot-runner -p "test_*.py" -v` | Any AST sandbox, runtime isolation, or SVG sanitizer regression |
 
-Run the exact same verification locally before opening a PR:
+Run the full local verification suite before opening or updating a PR:
 ```bash
 npm run check:all
 ```
 
 ---
 
-## 3. Zero Undocumented Warnings & Errors Policy
+## 3. Mandatory Documentation & Agent-Map Maintenance Policy
+
+To keep context-loading fast and prevent stale documentation, **every PR that changes structure, behavior, APIs, schema, or invariants must update docs in the same PR**:
+
+| If your change adds or modifies… | You MUST also update… |
+| :--- | :--- |
+| Routes, endpoints, entities, services, MCP tools, web features, styles, or types | Run `npm run gen:map` to refresh `docs/architecture/codebase-map.md` |
+| An EF Core migration | Append the migration row to `docs/engineering/database-migrations.md` |
+| A feature's capabilities, flows, or module boundaries | Update the corresponding section in `docs/architecture/modules.md` (and `README.md` if top-level) |
+| A repo-wide or area-specific invariant, gotcha, or command | Append/update `AGENTS.md`, `api/AGENTS.md`, `web/AGENTS.md`, or `plot-runner/AGENTS.md` (keep them concise!) |
+| Docker services, env vars, ports, or operational scripts | Update `.env.example` and `docs/deployment.md` |
+| A project-wide compiler/build suppression | Log it in `docs/engineering/warning-justifications.md` |
+
+Verify doc & map consistency locally:
+```bash
+npm run check:docs
+```
+
+---
+
+## 4. Zero Undocumented Warnings & Errors Policy
 
 Atrium treats **all compiler and static analysis warnings as errors**:
 - **Backend (.NET / C#):** `api/Directory.Build.props` sets `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` and `<AnalysisLevel>latest-recommended</AnalysisLevel>`, and CI passes `-warnaserror`.
@@ -101,9 +117,9 @@ Use `@ts-expect-error` (which automatically fails once the underlying issue is f
 // @ts-expect-error Justification: testing runtime handling of malformed API payload
 parseHealthPayload({ unexpected: true });
 ```
-Similarly for ESLint (if added later):
+Similarly for ESLint:
 ```ts
-// eslint-disable-next-line no-console -- Justification: CLI runner intentionally logs to stdout
+// eslint-disable-next-line react-hooks/exhaustive-deps -- Justification: intentionally runs only on session id change
 ```
 
 ### Strictly Forbidden (Always Rejected by CI)

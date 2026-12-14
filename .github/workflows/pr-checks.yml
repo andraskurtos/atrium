@@ -47,6 +47,24 @@ jobs:
       - name: Audit codebase for undocumented warnings/errors
         run: node scripts/check-suppressions.mjs
 
+  docs-and-map:
+    name: Docs & Map Freshness
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run doc auditor tests
+        run: node --test scripts/check-docs.test.mjs
+
+      - name: Verify codebase map, migrations registry, and doc links
+        run: node scripts/check-docs.mjs
+
   backend:
     name: Backend (.NET 10)
     runs-on: ubuntu-latest
@@ -85,6 +103,9 @@ jobs:
       - name: Install dependencies
         run: npm --prefix web ci
 
+      - name: Run frontend unit tests
+        run: npm --prefix web test
+
       - name: TypeScript strict typecheck
         run: npm --prefix web run typecheck
 
@@ -98,3 +119,18 @@ jobs:
 
       - name: Validate Docker Compose config
         run: docker compose config --quiet
+
+  plot-runner:
+    name: Plot Runner (Python)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run plot-runner unit & sandbox tests
+        run: python3 -m unittest discover -s plot-runner -p "test_*.py" -v

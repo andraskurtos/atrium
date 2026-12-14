@@ -9,9 +9,9 @@ import {
   formatExamReadinessSummary,
   groupTopicsByModule,
   shouldShowUniLearnSwitcher,
-} from '../src/lib/learningHelpers.ts';
-import { fetchAttachmentObjectUrl } from '../src/lib/attachmentsClient.ts';
-import { ApiError } from '../src/lib/authClient.ts';
+} from '../src/features/learning/learningHelpers.ts';
+import { fetchAttachmentObjectUrl } from '../src/features/notes/attachmentsClient.ts';
+import { ApiError } from '../src/features/account/authClient.ts';
 
 const SAMPLE_QUESTIONS = [
   { options: ['A', 'B', 'C', 'D'], correctIndex: 1 },

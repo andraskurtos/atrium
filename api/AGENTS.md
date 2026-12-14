@@ -1,0 +1,50 @@
+# Atrium Backend (`api/`) — Agent Guide
+
+Load this guide only when modifying files under `api/`. See root [`AGENTS.md`](../AGENTS.md) for repo-wide rules and the cross-stack lookup table.
+
+---
+
+## 1. Layout & Naming Conventions
+
+- **Domain-colocated folders:** Each feature lives under `api/Atrium.Api/<Domain>/` containing its `*Endpoints.cs`, `*Service.cs`, and `*Contracts.cs` together (`Auth/`, `Calendar/`, `Chat/`, `Days/`, `Knowledge/`, `Learning/`, `Notes/`, `Recipes/`, `Storage/`, `University/`).
+  - Keep `namespace Atrium.Api.Endpoints;` on `*Endpoints.cs` files so `Program.cs` and cross-endpoint helpers (`AttachmentEndpoints.SanitizeFileName`) resolve cleanly.
+- **Entities by domain:** Entities live under `api/Atrium.Api/Data/Entities/<Domain>/` and keep `namespace Atrium.Api.Data.Entities;` so EF Core migrations and `AppDbContextModelSnapshot.cs` stay stable.
+- **Wiring:** Register new DI services, hosted workers, HttpClients, and `app.Map*Endpoints()` in `api/Atrium.Api/Program.cs`.
+- **MCP tools:** All external agent MCP tools live in `api/Atrium.Api/Mcp/AtriumMcpTools.cs` (mapped at `/mcp` with `AgentPatOnlyPolicy`). Delegate business logic to `KnowledgeReadService`, `KnowledgeWriteService`, or domain services rather than duplicating queries.
+
+---
+
+## 2. EF Core Schema & Migration Checklist
+
+Whenever you add or alter an entity or column:
+1. Update the entity under `api/Atrium.Api/Data/Entities/<Domain>/` and fluent configuration in `api/Atrium.Api/Data/AppDbContext.cs` (use `rg -n` to jump to the entity's section — do not read all 1,600 lines).
+2. Add a timestamped migration in `api/Atrium.Api/Data/Migrations/` AND update `AppDbContextModelSnapshot.cs`.
+3. Run `dotnet test api/Atrium.sln --filter MigrationModelTests` — this asserts zero pending model drift between `AppDbContext` and the snapshot.
+4. Append the new migration row to [`docs/engineering/database-migrations.md`](../docs/engineering/database-migrations.md) and run `npm run gen:map && npm run check:docs`.
+
+---
+
+## 3. Auth, PAT & Security Invariants
+
+- **Policies (`Auth/AuthConstants.cs`):**
+  - `HumanJwtOnlyPolicy` — UI-only user settings, chat streaming, voice, sessions, tokens.
+  - `OwnerOnlyPolicy` — household invites and member management.
+  - `HumanOrAgentPolicy` — data endpoints usable by both humans and scoped PATs.
+  - `AgentPatOnlyPolicy` — `/mcp` and `/api/agent/whoami`.
+- **PAT enforcement:** Whenever an endpoint uses `HumanOrAgentPolicy` or is called by MCP, explicitly verify the required scope (`principal.HasScope(...)`) and honor `allowAgentRead` on notes/folders/attachments.
+- **Secrets:** Encrypt/decrypt provider keys exclusively via `SecretProtector`. Never return plaintext keys in response DTOs (return `Has*ApiKey` booleans).
+- **SSRF & uploads:** Use `SafeHttpFetcher` for external URL fetching (no auto-redirects, private IP blocking) and `AttachmentEndpoints.SanitizeFileName` for uploaded filenames.
+- **Startup security:** `AuthOptions.ValidateForEnvironment` enforces a `>= 32` char `Atrium:Auth:JwtSigningKey` in Production (`StartupSecurityTests`).
+
+---
+
+## 4. Testing & Build Commands
+
+- **Fast targeted run:** `dotnet test api/Atrium.sln --filter <TestClassOrMethod>`
+- **Full strict Release check (matches CI):**
+  ```bash
+  dotnet build api/Atrium.sln -c Release -warnaserror
+  dotnet test api/Atrium.sln -c Release --no-build
+  ```
+- **Test harness:** Integration tests inherit `TestAppFactory` (`api/Atrium.Api.Tests/TestAppFactory.cs`), which spins up an isolated in-memory/SQLite-backed host with deterministic test configuration.
+- **Mandatory doc update:** After adding/changing endpoints, entities, services, PAT scopes, or MCP tools, run `npm run gen:map`, update `docs/architecture/modules.md` (and this file for new backend invariants), and run `npm run check:docs`.

@@ -8,7 +8,7 @@ import {
   formatAnalogyPillLabel,
   formatNoteSyncStateLabel,
   getConceptMasteryBand,
-} from '../src/lib/knowledgeGraphHelpers.ts';
+} from '../src/features/learning/knowledgeGraphHelpers.ts';
 
 function concept(overrides = {}) {
   return {

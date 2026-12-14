@@ -1,0 +1,387 @@
+# Atrium — Auto-Generated Codebase Map
+
+> **DO NOT EDIT BY HAND.** Regenerate with `npm run gen:map` and verify with `npm run check:docs`.
+> Designed for zero-guesswork navigation so contributors and AI agents load only the exact files needed.
+
+## 1. Backend Domains (`api/Atrium.Api/`)
+
+| Domain Folder | Source Files |
+| :--- | :--- |
+| `api/Atrium.Api/Auth/` | `AccountEndpoints.cs`, `AuthConstants.cs`, `AuthContracts.cs`, `AuthEndpoints.cs`, `AuthOptions.cs`, `ClaimsPrincipalExtensions.cs`, `HouseholdEndpoints.cs`, `JwtTokenService.cs`, `PatAuthenticationHandler.cs`, `RefreshCookieHelper.cs`, `SecretProtector.cs`, `TokenCrypto.cs`, `TokenEndpoints.cs` |
+| `api/Atrium.Api/Calendar/` | `CalendarContracts.cs`, `CalendarEndpoints.cs`, `IcsParser.cs`, `RRuleExpander.cs` |
+| `api/Atrium.Api/Chat/` | `AiConfigContracts.cs`, `AiConfigEndpoints.cs`, `AiConfigService.cs`, `ChatAttachmentService.cs`, `ChatContracts.cs`, `ChatEndpoints.cs`, `HtmlMarkdownConverter.cs`, `OpenAiChatService.cs`, `PlotRunnerOptions.cs`, `PlotRunnerService.cs`, `SafeHttpFetcher.cs`, `VoiceContracts.cs`, `VoiceEndpoints.cs`, `VoiceService.cs`, `WebToolsService.cs` |
+| `api/Atrium.Api/Days/` | `DayContracts.cs`, `DayEndpoints.cs` |
+| `api/Atrium.Api/Health/` | `IDatabaseHealthCheck.cs` |
+| `api/Atrium.Api/Knowledge/` | `ArtifactTextExtractor.cs`, `ArtifactTextService.cs`, `KnowledgeContracts.cs`, `KnowledgeEndpoints.cs`, `KnowledgeReadService.cs`, `KnowledgeWriteService.cs` |
+| `api/Atrium.Api/Learning/` | `KnowledgeGraphContracts.cs`, `KnowledgeGraphEndpoints.cs`, `KnowledgeGraphExtractionSignal.cs`, `KnowledgeGraphExtractionWorker.cs`, `KnowledgeGraphExtractor.cs`, `KnowledgeGraphService.cs`, `LearnContracts.cs`, `LearnEndpoints.cs`, `LearnHarnessService.cs`, `LearningContracts.cs`, `LearningEndpoints.cs`, `LearningService.cs`, `LearnScopeFilter.cs`, `LearnSessionService.cs`, `MasteryService.cs` |
+| `api/Atrium.Api/Mcp/` | `AtriumMcpTools.cs` |
+| `api/Atrium.Api/Notes/` | `NoteContracts.cs`, `NoteEndpoints.cs`, `NoteFrontmatter.cs`, `NoteSketchContracts.cs`, `NoteSketchEndpoints.cs`, `NoteSketchService.cs` |
+| `api/Atrium.Api/Recipes/` | `RecipeContracts.cs`, `RecipeEndpoints.cs`, `RecipeMarkdownSync.cs`, `RecipeService.cs` |
+| `api/Atrium.Api/Storage/` | `AttachmentContracts.cs`, `AttachmentEndpoints.cs`, `IAttachmentStorage.cs`, `StorageOptions.cs` |
+| `api/Atrium.Api/University/` | `ExplainerContracts.cs`, `ExplainerEndpoints.cs`, `FlashcardContracts.cs`, `FlashcardEndpoints.cs`, `QuizContracts.cs`, `QuizEndpoints.cs`, `UniversityAttendanceCalculator.cs`, `UniversityContracts.cs`, `UniversityEndpoints.cs`, `UniversityGradeCalculator.cs` |
+
+## 2. API Route Inventory
+
+### `api/Atrium.Api/Auth/AccountEndpoints.cs`
+- `GET /api/account/me`
+- `PUT /api/account/profile`
+- `PUT /api/account/preferences`
+- `POST /api/account/password`
+- `GET /api/account/sessions`
+- `DELETE /api/account/sessions/{id:guid}`
+- `POST /api/account/sessions/revoke-others`
+
+### `api/Atrium.Api/Auth/AuthEndpoints.cs`
+- `GET /api/auth/status`
+- `POST /api/auth/setup`
+- `POST /api/auth/login`
+- `POST /api/auth/register`
+- `POST /api/auth/refresh`
+- `POST /api/auth/logout`
+
+### `api/Atrium.Api/Auth/HouseholdEndpoints.cs`
+- `GET /api/account/invites`
+- `POST /api/account/invites`
+- `DELETE /api/account/invites/{id:guid}`
+- `GET /api/account/members`
+- `PATCH /api/account/members/{id:guid}`
+- `DELETE /api/account/members/{id:guid}`
+
+### `api/Atrium.Api/Auth/TokenEndpoints.cs`
+- `GET /api/account/tokens`
+- `POST /api/account/tokens`
+- `DELETE /api/account/tokens/{id:guid}`
+- `GET /api/agent/whoami`
+
+### `api/Atrium.Api/Calendar/CalendarEndpoints.cs`
+- `GET /api/calendars`
+- `GET /api/calendars/{id:guid}`
+- `POST /api/calendars`
+- `PUT /api/calendars/{id:guid}`
+- `DELETE /api/calendars/{id:guid}`
+- `POST /api/calendars/{id:guid}/import/ics`
+- `POST /api/calendars/import/ics`
+- `GET /api/calendars/{id:guid}/export/ics`
+- `GET /api/events`
+- `GET /api/events/{id:guid}`
+- `POST /api/events`
+- `PUT /api/events/{id:guid}`
+- `DELETE /api/events/{id:guid}`
+
+### `api/Atrium.Api/Chat/AiConfigEndpoints.cs`
+- `GET /api/ai/config`
+- `POST /api/ai/providers`
+- `PUT /api/ai/providers/{id:guid}`
+- `DELETE /api/ai/providers/{id:guid}`
+- `POST /api/ai/providers/{id:guid}/discover-models`
+- `POST /api/ai/models`
+- `PUT /api/ai/models/{id:guid}`
+- `DELETE /api/ai/models/{id:guid}`
+- `PUT /api/ai/sharing`
+- `PUT /api/ai/defaults`
+
+### `api/Atrium.Api/Chat/ChatEndpoints.cs`
+- `GET /api/chat/threads`
+- `GET /api/chat/threads/{id:guid}`
+- `DELETE /api/chat/threads/{id:guid}`
+- `POST /api/chat/attachments`
+- `GET /api/chat/attachments/{id:guid}`
+- `POST /api/chat/stream`
+
+### `api/Atrium.Api/Chat/VoiceEndpoints.cs`
+- `GET /api/voice/config`
+- `PUT /api/voice/config`
+- `GET /api/voice/elevenlabs/voices`
+- `POST /api/voice/speak`
+- `POST /api/voice/transcribe`
+
+### `api/Atrium.Api/Days/DayEndpoints.cs`
+- `GET /api/days/{date}`
+- `POST /api/days/{date}/checklist`
+- `PUT /api/days/checklist/{id:guid}`
+- `DELETE /api/days/checklist/{id:guid}`
+- `PUT /api/days/{date}/note`
+
+### `api/Atrium.Api/Knowledge/KnowledgeEndpoints.cs`
+- `GET /api/attachments/{id:guid}/text`
+- `GET /api/knowledge/search`
+
+### `api/Atrium.Api/Learning/KnowledgeGraphEndpoints.cs`
+- `GET /api/learning/graph`
+- `GET /api/learning/graph/concepts/{id:guid}`
+- `GET /api/learning/graph/query`
+- `POST /api/learning/graph/concepts`
+- `PATCH /api/learning/graph/concepts/{id:guid}`
+- `POST /api/learning/graph/concepts/{sourceId:guid}/merge/{targetId:guid}`
+- `DELETE /api/learning/graph/concepts/{id:guid}`
+- `POST /api/learning/graph/edges`
+- `DELETE /api/learning/graph/edges/{id:guid}`
+- `GET /api/learning/graph/tombstones`
+- `DELETE /api/learning/graph/tombstones/{id:guid}`
+- `GET /api/learning/graph/settings`
+- `PUT /api/learning/graph/settings`
+- `POST /api/learning/graph/sync-notes`
+
+### `api/Atrium.Api/Learning/LearnEndpoints.cs`
+- `POST /api/learn/sessions`
+- `GET /api/learn/sessions`
+- `GET /api/learn/sessions/{id:guid}`
+- `PATCH /api/learn/sessions/{id:guid}/page`
+- `DELETE /api/learn/sessions/{id:guid}`
+- `POST /api/learn/sessions/{id:guid}/stream`
+- `POST /api/learn/sessions/{id:guid}/quiz-result`
+
+### `api/Atrium.Api/Learning/LearningEndpoints.cs`
+- `GET /api/learning/curriculums`
+- `POST /api/learning/curriculums`
+- `GET /api/learning/curriculums/{id:guid}`
+- `PUT /api/learning/curriculums/{id:guid}`
+- `DELETE /api/learning/curriculums/{id:guid}`
+- `POST /api/learning/curriculums/{id:guid}/modules`
+- `PUT /api/learning/modules/{id:guid}`
+- `DELETE /api/learning/modules/{id:guid}`
+- `POST /api/learning/modules/{id:guid}/topics`
+- `PUT /api/learning/topics/{id:guid}`
+- `DELETE /api/learning/topics/{id:guid}`
+- `GET /api/learning/recommendations`
+
+### `api/Atrium.Api/Notes/NoteEndpoints.cs`
+- `GET /api/notes/tree`
+- `GET /api/notes`
+- `GET /api/notes/{id:guid}`
+- `POST /api/notes/folders`
+- `PUT /api/notes/folders/{id:guid}`
+- `DELETE /api/notes/folders/{id:guid}`
+- `POST /api/notes`
+- `POST /api/notes/linked`
+- `PUT /api/notes/{id:guid}`
+- `DELETE /api/notes/{id:guid}`
+
+### `api/Atrium.Api/Notes/NoteSketchEndpoints.cs`
+- `POST /api/notes/sketches`
+- `GET /api/notes/sketches/{id:guid}`
+- `PUT /api/notes/sketches/{id:guid}`
+- `DELETE /api/notes/sketches/{id:guid}`
+- `GET /api/notes/sketches/{id:guid}/preview`
+- `GET /api/learn/sessions/{id:guid}/scratchpad`
+- `PUT /api/learn/sessions/{id:guid}/scratchpad`
+- `POST /api/ai/transcribe-handwriting`
+
+### `api/Atrium.Api/Program.cs`
+- `GET /api/health`
+
+### `api/Atrium.Api/Recipes/RecipeEndpoints.cs`
+- `GET /api/ingredients`
+- `POST /api/ingredients`
+- `PUT /api/ingredients/{id:guid}`
+- `DELETE /api/ingredients/{id:guid}`
+- `GET /api/recipes`
+- `GET /api/recipes/{id:guid}`
+- `GET /api/recipes/by-note/{noteId:guid}`
+- `POST /api/recipes`
+- `PUT /api/recipes/{id:guid}`
+- `DELETE /api/recipes/{id:guid}`
+
+### `api/Atrium.Api/Storage/AttachmentEndpoints.cs`
+- `POST /api/attachments`
+- `GET /api/attachments/{id:guid}/meta`
+- `GET /api/attachments`
+- `GET /api/attachments/{id:guid}`
+- `DELETE /api/attachments/{id:guid}`
+
+### `api/Atrium.Api/University/ExplainerEndpoints.cs`
+- `GET /api/university/courses/{courseId:guid}/explainers`
+- `GET /api/learning/curriculums/{curriculumId:guid}/explainers`
+- `GET /api/explainers/general`
+- `GET /api/university/explainers/{id:guid}`
+- `POST /api/university/explainers/{id:guid}/restore`
+- `DELETE /api/university/explainers/{id:guid}`
+
+### `api/Atrium.Api/University/FlashcardEndpoints.cs`
+- `GET /api/university/courses/{courseId:guid}/flashcards`
+- `GET /api/university/flashcards/{id:guid}`
+- `POST /api/university/flashcards/{id:guid}/attempt`
+- `DELETE /api/university/flashcards/{id:guid}`
+- `GET /api/flashcards`
+- `GET /api/flashcards/{id:guid}`
+- `POST /api/flashcards/{id:guid}/attempt`
+- `DELETE /api/flashcards/{id:guid}`
+
+### `api/Atrium.Api/University/QuizEndpoints.cs`
+- `GET /api/university/courses/{courseId:guid}/quizzes`
+- `GET /api/university/quizzes/{id:guid}`
+- `POST /api/university/quizzes/{id:guid}/attempt`
+- `DELETE /api/university/quizzes/{id:guid}`
+- `GET /api/quizzes`
+- `GET /api/quizzes/{id:guid}`
+- `POST /api/quizzes/{id:guid}/attempt`
+- `GET /api/quizzes/{id:guid}/attempts`
+- `POST /api/quizzes/{id:guid}/attempts/{attemptId:guid}/flashcards-from-misses`
+- `DELETE /api/quizzes/{id:guid}`
+
+### `api/Atrium.Api/University/UniversityEndpoints.cs`
+- `GET /api/university/workspace`
+- `GET /api/university/courses`
+- `GET /api/university/courses/{courseId:guid}`
+- `GET /api/university/courses/{courseId:guid}/exam-readiness`
+- `POST /api/university/courses`
+- `PUT /api/university/courses/{courseId:guid}`
+- `PATCH /api/university/courses/{courseId:guid}/grading`
+- `DELETE /api/university/courses/{courseId:guid}`
+- `POST /api/university/courses/{courseId:guid}/activities`
+- `PUT /api/university/activities/{activityId:guid}`
+- `DELETE /api/university/activities/{activityId:guid}`
+- `POST /api/university/activities/{activityId:guid}/items`
+- `POST /api/university/activities/{activityId:guid}/items/generate-series`
+- `PUT /api/university/items/{itemId:guid}`
+- `PATCH /api/university/items/{itemId:guid}/grade`
+- `PATCH /api/university/items/{itemId:guid}/attendance`
+- `DELETE /api/university/items/{itemId:guid}`
+
+## 3. EF Core Entities (`api/Atrium.Api/Data/Entities/`)
+
+| Domain Folder | Entities |
+| :--- | :--- |
+| `Data/Entities/Auth/` | `AgentToken`, `Invite`, `RefreshSession`, `User`, `UserPreferences` |
+| `Data/Entities/Calendar/` | `CalendarEvent`, `UserCalendar` |
+| `Data/Entities/Chat/` | `AiModel`, `AiProvider`, `ChatAttachment`, `ChatMessageEntity`, `ChatThread` |
+| `Data/Entities/Days/` | `DailyCheckItem`, `DailyNote` |
+| `Data/Entities/Knowledge/` | `Attachment`, `AttachmentTextChunk`, `KnowledgeConcept`, `KnowledgeConceptTombstone`, `KnowledgeEdge`, `KnowledgeExtractionJob`, `KnowledgeSourceLink` |
+| `Data/Entities/Learning/` | `LearningCurriculum`, `LearningModule`, `LearningTopic`, `LearnPage`, `LearnSession`, `QuizAttempt`, `QuizQuestionAttempt`, `TopicMasteryState` |
+| `Data/Entities/Notes/` | `Note`, `NoteFolder`, `NoteSketch`, `NoteTag` |
+| `Data/Entities/Recipes/` | `Ingredient`, `Recipe`, `RecipeIngredient` |
+| `Data/Entities/University/` | `UniversityActivityItem`, `UniversityCourse`, `UniversityCourseActivity`, `UniversityExplainer`, `UniversityFlashcardDeck`, `UniversityQuiz` |
+
+## 4. EF Core Migrations (24 total)
+
+- `20261125222000_InitialAuthAndAccounts`
+- `20261126120000_AddCalendarsAndEvents`
+- `20261126150000_AddRecurrenceOverrides`
+- `20261126180000_AddUniversityModule`
+- `20261126230000_AddDailyTracker`
+- `20261127120000_AddNotesVault`
+- `20261127140000_AddLinkedNotesAndAttachments`
+- `20261127160000_AddDailyNoteLink`
+- `20261128120000_AddArtifactTextChunks`
+- `20261128140000_AddUserAiSettings`
+- `20261128153000_AddChatHistory`
+- `20261128160000_AllowMultipleNotesPerUniversityItem`
+- `20261128170000_AddMultiProviderAiAndChatAttachments`
+- `20261128180000_AddUniversityQuizzes`
+- `20261128220000_AddHouseholdAiSharing`
+- `20261203140000_AddUniversityExplainers`
+- `20261204120000_AddUniversityGradingAndSignature`
+- `20261204150000_AddUniversityFlashcards`
+- `20261205120000_AddRecipesAndIngredients`
+- `20261210120000_AddStructuredLearningAndMastery`
+- `20261211120000_AddLearnSessionsAndPages`
+- `20261212120000_AddKnowledgeGraphAndNoteSync`
+- `20261214120000_AddNoteSketchesAndHandwrittenNotes`
+- `20261215120000_AddVoiceConfigPreferences`
+
+## 5. MCP Server Tools (32 tools on `/mcp`)
+
+| Tool Name | Mode |
+| :--- | :--- |
+| `get_day` | read-only |
+| `list_events` | read-only |
+| `list_courses` | read-only |
+| `get_course` | read-only |
+| `list_curriculums` | read-only |
+| `get_curriculum` | read-only |
+| `get_review_recommendations` | read-only |
+| `query_knowledge_graph` | read-only |
+| `list_notes_tree` | read-only |
+| `read_note` | read-only |
+| `list_artifacts` | read-only |
+| `read_artifact_text` | read-only |
+| `search_knowledge` | read-only |
+| `create_note` | write |
+| `update_note` | write |
+| `extract_pdf_images` | write |
+| `create_checklist_item` | write |
+| `toggle_checklist_item` | write |
+| `create_event` | write |
+| `create_course` | write |
+| `create_activity` | write |
+| `create_activity_item` | write |
+| `create_activity_items` | write |
+| `create_curriculum` | write |
+| `update_curriculum_structure` | write |
+| `create_quiz` | write |
+| `create_flashcards` | write |
+| `list_ingredients` | read-only |
+| `list_recipes` | read-only |
+| `get_recipe` | read-only |
+| `create_recipe` | write |
+| `update_recipe` | write |
+
+## 6. Allowed Agent PAT Scopes (`api/Atrium.Api/Auth/AuthConstants.cs`)
+
+`calendar:read` · `calendar:propose` · `calendar:write` · `tasks:read` · `tasks:propose` · `tasks:write` · `vault:read` · `notes:read` · `notes:write` · `university:read` · `university:propose` · `university:write` · `learning:read` · `learning:write`
+
+## 7. Frontend Features (`web/src/features/`)
+
+| Feature Folder | Files |
+| :--- | :--- |
+| `web/src/features/account/` | `AccountPage.tsx`, `authClient.ts`, `AuthScreen.tsx` |
+| `web/src/features/calendar/` | `CalendarCard.tsx`, `calendarClient.ts` |
+| `web/src/features/chat/` | `aiConfigClient.ts`, `chatClient.ts`, `ChatSidebar.tsx`, `useVoice.ts`, `voiceClient.ts`, `voiceHelpers.ts`, `VoiceSettingsCard.tsx` |
+| `web/src/features/dashboard/` | `AgentProposalsCard.tsx`, `ChecklistCard.tsx`, `DailyNoteCard.tsx`, `dayClient.ts`, `LocalStatusCard.tsx`, `NotesCard.tsx`, `QuickCapture.tsx`, `VaultCard.tsx` |
+| `web/src/features/learning/` | `knowledgeGraphClient.ts`, `knowledgeGraphHelpers.ts`, `KnowledgeMapView.tsx`, `learnClient.ts`, `learnHelpers.ts`, `learningClient.ts`, `learningHelpers.ts`, `LearningPage.tsx`, `LearnSourcePickerModal.tsx`, `LearnWorkspace.tsx` |
+| `web/src/features/notes/` | `attachmentsClient.ts`, `frontmatter.ts`, `InkCanvas.tsx`, `inkEngine.ts`, `MarkdownAttachmentImage.tsx`, `markdownCommands.ts`, `MarkdownEditor.tsx`, `markdownLivePreview.ts`, `markdownReading.ts`, `markdownUtils.ts`, `noteCitations.ts`, `NotePropertiesBar.tsx`, `notesClient.ts`, `NoteSourcesFooter.tsx`, `NotesPage.tsx`, `NotesSidebar.tsx`, `noteWikilinks.ts`, `RecipeIngredientsPanel.tsx`, `recipesClient.ts`, `sketchClient.ts`, `SplitPanes.tsx` |
+| `web/src/features/study/` | `explainerClient.ts`, `ExplainerGeneratorModal.tsx`, `explainerHtml.ts`, `explainerShell.ts`, `ExplainerViewerModal.tsx`, `flashcardClient.ts`, `FlashcardGeneratorModal.tsx`, `FlashcardPlayerModal.tsx`, `InlineExplainerFrame.tsx`, `quizClient.ts`, `QuizGeneratorModal.tsx`, `QuizPlayerModal.tsx`, `staticSvgFigure.ts`, `StaticSvgFigure.tsx`, `svgSanitizer.ts` |
+| `web/src/features/university/` | `CourseGradingCard.tsx`, `CourseGradingModal.tsx`, `ItemGradeModal.tsx`, `UniversityCalendarCard.tsx`, `universityClient.ts`, `UniversityPage.tsx`, `UniversityTileCard.tsx` |
+
+## 8. Frontend Shared Primitives, Types & CSS Cascade
+
+- **Shared (`web/src/shared/`):** `components/CommandPalette.tsx`, `components/Icons.tsx`, `components/MobileActionSheet.tsx`, `components/MobileTabBar.tsx`, `components/TimeInput.tsx`, `components/TopBar.tsx`, `hooks/useApiHealth.ts`, `hooks/useTheme.ts`, `hooks/useVisualViewport.ts`, `lib/dialogDismiss.ts`, `lib/mobileViewport.ts`
+- **Domain Types (`web/src/types/`):** `account.ts`, `ai.ts`, `atrium.ts`, `calendar.ts`, `core.ts`, `knowledgeGraph.ts`, `learning.ts`, `notes.ts`, `recipes.ts`, `study.ts`, `university.ts`
+- **CSS Cascade Order (`web/src/styles.css` — keep `mobile-guard.css` LAST):**
+  1. `web/src/styles/base.css`
+  1. `web/src/styles/shell.css`
+  1. `web/src/styles/account.css`
+  1. `web/src/styles/calendar.css`
+  1. `web/src/styles/university.css`
+  1. `web/src/styles/days.css`
+  1. `web/src/styles/notes.css`
+  1. `web/src/styles/chat.css`
+  1. `web/src/styles/study.css`
+  1. `web/src/styles/notes-citations-wikilinks.css`
+  1. `web/src/styles/learning.css`
+  1. `web/src/styles/recipes.css`
+  1. `web/src/styles/knowledge-graph.css`
+  1. `web/src/styles/ink.css`
+  1. `web/src/styles/voice.css`
+  1. `web/src/styles/mobile-guard.css`
+
+## 9. Test Suites
+
+- **Backend (`api/Atrium.Api.Tests/`, 38 suites):** `AccountAndTokensTests.cs`, `AiConfigAndAttachmentsTests.cs`, `ArtifactTextExtractionTests.cs`, `AttachmentEndpointsTests.cs`, `AuthFlowTests.cs`, `CalendarEndpointsTests.cs`, `ChatEndpointsTests.cs`, `DayEndpointsTests.cs`, `ExplainerEndpointsTests.cs`, `FlashcardTests.cs`, `HealthEndpointTests.cs`, `HouseholdInvitesAndMembersTests.cs`, `IcsParserTests.cs`, `KnowledgeAndMcpTests.cs`, `KnowledgeGraphExtractionTests.cs`, `KnowledgeGraphServiceTests.cs`, `KnowledgeGraphToolsAndMcpTests.cs`, `LearnHarnessServiceTests.cs`, `LearningAiAndMcpTests.cs`, `LearningEndpointsTests.cs`, `LearnSessionEndpointsTests.cs`, `LinkedNoteEndpointsTests.cs`, `MasteryAndQuizAttemptsTests.cs`, `MigrationModelTests.cs`, `NoteEndpointsTests.cs`, `NoteSketchTests.cs`, `PlotRunnerTests.cs`, `QuizTests.cs`, `RecipeEndpointsTests.cs`, `RecurringEventsTests.cs`, `RRuleExpanderTests.cs`, `StartupSecurityTests.cs`, `StaticSpaServingTests.cs`, `UniversityAttendanceCalculatorTests.cs`, `UniversityEndpointsTests.cs`, `UniversityGradeCalculatorTests.cs`, `VoiceEndpointsTests.cs`, `WebToolsTests.cs`
+- **Frontend (`web/tests/`, 10 suites):** `explainer-and-svg.test.mjs`, `ink-engine.test.mjs`, `knowledge-graph.test.mjs`, `learn-harness.test.mjs`, `learning-core.test.mjs`, `markdown-notes.test.mjs`, `mobile-ui.test.mjs`, `note-citations.test.mjs`, `note-wikilinks.test.mjs`, `voice-helpers.test.mjs`
+- **Plot Runner (`plot-runner/`):** `test_plot_runner.py`
+- **Repo Scripts (`scripts/`):** `check-docs.test.mjs`, `check-suppressions.test.mjs`
+
+## 10. Large-File Hotspots (> 1500 lines — Use `rg -n` Before Reading!)
+
+- `api/Atrium.Api/Calendar/CalendarEndpoints.cs`
+- `api/Atrium.Api/Chat/OpenAiChatService.cs`
+- `api/Atrium.Api/Data/AppDbContext.cs`
+- `api/Atrium.Api/Knowledge/KnowledgeReadService.cs`
+- `api/Atrium.Api/Knowledge/KnowledgeWriteService.cs`
+- `api/Atrium.Api/Learning/KnowledgeGraphService.cs`
+- `api/Atrium.Api/Learning/LearnHarnessService.cs`
+- `api/Atrium.Api/Learning/LearningService.cs`
+- `api/Atrium.Api/Notes/NoteEndpoints.cs`
+- `api/Atrium.Api/University/UniversityEndpoints.cs`
+- `web/src/App.tsx`
+- `web/src/features/account/AccountPage.tsx`
+- `web/src/features/calendar/CalendarCard.tsx`
+- `web/src/features/learning/LearningPage.tsx`
+- `web/src/features/learning/LearnWorkspace.tsx`
+- `web/src/features/notes/markdownLivePreview.ts`
+- `web/src/features/notes/NotesPage.tsx`
+- `web/src/features/notes/NotesSidebar.tsx`
+- `web/src/features/university/UniversityPage.tsx`
+- `web/src/styles/learning.css`
+- `web/src/styles/notes.css`
