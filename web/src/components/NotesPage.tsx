@@ -102,6 +102,7 @@ import {
   createRecipe,
   getRecipeByNoteId,
 } from '../lib/recipesClient';
+import { useVoice } from '../lib/useVoice';
 import type {
   AttachmentSummary,
   EventNotesGroup,
@@ -117,6 +118,7 @@ import type {
   UniversityExplainerDetail,
   UniversityExplainerSummary,
   UniversitySemesterNotesTree,
+  VoiceConfig,
 } from '../types/atrium';
 import { ExplainerViewerModal } from './ExplainerViewerModal';
 import { MenuIcon, MoreHorizontalIcon } from './Icons';
@@ -163,6 +165,7 @@ interface NotesPageProps {
   onJumpToUniversityCourse?: (courseId: string) => void;
   onJumpToLearningCurriculum?: (curriculumId: string) => void;
   theme?: ThemePreference;
+  voiceConfig?: VoiceConfig | null;
   explainerRefreshKey?: number;
   onIterateExplainerInChat?: (
     explainer: UniversityExplainerDetail,
@@ -252,6 +255,7 @@ export function NotesPage({
   onJumpToUniversityCourse,
   onJumpToLearningCurriculum,
   theme = 'system',
+  voiceConfig = null,
   explainerRefreshKey = 0,
   onIterateExplainerInChat,
   onAnnounce,
@@ -264,6 +268,7 @@ export function NotesPage({
   >([]);
   const [activeExplainer, setActiveExplainer] =
     useState<UniversityExplainerDetail | null>(null);
+  const voice = useVoice(voiceConfig);
   const [loadingExplainer, setLoadingExplainer] = useState(false);
   const explainerRequestIdRef = useRef(0);
   const activeExplainerIdRef = useRef<string | null>(null);
@@ -1706,6 +1711,11 @@ export function NotesPage({
   }, [persistHandwrittenSketch]);
 
   const activeNoteId = activeNote?.id ?? null;
+
+  useEffect(() => {
+    voice.cancelListening();
+    voice.stopSpeaking();
+  }, [activeNoteId, mode, voice.cancelListening, voice.stopSpeaking]);
   const activeNoteKind = activeNote?.noteKind ?? 'markdown';
   const activePrimarySketchId = activeNote?.primarySketchId ?? null;
 
@@ -2899,6 +2909,50 @@ export function NotesPage({
         </button>
         <button
           type="button"
+          className={`btn btn-ghost btn-xs notes-fmt-btn voice-dictate-btn ${
+            voice.isListening ? 'is-recording voice-recording-pulse' : ''
+          }`}
+          title={
+            voice.isListening
+              ? 'Stop dictation'
+              : 'Dictate text at cursor'
+          }
+          aria-pressed={voice.isListening}
+          disabled={
+            mode === 'reading' ||
+            (activeRecipe !== null && !activeRecipe.isOwner) ||
+            voice.sttBusy
+          }
+          onMouseDown={keepFocus}
+          onClick={() => {
+            if (voice.isListening) {
+              voice.stopListening();
+            } else {
+              const startNoteId = activeNoteRef.current?.id ?? null;
+              voice.startListening((text) => {
+                if (
+                  !startNoteId ||
+                  activeNoteRef.current?.id !== startNoteId ||
+                  modeRef.current === 'reading'
+                ) {
+                  return;
+                }
+                const clean = text.trim();
+                if (!clean) return;
+                editorRef.current?.insertTextAtCursor(`${clean} `);
+                onAnnounce('Dictated text inserted');
+              });
+            }
+          }}
+        >
+          {voice.sttBusy
+            ? 'Transcribing…'
+            : voice.isListening
+              ? '⏹ Stop'
+              : '🎤 Dictate'}
+        </button>
+        <button
+          type="button"
           className="btn btn-ghost btn-xs notes-fmt-btn"
           title="Horizontal rule"
           onMouseDown={keepFocus}
@@ -2913,6 +2967,24 @@ export function NotesPage({
   return (
     <main className="notes-page-shell" aria-label="Markdown Notes">
       <div className="notes-toolbar-bar">
+        {(voice.isListening || voice.sttBusy || voice.sttError) && (
+          <div
+            className={`notes-voice-banner ${voice.sttError ? 'is-error' : ''}`}
+            role={voice.sttError ? 'alert' : 'status'}
+            aria-live="polite"
+          >
+            {voice.sttError ? (
+              <span>{voice.sttError}</span>
+            ) : voice.sttBusy ? (
+              <span>Transcribing dictation…</span>
+            ) : (
+              <span>
+                <span className="voice-live-dot" aria-hidden="true" />{' '}
+                {voice.interimText || 'Listening for dictation…'}
+              </span>
+            )}
+          </div>
+        )}
         <div className="notes-toolbar-inner">
           <button
             id="notes-sidebar-toggle"

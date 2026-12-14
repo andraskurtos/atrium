@@ -62,6 +62,7 @@ builder.Services.AddScoped<KnowledgeGraphService>();
 builder.Services.AddSingleton<KnowledgeGraphExtractionSignal>();
 builder.Services.AddScoped<KnowledgeGraphExtractor>();
 builder.Services.AddScoped<AiConfigService>();
+builder.Services.AddScoped<VoiceService>();
 builder.Services.AddScoped<ChatAttachmentService>();
 builder.Services.AddSingleton<SafeHttpFetcher>();
 builder.Services.AddScoped<WebToolsService>();
@@ -74,6 +75,10 @@ builder.Services.AddHttpClient(PlotRunnerService.HttpClientName, client =>
 builder.Services.AddHttpClient(OpenAiChatService.HttpClientName, client =>
 {
     client.Timeout = TimeSpan.FromMinutes(2);
+});
+builder.Services.AddHttpClient(VoiceConstants.HttpClientName, client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(60);
 });
 builder.Services.AddHttpClient(SafeHttpFetcher.HttpClientName, client =>
 {
@@ -283,6 +288,7 @@ app.MapRecipeEndpoints();
 app.MapAttachmentEndpoints();
 app.MapKnowledgeEndpoints();
 app.MapAiConfigEndpoints();
+app.MapVoiceEndpoints();
 app.MapChatEndpoints();
 app.MapMcp("/mcp").RequireAuthorization(AuthConstants.AgentPatOnlyPolicy);
 

@@ -13,6 +13,7 @@ import {
   updateAiSharing,
 } from '../lib/aiConfigClient';
 import { ApiError, formatRelativeTime, type CreateInvitePayload } from '../lib/authClient';
+import { getVoiceConfig } from '../lib/voiceClient';
 import type {
   AccountPreferences,
   AgentToken,
@@ -26,6 +27,7 @@ import type {
   ThemePreference,
   UpdatePreferencesPayload,
   UserProfile,
+  VoiceConfig,
   WebSearchProviderKind,
 } from '../types/atrium';
 import {
@@ -41,11 +43,13 @@ import {
   UploadIcon,
 } from './Icons';
 import { LocalStatusCard } from './LocalStatusCard';
+import { VoiceSettingsCard } from './VoiceSettingsCard';
 
 interface AccountPageProps {
   profile: UserProfile;
   preferences: AccountPreferences;
   aiConfig: AiConfig | null;
+  voiceConfig: VoiceConfig | null;
   theme: ThemePreference;
   agentTokens: AgentToken[];
   sessions: SessionItem[];
@@ -65,6 +69,7 @@ interface AccountPageProps {
   }) => Promise<void>;
   onUpdatePreferences: (next: UpdatePreferencesPayload) => Promise<void>;
   onAiConfigChange: (next: AiConfig) => void;
+  onVoiceConfigChange: (next: VoiceConfig) => void;
   onSetTheme: (theme: ThemePreference) => void;
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   onCreateToken: (name: string, scopes: string[]) => Promise<string>;
@@ -114,6 +119,7 @@ export function AccountPage({
   profile,
   preferences,
   aiConfig,
+  voiceConfig,
   theme,
   agentTokens,
   sessions,
@@ -126,6 +132,7 @@ export function AccountPage({
   onUpdateProfile,
   onUpdatePreferences,
   onAiConfigChange,
+  onVoiceConfigChange,
   onSetTheme,
   onChangePassword,
   onCreateToken,
@@ -384,6 +391,7 @@ export function AccountPage({
     try {
       const updated = await updateAiSharing({ shareWithHousehold: checked });
       onAiConfigChange(updated);
+      void getVoiceConfig().then(onVoiceConfigChange).catch(() => {});
       onAnnounce(
         checked
           ? 'Household members can now use your AI API'
@@ -409,6 +417,7 @@ export function AccountPage({
         setAddingModelForProviderId(null);
       }
       onAiConfigChange(updated);
+      void getVoiceConfig().then(onVoiceConfigChange).catch(() => {});
       onAnnounce(
         useOwner
           ? `Switched to ${ownerDisplayLabel}'s shared AI API`
@@ -1967,6 +1976,12 @@ export function AccountPage({
             </div>
           </form>
         </section>
+
+        <VoiceSettingsCard
+          voiceConfig={voiceConfig}
+          onVoiceConfigChange={onVoiceConfigChange}
+          onAnnounce={onAnnounce}
+        />
 
         {/* 6. Scoped MCP Agent Tokens */}
         <section className="card" aria-labelledby="tokens-heading">

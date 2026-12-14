@@ -72,6 +72,7 @@ import {
   readingUrlTransform,
 } from '../lib/markdownReading';
 import { normalizeBlockMathFences } from '../lib/markdownUtils';
+import { useVoice } from '../lib/useVoice';
 import { formatAnalogyPillLabel } from '../lib/knowledgeGraphHelpers';
 import {
   extractNoteCitations,
@@ -90,6 +91,7 @@ import type {
   ThemePreference,
   UniversityFlashcardDeckDetail,
   UniversityQuizDetail,
+  VoiceConfig,
 } from '../types/atrium';
 import { FlashcardPlayerModal } from './FlashcardPlayerModal';
 import { ChevronLeftIcon, CloseIcon, PlusIcon } from './Icons';
@@ -115,6 +117,7 @@ export interface LearnWorkspaceProps {
   selectedModelId: string | null;
   defaultVisionModelId: string | null;
   theme: ThemePreference;
+  voiceConfig?: VoiceConfig | null;
   autoPrompt?: string | null;
   onConsumeAutoPrompt?: () => void;
   onClose: () => void;
@@ -195,6 +198,7 @@ export function LearnWorkspace({
   selectedModelId,
   defaultVisionModelId,
   theme,
+  voiceConfig = null,
   autoPrompt,
   onConsumeAutoPrompt,
   onClose,
@@ -228,6 +232,21 @@ export function LearnWorkspace({
 
   const [draft, setDraft] = useState('');
   const [checkInInput, setCheckInInput] = useState('');
+  const [voiceMode, setVoiceMode] = useState(false);
+  const [voiceHeardBanner, setVoiceHeardBanner] = useState<string | null>(null);
+  const voiceModeRef = useRef(false);
+  voiceModeRef.current = voiceMode;
+  const lastSpokenAssistantIdRef = useRef<string | null>(null);
+  const seededSessionIdRef = useRef<string | null>(null);
+  const voiceBannerTimerRef = useRef<number | null>(null);
+  const handleVoiceTurnTranscriptRef = useRef<(text: string) => void>(() => {});
+  const voice = useVoice(voiceConfig);
+
+  const findLatestSpeakableAssistantId = (list: ChatMessage[]): string | null =>
+    [...list]
+      .reverse()
+      .find((m) => m.role === 'assistant' && !m.error && m.content.trim().length > 0)
+      ?.id ?? null;
   const [pendingAttachments, setPendingAttachments] = useState<
     ChatAttachment[]
   >([]);
@@ -1085,8 +1104,82 @@ export function LearnWorkspace({
     }
   }
 
+  // Stop voice on close or session switch
+  useEffect(() => {
+    if (!isOpen) {
+      setVoiceMode(false);
+      seededSessionIdRef.current = null;
+      voice.stopSpeaking();
+      voice.cancelListening();
+    }
+  }, [isOpen, voice.cancelListening, voice.stopSpeaking]);
+
+  useEffect(() => {
+    return () => {
+      if (voiceBannerTimerRef.current !== null) {
+        window.clearTimeout(voiceBannerTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    voice.stopSpeaking();
+    voice.cancelListening();
+    seededSessionIdRef.current = null;
+  }, [sessionId, voice.cancelListening, voice.stopSpeaking]);
+
+  // Seed lastSpokenAssistantIdRef once a newly opened/switched session finishes loading
+  useEffect(() => {
+    if (!isOpen || loadingSession || !session || session.id !== sessionId) return;
+    if (seededSessionIdRef.current === session.id) return;
+    seededSessionIdRef.current = session.id;
+    lastSpokenAssistantIdRef.current = findLatestSpeakableAssistantId(
+      session.messages,
+    );
+  }, [isOpen, loadingSession, session, sessionId]);
+
+  const handleVoiceTurnTranscript = (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    setVoiceHeardBanner(trimmed);
+    if (voiceBannerTimerRef.current !== null) {
+      window.clearTimeout(voiceBannerTimerRef.current);
+    }
+    voiceBannerTimerRef.current = window.setTimeout(() => {
+      voiceBannerTimerRef.current = null;
+      setVoiceHeardBanner((prev) => (prev === trimmed ? null : prev));
+    }, 4500);
+    if (voiceModeRef.current && !streaming) {
+      void runStreamTurn(trimmed, {
+        pageIndex: session?.stage === 'teaching' ? activePageIndex : null,
+      });
+    } else {
+      setDraft((prev) => (prev.trim() ? `${prev.trim()} ${trimmed}` : trimmed));
+    }
+  };
+  handleVoiceTurnTranscriptRef.current = handleVoiceTurnTranscript;
+
+  useEffect(() => {
+    if (!isOpen || !voiceMode || streaming || loadingSession || !session) return;
+    if (seededSessionIdRef.current !== session.id) return;
+    const latestAssistant = [...session.messages]
+      .reverse()
+      .find((m) => m.role === 'assistant' && !m.error && m.content.trim().length > 0);
+    if (!latestAssistant) return;
+    if (lastSpokenAssistantIdRef.current === latestAssistant.id) return;
+    lastSpokenAssistantIdRef.current = latestAssistant.id;
+    voice.speak(latestAssistant.content, latestAssistant.id, () => {
+      if (voiceModeRef.current) {
+        voice.startListening((t) => handleVoiceTurnTranscriptRef.current(t));
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Justification: auto-speak triggers specifically when streaming finishes on a new assistant message in Voice Mode.
+  }, [isOpen, voiceMode, streaming, loadingSession, session?.id, session?.messages]);
+
   function handleComposerSubmit(e?: FormEvent) {
     e?.preventDefault();
+    voice.stopSpeaking();
+    voice.cancelListening();
     const trimmed = draft.trim();
     if ((!trimmed && pendingAttachments.length === 0) || streaming || uploadingFiles) {
       return;
@@ -1911,6 +2004,35 @@ export function LearnWorkspace({
                           ✓ Completed
                         </span>
                       )}
+                      <button
+                        type="button"
+                        className={`btn btn-ghost btn-xs voice-listen-btn ${
+                          voice.speakingId === `page:${activePage.id}`
+                            ? 'is-speaking'
+                            : ''
+                        }`}
+                        aria-pressed={voice.speakingId === `page:${activePage.id}`}
+                        onClick={() => {
+                          const pageVoiceId = `page:${activePage.id}`;
+                          if (
+                            voice.speakingId === pageVoiceId ||
+                            voice.ttsLoadingId === pageVoiceId
+                          ) {
+                            voice.stopSpeaking();
+                          } else {
+                            voice.speak(
+                              `${activePage.title}. ${activePage.markdownContent}`,
+                              pageVoiceId,
+                            );
+                          }
+                        }}
+                      >
+                        {voice.ttsLoadingId === `page:${activePage.id}`
+                          ? 'Loading…'
+                          : voice.speakingId === `page:${activePage.id}`
+                            ? '⏹ Stop Reading'
+                            : '🔊 Read Page'}
+                      </button>
                     </div>
                     <h2 className="learn-page-title">{activePage.title}</h2>
                     {activePage.objective && (
@@ -2153,24 +2275,49 @@ export function LearnWorkspace({
                   </span>
                 )}
               </div>
-              {hasPages && session.stage === 'teaching' && (
-                <div className="learn-chat-filter" role="group">
-                  <button
-                    type="button"
-                    className={`learn-filter-pill ${!showAllMessages ? 'is-active' : ''}`}
-                    onClick={() => setShowAllMessages(false)}
-                  >
-                    This page
-                  </button>
-                  <button
-                    type="button"
-                    className={`learn-filter-pill ${showAllMessages ? 'is-active' : ''}`}
-                    onClick={() => setShowAllMessages(true)}
-                  >
-                    All
-                  </button>
-                </div>
-              )}
+              <div className="learn-chat-header-actions">
+                <button
+                  type="button"
+                  className={`btn btn-ghost btn-xs voice-mode-toggle ${voiceMode ? 'is-active' : ''}`}
+                  aria-pressed={voiceMode}
+                  onClick={() => {
+                    const next = !voiceMode;
+                    setVoiceMode(next);
+                    if (next && session) {
+                      lastSpokenAssistantIdRef.current =
+                        findLatestSpeakableAssistantId(session.messages);
+                    } else if (!next) {
+                      voice.stopSpeaking();
+                      voice.cancelListening();
+                    }
+                  }}
+                  title={
+                    voiceMode
+                      ? 'Turn off hands-free Voice Mode'
+                      : 'Enable Voice Mode (auto-read tutor replies and listen)'
+                  }
+                >
+                  🎙️ Voice{voiceMode ? ' On' : ''}
+                </button>
+                {hasPages && session.stage === 'teaching' && (
+                  <div className="learn-chat-filter" role="group">
+                    <button
+                      type="button"
+                      className={`learn-filter-pill ${!showAllMessages ? 'is-active' : ''}`}
+                      onClick={() => setShowAllMessages(false)}
+                    >
+                      This page
+                    </button>
+                    <button
+                      type="button"
+                      className={`learn-filter-pill ${showAllMessages ? 'is-active' : ''}`}
+                      onClick={() => setShowAllMessages(true)}
+                    >
+                      All
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
 
             <div
@@ -2238,6 +2385,33 @@ export function LearnWorkspace({
                           {normalizeBlockMathFences(msg.content)}
                         </ReactMarkdown>
                       </div>
+                      {msg.content.trim().length > 0 && (
+                        <div className="voice-msg-actions">
+                          <button
+                            type="button"
+                            className={`btn btn-ghost btn-xs voice-listen-btn ${
+                              voice.speakingId === msg.id ? 'is-speaking' : ''
+                            }`}
+                            aria-pressed={voice.speakingId === msg.id}
+                            onClick={() => {
+                              if (
+                                voice.speakingId === msg.id ||
+                                voice.ttsLoadingId === msg.id
+                              ) {
+                                voice.stopSpeaking();
+                              } else {
+                                voice.speak(msg.content, msg.id);
+                              }
+                            }}
+                          >
+                            {voice.ttsLoadingId === msg.id
+                              ? 'Loading…'
+                              : voice.speakingId === msg.id
+                                ? '⏹ Stop'
+                                : '🔊 Listen'}
+                          </button>
+                        </div>
+                      )}
                     </>
                   ) : (
                     <>
@@ -2412,6 +2586,27 @@ export function LearnWorkspace({
                 <div className="chat-upload-error">{uploadError}</div>
               )}
 
+              {(voice.ttsError || voice.sttError) && (
+                <div className="chat-upload-error" role="alert">
+                  {voice.ttsError || voice.sttError}
+                </div>
+              )}
+
+              {(voice.isListening || voice.sttBusy || voiceHeardBanner) && (
+                <div className="voice-live-banner" aria-live="polite">
+                  {voice.sttBusy ? (
+                    <span>Transcribing speech…</span>
+                  ) : voice.isListening ? (
+                    <span>
+                      <span className="voice-live-dot" aria-hidden="true" />{' '}
+                      {voice.interimText || 'Listening…'}
+                    </span>
+                  ) : (
+                    <span>Heard: &ldquo;{voiceHeardBanner}&rdquo;</span>
+                  )}
+                </div>
+              )}
+
               {pendingAttachments.length > 0 && (
                 <div className="chat-pending-attachments">
                   {pendingAttachments.map((att) => (
@@ -2454,12 +2649,39 @@ export function LearnWorkspace({
                 >
                   <PlusIcon />
                 </button>
+                <button
+                  type="button"
+                  className={`btn btn-ghost btn-icon voice-dictate-btn ${
+                    voice.isListening ? 'is-recording voice-recording-pulse' : ''
+                  }`}
+                  disabled={streaming || voice.sttBusy}
+                  aria-pressed={voice.isListening}
+                  aria-label={voice.isListening ? 'Stop dictation' : 'Dictate question'}
+                  title={voice.isListening ? 'Stop dictation' : 'Dictate with microphone'}
+                  onClick={() => {
+                    if (voice.isListening) {
+                      voice.stopListening();
+                    } else {
+                      voice.stopSpeaking();
+                      voice.startListening((t) =>
+                        handleVoiceTurnTranscriptRef.current(t),
+                      );
+                    }
+                  }}
+                >
+                  {voice.sttBusy ? '…' : voice.isListening ? '⏹' : '🎤'}
+                </button>
                 <textarea
                   ref={composerRef}
                   className="chat-composer-input learn-chat-input"
                   rows={2}
                   value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
+                  onChange={(e) => {
+                    if (voice.speakingId || voice.ttsLoadingId) {
+                      voice.stopSpeaking();
+                    }
+                    setDraft(e.target.value);
+                  }}
                   onKeyDown={handleComposerKeyDown}
                   onPaste={handlePaste}
                   placeholder="Ask a question about this page…"

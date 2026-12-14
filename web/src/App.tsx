@@ -35,6 +35,7 @@ import { useApiHealth } from './hooks/useApiHealth';
 import { useTheme } from './hooks/useTheme';
 import { useVisualViewport } from './hooks/useVisualViewport';
 import { getAiConfig } from './lib/aiConfigClient';
+import { getVoiceConfig } from './lib/voiceClient';
 import {
   changePassword,
   clearAccessToken,
@@ -129,6 +130,7 @@ import type {
   AccountPreferences,
   AgentToken,
   AiConfig,
+  VoiceConfig,
   AppView,
   CalendarEvent,
   CaptureKind,
@@ -838,6 +840,7 @@ export function App() {
 
   // Collapsible & Fullscreenable AI Chat Sidebar with persisted history
   const [aiConfig, setAiConfig] = useState<AiConfig | null>(null);
+  const [voiceConfig, setVoiceConfig] = useState<VoiceConfig | null>(null);
   const [selectedChatModelId, setSelectedChatModelId] = useState<string | null>(null);
   const [chatEnableWebSearch, setChatEnableWebSearch] = useState(true);
   const [chatAllowWriteTools, setChatAllowWriteTools] = useState(true);
@@ -907,6 +910,7 @@ export function App() {
   useEffect(() => {
     if (!profile) {
       setAiConfig(null);
+      setVoiceConfig(null);
       setSelectedChatModelId(null);
       return;
     }
@@ -919,6 +923,9 @@ export function App() {
             : cfg.defaultModelId ?? cfg.models[0]?.id ?? null,
         );
       })
+      .catch(() => undefined);
+    void getVoiceConfig()
+      .then((cfg) => setVoiceConfig(cfg))
       .catch(() => undefined);
   }, [profile]);
 
@@ -3278,6 +3285,7 @@ export function App() {
             profile={profile}
             preferences={preferences}
             aiConfig={aiConfig}
+            voiceConfig={voiceConfig}
             theme={theme}
             agentTokens={agentTokens}
             sessions={sessions}
@@ -3290,6 +3298,7 @@ export function App() {
             onUpdateProfile={handleUpdateProfile}
             onUpdatePreferences={handleUpdatePreferences}
             onAiConfigChange={handleAiConfigChange}
+            onVoiceConfigChange={setVoiceConfig}
             onSetTheme={setTheme}
             onChangePassword={handleChangePassword}
             onCreateToken={handleCreateToken}
@@ -3500,6 +3509,7 @@ export function App() {
                 openLearningView(curriculumId, 'curriculums')
               }
               theme={theme}
+              voiceConfig={voiceConfig}
               explainerRefreshKey={explainerRefreshKey}
               onIterateExplainerInChat={(explainer, errorContext) =>
                 void handleIterateExplainerInChat(explainer, errorContext)
@@ -3872,6 +3882,7 @@ export function App() {
           navigateTo('notes');
         }}
         theme={theme}
+        voiceConfig={voiceConfig}
         prefillDraft={chatPrefillDraft}
         onOpenLearnPicker={(initialScope) => handleOpenLearnPicker(initialScope)}
       />
@@ -3902,6 +3913,7 @@ export function App() {
         selectedModelId={selectedChatModelId}
         defaultVisionModelId={aiConfig?.defaultVisionModelId ?? null}
         theme={theme}
+        voiceConfig={voiceConfig}
         autoPrompt={activeLearnAutoPrompt}
         onConsumeAutoPrompt={() => setActiveLearnAutoPrompt(null)}
         onClose={() => {

@@ -3011,6 +3011,32 @@ namespace Atrium.Api.Data.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("share_ai_config_with_household");
 
+                    b.Property<string>("SttApiKeyEncrypted")
+                        .HasColumnType("text")
+                        .HasColumnName("stt_api_key_encrypted");
+
+                    b.Property<string>("SttBaseUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("stt_base_url");
+
+                    b.Property<string>("SttLanguage")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("stt_language");
+
+                    b.Property<string>("SttModel")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("stt_model");
+
+                    b.Property<string>("SttProvider")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("browser")
+                        .HasColumnName("stt_provider");
+
                     b.Property<string>("Theme")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -3022,6 +3048,38 @@ namespace Atrium.Api.Data.Migrations
                         .HasMaxLength(8)
                         .HasColumnType("character varying(8)")
                         .HasColumnName("time_format");
+
+                    b.Property<string>("TtsApiKeyEncrypted")
+                        .HasColumnType("text")
+                        .HasColumnName("tts_api_key_encrypted");
+
+                    b.Property<string>("TtsBaseUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("tts_base_url");
+
+                    b.Property<string>("TtsModel")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("tts_model");
+
+                    b.Property<string>("TtsProvider")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("browser")
+                        .HasColumnName("tts_provider");
+
+                    b.Property<decimal>("TtsRate")
+                        .HasPrecision(3, 2)
+                        .HasColumnType("numeric(3,2)")
+                        .HasDefaultValue(1.00m)
+                        .HasColumnName("tts_rate");
+
+                    b.Property<string>("TtsVoice")
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("tts_voice");
 
                     b.Property<bool?>("UseOwnerAiConfig")
                         .HasColumnType("boolean")

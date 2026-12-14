@@ -21,6 +21,17 @@ public sealed class UserPreferences
     public string? WebSearchApiKeyEncrypted { get; set; }
     public bool ShareAiConfigWithHousehold { get; set; }
     public bool? UseOwnerAiConfig { get; set; }
+    public string TtsProvider { get; set; } = "browser";
+    public string? TtsBaseUrl { get; set; }
+    public string? TtsApiKeyEncrypted { get; set; }
+    public string? TtsModel { get; set; }
+    public string? TtsVoice { get; set; }
+    public decimal TtsRate { get; set; } = 1.00m;
+    public string SttProvider { get; set; } = "browser";
+    public string? SttBaseUrl { get; set; }
+    public string? SttApiKeyEncrypted { get; set; }
+    public string? SttModel { get; set; }
+    public string? SttLanguage { get; set; }
 
     public User User { get; set; } = null!;
     public AiModel? DefaultAiModel { get; set; }
