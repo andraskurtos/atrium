@@ -134,7 +134,8 @@ All deep engineering references live outside this README so it stays approachabl
 | **Fast Navigation** | **[docs/architecture/codebase-map.md](docs/architecture/codebase-map.md)** | Auto-generated index of every route, entity, migration, MCP tool, PAT scope, and web feature (`npm run gen:map`) |
 | **Design System** | **[docs/design/style-guide.md](docs/design/style-guide.md)** | Warm Tactile Swiss (*"Atelier"*) tokens, typography, and layout principles |
 | **Self-Hosting & Ops** | **[docs/deployment.md](docs/deployment.md)** & **[backups-and-restore.md](docs/engineering/backups-and-restore.md)** | Docker setup, HTTPS options, safe upgrades, automated snapshots, and verified restores |
-| **Contributing & CI** | **[docs/engineering/contributing-and-ci.md](docs/engineering/contributing-and-ci.md)** | `feature/*` / `bugfix/*` PR workflow, CI checks (`npm run check:all`), and zero-undocumented-warnings policy |
+| **Contributing & CI** | **[CONTRIBUTING.md](CONTRIBUTING.md)** & **[contributing-and-ci.md](docs/engineering/contributing-and-ci.md)** | Getting started as a contributor, `feature/*` / `bugfix/*` PR workflow, CI checks (`npm run check:all`), and zero-undocumented-warnings policy |
+| **Security & Community** | **[SECURITY.md](SECURITY.md)** & **[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)** | Private vulnerability reporting, security boundaries, and community standards |
 | **Database** | **[docs/engineering/database-migrations.md](docs/engineering/database-migrations.md)** | Full registry of EF Core migrations and migration authoring/application guides |
 | **Historical Archive** | **[docs/archive/README.md](docs/archive/README.md)** | Superseded point-in-time design specs and implementation plans (archived — not current truth) |
 
