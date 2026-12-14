@@ -18,13 +18,14 @@ import {
   getLearnStageIndex,
   getQuickRepliesForStage,
   resolveLearnQuizCardState,
-} from '../src/lib/learnHelpers.ts';
+} from '../src/features/learning/learnHelpers.ts';
 import {
   createReadingMarkdownComponents,
   readingRehypePlugins,
   readingRemarkPlugins,
   readingUrlTransform,
-} from '../src/lib/markdownReading.ts';
+} from '../src/features/notes/markdownReading.ts';
+import { readCombinedStyles } from './helpers/readStyles.mjs';
 
 test('getLearnStageIndex maps all 6 Learn harness stages cleanly', () => {
   assert.equal(getLearnStageIndex('intake'), 0);
@@ -299,16 +300,16 @@ test('Task 6 integration: ChatSidebar, LearningPage Sessions sub-tab, University
   const __dirname = dirname(fileURLToPath(import.meta.url));
   const readSrc = (rel) => readFileSync(resolve(__dirname, '..', 'src', rel), 'utf8');
 
-  const chatSidebar = readSrc('components/ChatSidebar.tsx');
+  const chatSidebar = readSrc('features/chat/ChatSidebar.tsx');
   assert.match(chatSidebar, /🎓 Learn/);
   assert.match(chatSidebar, /onOpenLearnPicker/);
 
-  const learningPage = readSrc('components/LearningPage.tsx');
+  const learningPage = readSrc('features/learning/LearningPage.tsx');
   assert.match(learningPage, /export type LearningSubTab = 'curriculums' \| 'sessions' \| 'graph' \| 'review'/);
   assert.match(learningPage, /Saved Reference Notes &amp; Quizzes remain intact/);
   assert.match(learningPage, /🎓 Learn/);
 
-  const universityPage = readSrc('components/UniversityPage.tsx');
+  const universityPage = readSrc('features/university/UniversityPage.tsx');
   assert.match(universityPage, /Study Weak Lectures in Learn Mode/);
   assert.match(universityPage, /buildLearnScopeFromPreExamReadiness/);
   assert.match(universityPage, /🎓 Learn/);
@@ -320,7 +321,7 @@ test('Task 6 integration: ChatSidebar, LearningPage Sessions sub-tab, University
   assert.match(appTsx, /Learn Sessions/);
   assert.match(appTsx, /#learning\/sessions/);
 
-  const css = readSrc('styles.css');
+  const css = readCombinedStyles(resolve(__dirname, '..', 'src', 'styles.css'));
   const guardIdx = css.indexOf('/* Final Mobile Anti-Zoom Cascade Guard');
   const sessionsCssIdx = css.indexOf('.learn-sessions-archive');
   assert.ok(guardIdx > 0);
@@ -387,7 +388,7 @@ test('Finding 3: quiz result submission tracking allows retries on failure and l
 
   const __dirname = dirname(fileURLToPath(import.meta.url));
   const wsSource = readFileSync(
-    resolve(__dirname, '..', 'src', 'components', 'LearnWorkspace.tsx'),
+    resolve(__dirname, '..', 'src', 'features', 'learning', 'LearnWorkspace.tsx'),
     'utf8',
   );
   assert.match(wsSource, /Retry submitting quiz results/);
@@ -440,7 +441,7 @@ test('Finding 7: createReadingMarkdownComponents routes standalone plots through
 
   const __dirname = dirname(fileURLToPath(import.meta.url));
   const wsSource = readFileSync(
-    resolve(__dirname, '..', 'src', 'components', 'LearnWorkspace.tsx'),
+    resolve(__dirname, '..', 'src', 'features', 'learning', 'LearnWorkspace.tsx'),
     'utf8',
   );
   assert.match(wsSource, /renderImage:\s*\(\{\s*src,\s*alt\s*\}\)\s*=>\s*\(\s*<MarkdownAttachmentImage/);

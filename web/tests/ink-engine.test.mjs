@@ -14,8 +14,9 @@ import {
   renderInkPageToCanvas,
   serializeInkDocument,
   simplifyStrokePoints,
-} from '../src/lib/inkEngine.ts';
-import { sanitizeMarkdownUrl } from '../src/lib/markdownUtils.ts';
+} from '../src/features/notes/inkEngine.ts';
+import { sanitizeMarkdownUrl } from '../src/features/notes/markdownUtils.ts';
+import { readCombinedStyles } from './helpers/readStyles.mjs';
 
 test('createEmptyInkDocument creates landscape and portrait presets', () => {
   const landscape = createEmptyInkDocument('dots', 'landscape');
@@ -286,21 +287,18 @@ test('renderInkPageToCanvas with transparentBackground preserves existing canvas
 test('InkCanvas, NotesPage, LearnWorkspace, and CSS enforce Milestone 4A review invariants', () => {
   const webRoot = path.resolve(import.meta.dirname, '..');
   const inkCanvasSrc = fs.readFileSync(
-    path.join(webRoot, 'src/components/InkCanvas.tsx'),
+    path.join(webRoot, 'src/features/notes/InkCanvas.tsx'),
     'utf8',
   );
   const notesPageSrc = fs.readFileSync(
-    path.join(webRoot, 'src/components/NotesPage.tsx'),
+    path.join(webRoot, 'src/features/notes/NotesPage.tsx'),
     'utf8',
   );
   const learnWsSrc = fs.readFileSync(
-    path.join(webRoot, 'src/components/LearnWorkspace.tsx'),
+    path.join(webRoot, 'src/features/learning/LearnWorkspace.tsx'),
     'utf8',
   );
-  const stylesSrc = fs.readFileSync(
-    path.join(webRoot, 'src/styles.css'),
-    'utf8',
-  );
+  const stylesSrc = readCombinedStyles(path.join(webRoot, 'src/styles.css'));
 
   // Critical #1: InkCanvas draws live stroke directly with drawInkStroke (never wipes offscreen blit)
   assert.match(inkCanvasSrc, /drawInkStroke\(\s*visCtx,\s*live/);
@@ -335,13 +333,10 @@ test('InkCanvas, NotesPage, LearnWorkspace, and CSS enforce Milestone 4A review 
 test('NotesPage handwritten workspace supports fullscreen mode hiding app chrome while keeping InkCanvas toolbar', () => {
   const webRoot = path.resolve(import.meta.dirname, '..');
   const notesPageSrc = fs.readFileSync(
-    path.join(webRoot, 'src/components/NotesPage.tsx'),
+    path.join(webRoot, 'src/features/notes/NotesPage.tsx'),
     'utf8',
   );
-  const stylesSrc = fs.readFileSync(
-    path.join(webRoot, 'src/styles.css'),
-    'utf8',
-  );
+  const stylesSrc = readCombinedStyles(path.join(webRoot, 'src/styles.css'));
 
   assert.match(notesPageSrc, /handwrittenFullscreen/);
   assert.match(notesPageSrc, /notes-handwritten-workspace\$\{handwrittenFullscreen \? ' is-fullscreen' : ''\}/);
@@ -360,13 +355,10 @@ test('NotesPage handwritten workspace supports fullscreen mode hiding app chrome
 test('InkCanvas viewport and margin prevent iPad Safari palm text-selection and callout highlights', () => {
   const webRoot = path.resolve(import.meta.dirname, '..');
   const inkCanvasSrc = fs.readFileSync(
-    path.join(webRoot, 'src/components/InkCanvas.tsx'),
+    path.join(webRoot, 'src/features/notes/InkCanvas.tsx'),
     'utf8',
   );
-  const stylesSrc = fs.readFileSync(
-    path.join(webRoot, 'src/styles.css'),
-    'utf8',
-  );
+  const stylesSrc = readCombinedStyles(path.join(webRoot, 'src/styles.css'));
 
   // CSS blocks native selection, callout, and browser touch gestures on the viewport margin too
   assert.match(

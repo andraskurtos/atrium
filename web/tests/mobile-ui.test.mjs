@@ -6,13 +6,17 @@ import { fileURLToPath } from 'node:url';
 import {
   computeVisualViewportState,
   isEditableElement,
-} from '../src/lib/mobileViewport.ts';
-import { isPointOutsideRect } from '../src/lib/dialogDismiss.ts';
+} from '../src/shared/lib/mobileViewport.ts';
+import { isPointOutsideRect } from '../src/shared/lib/dialogDismiss.ts';
+import { readCombinedStyles } from './helpers/readStyles.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = resolve(__dirname, '..');
 
 function readWebFile(relPath) {
+  if (relPath === 'src/styles.css') {
+    return readCombinedStyles(resolve(WEB_ROOT, relPath));
+  }
   return readFileSync(resolve(WEB_ROOT, relPath), 'utf8');
 }
 
@@ -120,20 +124,20 @@ test('Task 2: isPointOutsideRect distinguishes inside/edge clicks from backdrop 
 });
 
 test('Task 2: MobileActionSheet and Quiz modals use native <dialog> with closedby="any" and no manual role="dialog"', () => {
-  const sheetSrc = readWebFile('src/components/MobileActionSheet.tsx');
+  const sheetSrc = readWebFile('src/shared/components/MobileActionSheet.tsx');
   assert.match(sheetSrc, /<dialog\b/);
   assert.match(sheetSrc, /showModal\(\)/);
   assert.match(sheetSrc, /closedby:\s*'any'/);
   assert.doesNotMatch(sheetSrc, /role="dialog"|aria-modal/);
   assert.match(sheetSrc, /confirmLabel/);
 
-  const genSrc = readWebFile('src/components/QuizGeneratorModal.tsx');
+  const genSrc = readWebFile('src/features/study/QuizGeneratorModal.tsx');
   assert.match(genSrc, /<dialog\b/);
   assert.match(genSrc, /showModal\(\)/);
   assert.match(genSrc, /closedby:\s*'any'/);
   assert.doesNotMatch(genSrc, /className="modal-backdrop"|role="dialog"|aria-modal/);
 
-  const playerSrc = readWebFile('src/components/QuizPlayerModal.tsx');
+  const playerSrc = readWebFile('src/features/study/QuizPlayerModal.tsx');
   assert.match(playerSrc, /<dialog\b/);
   assert.match(playerSrc, /showModal\(\)/);
   assert.match(playerSrc, /closedby:\s*'any'/);
@@ -152,7 +156,7 @@ test('Task 2: styles.css uses valid Atelier tokens in modals/quizzes with zero u
 });
 
 test('Task 3: MobileTabBar uses 5-column non-scrolling grid with concise labels and nullable activeTab for Account', () => {
-  const tabBarSrc = readWebFile('src/components/MobileTabBar.tsx');
+  const tabBarSrc = readWebFile('src/shared/components/MobileTabBar.tsx');
   assert.match(tabBarSrc, /activeTab:\s*MobileTab\s*\|\s*null/);
   assert.match(tabBarSrc, /label:\s*'Uni'/);
   assert.match(tabBarSrc, /aria-label=\{tab\.ariaLabel\s*\?\?\s*tab\.label\}|aria-label="AI Assistant"/);
@@ -170,17 +174,17 @@ test('Task 3: App shell wires useVisualViewport, persistent MobileTabBar across 
   assert.match(appSrc, /className=\{`app-view-pane/);
   assert.match(appSrc, /dashboard-mobile-uni-tile/);
 
-  const topBarSrc = readWebFile('src/components/TopBar.tsx');
+  const topBarSrc = readWebFile('src/shared/components/TopBar.tsx');
   assert.match(topBarSrc, /mobileTitle\?:/);
   assert.match(topBarSrc, /showMobileBack\?:/);
   assert.match(topBarSrc, /topbar-mobile-title/);
 
-  const dailyNoteSrc = readWebFile('src/components/DailyNoteCard.tsx');
+  const dailyNoteSrc = readWebFile('src/features/dashboard/DailyNoteCard.tsx');
   assert.match(dailyNoteSrc, /daily-note-open-btn/);
 });
 
 test('Task 4: UniversityPage provides mobile Courses/Schedule sub-tabs and MobileActionSheet for course, activity, and item actions', () => {
-  const uniSrc = readWebFile('src/components/UniversityPage.tsx');
+  const uniSrc = readWebFile('src/features/university/UniversityPage.tsx');
   assert.match(uniSrc, /data-uni-mobile-tab=/);
   assert.match(uniSrc, /uni-mobile-subtabs/);
   assert.match(uniSrc, /<MobileActionSheet/);
@@ -200,12 +204,12 @@ test('Task 4: UniversityPage provides mobile Courses/Schedule sub-tabs and Mobil
 });
 
 test('Task 5: NotesPage and SplitPanes provide non-overflowing mobile toolbar, action sheet, and full-pane reference overlay', () => {
-  const notesSrc = readWebFile('src/components/NotesPage.tsx');
+  const notesSrc = readWebFile('src/features/notes/NotesPage.tsx');
   assert.match(notesSrc, /<MobileActionSheet/);
   assert.match(notesSrc, /notes-mobile-format-row/);
   assert.match(notesSrc, /confirmLabel:/);
 
-  const splitSrc = readWebFile('src/components/SplitPanes.tsx');
+  const splitSrc = readWebFile('src/features/notes/SplitPanes.tsx');
   assert.match(splitSrc, /notes-split-mobile-back/);
   assert.match(splitSrc, /Back/);
 
@@ -223,16 +227,16 @@ test('Task 5: NotesPage and SplitPanes provide non-overflowing mobile toolbar, a
 });
 
 test('Task 6: ChatSidebar, CalendarCard, AccountPage, and CSS enforce mobile viewport, collapsible strips, and zero 100vw', () => {
-  const chatSrc = readWebFile('src/components/ChatSidebar.tsx');
+  const chatSrc = readWebFile('src/features/chat/ChatSidebar.tsx');
   assert.match(chatSrc, /chat-history-mobile-toggle/);
   assert.match(chatSrc, /isFullscreen\s*\|\|\s*mobileHistoryOpen/);
   assert.match(chatSrc, /chat-fullscreen-toggle/);
 
-  const calSrc = readWebFile('src/components/CalendarCard.tsx');
+  const calSrc = readWebFile('src/features/calendar/CalendarCard.tsx');
   assert.match(calSrc, /cal-mobile-toggle/);
   assert.match(calSrc, /closedby:\s*'any'/);
 
-  const accSrc = readWebFile('src/components/AccountPage.tsx');
+  const accSrc = readWebFile('src/features/account/AccountPage.tsx');
   assert.match(accSrc, /seg-label-mobile/);
   assert.match(accSrc, /id="pref-week-start"/);
   assert.match(accSrc, /id="pref-time-format"/);
@@ -269,7 +273,7 @@ test('Review Fix #1: trailing mobile @media ensures all select/input overrides s
 });
 
 test('Review Fix #2: NotesPage closes mobile sidebar drawer on note creation and PDF/reference opens', () => {
-  const notesSrc = readWebFile('src/components/NotesPage.tsx');
+  const notesSrc = readWebFile('src/features/notes/NotesPage.tsx');
   assert.match(
     notesSrc,
     /handleCreateNote[\s\S]{0,900}closeMobileSidebar\(\)/,
@@ -337,7 +341,7 @@ test('Review Fix #5: long titles, quiz chips, session metadata, calendar manager
 });
 
 test('Review Fix #6: useVisualViewport resets baseline on orientationchange and mobile dialogs use var(--app-height)', () => {
-  const hookSrc = readWebFile('src/hooks/useVisualViewport.ts');
+  const hookSrc = readWebFile('src/shared/hooks/useVisualViewport.ts');
   assert.match(hookSrc, /orientationchange/);
   assert.match(hookSrc, /Math\.abs\(window\.innerHeight\s*-\s*currentVisualHeight\)\s*<=\s*20/);
 
@@ -353,17 +357,17 @@ test('Review Fix #6: useVisualViewport resets baseline on orientationchange and 
 });
 
 test('Review Fix #7: attachClosedByFallback uses pointerdown + click and ref-stabilized close handler to avoid iOS ghost clicks', () => {
-  const dismissSrc = readWebFile('src/lib/dialogDismiss.ts');
+  const dismissSrc = readWebFile('src/shared/lib/dialogDismiss.ts');
   assert.match(dismissSrc, /addEventListener\('click'/);
   assert.doesNotMatch(dismissSrc, /addEventListener\('pointerup'/);
   assert.match(dismissSrc, /event\.target\s*!==\s*dialog/);
 
-  const sheetSrc = readWebFile('src/components/MobileActionSheet.tsx');
+  const sheetSrc = readWebFile('src/shared/components/MobileActionSheet.tsx');
   assert.match(sheetSrc, /onCloseRef/);
 });
 
 test('Review Fix #8: Notes formatting buttons prevent mousedown focus steal so mobile keyboard stays open', () => {
-  const notesSrc = readWebFile('src/components/NotesPage.tsx');
+  const notesSrc = readWebFile('src/features/notes/NotesPage.tsx');
   assert.match(notesSrc, /notes-fmt-btn[\s\S]{0,200}onMouseDown=\{\(e\)\s*=>\s*e\.preventDefault\(\)\}/);
 });
 

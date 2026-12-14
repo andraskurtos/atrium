@@ -17,19 +17,19 @@ import {
   resolveCalloutTone,
   sanitizeMarkdownUrl,
   saveNotesDraft,
-} from '../src/lib/markdownUtils.ts';
+} from '../src/features/notes/markdownUtils.ts';
 import {
   readingMarkdownComponents,
   readingRemarkPlugins,
-} from '../src/lib/markdownReading.ts';
+} from '../src/features/notes/markdownReading.ts';
 import {
   insertCallout,
   setHeading,
   toggleBlockquote,
   toggleBold,
   toggleItalic,
-} from '../src/lib/markdownCommands.ts';
-import { markdownLivePreviewExtension } from '../src/lib/markdownLivePreview.ts';
+} from '../src/features/notes/markdownCommands.ts';
+import { markdownLivePreviewExtension } from '../src/features/notes/markdownLivePreview.ts';
 
 function renderReadingHtml(md) {
   return renderToStaticMarkup(

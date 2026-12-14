@@ -1,0 +1,51 @@
+/* Final Mobile Anti-Zoom Cascade Guard & 360px Layout Constraints */
+@media (max-width: 767px) {
+  input:not([type='checkbox']):not([type='radio']),
+  select,
+  textarea,
+  .input,
+  .input-control,
+  .command-input,
+  .uni-status-select,
+  .uni-filter-select,
+  .learn-status-select,
+  .learn-filter-select,
+  .explainer-revision-select,
+  .notes-title-input,
+  .notes-tag-add-input,
+  .notes-split-select,
+  .notes-folder-select,
+  .notes-find-input,
+  .chat-model-picker,
+  .learn-ws-model-select,
+  .chat-composer-input,
+  .cm-content {
+    font-size: 16px;
+  }
+
+  .uni-calendar-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .notes-toolbar-right {
+    min-width: 0;
+    gap: 4px;
+  }
+
+  .notes-sidebar-toggle-btn {
+    padding: 4px 6px;
+  }
+
+  .notes-mode-switcher .mode-chip {
+    padding: 4px 6px;
+  }
+
+  .notes-find-row {
+    flex-wrap: wrap;
+  }
+
+  .notes-find-input {
+    min-width: 0;
+    flex: 1 1 140px;
+  }
+}

@@ -1,0 +1,43 @@
+# Atrium Frontend (`web/`) — Agent Guide
+
+Load this guide only when modifying files under `web/`. See root [`AGENTS.md`](../AGENTS.md) for repo-wide rules and the cross-stack lookup table.
+
+---
+
+## 1. Layout & Context Rules
+
+- **Feature-colocated code (`web/src/features/<domain>/`):** Components, API clients (`*Client.ts`), and pure domain helpers (`*Helpers.ts`, `inkEngine.ts`, etc.) live side by side in their feature folder:
+  - `account/`, `calendar/`, `chat/`, `dashboard/`, `learning/`, `notes/`, `study/`, `university/`.
+- **Shared primitives (`web/src/shared/`):** Cross-app shell chrome (`TopBar`, `MobileTabBar`, `MobileActionSheet`, `CommandPalette`, `Icons`, `TimeInput`), shared hooks (`useApiHealth`, `useTheme`, `useVisualViewport`), and shared libs (`dialogDismiss`, `mobileViewport`).
+- **Modular domain types (`web/src/types/<domain>.ts`):** Add/edit types in the matching domain file (`core.ts`, `account.ts`, `calendar.ts`, `notes.ts`, `recipes.ts`, `university.ts`, `study.ts`, `learning.ts`, `knowledgeGraph.ts`, `ai.ts`). `types/atrium.ts` is only a barrel re-export.
+- **Modular domain CSS (`web/src/styles/<domain>.css`):** `web/src/styles.css` is an ordered `@import` manifest. Always edit the domain stylesheet for your feature rather than scanning all CSS.
+- **Large page components:** For `UniversityPage.tsx`, `NotesPage.tsx`, `App.tsx`, `LearningPage.tsx`, `LearnWorkspace.tsx`, and `AccountPage.tsx`, locate handlers/JSX with `rg -n` first and read only the needed range. Extract new modals/panels into sibling files in the same feature folder.
+
+---
+
+## 2. Design System, CSS & Mobile PWA Invariants
+
+These invariants are actively enforced by `web/tests/mobile-ui.test.mjs`, `web/tests/ink-engine.test.mjs`, and `web/tests/learn-harness.test.mjs`:
+
+- **Atelier tokens only (`web/src/styles/tokens.css`):** Follow [`docs/design/style-guide.md`](../docs/design/style-guide.md). Never introduce undefined token names (`--surface-elevated`, `--surface-card`, `--surface-soft`, `--text-primary`, `--border-subtle`) or hardcoded `#18181b`.
+- **Cascade guard order:** `web/src/styles/mobile-guard.css` MUST remain the **last** `@import` in `web/src/styles.css` so mobile `font-size: 16px` anti-zoom overrides win after all component rules.
+- **No `100vw` or hardcoded bar heights:** Use `100%` and `var(--app-height)` (driven by `useVisualViewport`), never `width: 100vw` or `calc(100dvh - 53px - 58px)`.
+- **Native `<dialog>` modals & sheets:** Use `<dialog>` + `showModal()` + `closedby="any"` + `attachClosedByFallback` (`shared/lib/dialogDismiss.ts`) and sync React state in `onClose`. Do not add manual `role="dialog"` / `aria-modal` wrappers.
+- **Markdown & citations:** ReactMarkdown views must pass `urlTransform={readingUrlTransform}` so `atrium://` citation links are preserved and unsafe URLs remain stripped.
+- **Stylus / iPadOS InkCanvas:** Keep `drawInkStroke(visCtx, live)` direct live rendering, explicit `--text-${resolvedTheme}` / `--surface-${resolvedTheme}` tokens, and non-passive `touchstart`/`touchmove` `preventDefault` + `touch-action: none` on `.ink-viewport`.
+
+---
+
+## 3. Testing & Verification
+
+- **Pure-logic unit tests:** Keep complex parsing, layout, state-machine, and formatting logic in pure `.ts` modules so Node can test them directly without a browser DOM (`web/tests/*.test.mjs`).
+- **CSS test helper:** When writing CSS invariant tests in `web/tests/`, read bundled cascade order via `readCombinedStyles` (`web/tests/helpers/readStyles.mjs`).
+- **Commands:**
+  ```bash
+  # Single test suite
+  node --test web/tests/<suite>.test.mjs
+
+  # Full frontend check (typecheck + unit tests + production PWA build)
+  npm --prefix web run typecheck && npm --prefix web test && npm --prefix web run build
+  ```
+- **Mandatory doc update:** When adding/moving feature files, styles, or types, run `npm run gen:map`, update `docs/architecture/modules.md` (and this file for new UI/CSS invariants), and run `npm run check:docs`.

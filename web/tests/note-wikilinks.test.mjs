@@ -18,19 +18,19 @@ import {
   rankWikilinkSuggestions,
   resolveNewNoteDestination,
   resolveWikilinkTarget,
-} from '../src/lib/noteWikilinks.ts';
+} from '../src/features/notes/noteWikilinks.ts';
 import {
   createReadingMarkdownComponents,
   readingRehypePlugins,
   readingRemarkPlugins,
   readingUrlTransform,
-} from '../src/lib/markdownReading.ts';
+} from '../src/features/notes/markdownReading.ts';
 import {
   markdownLivePreviewExtension,
   wikilinkNotesFacet,
-} from '../src/lib/markdownLivePreview.ts';
-import { normalizeBlockMathFences } from '../src/lib/markdownUtils.ts';
-import { insertWikilink } from '../src/lib/markdownCommands.ts';
+} from '../src/features/notes/markdownLivePreview.ts';
+import { normalizeBlockMathFences } from '../src/features/notes/markdownUtils.ts';
+import { insertWikilink } from '../src/features/notes/markdownCommands.ts';
 
 function renderReadingHtml(md, wikilinkNotes) {
   const components = createReadingMarkdownComponents({ wikilinkNotes });

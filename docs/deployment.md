@@ -1,6 +1,6 @@
 # Self-Hosted Server Setup Guide
 
-Atrium runs as a **single-origin self-hosted stack** in Docker containers — the built React PWA frontend, the `.NET 10` API, and PostgreSQL 17 database all run together via one setup, with zero CORS configuration and optional automatic HTTPS.
+Atrium runs as a **single-origin self-hosted stack** in Docker containers — the built React PWA frontend, the `.NET 10` API, PostgreSQL 17 database, and an isolated Python Matplotlib `plot-runner` sidecar all run together via one setup, with zero CORS configuration and optional automatic HTTPS.
 
 ```mermaid
 flowchart LR
@@ -8,10 +8,12 @@ flowchart LR
     Proxy["Optional Caddy HTTPS\n(ports 80 / 443)"]
     App["Atrium Container (atrium-app)\nFrontend PWA + .NET 10 API\n(port 8080 internal)"]
     DB["PostgreSQL 17 Container\n(atrium_pgdata volume)"]
+    Plot["Isolated Plot Runner\n(atrium-plot-runner, internal_plot net,\nread-only rootfs, no egress)"]
 
     Browser -- "HTTP / HTTPS" --> Proxy
     Proxy -- "Reverse proxy" --> App
-    App -- "Internal Docker network" --> DB
+    App -- "Default Docker network" --> DB
+    App -- "internal_plot network (:8090)" --> Plot
 ```
 
 ---
@@ -23,9 +25,9 @@ Use [`scripts/setup-server.sh`](../scripts/setup-server.sh) on any Linux server 
 ### What the script does automatically
 1. Checks for Docker Engine + Docker Compose v2 (and offers to install them automatically on Linux if missing).
 2. Uses your current Atrium checkout (or clones the repo into `~/atrium`).
-3. Generates a strong, random 32-character PostgreSQL password and writes `.env` with `chmod 600` (preserving your existing password on re-runs so your database volume is never locked out).
+3. Generates a strong random 32-character `POSTGRES_PASSWORD` and a random `ATRIUM_JWT_SECRET` (`>= 32` chars), writing `.env` with `chmod 600` (preserving existing secrets on re-runs so your database volume and encrypted AI/voice keys are never invalidated).
 4. Optionally enables **automatic HTTPS via Caddy** (Let's Encrypt) if you provide a domain name.
-5. Builds the multi-stage Docker image (React PWA + `.NET 10` API) and starts the `postgres`, `atrium` (and optional `caddy`) containers.
+5. Builds the multi-stage Docker images (`atrium` React PWA + `.NET 10` API, and `atrium-plot-runner` sandboxed Python Matplotlib sidecar) and starts `postgres`, `plot-runner`, `atrium` (and optional `caddy`).
 6. Verifies both `/api/health` (`{"status":"ok","database":"connected"}`) and the frontend PWA (`/`) are responding cleanly.
 
 ### Run from a cloned repository
@@ -34,11 +36,6 @@ git clone git@github.com:andraskurtos/atrium.git
 cd atrium
 ./scripts/setup-server.sh
 ```
-
-> **Private repository note:** Authenticate to GitHub on your server before cloning (for example, via an SSH deploy key in **Settings → Deploy keys** or `gh auth login`). If the repo is public, you can also run directly without cloning first:
-> ```bash
-> curl -fsSL https://raw.githubusercontent.com/andraskurtos/atrium/main/scripts/setup-server.sh | bash
-> ```
 
 ### Non-interactive / automated examples
 **Local / LAN / Tailscale / Cloudflare Tunnel (HTTP on port 5000):**
@@ -57,8 +54,6 @@ Run `./scripts/setup-server.sh --help` to see all options (`--dir`, `--branch`, 
 
 ## Part 2: Manual Setup (Step-by-Step)
 
-If you prefer setting up the containers manually without the bash script:
-
 ### Prerequisites
 - [Docker Engine](https://docs.docker.com/engine/install/) + Docker Compose v2 (`docker compose`)
 - `git`
@@ -76,16 +71,18 @@ If you prefer setting up the containers manually without the bash script:
    chmod 600 .env
    ```
    Edit `.env` and set:
-   - `POSTGRES_PASSWORD`: a strong alphanumeric password (e.g. `openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | head -c 32`)
+   - `POSTGRES_PASSWORD`: strong alphanumeric password (e.g. `openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | head -c 32`)
+   - `ATRIUM_JWT_SECRET`: **required in Production** (`>= 32` random chars, e.g. `openssl rand -base64 48`). Also derives the AES-GCM key for encrypted AI provider, web-search, and voice API keys.
    - `API_PORT`: host port to serve Atrium on (default `5000`)
    - `ATRIUM_DOMAIN` *(optional)*: your domain if enabling automatic HTTPS with Caddy (also set `API_BIND_ADDRESS=127.0.0.1` so raw port `5000` is not exposed publicly)
+   - `ATRIUM_UPLOADS_PATH` *(optional)*: host directory for uploaded PDFs, images, sketches, plots, and chat attachments (defaults to the `atrium_uploads` Docker volume). If using a host directory, make it writable by UID `1654`: `sudo chown -R 1654:1654 /srv/atrium/uploads`.
 
 3. **Build and start the containers:**
-   - **Local / LAN / Tunnel (Frontend + API + PostgreSQL):**
+   - **Local / LAN / Tunnel (Frontend + API + PostgreSQL + Plot Runner):**
      ```bash
      docker compose up -d --build
      ```
-   - **With automatic HTTPS (Caddy + Frontend + API + PostgreSQL):**
+   - **With automatic HTTPS (Caddy + Frontend + API + PostgreSQL + Plot Runner):**
      ```bash
      docker compose --profile https up -d --build
      ```
@@ -95,13 +92,13 @@ If you prefer setting up the containers manually without the bash script:
    curl -s http://127.0.0.1:5000/api/health
    # Expected: {"status":"ok","database":"connected","timestamp":"..."}
    ```
-   Then open `http://localhost:5000` (or `https://<your-domain>`) in your browser — you should see Atrium with the green **API & Postgres connected** indicator.
+   Then open `http://localhost:5000` (or `https://<your-domain>`) in your browser to create the initial Owner account.
 
 ---
 
 ## Part 3: HTTPS & Remote Access Options
 
-For installing Atrium as a **PWA** on mobile/desktop outside `localhost` (and for future WebAuthn/passkeys), serve Atrium over **HTTPS**. Pick whichever option matches how you host:
+For installing Atrium as a **PWA** on mobile/desktop outside `localhost` (and for microphone/STT Web APIs on iOS/Android), serve Atrium over **HTTPS**.
 
 ### Option A: Localhost / Home LAN (Fastest)
 - Leave `ATRIUM_DOMAIN` blank and run `docker compose up -d --build`.
@@ -124,12 +121,16 @@ Ideal for a home server or Raspberry Pi behind NAT — no port forwarding requir
 - **Cloudflare Tunnel** (public HTTPS on your domain): point a tunnel hostname to `http://127.0.0.1:5000`.
 
 ### Option D: Existing Reverse Proxy (Nginx / Traefik)
-Set `API_BIND_ADDRESS=127.0.0.1` and proxy HTTPS traffic to `http://127.0.0.1:5000`. Atrium already enables ASP.NET Core `ForwardedHeaders` (`X-Forwarded-For`, `X-Forwarded-Proto`).
+Set `API_BIND_ADDRESS=127.0.0.1` and proxy HTTPS traffic to `http://127.0.0.1:5000`. Atrium enables ASP.NET Core `ForwardedHeaders` (`X-Forwarded-For`, `X-Forwarded-Proto`) when `Atrium__TrustForwardedHeaders=true` (default in Docker Compose).
+
+> **Streaming note:** AI chat and Learn workspace endpoints stream Server-Sent Events (SSE). Disable proxy buffering on `/api/chat` and `/api/learn` (`proxy_buffering off;` in Nginx) for smooth token streaming.
 
 ```nginx
 server {
     listen 443 ssl http2;
     server_name atrium.example.com;
+
+    client_max_body_size 50M;
 
     location / {
         proxy_pass http://127.0.0.1:5000;
@@ -137,6 +138,8 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_read_timeout 300s;
     }
 }
 ```
@@ -149,13 +152,13 @@ Run these commands inside your Atrium directory (add `--profile https` when usin
 
 | Task | Command |
 | :--- | :--- |
+| Safe upgrade (backup + pull + rebuild + health check) | `./scripts/update.sh` (or `npm run update`) |
 | Check container status | `docker compose ps` |
-| Stream live logs | `docker compose logs -f atrium postgres` |
-| Update to latest code | `git pull && docker compose up -d --build` |
+| Stream live logs | `docker compose logs -f atrium postgres plot-runner` |
+| Verified backup (DB + uploads + checksums) | `./scripts/backup.sh` (or `npm run backup`) — see [backups-and-restore.md](./engineering/backups-and-restore.md) |
+| Verified restore | `./scripts/restore.sh --latest` (or `npm run restore -- --latest`) |
 | Restart containers | `docker compose restart` |
-| Stop containers (keeps DB data) | `docker compose down` |
-| Backup PostgreSQL | `docker compose exec -T postgres pg_dump -U atrium atrium > atrium-backup.sql` |
-| Restore PostgreSQL | `cat atrium-backup.sql \| docker compose exec -T postgres psql -U atrium atrium` |
+| Stop containers (keeps DB & upload volumes) | `docker compose down` |
 
 ---
 
@@ -163,6 +166,12 @@ Run these commands inside your Atrium directory (add `--profile https` when usin
 
 ### Status pill shows `API online · Postgres unreachable` (`503`)
 Check `docker compose logs postgres atrium`. If you edited `POSTGRES_PASSWORD` in `.env` after the `atrium_pgdata` volume was already initialized, PostgreSQL keeps the original password stored inside the volume. Either restore the previous password in `.env` or update it inside Postgres (`ALTER USER atrium WITH PASSWORD '...';`).
+
+### Startup fails with JWT signing key error
+In `Production` mode, `AuthOptions.ValidateForEnvironment` requires `ATRIUM_JWT_SECRET` (mapped to `Atrium__Auth__JwtSigningKey`) to be at least 32 characters. Generate one with `openssl rand -base64 48`, set it in `.env`, and keep a secure backup of `.env` (stored AI and voice API keys are encrypted with a key derived from this secret).
+
+### Plot generation (`render_plot`) fails or returns unavailable
+Check `docker compose logs plot-runner`. The `atrium-plot-runner` container runs on an internal-only Docker network (`internal_plot`) with a read-only filesystem, dropped Linux capabilities, and strict memory/PID limits. Confirm `atrium-plot-runner` is healthy and `Atrium__PlotRunner__Mode=sidecar` is set on the `atrium` container.
 
 ### Port `5000` is already in use
 Re-run `./scripts/setup-server.sh --port 8080` (or change `API_PORT=8080` in `.env` and run `docker compose up -d`).

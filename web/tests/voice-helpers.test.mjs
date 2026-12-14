@@ -5,7 +5,7 @@ import {
   isBrowserSpeechRecognitionSupported,
   isBrowserSpeechSynthesisSupported,
   prepareTextForSpeech,
-} from '../src/lib/voiceHelpers.ts';
+} from '../src/features/chat/voiceHelpers.ts';
 
 test('prepareTextForSpeech strips markdown formatting, links, images, and wikilinks', () => {
   const input = [

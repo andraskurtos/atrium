@@ -1,0 +1,184 @@
+/* ============================================================================
+   Milestone 4B — App-Wide Voice (TTS / STT / Voice Mode)
+   ============================================================================ */
+
+.voice-owner-banner {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 0.85rem;
+  margin-bottom: 12px;
+}
+
+.voice-settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.voice-settings-group:last-of-type {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.voice-settings-subheading {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.voice-test-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.voice-rate-field {
+  flex: 1 1 220px;
+}
+
+.voice-test-transcript {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-size: 0.84rem;
+}
+
+.voice-msg-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.voice-listen-btn.is-speaking {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.voice-mode-toggle {
+  white-space: nowrap;
+}
+
+.voice-mode-toggle.is-active {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  font-weight: 600;
+}
+
+.learn-chat-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.voice-dictate-btn.is-recording {
+  color: #dc2626;
+  background: rgba(220, 38, 38, 0.12);
+}
+
+@keyframes voice-pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45);
+  }
+  70% {
+    box-shadow: 0 0 0 8px rgba(220, 38, 38, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0);
+  }
+}
+
+.voice-recording-pulse {
+  animation: voice-pulse-ring 1.4s ease-out infinite;
+}
+
+.voice-live-banner,
+.notes-voice-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+
+.notes-voice-banner {
+  margin: 0 0 6px;
+}
+
+.notes-voice-banner.is-error {
+  color: #dc2626;
+  border-color: rgba(220, 38, 38, 0.35);
+}
+
+.voice-live-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #dc2626;
+  vertical-align: middle;
+}
+
+@media (max-width: 767px) {
+  .ink-modal-dialog {
+    width: 100%;
+    max-width: 100%;
+    height: var(--app-height);
+    max-height: var(--app-height);
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+  }
+
+  .ink-size-btn,
+  .ink-swatch-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .ink-sketch-actions {
+    opacity: 1;
+  }
+
+  .notes-canvas:has(.notes-handwritten-workspace) {
+    padding: var(--space-3);
+  }
+
+  .notes-handwritten-workspace {
+    height: auto;
+    min-height: calc(var(--app-height) - 210px);
+  }
+
+  .notes-handwritten-drawer {
+    min-width: 0;
+  }
+
+  .notes-handwritten-toolbar-group .pill-neutral {
+    display: none;
+  }
+
+  .ink-paper-select,
+  .ink-modal-title-input,
+  .notes-handwritten-title-input,
+  .notes-handwritten-transcript-input,
+  .voice-settings-input,
+  .voice-settings-select {
+    font-size: 16px;
+  }
+}

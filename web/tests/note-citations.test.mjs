@@ -4,8 +4,8 @@ import {
   extractNoteCitations,
   formatCitationHoverMeta,
   parseNoteCitationUrl,
-} from '../src/lib/noteCitations.ts';
-import { sanitizeMarkdownUrl } from '../src/lib/markdownUtils.ts';
+} from '../src/features/notes/noteCitations.ts';
+import { sanitizeMarkdownUrl } from '../src/features/notes/markdownUtils.ts';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -143,8 +143,8 @@ test('sanitizeMarkdownUrl allows valid atrium:// citation links and rejects malf
 });
 
 test('ReactMarkdown Reading View and NoteReadPane pass readingUrlTransform so atrium:// links are not stripped', () => {
-  const notesPage = readFileSync(resolve(WEB_ROOT, 'src/components/NotesPage.tsx'), 'utf8');
-  const splitPanes = readFileSync(resolve(WEB_ROOT, 'src/components/SplitPanes.tsx'), 'utf8');
+  const notesPage = readFileSync(resolve(WEB_ROOT, 'src/features/notes/NotesPage.tsx'), 'utf8');
+  const splitPanes = readFileSync(resolve(WEB_ROOT, 'src/features/notes/SplitPanes.tsx'), 'utf8');
   assert.match(notesPage, /urlTransform=\{readingUrlTransform\}/);
   assert.match(splitPanes, /urlTransform=\{readingUrlTransform\}/);
 });

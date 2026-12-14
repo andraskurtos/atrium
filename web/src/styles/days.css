@@ -1,0 +1,172 @@
+/* ============================================================================
+ * Day Tracker (Header Navigation, Inline Checklist Editing, Daily Note)
+ * ============================================================================ */
+
+.day-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.day-nav-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+.day-relative-badge {
+  font-weight: 500;
+}
+
+.today-live-suggestion {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: var(--space-2);
+  padding: 3px 6px 3px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  background-color: var(--accent-soft);
+  max-width: 100%;
+}
+
+.today-live-suggestion-btn {
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 2px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.today-live-suggestion-btn:hover {
+  text-decoration: underline;
+}
+
+.today-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.today-live-dot.is-live {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.today-live-suggestion-dismiss {
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  opacity: 0.7;
+  cursor: pointer;
+  font-size: 0.9rem;
+  line-height: 1;
+  padding: 2px 4px;
+}
+
+.today-live-suggestion-dismiss:hover {
+  opacity: 1;
+}
+
+.checklist-title-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  width: 100%;
+}
+
+.checklist-title-btn:hover .checklist-title {
+  color: var(--accent);
+}
+
+.checklist-edit-input {
+  width: 100%;
+  padding: 4px 8px;
+  font-size: 0.9375rem;
+}
+
+.checklist-move-btn {
+  color: var(--text-muted);
+}
+
+.checklist-move-btn:hover {
+  color: var(--accent);
+}
+
+.daily-note-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.daily-note-header-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.daily-note-status {
+  font-size: 0.75rem;
+}
+
+.daily-note-retry {
+  color: var(--danger);
+}
+
+.daily-note-textarea {
+  width: 100%;
+  min-height: 132px;
+  resize: vertical;
+  line-height: 1.55;
+  font-family: inherit;
+}
+
+.daily-note-card {
+  cursor: pointer;
+}
+
+.daily-note-content {
+  cursor: text;
+  min-height: 112px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-subtle);
+}
+
+.daily-note-content .notes-cm-host {
+  min-height: 96px;
+}
+
+.daily-note-content .cm-editor {
+  font-size: 0.9375rem;
+}
+
+.daily-note-placeholder {
+  margin: 0;
+  padding: 6px 2px;
+}
+
+@media (max-width: 767px) {
+  .day-header-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
