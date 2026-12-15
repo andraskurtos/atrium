@@ -203,13 +203,17 @@ test('sanitizeMarkdownUrl normalizes bare www. links to https:// while still rej
   assert.equal(sanitizeMarkdownUrl('www.asd.com/img.png', 'image'), null);
 });
 
-test('LearnWorkspace and ChatSidebar pass readingUrlTransform on all ReactMarkdown views and wire resolveReadAloudText', () => {
+test('LearnWorkspace and ChatMessageBubble pass readingUrlTransform on all ReactMarkdown views and wire resolveReadAloudText', () => {
   const learnWs = readFileSync(
     resolve(WEB_ROOT, 'src/features/learning/LearnWorkspace.tsx'),
     'utf8',
   );
   const chatSidebar = readFileSync(
     resolve(WEB_ROOT, 'src/features/chat/ChatSidebar.tsx'),
+    'utf8',
+  );
+  const chatMessageBubble = readFileSync(
+    resolve(WEB_ROOT, 'src/features/chat/ChatMessageBubble.tsx'),
     'utf8',
   );
   const notesPage = readFileSync(
@@ -226,7 +230,8 @@ test('LearnWorkspace and ChatSidebar pass readingUrlTransform on all ReactMarkdo
     learnMdCount,
     'Every ReactMarkdown in LearnWorkspace must pass urlTransform={readingUrlTransform}',
   );
-  assert.match(chatSidebar, /urlTransform=\{readingUrlTransform\}/);
+  assert.match(chatSidebar, /<ChatMessageBubble\b/);
+  assert.match(chatMessageBubble, /urlTransform=\{readingUrlTransform\}/);
   assert.match(learnWs, /resolveReadAloudText\(/);
   assert.match(notesPage, /resolveReadAloudText\(/);
 });
