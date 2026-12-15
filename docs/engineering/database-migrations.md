@@ -35,6 +35,7 @@ Atrium uses **Entity Framework Core 10** (`Npgsql.EntityFrameworkCore.PostgreSQL
 | `20261216120000_AddReadAloudScript` | Adds nullable `read_aloud_script` text columns to `learn_pages` and `notes` for natural spoken TTS scripts on generated textbook pages and notes. |
 | `20261217120000_AddUniversityActivityItemCompletion` | Adds `is_completed` boolean column (default `false`) to `university_activity_items` for explicit Deadline completion tracking on homework and semester assignments. |
 | `20261217120100_AddFsrsMasteryAndReviewLog` | Adds FSRS-5 state columns (`fsrs_stability`, `fsrs_difficulty`, `fsrs_state`, `fsrs_reps`, `fsrs_lapses`, `fsrs_last_review_at`) to `topic_mastery_states` with non-destructive SM-2 backfill, and creates the append-only `fsrs_review_logs` table. |
+| `20261217120200_AddExamScopeAndTargetMastery` | Adds nullable `exam_scope_item_ids_json` and `exam_target_mastery_percent` columns to `university_activity_items` for customizable Exam Scope checklists and per-exam target Mastery overrides. |
 
 ---
 

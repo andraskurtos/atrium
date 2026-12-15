@@ -2391,6 +2391,14 @@ namespace Atrium.Api.Data.Migrations
                         .HasColumnType("numeric(8,2)")
                         .HasColumnName("grade_score");
 
+                    b.Property<string>("ExamScopeItemIdsJson")
+                        .HasColumnType("text")
+                        .HasColumnName("exam_scope_item_ids_json");
+
+                    b.Property<int?>("ExamTargetMasteryPercent")
+                        .HasColumnType("integer")
+                        .HasColumnName("exam_target_mastery_percent");
+
                     b.Property<bool>("IsCompleted")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")

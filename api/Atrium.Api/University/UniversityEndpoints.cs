@@ -101,6 +101,33 @@ public static partial class UniversityEndpoints
             return readiness is null ? Results.NotFound() : Results.Ok(readiness);
         }).RequireAuthorization(AuthConstants.HumanOrAgentPolicy);
 
+        group.MapGet("/items/{itemId:guid}/exam-scope", async (
+            Guid itemId,
+            ClaimsPrincipal principal,
+            MasteryService mastery,
+            CancellationToken ct) =>
+        {
+            var accessError = CheckUniversityReadAccess(principal, out var userId);
+            if (accessError is not null) return accessError;
+
+            var result = await mastery.GetExamScopeConfigAsync(userId, itemId, ct);
+            return ToKnowledgeHttpResult(result);
+        }).RequireAuthorization(AuthConstants.HumanOrAgentPolicy);
+
+        group.MapPut("/items/{itemId:guid}/exam-scope", async (
+            Guid itemId,
+            UpdateExamScopeRequest request,
+            ClaimsPrincipal principal,
+            MasteryService mastery,
+            CancellationToken ct) =>
+        {
+            var userId = principal.GetUserId();
+            if (userId is null) return Results.Unauthorized();
+
+            var result = await mastery.UpdateExamScopeConfigAsync(userId.Value, itemId, request, ct);
+            return ToKnowledgeHttpResult(result);
+        }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
+
         group.MapGet("/deadlines", async (
             bool? includeCompleted,
             int? limit,
@@ -1084,6 +1111,17 @@ public static partial class UniversityEndpoints
             return Results.NoContent();
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
     }
+
+    private static IResult ToKnowledgeHttpResult<T>(Atrium.Api.Knowledge.KnowledgeResult<T> result) => result.StatusCode switch
+    {
+        StatusCodes.Status200OK => Results.Ok(result.Value),
+        StatusCodes.Status201Created => Results.Ok(result.Value),
+        StatusCodes.Status400BadRequest => Results.BadRequest(new { error = result.Error }),
+        StatusCodes.Status401Unauthorized => Results.Unauthorized(),
+        StatusCodes.Status403Forbidden => Results.Forbid(),
+        StatusCodes.Status404NotFound => Results.NotFound(new { error = result.Error }),
+        _ => Results.Json(new { error = result.Error ?? "Unexpected error." }, statusCode: result.StatusCode),
+    };
 
     private static IResult? CheckUniversityReadAccess(ClaimsPrincipal principal, out Guid userId)
     {

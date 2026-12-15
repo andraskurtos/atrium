@@ -1,5 +1,7 @@
 import type {
   CourseExamReadiness,
+  ExamScopeConfig,
+  UpdateExamScopeInput,
   LearningCurriculumDetail,
   LearningCurriculumStatus,
   LearningCurriculumSummary,
@@ -216,5 +218,27 @@ export async function getCourseExamReadiness(
   return apiFetch<CourseExamReadiness>(
     `/api/university/courses/${encodeURIComponent(courseId)}/exam-readiness`,
     { method: 'GET' },
+  );
+}
+
+export async function getExamScopeConfig(
+  examItemId: string,
+): Promise<ExamScopeConfig> {
+  return apiFetch<ExamScopeConfig>(
+    `/api/university/items/${encodeURIComponent(examItemId)}/exam-scope`,
+    { method: 'GET' },
+  );
+}
+
+export async function updateExamScopeConfig(
+  examItemId: string,
+  input: UpdateExamScopeInput,
+): Promise<ExamScopeConfig> {
+  return apiFetch<ExamScopeConfig>(
+    `/api/university/items/${encodeURIComponent(examItemId)}/exam-scope`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    },
   );
 }
