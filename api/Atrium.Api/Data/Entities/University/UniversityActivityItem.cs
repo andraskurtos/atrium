@@ -18,6 +18,8 @@ public sealed class UniversityActivityItem
     public decimal? PassingGradePercent { get; set; }
     public bool? RequiredForSignature { get; set; }
     public bool IsCompleted { get; set; }
+    public string? ExamScopeItemIdsJson { get; set; }
+    public int? ExamTargetMasteryPercent { get; set; }
     public string? MetadataJson { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }

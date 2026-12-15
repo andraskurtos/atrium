@@ -440,7 +440,7 @@ public sealed class MasteryAndQuizAttemptsTests
         });
         Assert.DoesNotContain(recommendations, r => r.TargetId == lec4.Id || r.TargetId == lab1.Id || r.TargetId == lec1.Id || r.TargetId == lec2.Id || r.TargetId == lec5.Id);
 
-        // 3. Updating TargetMasteryPercent on course to 95 persists; freshly reviewed Lecture 3 has 100% FSRS retrievability at t=0
+        // 3. Updating TargetMasteryPercent on course to 95 persists; Lecture 3's Projected Mastery on Midterm 2 (+5d) is ~85.44% < 95%
         var updCourseRes = await ownerClient.PutAsJsonAsync(
             $"/api/university/courses/{course.Id}",
             new UpdateCourseRequest("Computer Networks", Code: "NET-201", TargetMasteryPercent: 95));
@@ -452,7 +452,7 @@ public sealed class MasteryAndQuizAttemptsTests
             $"/api/university/courses/{course.Id}/exam-readiness");
         Assert.NotNull(updatedReadiness);
         Assert.Equal(95, updatedReadiness.TargetMasteryPercent);
-        Assert.Equal(2, updatedReadiness.BelowTargetCount);
+        Assert.Equal(3, updatedReadiness.BelowTargetCount);
         Assert.Equal(2, updatedReadiness.UnassessedCount);
 
         // 4. Isolation & PAT scope checks

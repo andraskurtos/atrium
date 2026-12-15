@@ -30,6 +30,7 @@ import { getNotesTree } from '../notes/notesClient';
 import {
   getCourseExamReadiness,
 } from '../learning/learningClient';
+import { ExamScopeModal } from './ExamScopeModal';
 import {
   buildPreExamReviewPrompt,
   formatExamReadinessSummary,
@@ -759,6 +760,9 @@ export function UniversityPage({
     null,
   );
   const [readinessNonce, setReadinessNonce] = useState(0);
+  const [examScopeModalItemId, setExamScopeModalItemId] = useState<
+    string | null
+  >(null);
 
   // Grading modals state
   const [gradingModalOpen, setGradingModalOpen] = useState(false);
@@ -3041,9 +3045,7 @@ export function UniversityPage({
               })()}
             </section>
 
-            {examReadiness &&
-              examReadiness.hasUpcomingExam &&
-              examReadiness.belowTargetCount > 0 && (
+            {examReadiness && examReadiness.hasUpcomingExam && (
                 <section
                   className="card uni-exam-readiness-banner"
                   aria-label="Pre-exam readiness"
@@ -3057,104 +3059,156 @@ export function UniversityPage({
                             {examReadiness.nextExamTitle}
                           </span>
                         )}
+                        {examReadiness.hasCustomExamScope && (
+                          <span className="pill-neutral">Custom Scope</span>
+                        )}
+                        {examReadiness.currentAverageMasteryPercent !== null &&
+                          examReadiness.currentAverageMasteryPercent !==
+                            undefined && (
+                            <span className="pill-neutral mono-num">
+                              Current{' '}
+                              {Math.round(
+                                examReadiness.currentAverageMasteryPercent,
+                              )}
+                              %
+                            </span>
+                          )}
+                        {examReadiness.projectedAverageMasteryPercent !==
+                          null &&
+                          examReadiness.projectedAverageMasteryPercent !==
+                            undefined && (
+                            <span className="pill-neutral mono-num">
+                              Projected{' '}
+                              {Math.round(
+                                examReadiness.projectedAverageMasteryPercent,
+                              )}
+                              % / {examReadiness.targetMasteryPercent}%
+                            </span>
+                          )}
                       </div>
                       <h2 className="card-title">
-                        {formatExamReadinessSummary(examReadiness)}
+                        {examReadiness.belowTargetCount > 0
+                          ? formatExamReadinessSummary(examReadiness)
+                          : `On track for ${examReadiness.nextExamTitle ?? 'upcoming exam'} (${examReadiness.totalWindowItemCount} covered)`}
                       </h2>
                     </div>
 
-                    {onStartLearn ? (
-                      <div className="uni-detail-actions">
+                    <div className="uni-detail-actions">
+                      {examReadiness.nextExamItemId && (
                         <button
-                          id="uni-exam-readiness-cta"
                           type="button"
-                          className="btn btn-primary btn-compact"
-                          disabled={!isAiConfigured}
-                          onClick={() => {
-                            const label = selectedCourse.code
-                              ? `${selectedCourse.code} · ${selectedCourse.name}`
-                              : selectedCourse.name;
-                            const examName =
-                              examReadiness.nextExamTitle?.trim() ||
-                              'the upcoming exam';
-                            const days = examReadiness.daysUntilExam;
-                            const timing =
-                              days === null || days === undefined
-                                ? 'soon'
-                                : days <= 0
-                                  ? 'today'
-                                  : days === 1
-                                    ? 'in 1 day'
-                                    : `in ${days} days`;
-                            const weakTitles = examReadiness.weakItems
-                              .slice(0, 8)
-                              .map((w) => w.title)
-                              .join(', ');
-                            const learnPrompt = [
-                              `Help me prepare for "${examName}" (${timing}) in ${label}.`,
-                              `My target mastery is ${examReadiness.targetMasteryPercent}%.`,
-                              weakTitles
-                                ? `Focus on these weak or unassessed lectures: ${weakTitles}.`
-                                : 'Focus on these scoped weak or unassessed lectures.',
-                              'Let us begin with a quick diagnostic check before planning textbook chapters.',
-                            ].join(' ');
-                            onStartLearn(
-                              buildLearnScopeFromPreExamReadiness(
-                                selectedCourse.id,
-                                examReadiness.weakItems.map((w) => w.itemId),
-                              ),
-                              `${label} · Exam Prep`,
-                              learnPrompt,
-                            );
-                          }}
-                          title={
-                            isAiConfigured
-                              ? 'Launch Split-View Learn Mode pre-scoped to these weak lectures'
-                              : 'Configure AI Assistant in Account settings first'
+                          className="btn btn-secondary btn-compact"
+                          onClick={() =>
+                            setExamScopeModalItemId(
+                              examReadiness.nextExamItemId,
+                            )
                           }
                         >
-                          <span>🎓 Study Weak Lectures in Learn Mode</span>
+                          Edit Scope &amp; Target
                         </button>
-                        {onAskAboutCourse && (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-compact"
-                            onClick={() => {
-                              const label = selectedCourse.code
-                                ? `${selectedCourse.code} · ${selectedCourse.name}`
-                                : selectedCourse.name;
-                              onAskAboutCourse(
-                                selectedCourse,
-                                buildPreExamReviewPrompt(examReadiness, label),
-                              );
-                            }}
-                          >
-                            <ChatIcon />
-                            <span>Ask AI</span>
-                          </button>
-                        )}
-                      </div>
-                    ) : (
-                      onAskAboutCourse && (
-                        <button
-                          id="uni-exam-readiness-cta"
-                          type="button"
-                          className="btn btn-primary btn-compact"
-                          onClick={() => {
-                            const label = selectedCourse.code
-                              ? `${selectedCourse.code} · ${selectedCourse.name}`
-                              : selectedCourse.name;
-                            onAskAboutCourse(
-                              selectedCourse,
-                              buildPreExamReviewPrompt(examReadiness, label),
-                            );
-                          }}
-                        >
-                          <ChatIcon />
-                          <span>Prepare weak items with AI</span>
-                        </button>
-                      )
-                    )}
+                      )}
+                      {examReadiness.belowTargetCount > 0 &&
+                        (onStartLearn ? (
+                          <>
+                            <button
+                              id="uni-exam-readiness-cta"
+                              type="button"
+                              className="btn btn-primary btn-compact"
+                              disabled={!isAiConfigured}
+                              onClick={() => {
+                                const label = selectedCourse.code
+                                  ? `${selectedCourse.code} · ${selectedCourse.name}`
+                                  : selectedCourse.name;
+                                const examName =
+                                  examReadiness.nextExamTitle?.trim() ||
+                                  'the upcoming exam';
+                                const days = examReadiness.daysUntilExam;
+                                const timing =
+                                  days === null || days === undefined
+                                    ? 'soon'
+                                    : days <= 0
+                                      ? 'today'
+                                      : days === 1
+                                        ? 'in 1 day'
+                                        : `in ${days} days`;
+                                const weakTitles = examReadiness.weakItems
+                                  .slice(0, 8)
+                                  .map((w) => w.title)
+                                  .join(', ');
+                                const learnPrompt = [
+                                  `Help me prepare for "${examName}" (${timing}) in ${label}.`,
+                                  `My target mastery is ${examReadiness.targetMasteryPercent}%.`,
+                                  weakTitles
+                                    ? `Focus on these weak or unassessed lectures: ${weakTitles}.`
+                                    : 'Focus on these scoped weak or unassessed lectures.',
+                                  'Let us begin with a quick diagnostic check before planning textbook chapters.',
+                                ].join(' ');
+                                onStartLearn(
+                                  buildLearnScopeFromPreExamReadiness(
+                                    selectedCourse.id,
+                                    examReadiness.weakItems.map(
+                                      (w) => w.itemId,
+                                    ),
+                                  ),
+                                  `${label} · Exam Prep`,
+                                  learnPrompt,
+                                );
+                              }}
+                              title={
+                                isAiConfigured
+                                  ? 'Launch Split-View Learn Mode pre-scoped to these weak lectures'
+                                  : 'Configure AI Assistant in Account settings first'
+                              }
+                            >
+                              <span>🎓 Study Weak Lectures in Learn Mode</span>
+                            </button>
+                            {onAskAboutCourse && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-compact"
+                                onClick={() => {
+                                  const label = selectedCourse.code
+                                    ? `${selectedCourse.code} · ${selectedCourse.name}`
+                                    : selectedCourse.name;
+                                  onAskAboutCourse(
+                                    selectedCourse,
+                                    buildPreExamReviewPrompt(
+                                      examReadiness,
+                                      label,
+                                    ),
+                                  );
+                                }}
+                              >
+                                <ChatIcon />
+                                <span>Ask AI</span>
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          onAskAboutCourse && (
+                            <button
+                              id="uni-exam-readiness-cta"
+                              type="button"
+                              className="btn btn-primary btn-compact"
+                              onClick={() => {
+                                const label = selectedCourse.code
+                                  ? `${selectedCourse.code} · ${selectedCourse.name}`
+                                  : selectedCourse.name;
+                                onAskAboutCourse(
+                                  selectedCourse,
+                                  buildPreExamReviewPrompt(
+                                    examReadiness,
+                                    label,
+                                  ),
+                                );
+                              }}
+                            >
+                              <ChatIcon />
+                              <span>Prepare weak items with AI</span>
+                            </button>
+                          )
+                        ))}
+                    </div>
                   </div>
 
                   {examReadiness.weakItems.length > 0 && (
@@ -3165,8 +3219,8 @@ export function UniversityPage({
                           <span className="meta-text mono-num">
                             {weak.isAssessed &&
                             weak.effectiveMasteryPercent !== null
-                              ? `${Math.round(weak.effectiveMasteryPercent)}%`
-                              : 'Unassessed'}
+                              ? `${Math.round(weak.effectiveMasteryPercent)}% → ${Math.round(weak.projectedMasteryPercent ?? 0)}%`
+                              : 'Unassessed (0%)'}
                           </span>
                         </span>
                       ))}
@@ -3179,6 +3233,12 @@ export function UniversityPage({
                   )}
                 </section>
               )}
+
+            <ExamScopeModal
+              examItemId={examScopeModalItemId}
+              onClose={() => setExamScopeModalItemId(null)}
+              onSaved={() => setReadinessNonce((n) => n + 1)}
+            />
 
             <CourseGradingCard
               course={selectedCourse}

@@ -234,7 +234,8 @@ public sealed record ExamReadinessItemDto(
     decimal? MasteryPercent,
     decimal? EffectiveMasteryPercent,
     bool IsAssessed,
-    bool IsBelowTarget);
+    bool IsBelowTarget,
+    decimal ProjectedMasteryPercent = 0m);
 
 public sealed record CourseExamReadinessDto(
     Guid CourseId,
@@ -249,4 +250,46 @@ public sealed record CourseExamReadinessDto(
     int TotalWindowItemCount,
     int BelowTargetCount,
     int UnassessedCount,
-    IReadOnlyList<ExamReadinessItemDto> WeakItems);
+    IReadOnlyList<ExamReadinessItemDto> WeakItems,
+    decimal? CurrentAverageMasteryPercent = null,
+    decimal? ProjectedAverageMasteryPercent = null,
+    bool HasCustomExamScope = false,
+    int? ExamTargetMasteryOverride = null,
+    IReadOnlyList<ExamReadinessItemDto>? CoveredItems = null);
+
+public sealed record ExamScopeCandidateItemDto(
+    Guid ItemId,
+    Guid ActivityId,
+    string ActivityType,
+    string Title,
+    string? Theme,
+    DateTimeOffset? StartAt,
+    bool IsInDefaultScope,
+    bool IsInResolvedScope);
+
+public sealed record ExamScopeConfigDto(
+    Guid ExamItemId,
+    Guid CourseId,
+    string ExamTitle,
+    string ExamActivityType,
+    DateTimeOffset? ExamAt,
+    bool IsPast,
+    bool HasCustomScope,
+    IReadOnlyList<Guid>? CustomScopeItemIds,
+    IReadOnlyList<Guid> ResolvedScopeItemIds,
+    int? ExamTargetMasteryPercent,
+    int CourseTargetMasteryPercent,
+    int EffectiveTargetMasteryPercent,
+    decimal? CurrentAverageMasteryPercent,
+    decimal? ProjectedAverageMasteryPercent,
+    int CoveredItemCount,
+    int BelowTargetCount,
+    int UnassessedCount,
+    IReadOnlyList<ExamScopeCandidateItemDto> AvailableItems,
+    IReadOnlyList<ExamReadinessItemDto> CoveredItems);
+
+public sealed record UpdateExamScopeRequest(
+    IReadOnlyList<Guid>? ScopeItemIds = null,
+    bool ResetScopeToDefault = false,
+    int? TargetMasteryPercent = null,
+    bool ClearTargetMasteryPercent = false);

@@ -378,6 +378,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(i => i.PassingGradePercent).HasColumnName("passing_grade_percent").HasPrecision(5, 2);
             entity.Property(i => i.RequiredForSignature).HasColumnName("required_for_signature");
             entity.Property(i => i.IsCompleted).HasColumnName("is_completed").HasDefaultValue(false);
+            entity.Property(i => i.ExamScopeItemIdsJson).HasColumnName("exam_scope_item_ids_json");
+            entity.Property(i => i.ExamTargetMasteryPercent).HasColumnName("exam_target_mastery_percent");
             entity.Property(i => i.MetadataJson).HasColumnName("metadata_json");
             entity.Property(i => i.CreatedAt).HasColumnName("created_at");
             entity.Property(i => i.UpdatedAt).HasColumnName("updated_at");
