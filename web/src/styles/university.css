@@ -1457,3 +1457,31 @@
     min-width: 0;
   }
 }
+
+.uni-deadline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+  color: var(--ink-muted);
+  cursor: pointer;
+  user-select: none;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.uni-deadline-check.is-completed {
+  color: var(--ink);
+  border-color: var(--accent);
+}
+
+.uni-deadline-check input[type='checkbox'] {
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.uni-deadline-check input[type='checkbox']:disabled {
+  cursor: default;
+}

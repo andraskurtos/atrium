@@ -731,5 +731,206 @@ public sealed class UniversityEndpointsTests
         Assert.Equal("Honors", customCourse?.GradeSummary?.TargetGradeLabel);
         Assert.Equal(80.0m, customCourse?.GradeSummary?.MinimumRequiredAveragePercent);
     }
+
+    [Fact]
+    public async Task DeadlineCompletion_TogglesOnHomeworkAndSemesterAssignments_RejectsLectures_AndEnforcesUserScoping()
+    {
+        using var factory = new TestAppFactory();
+        using var ownerClient = factory.CreateClient();
+        using var memberClient = factory.CreateClient();
+        await SetupOwnerAsync(ownerClient);
+        await CreateInvitedMemberAsync(ownerClient, memberClient);
+
+        var courseRes = await ownerClient.PostAsJsonAsync(
+            "/api/university/courses",
+            new CreateCourseRequest(
+                Name: "Algorithms",
+                Status: "active",
+                Activities:
+                [
+                    new CreateActivityRequest("lecture", "Lectures"),
+                    new CreateActivityRequest("homework_assignment", "Homeworks"),
+                    new CreateActivityRequest("semester_assignment", "Semester Project"),
+                ]));
+        Assert.Equal(HttpStatusCode.Created, courseRes.StatusCode);
+        var course = await courseRes.Content.ReadFromJsonAsync<UniversityCourseDto>();
+        Assert.NotNull(course);
+
+        var lectureAct = course.Activities.Single(a => a.ActivityType == "lecture");
+        var hwAct = course.Activities.Single(a => a.ActivityType == "homework_assignment");
+        var semAct = course.Activities.Single(a => a.ActivityType == "semester_assignment");
+
+        var lectureItem = await (await ownerClient.PostAsJsonAsync(
+            $"/api/university/activities/{lectureAct.Id}/items",
+            new CreateActivityItemRequest("Lecture 1"))).Content.ReadFromJsonAsync<UniversityActivityItemDto>();
+        var hwItem = await (await ownerClient.PostAsJsonAsync(
+            $"/api/university/activities/{hwAct.Id}/items",
+            new CreateActivityItemRequest("Homework 1"))).Content.ReadFromJsonAsync<UniversityActivityItemDto>();
+        var semItem = await (await ownerClient.PostAsJsonAsync(
+            $"/api/university/activities/{semAct.Id}/items",
+            new CreateActivityItemRequest("Final Report"))).Content.ReadFromJsonAsync<UniversityActivityItemDto>();
+        Assert.NotNull(lectureItem);
+        Assert.NotNull(hwItem);
+        Assert.NotNull(semItem);
+        Assert.False(hwItem.IsCompleted);
+        Assert.False(hwItem.EffectiveIsCompleted);
+
+        // Toggle homework completed -> true
+        var toggleHwRes = await ownerClient.PatchAsJsonAsync(
+            $"/api/university/items/{hwItem.Id}/completion",
+            new UpdateItemCompletionRequest(true));
+        Assert.Equal(HttpStatusCode.OK, toggleHwRes.StatusCode);
+        var updatedHw = await toggleHwRes.Content.ReadFromJsonAsync<UniversityActivityItemDto>();
+        Assert.NotNull(updatedHw);
+        Assert.True(updatedHw.IsCompleted);
+        Assert.True(updatedHw.EffectiveIsCompleted);
+
+        // Toggle semester assignment completed -> true, then false
+        var toggleSemTrue = await ownerClient.PatchAsJsonAsync(
+            $"/api/university/items/{semItem.Id}/completion",
+            new UpdateItemCompletionRequest(true));
+        Assert.Equal(HttpStatusCode.OK, toggleSemTrue.StatusCode);
+        Assert.True((await toggleSemTrue.Content.ReadFromJsonAsync<UniversityActivityItemDto>())!.IsCompleted);
+
+        var toggleSemFalse = await ownerClient.PatchAsJsonAsync(
+            $"/api/university/items/{semItem.Id}/completion",
+            new UpdateItemCompletionRequest(false));
+        Assert.Equal(HttpStatusCode.OK, toggleSemFalse.StatusCode);
+        Assert.False((await toggleSemFalse.Content.ReadFromJsonAsync<UniversityActivityItemDto>())!.IsCompleted);
+
+        // Non-deadline activity types cannot be toggled
+        var lectureToggleRes = await ownerClient.PatchAsJsonAsync(
+            $"/api/university/items/{lectureItem.Id}/completion",
+            new UpdateItemCompletionRequest(true));
+        Assert.Equal(HttpStatusCode.BadRequest, lectureToggleRes.StatusCode);
+
+        // Other household user cannot toggle owner's item
+        var memberToggleRes = await memberClient.PatchAsJsonAsync(
+            $"/api/university/items/{hwItem.Id}/completion",
+            new UpdateItemCompletionRequest(false));
+        Assert.Equal(HttpStatusCode.NotFound, memberToggleRes.StatusCode);
+    }
+
+    [Fact]
+    public async Task UpcomingDeadlines_FiltersCompletedGradedUndatedAndInactiveCourses_OrdersByDueDate_AndScopesByUser()
+    {
+        using var factory = new TestAppFactory();
+        using var ownerClient = factory.CreateClient();
+        using var memberClient = factory.CreateClient();
+        await SetupOwnerAsync(ownerClient);
+        await CreateInvitedMemberAsync(ownerClient, memberClient);
+
+        // Active course with homeworks, semester assignment, and a lecture
+        var activeCourse = await (await ownerClient.PostAsJsonAsync(
+            "/api/university/courses",
+            new CreateCourseRequest(
+                Name: "Operating Systems",
+                Code: "CS301",
+                Status: "active",
+                Activities:
+                [
+                    new CreateActivityRequest("lecture", "Lectures"),
+                    new CreateActivityRequest("homework_assignment", "Homeworks"),
+                    new CreateActivityRequest("semester_assignment", "Project"),
+                ]))).Content.ReadFromJsonAsync<UniversityCourseDto>();
+        Assert.NotNull(activeCourse);
+
+        var lecAct = activeCourse.Activities.Single(a => a.ActivityType == "lecture");
+        var hwAct = activeCourse.Activities.Single(a => a.ActivityType == "homework_assignment");
+        var semAct = activeCourse.Activities.Single(a => a.ActivityType == "semester_assignment");
+
+        var t1 = new DateTimeOffset(2026, 12, 20, 23, 59, 0, TimeSpan.Zero);
+        var t2 = new DateTimeOffset(2026, 12, 22, 23, 59, 0, TimeSpan.Zero);
+        var t3 = new DateTimeOffset(2026, 12, 25, 23, 59, 0, TimeSpan.Zero);
+
+        // Dated lecture -> should NOT appear in deadlines
+        await ownerClient.PostAsJsonAsync(
+            $"/api/university/activities/{lecAct.Id}/items",
+            new CreateActivityItemRequest("Lecture 1", Schedule: new ActivityItemScheduleInput(t1, t1.AddHours(1))));
+
+        // Dated uncompleted semester assignment (later due date)
+        var semLater = await (await ownerClient.PostAsJsonAsync(
+            $"/api/university/activities/{semAct.Id}/items",
+            new CreateActivityItemRequest("Kernel Project", Schedule: new ActivityItemScheduleInput(t3, t3.AddHours(1))))).Content.ReadFromJsonAsync<UniversityActivityItemDto>();
+
+        // Dated uncompleted homework (earlier due date)
+        var hwEarlier = await (await ownerClient.PostAsJsonAsync(
+            $"/api/university/activities/{hwAct.Id}/items",
+            new CreateActivityItemRequest("HW 1: Threads", Schedule: new ActivityItemScheduleInput(t1, t1.AddHours(1))))).Content.ReadFromJsonAsync<UniversityActivityItemDto>();
+
+        // Dated homework that gets graded -> auto-completed, omitted from upcoming deadlines
+        var hwGraded = await (await ownerClient.PostAsJsonAsync(
+            $"/api/university/activities/{hwAct.Id}/items",
+            new CreateActivityItemRequest("HW 2: Locks", Schedule: new ActivityItemScheduleInput(t2, t2.AddHours(1)), GradePercent: 92m))).Content.ReadFromJsonAsync<UniversityActivityItemDto>();
+        Assert.NotNull(hwGraded);
+        Assert.False(hwGraded.IsCompleted);
+        Assert.True(hwGraded.EffectiveIsCompleted);
+
+        // Dated homework explicitly marked completed -> omitted
+        var hwDone = await (await ownerClient.PostAsJsonAsync(
+            $"/api/university/activities/{hwAct.Id}/items",
+            new CreateActivityItemRequest("HW 3: Done", Schedule: new ActivityItemScheduleInput(t2, t2.AddHours(1))))).Content.ReadFromJsonAsync<UniversityActivityItemDto>();
+        Assert.NotNull(hwDone);
+        await ownerClient.PatchAsJsonAsync(
+            $"/api/university/items/{hwDone.Id}/completion",
+            new UpdateItemCompletionRequest(true));
+
+        // Undated homework -> omitted
+        await ownerClient.PostAsJsonAsync(
+            $"/api/university/activities/{hwAct.Id}/items",
+            new CreateActivityItemRequest("HW 4: Undated"));
+
+        // Completed course with dated uncompleted homework -> omitted
+        var completedCourse = await (await ownerClient.PostAsJsonAsync(
+            "/api/university/courses",
+            new CreateCourseRequest(
+                Name: "Completed Course",
+                Status: "completed",
+                Activities: [new CreateActivityRequest("homework_assignment", "HW")]))).Content.ReadFromJsonAsync<UniversityCourseDto>();
+        await ownerClient.PostAsJsonAsync(
+            $"/api/university/activities/{completedCourse!.Activities[0].Id}/items",
+            new CreateActivityItemRequest("Old HW", Schedule: new ActivityItemScheduleInput(t1, t1.AddHours(1))));
+
+        // Archived course with dated uncompleted homework -> omitted
+        var archivedCourse = await (await ownerClient.PostAsJsonAsync(
+            "/api/university/courses",
+            new CreateCourseRequest(
+                Name: "Archived Course",
+                Status: "archived",
+                Activities: [new CreateActivityRequest("semester_assignment", "Project")]))).Content.ReadFromJsonAsync<UniversityCourseDto>();
+        await ownerClient.PostAsJsonAsync(
+            $"/api/university/activities/{archivedCourse!.Activities[0].Id}/items",
+            new CreateActivityItemRequest("Archived Project", Schedule: new ActivityItemScheduleInput(t1, t1.AddHours(1))));
+
+        // Fetch upcoming deadlines for owner -> only hwEarlier (t1) then semLater (t3)
+        var deadlines = await ownerClient.GetFromJsonAsync<List<UpcomingDeadlineDto>>("/api/university/deadlines");
+        Assert.NotNull(deadlines);
+        Assert.Equal(2, deadlines.Count);
+        Assert.Equal(hwEarlier!.Id, deadlines[0].ItemId);
+        Assert.Equal("homework_assignment", deadlines[0].ActivityType);
+        Assert.Equal("Operating Systems", deadlines[0].CourseName);
+        Assert.Equal(t1, deadlines[0].DueAt);
+        Assert.Equal(semLater!.Id, deadlines[1].ItemId);
+        Assert.Equal("semester_assignment", deadlines[1].ActivityType);
+        Assert.Equal(t3, deadlines[1].DueAt);
+
+        // Grading hwEarlier via PATCH /grade auto-completes it and removes it from upcoming deadlines
+        var gradeRes = await ownerClient.PatchAsJsonAsync(
+            $"/api/university/items/{hwEarlier.Id}/grade",
+            new UpdateItemGradeRequest(GradePercent: 85m));
+        Assert.Equal(HttpStatusCode.OK, gradeRes.StatusCode);
+        var gradedDto = await gradeRes.Content.ReadFromJsonAsync<UpdateItemGradeResponse>();
+        Assert.True(gradedDto!.Item.EffectiveIsCompleted);
+
+        var afterGradeDeadlines = await ownerClient.GetFromJsonAsync<List<UpcomingDeadlineDto>>("/api/university/deadlines");
+        Assert.NotNull(afterGradeDeadlines);
+        Assert.Single(afterGradeDeadlines);
+        Assert.Equal(semLater.Id, afterGradeDeadlines[0].ItemId);
+
+        // User scoping: member sees no deadlines
+        var memberDeadlines = await memberClient.GetFromJsonAsync<List<UpcomingDeadlineDto>>("/api/university/deadlines");
+        Assert.NotNull(memberDeadlines);
+        Assert.Empty(memberDeadlines);
+    }
 }
 

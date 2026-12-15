@@ -170,6 +170,10 @@ interface UniversityPageProps {
     itemId: string,
     status: UniversityAttendanceStatus,
   ) => Promise<void>;
+  onUpdateItemCompletion?: (
+    itemId: string,
+    isCompleted: boolean,
+  ) => Promise<void>;
   onDeleteItem: (itemId: string) => Promise<void>;
   onGenerateSeries: (
     activityId: string,
@@ -471,6 +475,7 @@ export function UniversityPage({
   onUpdateItem,
   onUpdateItemGrade,
   onUpdateItemAttendance,
+  onUpdateItemCompletion,
   onDeleteItem,
   onGenerateSeries,
   onToggleCalendarVisibility,
@@ -3604,6 +3609,76 @@ export function UniversityPage({
                                   </div>
 
                                   <div className="uni-item-controls">
+                                    {(activity.activityType ===
+                                      'homework_assignment' ||
+                                      activity.activityType ===
+                                        'semester_assignment') &&
+                                      onUpdateItemCompletion && (() => {
+                                        const isGraded =
+                                          item.effectiveGradePercent !== null &&
+                                          item.effectiveGradePercent !==
+                                            undefined;
+                                        const isDone = Boolean(
+                                          item.effectiveIsCompleted ??
+                                            item.isCompleted ??
+                                            isGraded,
+                                        );
+                                        return (
+                                          <label
+                                            className={`uni-deadline-check ${
+                                              isDone ? 'is-completed' : ''
+                                            }`}
+                                            title={
+                                              isGraded
+                                                ? 'Automatically completed because a grade is recorded'
+                                                : isDone
+                                                  ? 'Mark deadline as incomplete'
+                                                  : 'Mark deadline as completed'
+                                            }
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              checked={isDone}
+                                              disabled={
+                                                isGraded ||
+                                                Boolean(busyActionIds[item.id])
+                                              }
+                                              onChange={(e) => {
+                                                if (
+                                                  isGraded ||
+                                                  busyActionIds[item.id]
+                                                ) {
+                                                  return;
+                                                }
+                                                const nextCompleted =
+                                                  e.target.checked;
+                                                setBusyActionIds((prev) => ({
+                                                  ...prev,
+                                                  [item.id]: true,
+                                                }));
+                                                void onUpdateItemCompletion(
+                                                  item.id,
+                                                  nextCompleted,
+                                                )
+                                                  .catch(() => undefined)
+                                                  .finally(() => {
+                                                    setBusyActionIds((prev) => {
+                                                      const next = { ...prev };
+                                                      delete next[item.id];
+                                                      return next;
+                                                    });
+                                                  });
+                                              }}
+                                            />
+                                            <span>
+                                              {isGraded
+                                                ? 'Completed (graded)'
+                                                : 'Completed'}
+                                            </span>
+                                          </label>
+                                        );
+                                      })()}
+
                                     <div
                                       className="uni-attendance-segment"
                                       role="group"

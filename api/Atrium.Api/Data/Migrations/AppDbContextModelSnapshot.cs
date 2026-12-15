@@ -2281,6 +2281,12 @@ namespace Atrium.Api.Data.Migrations
                         .HasColumnType("numeric(8,2)")
                         .HasColumnName("grade_score");
 
+                    b.Property<bool>("IsCompleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_completed");
+
                     b.Property<string>("MetadataJson")
                         .HasColumnType("text")
                         .HasColumnName("metadata_json");
