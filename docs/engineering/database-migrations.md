@@ -33,6 +33,7 @@ Atrium uses **Entity Framework Core 10** (`Npgsql.EntityFrameworkCore.PostgreSQL
 | `20261214120000_AddNoteSketchesAndHandwrittenNotes` | Creates `note_sketches` and adds `note_kind` / `primary_sketch_id` to `notes` for stylus ink sketches, full-page handwritten notes, and Learn scratchpads. |
 | `20261215120000_AddVoiceConfigPreferences` | Adds encrypted TTS (`tts_*`) and STT (`stt_*`) provider configuration columns to `user_preferences`. |
 | `20261216120000_AddReadAloudScript` | Adds nullable `read_aloud_script` text columns to `learn_pages` and `notes` for natural spoken TTS scripts on generated textbook pages and notes. |
+| `20261217120000_AddFsrsMasteryAndReviewLog` | Adds FSRS-5 state columns (`fsrs_stability`, `fsrs_difficulty`, `fsrs_state`, `fsrs_reps`, `fsrs_lapses`, `fsrs_last_review_at`) to `topic_mastery_states` with non-destructive SM-2 backfill, and creates the append-only `fsrs_review_logs` table. |
 
 ---
 

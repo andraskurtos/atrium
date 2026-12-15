@@ -725,31 +725,16 @@ public sealed class LearnHarnessServiceTests
         Assert.Equal(HttpStatusCode.OK, r1.StatusCode);
         _ = await r1.Content.ReadAsStringAsync();
 
+        // Per ADR-0002: passive Learn completion without a verification quiz must NOT seed or modify mastery/FSRS state
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var m1 = await db.TopicMasteryStates.FirstOrDefaultAsync(x => x.UserId == owner.User.Id && x.TargetId == lecture1.Id);
             var m2 = await db.TopicMasteryStates.FirstOrDefaultAsync(x => x.UserId == owner.User.Id && x.TargetId == lecture2.Id);
-            Assert.NotNull(m1);
-            Assert.Equal(40m, m1.MasteryPercent);
-            Assert.NotNull(m1.NextReviewAt);
+            Assert.Null(m1);
             Assert.NotNull(m2);
             Assert.Equal(90m, m2.MasteryPercent);
-        }
-
-        // Even after a second and third passive completion on Lecture 1, mastery never exceeds 60%
-        using (var scope = factory.Services.CreateScope())
-        {
-            var mastery = scope.ServiceProvider.GetRequiredService<MasteryService>();
-            await mastery.RecordPassiveLearnCompletionAsync(owner.User.Id, [(LearningConstants.MasteryTargetUniItem, lecture1.Id)], CancellationToken.None);
-            await mastery.RecordPassiveLearnCompletionAsync(owner.User.Id, [(LearningConstants.MasteryTargetUniItem, lecture1.Id)], CancellationToken.None);
-        }
-
-        using (var scope = factory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var m1 = await db.TopicMasteryStates.FirstAsync(x => x.UserId == owner.User.Id && x.TargetId == lecture1.Id);
-            Assert.Equal(60m, m1.MasteryPercent);
+            Assert.Empty(await db.FsrsReviewLogs.Where(r => r.UserId == owner.User.Id && r.TargetId == lecture1.Id).ToListAsync());
         }
 
         // Schedule Lecture 1, Lecture 2, and an upcoming Midterm 1 in 5 days, plus a Lecture 1 quiz
@@ -795,14 +780,14 @@ public sealed class LearnHarnessServiceTests
             await db.SaveChangesAsync();
         }
 
-        // Before the graded quiz: passive-only AttemptCount == 0 (60%) is still flagged below 80% target
+        // Before the graded quiz: passive-only Learn completion left Lecture 1 unassessed and below 80% target
         using (var scope = factory.Services.CreateScope())
         {
             var mastery = scope.ServiceProvider.GetRequiredService<MasteryService>();
             var beforeReadiness = await mastery.GetCourseExamReadinessAsync(owner.User.Id, course.Id, CancellationToken.None);
             Assert.NotNull(beforeReadiness);
             Assert.Equal(1, beforeReadiness.BelowTargetCount);
-            Assert.Contains(beforeReadiness.WeakItems, w => w.ItemId == lecture1.Id && w.IsAssessed);
+            Assert.Contains(beforeReadiness.WeakItems, w => w.ItemId == lecture1.Id && !w.IsAssessed);
         }
 
         // Submit 100% graded quiz -> MasteryPercent must jump directly to 100m, AttemptCount = 1, and readiness clears
