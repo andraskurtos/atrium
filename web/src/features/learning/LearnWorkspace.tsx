@@ -2927,8 +2927,9 @@ export function LearnWorkspace({
         loading={loadingFlashcardDeck}
         onClose={() => setActiveFlashcardDeck(null)}
         onRecordAttempt={async (deckId, masteredCount) => {
-          await recordFlashcardAttempt(deckId, masteredCount);
+          const updated = await recordFlashcardAttempt(deckId, masteredCount);
           if (session) await reloadSessionQuietly(session.id);
+          return updated;
         }}
         onDelete={async (deckId) => {
           await deleteFlashcardDeck(deckId);

@@ -87,6 +87,14 @@ export interface FlashcardItem {
   sourceReference?: string | null;
 }
 
+export interface FlashcardMasteryUpdate {
+  targetKind: MasteryTargetKind | string;
+  targetId: string;
+  masteryPercent: number;
+  nextReviewAt: string | null;
+  rating: string;
+}
+
 export interface UniversityFlashcardDeckSummary {
   id: string;
   courseId: string | null;
@@ -103,6 +111,7 @@ export interface UniversityFlashcardDeckSummary {
   learningCurriculumId?: string | null;
   learningTopicId?: string | null;
   learnSessionId?: string | null;
+  masteryUpdate?: FlashcardMasteryUpdate | null;
 }
 
 export interface UniversityFlashcardDeckDetail

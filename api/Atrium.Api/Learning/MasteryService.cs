@@ -186,7 +186,7 @@ public sealed class MasteryService(
         return FsrsScheduler.ComputeCurrentMasteryPercent(stability, lastReviewAt, now);
     }
 
-    public async Task RecordActiveRecallReviewsAsync(
+    public async Task<IReadOnlyList<TopicMasteryState>> RecordActiveRecallReviewsAsync(
         Guid userId,
         IReadOnlyList<(string TargetKind, Guid TargetId, decimal ScorePercent)> reviews,
         string sourceKind,
@@ -195,7 +195,7 @@ public sealed class MasteryService(
     {
         if (reviews is null || reviews.Count == 0)
         {
-            return;
+            return [];
         }
 
         var normalized = reviews
@@ -206,7 +206,7 @@ public sealed class MasteryService(
 
         if (normalized.Count == 0)
         {
-            return;
+            return [];
         }
 
         var targetIds = normalized.Select(r => r.TargetId).Distinct().ToList();
@@ -216,6 +216,7 @@ public sealed class MasteryService(
             .ToDictionary(s => (s.TargetKind, s.TargetId));
 
         var now = _timeProvider.GetUtcNow();
+        var updatedStates = new List<TopicMasteryState>(normalized.Count);
         foreach (var (targetKind, targetId, scorePercent) in normalized)
         {
             if (!existingStates.TryGetValue((targetKind, targetId), out var state))
@@ -244,9 +245,11 @@ public sealed class MasteryService(
 
             var log = ApplyFsrsMasteryUpdate(state, scorePercent, sourceKind, sourceId, [], [], now);
             db.FsrsReviewLogs.Add(log);
+            updatedStates.Add(state);
         }
 
         await db.SaveChangesAsync(ct);
+        return updatedStates;
     }
 
     public async Task<KnowledgeResult<IReadOnlyList<ReviewRecommendationDto>>> GetRecommendationsAsync(

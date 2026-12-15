@@ -4,7 +4,11 @@ using System.Net.Http.Json;
 using System.Text;
 using Atrium.Api.Auth;
 using Atrium.Api.Chat;
+using Atrium.Api.Data;
+using Atrium.Api.Data.Entities;
+using Atrium.Api.Learning;
 using Atrium.Api.University;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -169,5 +173,236 @@ public sealed class FlashcardTests
         var afterDel = await client.GetFromJsonAsync<List<UniversityFlashcardDeckSummaryDto>>($"/api/university/courses/{course.Id}/flashcards");
         Assert.NotNull(afterDel);
         Assert.Empty(afterDel);
+    }
+
+    [Fact]
+    public async Task FlashcardAttempt_LinkedToUniItem_MapsAllFourFsrsScoreBands_UpdatesMasteryAndLogsReview()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+
+        var session = await (await client.PostAsJsonAsync(
+            "/api/auth/setup",
+            new SetupRequest("andras", "andras@atrium.local", "András", OwnerPassword)))
+            .Content.ReadFromJsonAsync<AuthSessionResponse>();
+        Assert.NotNull(session);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+
+        var course = await (await client.PostAsJsonAsync(
+            "/api/university/courses",
+            new CreateCourseRequest("Algorithms", "CS201", "2026 Fall", null, null, 5, "#3b6ea5", "active", null,
+                [new CreateActivityRequest("lecture", "Lectures")])))
+            .Content.ReadFromJsonAsync<UniversityCourseDto>();
+        Assert.NotNull(course);
+        var activityId = course.Activities[0].Id;
+
+        var bands = new (string Label, int MasteredCount, FsrsRating ExpectedRating)[]
+        {
+            ("AgainBand", 5, FsrsRating.Again), // 50% < 60%
+            ("HardBand", 7, FsrsRating.Hard),   // 70% in 60-79%
+            ("GoodBand", 8, FsrsRating.Good),   // 80% in 80-94%
+            ("EasyBand", 10, FsrsRating.Easy),  // 100% >= 95%
+        };
+
+        var nextReviewTimes = new Dictionary<FsrsRating, DateTimeOffset>();
+
+        foreach (var (label, masteredCount, expectedRating) in bands)
+        {
+            var item = await (await client.PostAsJsonAsync(
+                $"/api/university/activities/{activityId}/items",
+                new CreateActivityItemRequest(label, null, null, null, null, null)))
+                .Content.ReadFromJsonAsync<UniversityActivityItemDto>();
+            Assert.NotNull(item);
+
+            Guid deckId;
+            using (var scope = factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var deck = new UniversityFlashcardDeck
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = session.User.Id,
+                    CourseId = course.Id,
+                    UniversityActivityItemId = item.Id,
+                    Title = $"Deck {label}",
+                    CardsJson = "[]",
+                    CardCount = 10,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                };
+                db.UniversityFlashcardDecks.Add(deck);
+                await db.SaveChangesAsync();
+                deckId = deck.Id;
+            }
+
+            var res = await client.PostAsJsonAsync(
+                $"/api/flashcards/{deckId}/attempt",
+                new RecordFlashcardAttemptRequest(masteredCount));
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+
+            var updated = await res.Content.ReadFromJsonAsync<UniversityFlashcardDeckSummaryDto>();
+            Assert.NotNull(updated);
+            Assert.Equal(1, updated.AttemptCount);
+            Assert.Equal(masteredCount, updated.LastMasteredCount);
+            Assert.NotNull(updated.MasteryUpdate);
+            Assert.Equal(LearningConstants.MasteryTargetUniItem, updated.MasteryUpdate!.TargetKind);
+            Assert.Equal(item.Id, updated.MasteryUpdate.TargetId);
+            Assert.Equal(expectedRating.ToString(), updated.MasteryUpdate.Rating);
+            Assert.True(updated.MasteryUpdate.MasteryPercent > 0m);
+            Assert.NotNull(updated.MasteryUpdate.NextReviewAt);
+            nextReviewTimes[expectedRating] = updated.MasteryUpdate.NextReviewAt!.Value;
+
+            using (var scope = factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var state = await db.TopicMasteryStates.SingleAsync(s =>
+                    s.UserId == session.User.Id
+                    && s.TargetKind == LearningConstants.MasteryTargetUniItem
+                    && s.TargetId == item.Id);
+                Assert.True(state.FsrsStability > 0d);
+                Assert.Equal(1, state.FsrsReps);
+                Assert.Equal(updated.MasteryUpdate.NextReviewAt, state.NextReviewAt);
+
+                var log = await db.FsrsReviewLogs.SingleAsync(l =>
+                    l.UserId == session.User.Id
+                    && l.TargetKind == LearningConstants.MasteryTargetUniItem
+                    && l.TargetId == item.Id);
+                Assert.Equal("flashcard_deck", log.SourceKind);
+                Assert.Equal(deckId, log.SourceId);
+                Assert.Equal((int)expectedRating, log.Rating);
+            }
+        }
+
+        Assert.True(nextReviewTimes[FsrsRating.Again] < nextReviewTimes[FsrsRating.Hard]);
+        Assert.True(nextReviewTimes[FsrsRating.Hard] < nextReviewTimes[FsrsRating.Good]);
+        Assert.True(nextReviewTimes[FsrsRating.Good] < nextReviewTimes[FsrsRating.Easy]);
+    }
+
+    [Fact]
+    public async Task FlashcardAttempt_LinkedToLearningTopic_UpdatesFsrsMasteryAndLogsReview()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+
+        var session = await (await client.PostAsJsonAsync(
+            "/api/auth/setup",
+            new SetupRequest("andras", "andras@atrium.local", "András", OwnerPassword)))
+            .Content.ReadFromJsonAsync<AuthSessionResponse>();
+        Assert.NotNull(session);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+
+        var curriculum = await (await client.PostAsJsonAsync(
+            "/api/learning/curriculums",
+            new CreateCurriculumRequest("Rust Mastery", Modules: [new CreateCurriculumModuleInput("Basics")])))
+            .Content.ReadFromJsonAsync<LearningCurriculumDetailDto>();
+        Assert.NotNull(curriculum);
+        var moduleId = curriculum.Modules[0].Id;
+
+        var topic = await (await client.PostAsJsonAsync(
+            $"/api/learning/modules/{moduleId}/topics",
+            new CreateLearningTopicRequest("Ownership & Borrowing")))
+            .Content.ReadFromJsonAsync<LearningTopicDto>();
+        Assert.NotNull(topic);
+
+        Guid deckId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var deck = new UniversityFlashcardDeck
+            {
+                Id = Guid.NewGuid(),
+                UserId = session.User.Id,
+                LearningCurriculumId = curriculum.Id,
+                LearningTopicId = topic.Id,
+                Title = "Ownership Deck",
+                CardsJson = "[]",
+                CardCount = 10,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            db.UniversityFlashcardDecks.Add(deck);
+            await db.SaveChangesAsync();
+            deckId = deck.Id;
+        }
+
+        var res = await client.PostAsJsonAsync(
+            $"/api/flashcards/{deckId}/attempt",
+            new RecordFlashcardAttemptRequest(8));
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+
+        var updated = await res.Content.ReadFromJsonAsync<UniversityFlashcardDeckSummaryDto>();
+        Assert.NotNull(updated);
+        Assert.NotNull(updated.MasteryUpdate);
+        Assert.Equal(LearningConstants.MasteryTargetLearningTopic, updated.MasteryUpdate!.TargetKind);
+        Assert.Equal(topic.Id, updated.MasteryUpdate.TargetId);
+        Assert.Equal(nameof(FsrsRating.Good), updated.MasteryUpdate.Rating);
+        Assert.NotNull(updated.MasteryUpdate.NextReviewAt);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var log = await db.FsrsReviewLogs.SingleAsync(l =>
+                l.UserId == session.User.Id
+                && l.TargetKind == LearningConstants.MasteryTargetLearningTopic
+                && l.TargetId == topic.Id);
+            Assert.Equal("flashcard_deck", log.SourceKind);
+            Assert.Equal(deckId, log.SourceId);
+            Assert.Equal((int)FsrsRating.Good, log.Rating);
+        }
+    }
+
+    [Fact]
+    public async Task FlashcardAttempt_UnlinkedDeck_RecordsStatsWithoutOrphanMasteryOrLogs()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+
+        var session = await (await client.PostAsJsonAsync(
+            "/api/auth/setup",
+            new SetupRequest("andras", "andras@atrium.local", "András", OwnerPassword)))
+            .Content.ReadFromJsonAsync<AuthSessionResponse>();
+        Assert.NotNull(session);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+
+        Guid deckId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var deck = new UniversityFlashcardDeck
+            {
+                Id = Guid.NewGuid(),
+                UserId = session.User.Id,
+                Title = "Standalone Deck",
+                CardsJson = "[]",
+                CardCount = 5,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            db.UniversityFlashcardDecks.Add(deck);
+            await db.SaveChangesAsync();
+            deckId = deck.Id;
+        }
+
+        var res = await client.PostAsJsonAsync(
+            $"/api/flashcards/{deckId}/attempt",
+            new RecordFlashcardAttemptRequest(4));
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+
+        var updated = await res.Content.ReadFromJsonAsync<UniversityFlashcardDeckSummaryDto>();
+        Assert.NotNull(updated);
+        Assert.Equal(1, updated.AttemptCount);
+        Assert.Equal(4, updated.LastMasteredCount);
+        Assert.Equal(4, updated.BestMasteredCount);
+        Assert.Null(updated.MasteryUpdate);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(0, await db.TopicMasteryStates.CountAsync(s => s.UserId == session.User.Id));
+            Assert.Equal(0, await db.FsrsReviewLogs.CountAsync(l => l.UserId == session.User.Id));
+        }
     }
 }

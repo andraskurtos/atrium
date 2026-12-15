@@ -7,6 +7,13 @@ public sealed record FlashcardItemDto(
     string? Category = null,
     string? SourceReference = null);
 
+public sealed record FlashcardMasteryUpdateDto(
+    string TargetKind,
+    Guid TargetId,
+    decimal MasteryPercent,
+    DateTimeOffset? NextReviewAt,
+    string Rating);
+
 public sealed record UniversityFlashcardDeckSummaryDto(
     Guid Id,
     Guid? CourseId,
@@ -22,7 +29,8 @@ public sealed record UniversityFlashcardDeckSummaryDto(
     DateTimeOffset UpdatedAt,
     Guid? LearningCurriculumId = null,
     Guid? LearningTopicId = null,
-    Guid? LearnSessionId = null);
+    Guid? LearnSessionId = null,
+    FlashcardMasteryUpdateDto? MasteryUpdate = null);
 
 public sealed record UniversityFlashcardDeckDetailDto(
     Guid Id,

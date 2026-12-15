@@ -791,6 +791,7 @@ export function LearningPage({
       setActiveFlashcardDeck((prev) =>
         prev && prev.id === updated.id ? { ...prev, ...updated } : prev,
       );
+      return updated;
     } catch (err) {
       onAnnounce?.(
         err instanceof Error
