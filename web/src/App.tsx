@@ -14,6 +14,7 @@ import { ChatSidebar } from './features/chat/ChatSidebar';
 import { ChecklistCard } from './features/dashboard/ChecklistCard';
 import { CommandPalette, type CommandItem } from './shared/components/CommandPalette';
 import { DailyNoteCard } from './features/dashboard/DailyNoteCard';
+import { StudyNextCard } from './features/dashboard/StudyNextCard';
 import { ChevronLeftIcon, ChevronRightIcon } from './shared/components/Icons';
 import { LearnSourcePickerModal } from './features/learning/LearnSourcePickerModal';
 import { LearnWorkspace } from './features/learning/LearnWorkspace';
@@ -24,6 +25,7 @@ import { QuickCapture } from './features/dashboard/QuickCapture';
 import { TopBar } from './shared/components/TopBar';
 import { UniversityPage } from './features/university/UniversityPage';
 import { UniversityTileCard } from './features/university/UniversityTileCard';
+import { useStudyActivityLauncher } from './features/study/useStudyActivityLauncher';
 import {
   formatLongDate,
   formatShortDate,
@@ -102,6 +104,7 @@ import {
   updateUniversityCourseGrading,
   updateUniversityItem,
   updateUniversityItemAttendance,
+  updateUniversityItemCompletion,
   updateUniversityItemGrade,
   type CreateActivityInput,
   type CreateActivityItemInput,
@@ -285,6 +288,7 @@ export function App() {
   const [universityCourses, setUniversityCourses] = useState<UniversityCourse[]>([]);
   const [universityLoading, setUniversityLoading] = useState(false);
   const [focusedUniversityCourseId, setFocusedUniversityCourseId] = useState<string | null>(null);
+  const [focusedUniversityItemId, setFocusedUniversityItemId] = useState<string | null>(null);
   const [learningCurriculums, setLearningCurriculums] = useState<LearningCurriculumSummary[]>([]);
   const [learningLoading, setLearningLoading] = useState(false);
   const [learningRefreshKey, setLearningRefreshKey] = useState(0);
@@ -778,8 +782,9 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
-  const openUniversityView = (courseId?: string) => {
+  const openUniversityView = (courseId?: string, itemId?: string) => {
     setFocusedUniversityCourseId(courseId ?? null);
+    setFocusedUniversityItemId(itemId ?? null);
     navigateTo('university');
   };
 
@@ -854,9 +859,20 @@ export function App() {
   const [chatStreaming, setChatStreaming] = useState(false);
   const [chatStatusText, setChatStatusText] = useState<string | null>(null);
   const [notesRefreshKey, setNotesRefreshKey] = useState(0);
-  const [quizRefreshKey, setQuizRefreshKey] = useState(0);
-  const [flashcardRefreshKey, setFlashcardRefreshKey] = useState(0);
   const [explainerRefreshKey, setExplainerRefreshKey] = useState(0);
+  const handleStudyActivityChanged = useCallback(() => {
+    setLearningRefreshKey((k) => k + 1);
+  }, []);
+  const studyLauncher = useStudyActivityLauncher({
+    onActivityChanged: handleStudyActivityChanged,
+    onAnnounce: announce,
+  });
+  const {
+    quizRefreshKey,
+    flashcardRefreshKey,
+    bumpQuizRefresh,
+    bumpFlashcardRefresh,
+  } = studyLauncher;
   const [studyGuideJobs, setStudyGuideJobs] = useState<Record<string, StudyGuideJob>>({});
   const [quizJobs, setQuizJobs] = useState<Record<string, StudyGuideJob>>({});
   const [flashcardJobs, setFlashcardJobs] = useState<Record<string, StudyGuideJob>>({});
@@ -986,15 +1002,15 @@ export function App() {
       } else if (domain === 'university') {
         void loadUniversityData();
         void loadCalendarData(calendarViewYearRef.current);
-        setQuizRefreshKey((k) => k + 1);
-        setFlashcardRefreshKey((k) => k + 1);
+        bumpQuizRefresh();
+        bumpFlashcardRefresh();
         setExplainerRefreshKey((k) => k + 1);
       } else if (domain === 'learning') {
         void loadLearningCurriculums();
         setLearningRefreshKey((k) => k + 1);
         setLearnSessionsRefreshKey((k) => k + 1);
-        setQuizRefreshKey((k) => k + 1);
-        setFlashcardRefreshKey((k) => k + 1);
+        bumpQuizRefresh();
+        bumpFlashcardRefresh();
         setExplainerRefreshKey((k) => k + 1);
         setNotesRefreshKey((k) => k + 1);
       }
@@ -1551,7 +1567,7 @@ export function App() {
             }
           },
           onMutation: () => {
-            setQuizRefreshKey((k) => k + 1);
+            bumpQuizRefresh();
           },
           onError: (message) => {
             setQuizJobs((prev) => ({
@@ -1592,7 +1608,7 @@ export function App() {
               syncBgStreamToChat(liveThreadId);
               delete bgStreamsRef.current[liveThreadId];
             }
-            setQuizRefreshKey((k) => k + 1);
+            bumpQuizRefresh();
             void refreshChatThreads();
             announce(`Quiz ready for ${item ? item.title : course.name}`);
           },
@@ -1756,7 +1772,7 @@ export function App() {
             }
           },
           onMutation: () => {
-            setFlashcardRefreshKey((k) => k + 1);
+            bumpFlashcardRefresh();
           },
           onDone: () => {
             if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
@@ -1770,7 +1786,7 @@ export function App() {
               delete next[jobKey];
               return next;
             });
-            setFlashcardRefreshKey((k) => k + 1);
+            bumpFlashcardRefresh();
             void refreshChatThreads();
             announce(`Flashcards ready for ${item ? item.title : course.name}`);
           },
@@ -2031,11 +2047,11 @@ export function App() {
         prompt,
         startStatusText: 'Starting topic quiz generation…',
         onMutation: () => {
-          setQuizRefreshKey((k) => k + 1);
+          bumpQuizRefresh();
           setLearningRefreshKey((k) => k + 1);
         },
         onDoneRefresh: () => {
-          setQuizRefreshKey((k) => k + 1);
+          bumpQuizRefresh();
           setLearningRefreshKey((k) => k + 1);
           void loadLearningCurriculums();
         },
@@ -2093,11 +2109,11 @@ export function App() {
         prompt,
         startStatusText: 'Starting flashcard generation…',
         onMutation: () => {
-          setFlashcardRefreshKey((k) => k + 1);
+          bumpFlashcardRefresh();
           setLearningRefreshKey((k) => k + 1);
         },
         onDoneRefresh: () => {
-          setFlashcardRefreshKey((k) => k + 1);
+          bumpFlashcardRefresh();
           setLearningRefreshKey((k) => k + 1);
           void loadLearningCurriculums();
         },
@@ -2833,6 +2849,37 @@ export function App() {
     }
   };
 
+  const handleUpdateUniversityItemCompletion = async (
+    itemId: string,
+    isCompleted: boolean,
+  ) => {
+    try {
+      const updated = await updateUniversityItemCompletion(itemId, isCompleted);
+      setUniversityCourses((prev) =>
+        prev.map((course) => {
+          if (course.id !== updated.courseId) return course;
+          return {
+            ...course,
+            activities: course.activities.map((act) => {
+              if (act.id !== updated.activityId) return act;
+              return {
+                ...act,
+                items: act.items.map((it) =>
+                  it.id === updated.id ? updated : it,
+                ),
+              };
+            }),
+          };
+        }),
+      );
+    } catch (err) {
+      announce(
+        err instanceof Error ? err.message : 'Could not update completion',
+      );
+      throw err;
+    }
+  };
+
   const handleDeleteUniversityItem = async (itemId: string) => {
     try {
       await deleteUniversityItem(itemId);
@@ -3323,6 +3370,7 @@ export function App() {
             courses={universityCourses}
             loading={universityLoading}
             initialCourseId={focusedUniversityCourseId}
+            initialFocusItemId={focusedUniversityItemId}
             weekStartsOn={preferences.weekStartsOn}
             timeFormat={preferences.timeFormat}
             onBackToDashboard={() => navigateTo('dashboard')}
@@ -3338,6 +3386,7 @@ export function App() {
             onUpdateItem={handleUpdateUniversityItem}
             onUpdateItemGrade={handleUpdateUniversityItemGrade}
             onUpdateItemAttendance={handleUpdateUniversityItemAttendance}
+            onUpdateItemCompletion={handleUpdateUniversityItemCompletion}
             onDeleteItem={handleDeleteUniversityItem}
             onGenerateSeries={handleGenerateUniversitySeries}
             onToggleCalendarVisibility={handleToggleCalendarVisibility}
@@ -3362,6 +3411,7 @@ export function App() {
               void handleGenerateQuiz(course, activity, item, opts)
             }
             onOpenQuizThread={(jobKey) => void handleOpenQuizThread(jobKey)}
+            onLaunchQuiz={(quizId) => void studyLauncher.launchQuiz(quizId)}
             flashcardRefreshKey={flashcardRefreshKey}
             flashcardJobs={flashcardJobs}
             onGenerateFlashcards={(course, activity, item, opts) =>
@@ -3369,6 +3419,9 @@ export function App() {
             }
             onOpenFlashcardThread={(jobKey) =>
               void handleOpenFlashcardThread(jobKey)
+            }
+            onLaunchFlashcardDeck={(deckId) =>
+              void studyLauncher.launchFlashcardDeck(deckId)
             }
             theme={theme}
             explainerRefreshKey={explainerRefreshKey}
@@ -3479,6 +3532,10 @@ export function App() {
             onOpenLearnSession={(sessionId) => handleOpenLearnSession(sessionId)}
             onOpenLearnPicker={(initialScope) =>
               handleOpenLearnPicker(initialScope)
+            }
+            onLaunchQuiz={(quizId) => void studyLauncher.launchQuiz(quizId)}
+            onLaunchFlashcardDeck={(deckId) =>
+              void studyLauncher.launchFlashcardDeck(deckId)
             }
             onAnnounce={announce}
           />
@@ -3729,6 +3786,29 @@ export function App() {
               </div>
 
               <div data-mobile-section="stream">
+                <StudyNextCard
+                  refreshKey={learningRefreshKey + quizRefreshKey + flashcardRefreshKey}
+                  onOpenUniversityItem={(courseId, itemId) =>
+                    openUniversityView(courseId, itemId)
+                  }
+                  onOpenLearningTopic={(curriculumId) =>
+                    openLearningView(curriculumId, 'curriculums')
+                  }
+                  onOpenReviewQueue={() => openLearningView(undefined, 'review')}
+                  onStartLearn={(scope, title, autoPrompt) =>
+                    void handleStartLearnDirect(scope, title, autoPrompt)
+                  }
+                  onLaunchQuiz={(quizId) =>
+                    void studyLauncher.launchQuiz(quizId)
+                  }
+                  onLaunchFlashcardDeck={(deckId) =>
+                    void studyLauncher.launchFlashcardDeck(deckId)
+                  }
+                  onAnnounce={announce}
+                />
+              </div>
+
+              <div data-mobile-section="stream">
                 <ChecklistCard
                   dateLabel={selectedDateLabel}
                   isToday={isViewingToday}
@@ -3937,7 +4017,15 @@ export function App() {
         }}
         onSessionMutated={() => setLearnSessionsRefreshKey((k) => k + 1)}
         onRefreshDomain={refreshAiDomain}
+        onLaunchQuiz={(quizId, options) =>
+          void studyLauncher.launchQuiz(quizId, options)
+        }
+        onLaunchFlashcardDeck={(deckId, options) =>
+          void studyLauncher.launchFlashcardDeck(deckId, options)
+        }
       />
+
+      {studyLauncher.studyModals}
 
       <CommandPalette
         isOpen={isCommandOpen}

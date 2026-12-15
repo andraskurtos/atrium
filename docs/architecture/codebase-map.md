@@ -13,7 +13,7 @@
 | `api/Atrium.Api/Days/` | `DayContracts.cs`, `DayEndpoints.cs` |
 | `api/Atrium.Api/Health/` | `IDatabaseHealthCheck.cs` |
 | `api/Atrium.Api/Knowledge/` | `ArtifactTextExtractor.cs`, `ArtifactTextService.cs`, `KnowledgeContracts.cs`, `KnowledgeEndpoints.cs`, `KnowledgeReadService.cs`, `KnowledgeWriteService.cs` |
-| `api/Atrium.Api/Learning/` | `KnowledgeGraphContracts.cs`, `KnowledgeGraphEndpoints.cs`, `KnowledgeGraphExtractionSignal.cs`, `KnowledgeGraphExtractionWorker.cs`, `KnowledgeGraphExtractor.cs`, `KnowledgeGraphService.cs`, `LearnCitationSanitizer.cs`, `LearnContracts.cs`, `LearnEndpoints.cs`, `LearnHarnessService.cs`, `LearningContracts.cs`, `LearningEndpoints.cs`, `LearningService.cs`, `LearnScopeFilter.cs`, `LearnSessionService.cs`, `MasteryService.cs` |
+| `api/Atrium.Api/Learning/` | `ExamScopeResolver.cs`, `FsrsScheduler.cs`, `KnowledgeGraphContracts.cs`, `KnowledgeGraphEndpoints.cs`, `KnowledgeGraphExtractionSignal.cs`, `KnowledgeGraphExtractionWorker.cs`, `KnowledgeGraphExtractor.cs`, `KnowledgeGraphService.cs`, `LearnCitationSanitizer.cs`, `LearnContracts.cs`, `LearnEndpoints.cs`, `LearnHarnessService.cs`, `LearningContracts.cs`, `LearningEndpoints.cs`, `LearningService.cs`, `LearnScopeFilter.cs`, `LearnSessionService.cs`, `MasteryService.cs`, `ReviewQueueBuilder.cs` |
 | `api/Atrium.Api/Mcp/` | `AtriumMcpTools.cs` |
 | `api/Atrium.Api/Notes/` | `NoteContracts.cs`, `NoteEndpoints.cs`, `NoteFrontmatter.cs`, `NoteSketchContracts.cs`, `NoteSketchEndpoints.cs`, `NoteSketchService.cs` |
 | `api/Atrium.Api/Recipes/` | `RecipeContracts.cs`, `RecipeEndpoints.cs`, `RecipeMarkdownSync.cs`, `RecipeService.cs` |
@@ -144,6 +144,7 @@
 - `PUT /api/learning/topics/{id:guid}`
 - `DELETE /api/learning/topics/{id:guid}`
 - `GET /api/learning/recommendations`
+- `GET /api/learning/study-next`
 
 ### `api/Atrium.Api/Notes/NoteEndpoints.cs`
 - `GET /api/notes/tree`
@@ -224,6 +225,9 @@
 - `GET /api/university/courses`
 - `GET /api/university/courses/{courseId:guid}`
 - `GET /api/university/courses/{courseId:guid}/exam-readiness`
+- `GET /api/university/items/{itemId:guid}/exam-scope`
+- `PUT /api/university/items/{itemId:guid}/exam-scope`
+- `GET /api/university/deadlines`
 - `POST /api/university/courses`
 - `PUT /api/university/courses/{courseId:guid}`
 - `PATCH /api/university/courses/{courseId:guid}/grading`
@@ -236,6 +240,7 @@
 - `PUT /api/university/items/{itemId:guid}`
 - `PATCH /api/university/items/{itemId:guid}/grade`
 - `PATCH /api/university/items/{itemId:guid}/attendance`
+- `PATCH /api/university/items/{itemId:guid}/completion`
 - `DELETE /api/university/items/{itemId:guid}`
 
 ## 3. EF Core Entities (`api/Atrium.Api/Data/Entities/`)
@@ -247,12 +252,12 @@
 | `Data/Entities/Chat/` | `AiModel`, `AiProvider`, `ChatAttachment`, `ChatMessageEntity`, `ChatThread` |
 | `Data/Entities/Days/` | `DailyCheckItem`, `DailyNote` |
 | `Data/Entities/Knowledge/` | `Attachment`, `AttachmentTextChunk`, `KnowledgeConcept`, `KnowledgeConceptTombstone`, `KnowledgeEdge`, `KnowledgeExtractionJob`, `KnowledgeSourceLink` |
-| `Data/Entities/Learning/` | `LearningCurriculum`, `LearningModule`, `LearningTopic`, `LearnPage`, `LearnSession`, `QuizAttempt`, `QuizQuestionAttempt`, `TopicMasteryState` |
+| `Data/Entities/Learning/` | `FsrsReviewLog`, `LearningCurriculum`, `LearningModule`, `LearningTopic`, `LearnPage`, `LearnSession`, `QuizAttempt`, `QuizQuestionAttempt`, `TopicMasteryState` |
 | `Data/Entities/Notes/` | `Note`, `NoteFolder`, `NoteSketch`, `NoteTag` |
 | `Data/Entities/Recipes/` | `Ingredient`, `Recipe`, `RecipeIngredient` |
 | `Data/Entities/University/` | `UniversityActivityItem`, `UniversityCourse`, `UniversityCourseActivity`, `UniversityExplainer`, `UniversityFlashcardDeck`, `UniversityQuiz` |
 
-## 4. EF Core Migrations (25 total)
+## 4. EF Core Migrations (28 total)
 
 - `20261125222000_InitialAuthAndAccounts`
 - `20261126120000_AddCalendarsAndEvents`
@@ -279,6 +284,9 @@
 - `20261214120000_AddNoteSketchesAndHandwrittenNotes`
 - `20261215120000_AddVoiceConfigPreferences`
 - `20261216120000_AddReadAloudScript`
+- `20261217120000_AddUniversityActivityItemCompletion`
+- `20261217120100_AddFsrsMasteryAndReviewLog`
+- `20261217120200_AddExamScopeAndTargetMastery`
 
 ## 5. MCP Server Tools (32 tools on `/mcp`)
 
@@ -328,11 +336,11 @@
 | `web/src/features/account/` | `AccountPage.tsx`, `authClient.ts`, `AuthScreen.tsx` |
 | `web/src/features/calendar/` | `CalendarCard.tsx`, `calendarClient.ts` |
 | `web/src/features/chat/` | `aiConfigClient.ts`, `chatClient.ts`, `ChatSidebar.tsx`, `useVoice.ts`, `voiceClient.ts`, `voiceHelpers.ts`, `VoiceSettingsCard.tsx` |
-| `web/src/features/dashboard/` | `AgentProposalsCard.tsx`, `ChecklistCard.tsx`, `DailyNoteCard.tsx`, `dayClient.ts`, `LocalStatusCard.tsx`, `NotesCard.tsx`, `QuickCapture.tsx`, `VaultCard.tsx` |
+| `web/src/features/dashboard/` | `AgentProposalsCard.tsx`, `ChecklistCard.tsx`, `DailyNoteCard.tsx`, `dayClient.ts`, `LocalStatusCard.tsx`, `NotesCard.tsx`, `QuickCapture.tsx`, `StudyNextCard.tsx`, `studyNextHelpers.ts`, `VaultCard.tsx` |
 | `web/src/features/learning/` | `knowledgeGraphClient.ts`, `knowledgeGraphHelpers.ts`, `KnowledgeMapView.tsx`, `learnClient.ts`, `learnHelpers.ts`, `learningClient.ts`, `learningHelpers.ts`, `LearningPage.tsx`, `LearnSourcePickerModal.tsx`, `LearnWorkspace.tsx` |
 | `web/src/features/notes/` | `attachmentsClient.ts`, `frontmatter.ts`, `InkCanvas.tsx`, `inkEngine.ts`, `MarkdownAttachmentImage.tsx`, `markdownCommands.ts`, `MarkdownEditor.tsx`, `markdownLinks.ts`, `markdownLivePreview.ts`, `markdownReading.ts`, `markdownUtils.ts`, `noteCitations.ts`, `NotePropertiesBar.tsx`, `notesClient.ts`, `NoteSourcesFooter.tsx`, `NotesPage.tsx`, `NotesSidebar.tsx`, `noteWikilinks.ts`, `ReadAloudScriptPanel.tsx`, `RecipeIngredientsPanel.tsx`, `recipesClient.ts`, `sketchClient.ts`, `SplitPanes.tsx` |
-| `web/src/features/study/` | `explainerClient.ts`, `ExplainerGeneratorModal.tsx`, `explainerHtml.ts`, `explainerShell.ts`, `ExplainerViewerModal.tsx`, `flashcardClient.ts`, `FlashcardGeneratorModal.tsx`, `FlashcardPlayerModal.tsx`, `InlineExplainerFrame.tsx`, `quizClient.ts`, `QuizGeneratorModal.tsx`, `QuizPlayerModal.tsx`, `staticSvgFigure.ts`, `StaticSvgFigure.tsx`, `svgSanitizer.ts` |
-| `web/src/features/university/` | `CourseGradingCard.tsx`, `CourseGradingModal.tsx`, `ItemGradeModal.tsx`, `UniversityCalendarCard.tsx`, `universityClient.ts`, `UniversityPage.tsx`, `UniversityTileCard.tsx` |
+| `web/src/features/study/` | `explainerClient.ts`, `ExplainerGeneratorModal.tsx`, `explainerHtml.ts`, `explainerShell.ts`, `ExplainerViewerModal.tsx`, `flashcardClient.ts`, `FlashcardGeneratorModal.tsx`, `FlashcardPlayerModal.tsx`, `InlineExplainerFrame.tsx`, `quizClient.ts`, `QuizGeneratorModal.tsx`, `QuizPlayerModal.tsx`, `staticSvgFigure.ts`, `StaticSvgFigure.tsx`, `svgSanitizer.ts`, `useStudyActivityLauncher.tsx` |
+| `web/src/features/university/` | `CourseGradingCard.tsx`, `CourseGradingModal.tsx`, `ExamScopeModal.tsx`, `ItemGradeModal.tsx`, `UniversityCalendarCard.tsx`, `universityClient.ts`, `UniversityPage.tsx`, `UniversityTileCard.tsx` |
 
 ## 8. Frontend Shared Primitives, Types & CSS Cascade
 
@@ -358,8 +366,8 @@
 
 ## 9. Test Suites
 
-- **Backend (`api/Atrium.Api.Tests/`, 38 suites):** `AccountAndTokensTests.cs`, `AiConfigAndAttachmentsTests.cs`, `ArtifactTextExtractionTests.cs`, `AttachmentEndpointsTests.cs`, `AuthFlowTests.cs`, `CalendarEndpointsTests.cs`, `ChatEndpointsTests.cs`, `DayEndpointsTests.cs`, `ExplainerEndpointsTests.cs`, `FlashcardTests.cs`, `HealthEndpointTests.cs`, `HouseholdInvitesAndMembersTests.cs`, `IcsParserTests.cs`, `KnowledgeAndMcpTests.cs`, `KnowledgeGraphExtractionTests.cs`, `KnowledgeGraphServiceTests.cs`, `KnowledgeGraphToolsAndMcpTests.cs`, `LearnHarnessServiceTests.cs`, `LearningAiAndMcpTests.cs`, `LearningEndpointsTests.cs`, `LearnSessionEndpointsTests.cs`, `LinkedNoteEndpointsTests.cs`, `MasteryAndQuizAttemptsTests.cs`, `MigrationModelTests.cs`, `NoteEndpointsTests.cs`, `NoteSketchTests.cs`, `PlotRunnerTests.cs`, `QuizTests.cs`, `RecipeEndpointsTests.cs`, `RecurringEventsTests.cs`, `RRuleExpanderTests.cs`, `StartupSecurityTests.cs`, `StaticSpaServingTests.cs`, `UniversityAttendanceCalculatorTests.cs`, `UniversityEndpointsTests.cs`, `UniversityGradeCalculatorTests.cs`, `VoiceEndpointsTests.cs`, `WebToolsTests.cs`
-- **Frontend (`web/tests/`, 10 suites):** `explainer-and-svg.test.mjs`, `ink-engine.test.mjs`, `knowledge-graph.test.mjs`, `learn-harness.test.mjs`, `learning-core.test.mjs`, `markdown-notes.test.mjs`, `mobile-ui.test.mjs`, `note-citations.test.mjs`, `note-wikilinks.test.mjs`, `voice-helpers.test.mjs`
+- **Backend (`api/Atrium.Api.Tests/`, 42 suites):** `AccountAndTokensTests.cs`, `AiConfigAndAttachmentsTests.cs`, `ArtifactTextExtractionTests.cs`, `AttachmentEndpointsTests.cs`, `AuthFlowTests.cs`, `CalendarEndpointsTests.cs`, `ChatEndpointsTests.cs`, `DayEndpointsTests.cs`, `ExamScopeAndReadinessTests.cs`, `ExplainerEndpointsTests.cs`, `FlashcardTests.cs`, `FsrsSchedulerTests.cs`, `HealthEndpointTests.cs`, `HouseholdInvitesAndMembersTests.cs`, `IcsParserTests.cs`, `KnowledgeAndMcpTests.cs`, `KnowledgeGraphExtractionTests.cs`, `KnowledgeGraphServiceTests.cs`, `KnowledgeGraphToolsAndMcpTests.cs`, `LearnHarnessServiceTests.cs`, `LearningAiAndMcpTests.cs`, `LearningEndpointsTests.cs`, `LearnSessionEndpointsTests.cs`, `LinkedNoteEndpointsTests.cs`, `MasteryAndQuizAttemptsTests.cs`, `MigrationModelTests.cs`, `NoteEndpointsTests.cs`, `NoteSketchTests.cs`, `PlotRunnerTests.cs`, `QuizTests.cs`, `RecipeEndpointsTests.cs`, `RecurringEventsTests.cs`, `ReviewQueueAndWholeExamTests.cs`, `RRuleExpanderTests.cs`, `StartupSecurityTests.cs`, `StaticSpaServingTests.cs`, `StudyNextEndpointsTests.cs`, `UniversityAttendanceCalculatorTests.cs`, `UniversityEndpointsTests.cs`, `UniversityGradeCalculatorTests.cs`, `VoiceEndpointsTests.cs`, `WebToolsTests.cs`
+- **Frontend (`web/tests/`, 11 suites):** `explainer-and-svg.test.mjs`, `ink-engine.test.mjs`, `knowledge-graph.test.mjs`, `learn-harness.test.mjs`, `learning-core.test.mjs`, `markdown-notes.test.mjs`, `mobile-ui.test.mjs`, `note-citations.test.mjs`, `note-wikilinks.test.mjs`, `study-next.test.mjs`, `voice-helpers.test.mjs`
 - **Plot Runner (`plot-runner/`):** `test_plot_runner.py`
 - **Repo Scripts (`scripts/`):** `check-docs.test.mjs`, `check-suppressions.test.mjs`
 
@@ -386,3 +394,4 @@
 - `web/src/features/university/UniversityPage.tsx`
 - `web/src/styles/learning.css`
 - `web/src/styles/notes.css`
+- `web/src/styles/university.css`

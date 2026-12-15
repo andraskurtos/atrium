@@ -27,11 +27,12 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 
 - **Backend:** `api/Atrium.Api/Days/` (`DayEndpoints.cs`, `DayContracts.cs`)
 - **Entities:** `api/Atrium.Api/Data/Entities/Days/` (`DailyCheckItem`, `DailyNote`)
-- **Frontend:** `web/src/features/dashboard/` (`QuickCapture.tsx`, `ChecklistCard.tsx`, `DailyNoteCard.tsx`, `AgentProposalsCard.tsx`, `NotesCard.tsx`, `VaultCard.tsx`, `LocalStatusCard.tsx`, `dayClient.ts`), `web/src/styles/days.css`, `web/src/styles/shell.css`
+- **Frontend:** `web/src/features/dashboard/` (`QuickCapture.tsx`, `StudyNextCard.tsx`, `studyNextHelpers.ts`, `ChecklistCard.tsx`, `DailyNoteCard.tsx`, `AgentProposalsCard.tsx`, `NotesCard.tsx`, `VaultCard.tsx`, `LocalStatusCard.tsx`, `dayClient.ts`), `web/src/styles/days.css`, `web/src/styles/shell.css`
 
 **Key mechanics:**
 - `/api/days/{date}` returns checklist items (`daily_check_items`) and the linked daily note (`notes.daily_date` / `daily_notes`) for a given ISO date (`YYYY-MM-DD`).
 - Inline checklist create/edit/toggle/reorder/delete with optional due time; daily notes open directly into the full Notes vault.
+- **Study Next Card (`StudyNextCard.tsx` + `GET /api/learning/study-next`):** Surfaces upcoming **Exams** (countdown + projected readiness vs. target), upcoming uncompleted **Deadlines** (with inline completion toggle), and the top 3–5 FSRS study recommendations with deterministic 4-branch 1-click routing (direct quiz/flashcard launch, upload-materials navigation, pre-scoped Learn Harness session, or lecture/exam page).
 
 ---
 
@@ -100,13 +101,13 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 
 ## 7. Structured Learning, Mastery Engine & Learn Workspace
 
-- **Backend:** `api/Atrium.Api/Learning/` (`LearningEndpoints.cs`, `LearnEndpoints.cs`, `LearningService.cs`, `LearnSessionService.cs`, `LearnHarnessService.cs`, `LearnCitationSanitizer.cs`, `LearnScopeFilter.cs`, `MasteryService.cs`, `*Contracts.cs`)
-- **Entities:** `api/Atrium.Api/Data/Entities/Learning/` (`LearningCurriculum`, `LearningModule`, `LearningTopic`, `LearnSession`, `LearnPage`, `QuizAttempt`, `QuizQuestionAttempt`, `TopicMasteryState`)
+- **Backend:** `api/Atrium.Api/Learning/` (`LearningEndpoints.cs`, `LearnEndpoints.cs`, `LearningService.cs`, `LearnSessionService.cs`, `LearnHarnessService.cs`, `LearnCitationSanitizer.cs`, `LearnScopeFilter.cs`, `MasteryService.cs`, `FsrsScheduler.cs`, `ExamScopeResolver.cs`, `ReviewQueueBuilder.cs`, `*Contracts.cs`)
+- **Entities:** `api/Atrium.Api/Data/Entities/Learning/` (`LearningCurriculum`, `LearningModule`, `LearningTopic`, `LearnSession`, `LearnPage`, `QuizAttempt`, `QuizQuestionAttempt`, `TopicMasteryState`, `FsrsReviewLog`)
 - **Frontend:** `web/src/features/learning/` (`LearningPage.tsx`, `LearnWorkspace.tsx`, `LearnSourcePickerModal.tsx`, `learningClient.ts`, `learningHelpers.ts`, `learnClient.ts`, `learnHelpers.ts`), `web/src/types/learning.ts`, `web/src/styles/learning.css`
 
 **Key mechanics:**
 - **Structured Learning:** Self-directed curriculums → modules → topics with prerequisite links, external links, linked notes/artifacts/quizzes/flashcards/explainers.
-- **Mastery & Review Engine (`MasteryService`):** Tracks per-target (`uni_item` or `learning_topic`) mastery percent, decay/effective mastery, spaced review scheduling (`nextReviewAt`), weak concepts, prioritized Review Queue (`/api/learning/recommendations`), and University Pre-Exam Readiness (`/api/university/courses/{id}/exam-readiness`).
+- **FSRS-5 Mastery & Exam-Anchored Review Engine (`FsrsScheduler` + `ExamScopeResolver` + `ReviewQueueBuilder` + `MasteryService`):** Uses pure-C# FSRS-5 retrievability (0–100%) as the single Mastery score backed by append-only `FsrsReviewLog` entries, updated exclusively by active recall (quizzes, flashcard deck completions, and Learn Harness verification quizzes). Supports customizable per-Exam **Exam Scope** and target mastery (`/api/university/items/{id}/exam-scope`), exam-date **Projected Mastery** pull-forward, whole-exam practice recommendations & credit distribution, automatic inclusion of past/attended lectures as New, explicit **Deadline** completion (`/api/university/items/{id}/completion`, `/api/university/deadlines`), and the enriched Dashboard Study Next payload (`/api/learning/study-next`).
 - **Guided Split-View Learn Workspace (`LearnHarnessService` + `LearnWorkspace.tsx`):**
   - 6-stage state machine: `intake` → `diagnostic` → `planning` → `teaching` → `verifying` → `completed`.
   - Multi-source scope filtering (`LearnScopeFilter`: courses, activity items, curriculums, topics, freeform topic, optional web search) — isolates chat threads from regular `ChatSidebar`.

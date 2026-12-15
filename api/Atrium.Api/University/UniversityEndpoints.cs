@@ -101,6 +101,69 @@ public static partial class UniversityEndpoints
             return readiness is null ? Results.NotFound() : Results.Ok(readiness);
         }).RequireAuthorization(AuthConstants.HumanOrAgentPolicy);
 
+        group.MapGet("/items/{itemId:guid}/exam-scope", async (
+            Guid itemId,
+            ClaimsPrincipal principal,
+            MasteryService mastery,
+            CancellationToken ct) =>
+        {
+            var accessError = CheckUniversityReadAccess(principal, out var userId);
+            if (accessError is not null) return accessError;
+
+            var result = await mastery.GetExamScopeConfigAsync(userId, itemId, ct);
+            return ToKnowledgeHttpResult(result);
+        }).RequireAuthorization(AuthConstants.HumanOrAgentPolicy);
+
+        group.MapPut("/items/{itemId:guid}/exam-scope", async (
+            Guid itemId,
+            UpdateExamScopeRequest request,
+            ClaimsPrincipal principal,
+            MasteryService mastery,
+            CancellationToken ct) =>
+        {
+            var userId = principal.GetUserId();
+            if (userId is null) return Results.Unauthorized();
+
+            var result = await mastery.UpdateExamScopeConfigAsync(userId.Value, itemId, request, ct);
+            return ToKnowledgeHttpResult(result);
+        }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
+
+        group.MapGet("/deadlines", async (
+            bool? includeCompleted,
+            int? limit,
+            ClaimsPrincipal principal,
+            AppDbContext db,
+            CancellationToken ct) =>
+        {
+            var accessError = CheckUniversityReadAccess(principal, out var userId);
+            if (accessError is not null) return accessError;
+
+            var take = Math.Clamp(limit ?? 20, 1, 100);
+            var showCompleted = includeCompleted ?? false;
+
+            var items = await db.UniversityActivityItems
+                .AsNoTracking()
+                .Include(i => i.Activity)
+                .Include(i => i.Course)
+                .Include(i => i.CalendarEvent)
+                .Where(i => i.UserId == userId
+                    && i.CalendarEvent != null
+                    && i.Course.Status == "active"
+                    && (i.Activity.ActivityType == "homework_assignment"
+                        || i.Activity.ActivityType == "semester_assignment"))
+                .ToListAsync(ct);
+
+            var deadlines = items
+                .Select(i => ToUpcomingDeadlineDto(i, i.Course, i.Activity))
+                .Where(d => showCompleted || !d.EffectiveIsCompleted)
+                .OrderBy(d => d.DueAt)
+                .ThenBy(d => d.Title, StringComparer.OrdinalIgnoreCase)
+                .Take(take)
+                .ToList();
+
+            return Results.Ok(deadlines);
+        }).RequireAuthorization(AuthConstants.HumanOrAgentPolicy);
+
         group.MapPost("/courses", async (
             CreateCourseRequest request,
             ClaimsPrincipal principal,
@@ -972,6 +1035,39 @@ public static partial class UniversityEndpoints
             return Results.Ok(new UpdateAttendanceStatusResponse(ToItemDto(item, counts, item.Activity), summary, gradeSummary));
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
 
+        group.MapPatch("/items/{itemId:guid}/completion", async (
+            Guid itemId,
+            UpdateItemCompletionRequest request,
+            ClaimsPrincipal principal,
+            AppDbContext db,
+            CancellationToken ct) =>
+        {
+            var userId = principal.GetUserId();
+            if (userId is null) return Results.Unauthorized();
+
+            var item = await db.UniversityActivityItems
+                .Include(i => i.CalendarEvent)
+                .Include(i => i.Activity)
+                .FirstOrDefaultAsync(i => i.Id == itemId && i.UserId == userId.Value, ct);
+            if (item is null) return Results.NotFound();
+
+            if (!UniversityConstants.IsDeadlineActivityType(item.Activity.ActivityType))
+            {
+                return Results.BadRequest(new
+                {
+                    error = "Completion tracking is only supported for homework and semester assignments.",
+                });
+            }
+
+            item.IsCompleted = request.IsCompleted;
+            item.UpdatedAt = DateTimeOffset.UtcNow;
+
+            await db.SaveChangesAsync(ct);
+
+            var counts = await LoadUniversityNoteAndArtifactCountsAsync(db, userId.Value, ct);
+            return Results.Ok(ToItemDto(item, counts, item.Activity));
+        }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
+
         group.MapDelete("/items/{itemId:guid}", async (
             Guid itemId,
             ClaimsPrincipal principal,
@@ -996,6 +1092,17 @@ public static partial class UniversityEndpoints
             return Results.NoContent();
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
     }
+
+    private static IResult ToKnowledgeHttpResult<T>(Atrium.Api.Knowledge.KnowledgeResult<T> result) => result.StatusCode switch
+    {
+        StatusCodes.Status200OK => Results.Ok(result.Value),
+        StatusCodes.Status201Created => Results.Ok(result.Value),
+        StatusCodes.Status400BadRequest => Results.BadRequest(new { error = result.Error }),
+        StatusCodes.Status401Unauthorized => Results.Unauthorized(),
+        StatusCodes.Status403Forbidden => Results.Forbid(),
+        StatusCodes.Status404NotFound => Results.NotFound(new { error = result.Error }),
+        _ => Results.Json(new { error = result.Error ?? "Unexpected error." }, statusCode: result.StatusCode),
+    };
 
     private static IResult? CheckUniversityReadAccess(ClaimsPrincipal principal, out Guid userId)
     {
@@ -1662,6 +1769,8 @@ public static partial class UniversityEndpoints
         var effectivePassing = UniversityGradeCalculator.GetEffectivePassingGradePercent(i, activity);
         var gradePassed = UniversityGradeCalculator.IsGradePassed(i, activity);
         var effectiveSignature = UniversityGradeCalculator.GetEffectiveRequiredForSignature(i, activity);
+        var isDeadline = activity is null || UniversityConstants.IsDeadlineActivityType(activity.ActivityType);
+        var effectiveIsCompleted = i.IsCompleted || (isDeadline && effectivePercent.HasValue);
 
         return new UniversityActivityItemDto(
             i.Id,
@@ -1690,6 +1799,32 @@ public static partial class UniversityEndpoints
             effectivePassing,
             gradePassed,
             i.RequiredForSignature,
-            effectiveSignature);
+            effectiveSignature,
+            i.IsCompleted,
+            effectiveIsCompleted);
+    }
+
+    internal static UpcomingDeadlineDto ToUpcomingDeadlineDto(
+        UniversityActivityItem item,
+        UniversityCourse course,
+        UniversityCourseActivity activity)
+    {
+        var effectiveGradePercent = UniversityGradeCalculator.GetEffectiveGradePercent(item);
+        var effectiveIsCompleted = item.IsCompleted || effectiveGradePercent.HasValue;
+        return new UpcomingDeadlineDto(
+            item.Id,
+            item.ActivityId,
+            item.CourseId,
+            course.Name,
+            course.Code,
+            course.Color,
+            activity.ActivityType,
+            item.Title,
+            item.Theme,
+            item.CalendarEvent!.StartAt.ToUniversalTime(),
+            item.CalendarEvent.IsAllDay,
+            item.IsCompleted,
+            effectiveIsCompleted,
+            effectiveGradePercent);
     }
 }

@@ -29,6 +29,12 @@ public static class UniversityConstants
         "homework_assignment",
     };
 
+    public static readonly IReadOnlySet<string> DeadlineActivityTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "homework_assignment",
+        "semester_assignment",
+    };
+
     public static readonly IReadOnlySet<string> ValidActivityTypes = new HashSet<string>(AllActivityTypes, StringComparer.OrdinalIgnoreCase);
 
     public static readonly IReadOnlySet<string> ValidCourseStatuses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -62,6 +68,9 @@ public static class UniversityConstants
 
     public static bool SupportsAttendance(string activityType) =>
         AttendanceCapableActivityTypes.Contains(activityType);
+
+    public static bool IsDeadlineActivityType(string activityType) =>
+        DeadlineActivityTypes.Contains(activityType);
 
     public static bool DefaultRequiredForSignature(string activityType) =>
         !string.Equals(activityType, "exam", StringComparison.OrdinalIgnoreCase);
@@ -155,7 +164,9 @@ public sealed record UniversityActivityItemDto(
     decimal EffectivePassingGradePercent = UniversityConstants.DefaultPassingGradePercent,
     bool? GradePassed = null,
     bool? RequiredForSignature = null,
-    bool EffectiveRequiredForSignature = true);
+    bool EffectiveRequiredForSignature = true,
+    bool IsCompleted = false,
+    bool EffectiveIsCompleted = false);
 
 public sealed record UniversityCourseActivityDto(
     Guid Id,
@@ -319,6 +330,25 @@ public sealed record UpdateItemGradeResponse(
 
 public sealed record UpdateAttendanceStatusRequest(
     string AttendanceStatus);
+
+public sealed record UpdateItemCompletionRequest(
+    bool IsCompleted);
+
+public sealed record UpcomingDeadlineDto(
+    Guid ItemId,
+    Guid ActivityId,
+    Guid CourseId,
+    string CourseName,
+    string? CourseCode,
+    string CourseColor,
+    string ActivityType,
+    string Title,
+    string? Theme,
+    DateTimeOffset DueAt,
+    bool IsAllDay,
+    bool IsCompleted,
+    bool EffectiveIsCompleted,
+    decimal? EffectiveGradePercent);
 
 public sealed record UpdateAttendanceStatusResponse(
     UniversityActivityItemDto Item,

@@ -91,6 +91,41 @@ export interface ReviewRecommendation {
   quizId: string | null;
   weakConcepts: string[];
   priorityScore: number;
+  isNew?: boolean;
+  projectedMasteryPercent?: number | null;
+  upcomingExamTargetMasteryPercent?: number | null;
+  upcomingExamItemId?: string | null;
+  upcomingExamAt?: string | null;
+  isExamPullForward?: boolean;
+  isWholeExamPractice?: boolean;
+  reason?: string | null;
+  flashcardDeckId?: string | null;
+  hasStudyMaterials?: boolean;
+  hasPriorLearnSession?: boolean;
+}
+
+export interface UpcomingExam {
+  examItemId: string;
+  courseId: string;
+  courseName: string;
+  courseCode: string | null;
+  courseColor: string | null;
+  title: string;
+  activityType: string;
+  examAt: string;
+  daysRemaining: number;
+  targetMasteryPercent: number;
+  currentAverageMasteryPercent: number;
+  projectedAverageMasteryPercent: number;
+  coveredItemCount: number;
+  belowTargetCount: number;
+  unassessedCount: number;
+}
+
+export interface StudyNextResponse {
+  upcomingExams: UpcomingExam[];
+  upcomingDeadlines: import('./university').UpcomingDeadline[];
+  recommendations: ReviewRecommendation[];
 }
 
 export interface ExamReadinessItem {
@@ -104,6 +139,7 @@ export interface ExamReadinessItem {
   effectiveMasteryPercent: number | null;
   isAssessed: boolean;
   isBelowTarget: boolean;
+  projectedMasteryPercent?: number;
 }
 
 export interface CourseExamReadiness {
@@ -120,6 +156,51 @@ export interface CourseExamReadiness {
   belowTargetCount: number;
   unassessedCount: number;
   weakItems: ExamReadinessItem[];
+  currentAverageMasteryPercent?: number | null;
+  projectedAverageMasteryPercent?: number | null;
+  hasCustomExamScope?: boolean;
+  examTargetMasteryOverride?: number | null;
+  coveredItems?: ExamReadinessItem[] | null;
+}
+
+export interface ExamScopeCandidateItem {
+  itemId: string;
+  activityId: string;
+  activityType: UniversityActivityType | string;
+  title: string;
+  theme: string | null;
+  startAt: string | null;
+  isInDefaultScope: boolean;
+  isInResolvedScope: boolean;
+}
+
+export interface ExamScopeConfig {
+  examItemId: string;
+  courseId: string;
+  examTitle: string;
+  examActivityType: UniversityActivityType | string;
+  examAt: string | null;
+  isPast: boolean;
+  hasCustomScope: boolean;
+  customScopeItemIds: string[] | null;
+  resolvedScopeItemIds: string[];
+  examTargetMasteryPercent: number | null;
+  courseTargetMasteryPercent: number;
+  effectiveTargetMasteryPercent: number;
+  currentAverageMasteryPercent: number | null;
+  projectedAverageMasteryPercent: number | null;
+  coveredItemCount: number;
+  belowTargetCount: number;
+  unassessedCount: number;
+  availableItems: ExamScopeCandidateItem[];
+  coveredItems: ExamReadinessItem[];
+}
+
+export interface UpdateExamScopeInput {
+  scopeItemIds?: string[] | null;
+  resetScopeToDefault?: boolean;
+  targetMasteryPercent?: number | null;
+  clearTargetMasteryPercent?: boolean;
 }
 
 export type LearnStage =

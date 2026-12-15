@@ -136,6 +136,8 @@ export interface UniversityActivityItem {
   gradePassed?: boolean | null;
   requiredForSignature?: boolean | null;
   effectiveRequiredForSignature?: boolean;
+  isCompleted?: boolean;
+  effectiveIsCompleted?: boolean;
 }
 
 export interface UniversityCourseActivity {
@@ -185,4 +187,21 @@ export interface UniversityWorkspace {
   calendar: UserCalendar;
   semesters: string[];
   courses: UniversityCourse[];
+}
+
+export interface UpcomingDeadline {
+  itemId: string;
+  activityId: string;
+  courseId: string;
+  courseName: string;
+  courseCode: string | null;
+  courseColor: string;
+  activityType: UniversityActivityType;
+  title: string;
+  theme: string | null;
+  dueAt: string;
+  isAllDay: boolean;
+  isCompleted: boolean;
+  effectiveIsCompleted: boolean;
+  effectiveGradePercent: number | null;
 }

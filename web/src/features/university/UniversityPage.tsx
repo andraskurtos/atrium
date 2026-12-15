@@ -30,6 +30,7 @@ import { getNotesTree } from '../notes/notesClient';
 import {
   getCourseExamReadiness,
 } from '../learning/learningClient';
+import { ExamScopeModal } from './ExamScopeModal';
 import {
   buildPreExamReviewPrompt,
   formatExamReadinessSummary,
@@ -60,19 +61,8 @@ import {
   listCourseExplainers,
   restoreUniversityExplainerRevision,
 } from '../study/explainerClient';
-import {
-  deleteUniversityFlashcardDeck,
-  getUniversityFlashcardDeck,
-  listCourseFlashcards,
-  recordFlashcardAttempt,
-} from '../study/flashcardClient';
-import {
-  createFlashcardsFromMissedAttempt,
-  deleteUniversityQuiz,
-  getUniversityQuiz,
-  listCourseQuizzes,
-  recordQuizAttempt,
-} from '../study/quizClient';
+import { listCourseFlashcards } from '../study/flashcardClient';
+import { listCourseQuizzes } from '../study/quizClient';
 import type {
   AttachmentSummary,
   AttendanceSummary,
@@ -84,7 +74,6 @@ import type {
   NoteSummary,
   PendingNoteTarget,
   QuizGenerateOptions,
-  RecordQuizAttemptOptions,
   StudyGuideJob,
   ThemePreference,
   UniversityActivityItem,
@@ -95,9 +84,7 @@ import type {
   UniversityCourseStatus,
   UniversityExplainerDetail,
   UniversityExplainerSummary,
-  UniversityFlashcardDeckDetail,
   UniversityFlashcardDeckSummary,
-  UniversityQuizDetail,
   UniversityQuizSummary,
   UserCalendar,
 } from '../../types/atrium';
@@ -115,11 +102,9 @@ import { CourseGradingModal } from './CourseGradingModal';
 import { ExplainerGeneratorModal } from '../study/ExplainerGeneratorModal';
 import { ExplainerViewerModal } from '../study/ExplainerViewerModal';
 import { FlashcardGeneratorModal } from '../study/FlashcardGeneratorModal';
-import { FlashcardPlayerModal } from '../study/FlashcardPlayerModal';
 import { ItemGradeModal } from './ItemGradeModal';
 import { MobileActionSheet, type ActionSheetItem } from '../../shared/components/MobileActionSheet';
 import { QuizGeneratorModal } from '../study/QuizGeneratorModal';
-import { QuizPlayerModal } from '../study/QuizPlayerModal';
 import { TimeInput } from '../../shared/components/TimeInput';
 import { UniversityCalendarCard } from './UniversityCalendarCard';
 
@@ -131,6 +116,7 @@ interface UniversityPageProps {
   courses: UniversityCourse[];
   loading: boolean;
   initialCourseId: string | null;
+  initialFocusItemId?: string | null;
   weekStartsOn?: 'monday' | 'sunday';
   timeFormat?: '24h' | '12h';
   onBackToDashboard: () => void;
@@ -170,6 +156,10 @@ interface UniversityPageProps {
     itemId: string,
     status: UniversityAttendanceStatus,
   ) => Promise<void>;
+  onUpdateItemCompletion?: (
+    itemId: string,
+    isCompleted: boolean,
+  ) => Promise<void>;
   onDeleteItem: (itemId: string) => Promise<void>;
   onGenerateSeries: (
     activityId: string,
@@ -197,6 +187,7 @@ interface UniversityPageProps {
     options: QuizGenerateOptions,
   ) => void;
   onOpenQuizThread?: (jobKey: string) => void;
+  onLaunchQuiz: (quizId: string) => void;
   flashcardRefreshKey?: number;
   flashcardJobs?: Record<string, StudyGuideJob>;
   onGenerateFlashcards?: (
@@ -206,6 +197,7 @@ interface UniversityPageProps {
     options: FlashcardGenerateOptions,
   ) => void;
   onOpenFlashcardThread?: (jobKey: string) => void;
+  onLaunchFlashcardDeck: (deckId: string) => void;
   theme?: ThemePreference;
   explainerRefreshKey?: number;
   explainerJobs?: Record<string, StudyGuideJob>;
@@ -456,6 +448,7 @@ export function UniversityPage({
   courses,
   loading,
   initialCourseId,
+  initialFocusItemId = null,
   weekStartsOn = 'monday',
   timeFormat = '24h',
   onBackToDashboard,
@@ -471,6 +464,7 @@ export function UniversityPage({
   onUpdateItem,
   onUpdateItemGrade,
   onUpdateItemAttendance,
+  onUpdateItemCompletion,
   onDeleteItem,
   onGenerateSeries,
   onToggleCalendarVisibility,
@@ -486,10 +480,12 @@ export function UniversityPage({
   quizJobs = {},
   onGenerateQuiz,
   onOpenQuizThread,
+  onLaunchQuiz,
   flashcardRefreshKey = 0,
   flashcardJobs = {},
   onGenerateFlashcards,
   onOpenFlashcardThread,
+  onLaunchFlashcardDeck,
   theme = 'system',
   explainerRefreshKey = 0,
   explainerJobs = {},
@@ -523,6 +519,7 @@ export function UniversityPage({
   const courseArtifactInputRef = useRef<HTMLInputElement | null>(null);
   const itemArtifactInputRef = useRef<HTMLInputElement | null>(null);
   const pendingItemUploadIdRef = useRef<string | null>(null);
+  const itemRowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
   useEffect(() => {
     if (!selectedCourseId) {
@@ -705,10 +702,6 @@ export function UniversityPage({
     label: string;
     scopeKind: 'lecture' | 'course';
   } | null>(null);
-  const [activeQuiz, setActiveQuiz] = useState<UniversityQuizDetail | null>(
-    null,
-  );
-  const [loadingQuiz, setLoadingQuiz] = useState(false);
   const [courseExplainers, setCourseExplainers] = useState<
     UniversityExplainerSummary[]
   >([]);
@@ -754,6 +747,9 @@ export function UniversityPage({
     null,
   );
   const [readinessNonce, setReadinessNonce] = useState(0);
+  const [examScopeModalItemId, setExamScopeModalItemId] = useState<
+    string | null
+  >(null);
 
   // Grading modals state
   const [gradingModalOpen, setGradingModalOpen] = useState(false);
@@ -836,6 +832,19 @@ export function UniversityPage({
   }, [initialCourseId]);
 
   useEffect(() => {
+    if (!initialFocusItemId) {
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      const row = itemRowRefs.current.get(initialFocusItemId);
+      if (row) {
+        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [initialFocusItemId, selectedCourseId, courses]);
+
+  useEffect(() => {
     if (!selectedCourseId) {
       setCourseQuizzes([]);
       return;
@@ -868,72 +877,10 @@ export function UniversityPage({
     return map;
   }, [courseQuizzes]);
 
-  const handleOpenQuiz = async (quizId: string) => {
-    setLoadingQuiz(true);
-    try {
-      const detail = await getUniversityQuiz(quizId);
-      setActiveQuiz(detail);
-    } catch (err) {
-      onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not load quiz',
-      );
-    } finally {
-      setLoadingQuiz(false);
-    }
-  };
-
-  const handleRecordQuizAttempt = async (
-    quizId: string,
-    score: number,
-    options?: RecordQuizAttemptOptions,
-  ) => {
-    const attempt = await recordQuizAttempt(quizId, score, options);
-    const applyAttempt = <T extends UniversityQuizSummary>(q: T): T => ({
-      ...q,
-      attemptCount: q.attemptCount + 1,
-      lastScore: attempt.score,
-      bestScore:
-        q.bestScore !== null
-          ? Math.max(q.bestScore, attempt.score)
-          : attempt.score,
-      lastPlayedAt: attempt.completedAt,
-    });
-    setCourseQuizzes((prev) =>
-      prev.map((q) => (q.id === quizId ? applyAttempt(q) : q)),
-    );
-    setActiveQuiz((prev) =>
-      prev && prev.id === quizId ? applyAttempt(prev) : prev,
-    );
-    return attempt;
-  };
-
-  const handleDeleteQuiz = async (quizId: string) => {
-    await deleteUniversityQuiz(quizId);
-    setCourseQuizzes((prev) => prev.filter((q) => q.id !== quizId));
-    setActiveQuiz(null);
-    onAnnounce?.('Quiz deleted');
-  };
-
-  const handleCreateFlashcardsFromMisses = async (
-    quizId: string,
-    attemptId: string,
-  ) => {
-    const deck = await createFlashcardsFromMissedAttempt(quizId, attemptId);
-    setCourseFlashcards((prev) => [deck, ...prev]);
-    setActiveQuiz(null);
-    setActiveFlashcardDeck(deck);
-    onAnnounce?.(
-      `Created flashcard deck "${deck.title}" from missed questions`,
-    );
-  };
-
   // Flashcards state & handlers
   const [courseFlashcards, setCourseFlashcards] = useState<
     UniversityFlashcardDeckSummary[]
   >([]);
-  const [activeFlashcardDeck, setActiveFlashcardDeck] =
-    useState<UniversityFlashcardDeckDetail | null>(null);
-  const [loadingFlashcardDeck, setLoadingFlashcardDeck] = useState(false);
   const [flashcardGenTarget, setFlashcardGenTarget] = useState<{
     course: UniversityCourse;
     activity: UniversityCourseActivity | null;
@@ -974,56 +921,6 @@ export function UniversityPage({
     }
     return map;
   }, [courseFlashcards]);
-
-  const handleOpenFlashcardDeck = async (deckId: string) => {
-    setLoadingFlashcardDeck(true);
-    try {
-      const detail = await getUniversityFlashcardDeck(deckId);
-      setActiveFlashcardDeck(detail);
-    } catch (err) {
-      onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not load flashcard deck',
-      );
-    } finally {
-      setLoadingFlashcardDeck(false);
-    }
-  };
-
-  const handleRecordFlashcardAttempt = async (
-    deckId: string,
-    masteredCount: number,
-  ) => {
-    try {
-      const updated = await recordFlashcardAttempt(deckId, masteredCount);
-      setCourseFlashcards((prev) =>
-        prev.map((d) => (d.id === updated.id ? updated : d)),
-      );
-      setActiveFlashcardDeck((prev) =>
-        prev && prev.id === updated.id ? { ...prev, ...updated } : prev,
-      );
-    } catch (err) {
-      onAnnounce?.(
-        err instanceof Error
-          ? `Could not save flashcard attempt: ${err.message}`
-          : 'Could not save flashcard attempt',
-      );
-    }
-  };
-
-  const handleDeleteFlashcardDeck = async (deckId: string) => {
-    try {
-      await deleteUniversityFlashcardDeck(deckId);
-      setCourseFlashcards((prev) => prev.filter((d) => d.id !== deckId));
-      setActiveFlashcardDeck(null);
-      onAnnounce?.('Flashcard deck deleted');
-    } catch (err) {
-      onAnnounce?.(
-        err instanceof Error
-          ? `Could not delete flashcard deck: ${err.message}`
-          : 'Could not delete flashcard deck',
-      );
-    }
-  };
 
   useEffect(() => {
     if (!selectedCourseId) {
@@ -1209,6 +1106,7 @@ export function UniversityPage({
     selectedCourse?.targetMasteryPercent,
     selectedCourse?.activities,
     quizRefreshKey,
+    flashcardRefreshKey,
     readinessNonce,
   ]);
 
@@ -2956,7 +2854,7 @@ export function UniversityPage({
                         key={deck.id}
                         type="button"
                         className="btn btn-ghost btn-xs flashcard-chip"
-                        onClick={() => void handleOpenFlashcardDeck(deck.id)}
+                        onClick={() => onLaunchFlashcardDeck(deck.id)}
                         title={
                           deck.description ??
                           `Study flashcards (${deck.cardCount} cards)`
@@ -2975,7 +2873,7 @@ export function UniversityPage({
                         key={quiz.id}
                         type="button"
                         className="btn btn-ghost btn-xs quiz-chip"
-                        onClick={() => void handleOpenQuiz(quiz.id)}
+                        onClick={() => onLaunchQuiz(quiz.id)}
                         title={
                           quiz.description ??
                           `Play quiz (${quiz.questionCount} questions)`
@@ -3036,9 +2934,7 @@ export function UniversityPage({
               })()}
             </section>
 
-            {examReadiness &&
-              examReadiness.hasUpcomingExam &&
-              examReadiness.belowTargetCount > 0 && (
+            {examReadiness && examReadiness.hasUpcomingExam && (
                 <section
                   className="card uni-exam-readiness-banner"
                   aria-label="Pre-exam readiness"
@@ -3052,104 +2948,156 @@ export function UniversityPage({
                             {examReadiness.nextExamTitle}
                           </span>
                         )}
+                        {examReadiness.hasCustomExamScope && (
+                          <span className="pill-neutral">Custom Scope</span>
+                        )}
+                        {examReadiness.currentAverageMasteryPercent !== null &&
+                          examReadiness.currentAverageMasteryPercent !==
+                            undefined && (
+                            <span className="pill-neutral mono-num">
+                              Current{' '}
+                              {Math.round(
+                                examReadiness.currentAverageMasteryPercent,
+                              )}
+                              %
+                            </span>
+                          )}
+                        {examReadiness.projectedAverageMasteryPercent !==
+                          null &&
+                          examReadiness.projectedAverageMasteryPercent !==
+                            undefined && (
+                            <span className="pill-neutral mono-num">
+                              Projected{' '}
+                              {Math.round(
+                                examReadiness.projectedAverageMasteryPercent,
+                              )}
+                              % / {examReadiness.targetMasteryPercent}%
+                            </span>
+                          )}
                       </div>
                       <h2 className="card-title">
-                        {formatExamReadinessSummary(examReadiness)}
+                        {examReadiness.belowTargetCount > 0
+                          ? formatExamReadinessSummary(examReadiness)
+                          : `On track for ${examReadiness.nextExamTitle ?? 'upcoming exam'} (${examReadiness.totalWindowItemCount} covered)`}
                       </h2>
                     </div>
 
-                    {onStartLearn ? (
-                      <div className="uni-detail-actions">
+                    <div className="uni-detail-actions">
+                      {examReadiness.nextExamItemId && (
                         <button
-                          id="uni-exam-readiness-cta"
                           type="button"
-                          className="btn btn-primary btn-compact"
-                          disabled={!isAiConfigured}
-                          onClick={() => {
-                            const label = selectedCourse.code
-                              ? `${selectedCourse.code} · ${selectedCourse.name}`
-                              : selectedCourse.name;
-                            const examName =
-                              examReadiness.nextExamTitle?.trim() ||
-                              'the upcoming exam';
-                            const days = examReadiness.daysUntilExam;
-                            const timing =
-                              days === null || days === undefined
-                                ? 'soon'
-                                : days <= 0
-                                  ? 'today'
-                                  : days === 1
-                                    ? 'in 1 day'
-                                    : `in ${days} days`;
-                            const weakTitles = examReadiness.weakItems
-                              .slice(0, 8)
-                              .map((w) => w.title)
-                              .join(', ');
-                            const learnPrompt = [
-                              `Help me prepare for "${examName}" (${timing}) in ${label}.`,
-                              `My target mastery is ${examReadiness.targetMasteryPercent}%.`,
-                              weakTitles
-                                ? `Focus on these weak or unassessed lectures: ${weakTitles}.`
-                                : 'Focus on these scoped weak or unassessed lectures.',
-                              'Let us begin with a quick diagnostic check before planning textbook chapters.',
-                            ].join(' ');
-                            onStartLearn(
-                              buildLearnScopeFromPreExamReadiness(
-                                selectedCourse.id,
-                                examReadiness.weakItems.map((w) => w.itemId),
-                              ),
-                              `${label} · Exam Prep`,
-                              learnPrompt,
-                            );
-                          }}
-                          title={
-                            isAiConfigured
-                              ? 'Launch Split-View Learn Mode pre-scoped to these weak lectures'
-                              : 'Configure AI Assistant in Account settings first'
+                          className="btn btn-secondary btn-compact"
+                          onClick={() =>
+                            setExamScopeModalItemId(
+                              examReadiness.nextExamItemId,
+                            )
                           }
                         >
-                          <span>🎓 Study Weak Lectures in Learn Mode</span>
+                          Edit Scope &amp; Target
                         </button>
-                        {onAskAboutCourse && (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-compact"
-                            onClick={() => {
-                              const label = selectedCourse.code
-                                ? `${selectedCourse.code} · ${selectedCourse.name}`
-                                : selectedCourse.name;
-                              onAskAboutCourse(
-                                selectedCourse,
-                                buildPreExamReviewPrompt(examReadiness, label),
-                              );
-                            }}
-                          >
-                            <ChatIcon />
-                            <span>Ask AI</span>
-                          </button>
-                        )}
-                      </div>
-                    ) : (
-                      onAskAboutCourse && (
-                        <button
-                          id="uni-exam-readiness-cta"
-                          type="button"
-                          className="btn btn-primary btn-compact"
-                          onClick={() => {
-                            const label = selectedCourse.code
-                              ? `${selectedCourse.code} · ${selectedCourse.name}`
-                              : selectedCourse.name;
-                            onAskAboutCourse(
-                              selectedCourse,
-                              buildPreExamReviewPrompt(examReadiness, label),
-                            );
-                          }}
-                        >
-                          <ChatIcon />
-                          <span>Prepare weak items with AI</span>
-                        </button>
-                      )
-                    )}
+                      )}
+                      {examReadiness.belowTargetCount > 0 &&
+                        (onStartLearn ? (
+                          <>
+                            <button
+                              id="uni-exam-readiness-cta"
+                              type="button"
+                              className="btn btn-primary btn-compact"
+                              disabled={!isAiConfigured}
+                              onClick={() => {
+                                const label = selectedCourse.code
+                                  ? `${selectedCourse.code} · ${selectedCourse.name}`
+                                  : selectedCourse.name;
+                                const examName =
+                                  examReadiness.nextExamTitle?.trim() ||
+                                  'the upcoming exam';
+                                const days = examReadiness.daysUntilExam;
+                                const timing =
+                                  days === null || days === undefined
+                                    ? 'soon'
+                                    : days <= 0
+                                      ? 'today'
+                                      : days === 1
+                                        ? 'in 1 day'
+                                        : `in ${days} days`;
+                                const weakTitles = examReadiness.weakItems
+                                  .slice(0, 8)
+                                  .map((w) => w.title)
+                                  .join(', ');
+                                const learnPrompt = [
+                                  `Help me prepare for "${examName}" (${timing}) in ${label}.`,
+                                  `My target mastery is ${examReadiness.targetMasteryPercent}%.`,
+                                  weakTitles
+                                    ? `Focus on these weak or unassessed lectures: ${weakTitles}.`
+                                    : 'Focus on these scoped weak or unassessed lectures.',
+                                  'Let us begin with a quick diagnostic check before planning textbook chapters.',
+                                ].join(' ');
+                                onStartLearn(
+                                  buildLearnScopeFromPreExamReadiness(
+                                    selectedCourse.id,
+                                    examReadiness.weakItems.map(
+                                      (w) => w.itemId,
+                                    ),
+                                  ),
+                                  `${label} · Exam Prep`,
+                                  learnPrompt,
+                                );
+                              }}
+                              title={
+                                isAiConfigured
+                                  ? 'Launch Split-View Learn Mode pre-scoped to these weak lectures'
+                                  : 'Configure AI Assistant in Account settings first'
+                              }
+                            >
+                              <span>🎓 Study Weak Lectures in Learn Mode</span>
+                            </button>
+                            {onAskAboutCourse && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-compact"
+                                onClick={() => {
+                                  const label = selectedCourse.code
+                                    ? `${selectedCourse.code} · ${selectedCourse.name}`
+                                    : selectedCourse.name;
+                                  onAskAboutCourse(
+                                    selectedCourse,
+                                    buildPreExamReviewPrompt(
+                                      examReadiness,
+                                      label,
+                                    ),
+                                  );
+                                }}
+                              >
+                                <ChatIcon />
+                                <span>Ask AI</span>
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          onAskAboutCourse && (
+                            <button
+                              id="uni-exam-readiness-cta"
+                              type="button"
+                              className="btn btn-primary btn-compact"
+                              onClick={() => {
+                                const label = selectedCourse.code
+                                  ? `${selectedCourse.code} · ${selectedCourse.name}`
+                                  : selectedCourse.name;
+                                onAskAboutCourse(
+                                  selectedCourse,
+                                  buildPreExamReviewPrompt(
+                                    examReadiness,
+                                    label,
+                                  ),
+                                );
+                              }}
+                            >
+                              <ChatIcon />
+                              <span>Prepare weak items with AI</span>
+                            </button>
+                          )
+                        ))}
+                    </div>
                   </div>
 
                   {examReadiness.weakItems.length > 0 && (
@@ -3160,8 +3108,8 @@ export function UniversityPage({
                           <span className="meta-text mono-num">
                             {weak.isAssessed &&
                             weak.effectiveMasteryPercent !== null
-                              ? `${Math.round(weak.effectiveMasteryPercent)}%`
-                              : 'Unassessed'}
+                              ? `${Math.round(weak.effectiveMasteryPercent)}% → ${Math.round(weak.projectedMasteryPercent ?? 0)}%`
+                              : 'Unassessed (0%)'}
                           </span>
                         </span>
                       ))}
@@ -3174,6 +3122,12 @@ export function UniversityPage({
                   )}
                 </section>
               )}
+
+            <ExamScopeModal
+              examItemId={examScopeModalItemId}
+              onClose={() => setExamScopeModalItemId(null)}
+              onSaved={() => setReadinessNonce((n) => n + 1)}
+            />
 
             <CourseGradingCard
               course={selectedCourse}
@@ -3383,7 +3337,17 @@ export function UniversityPage({
                                 : null;
 
                               return (
-                                <div key={item.id} className="uni-item-row">
+                                <div
+                                  key={item.id}
+                                  ref={(el) => {
+                                    if (el) {
+                                      itemRowRefs.current.set(item.id, el);
+                                    } else {
+                                      itemRowRefs.current.delete(item.id);
+                                    }
+                                  }}
+                                  className="uni-item-row"
+                                >
                                   <div className="uni-item-main">
                                     <div className="uni-item-top">
                                       <span className="row-title">
@@ -3504,7 +3468,7 @@ export function UniversityPage({
                                               type="button"
                                               className="btn btn-ghost btn-xs flashcard-chip"
                                               onClick={() =>
-                                                void handleOpenFlashcardDeck(
+                                                onLaunchFlashcardDeck(
                                                   deck.id,
                                                 )
                                               }
@@ -3529,7 +3493,7 @@ export function UniversityPage({
                                               type="button"
                                               className="btn btn-ghost btn-xs quiz-chip"
                                               onClick={() =>
-                                                void handleOpenQuiz(quiz.id)
+                                                onLaunchQuiz(quiz.id)
                                               }
                                               title={
                                                 quiz.description ??
@@ -3604,6 +3568,76 @@ export function UniversityPage({
                                   </div>
 
                                   <div className="uni-item-controls">
+                                    {(activity.activityType ===
+                                      'homework_assignment' ||
+                                      activity.activityType ===
+                                        'semester_assignment') &&
+                                      onUpdateItemCompletion && (() => {
+                                        const isGraded =
+                                          item.effectiveGradePercent !== null &&
+                                          item.effectiveGradePercent !==
+                                            undefined;
+                                        const isDone = Boolean(
+                                          item.effectiveIsCompleted ??
+                                            item.isCompleted ??
+                                            isGraded,
+                                        );
+                                        return (
+                                          <label
+                                            className={`uni-deadline-check ${
+                                              isDone ? 'is-completed' : ''
+                                            }`}
+                                            title={
+                                              isGraded
+                                                ? 'Automatically completed because a grade is recorded'
+                                                : isDone
+                                                  ? 'Mark deadline as incomplete'
+                                                  : 'Mark deadline as completed'
+                                            }
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              checked={isDone}
+                                              disabled={
+                                                isGraded ||
+                                                Boolean(busyActionIds[item.id])
+                                              }
+                                              onChange={(e) => {
+                                                if (
+                                                  isGraded ||
+                                                  busyActionIds[item.id]
+                                                ) {
+                                                  return;
+                                                }
+                                                const nextCompleted =
+                                                  e.target.checked;
+                                                setBusyActionIds((prev) => ({
+                                                  ...prev,
+                                                  [item.id]: true,
+                                                }));
+                                                void onUpdateItemCompletion(
+                                                  item.id,
+                                                  nextCompleted,
+                                                )
+                                                  .catch(() => undefined)
+                                                  .finally(() => {
+                                                    setBusyActionIds((prev) => {
+                                                      const next = { ...prev };
+                                                      delete next[item.id];
+                                                      return next;
+                                                    });
+                                                  });
+                                              }}
+                                            />
+                                            <span>
+                                              {isGraded
+                                                ? 'Completed (graded)'
+                                                : 'Completed'}
+                                            </span>
+                                          </label>
+                                        );
+                                      })()}
+
                                     <div
                                       className="uni-attendance-segment"
                                       role="group"
@@ -5062,16 +5096,6 @@ export function UniversityPage({
         }}
       />
 
-      <QuizPlayerModal
-        quiz={activeQuiz}
-        loading={loadingQuiz}
-        onClose={() => setActiveQuiz(null)}
-        onRecordAttempt={handleRecordQuizAttempt}
-        onAttemptCompleted={() => setReadinessNonce((n) => n + 1)}
-        onCreateFlashcardsFromMisses={handleCreateFlashcardsFromMisses}
-        onDelete={handleDeleteQuiz}
-      />
-
       <FlashcardGeneratorModal
         isOpen={Boolean(flashcardGenTarget)}
         targetLabel={flashcardGenTarget?.label ?? ''}
@@ -5086,14 +5110,6 @@ export function UniversityPage({
             opts,
           );
         }}
-      />
-
-      <FlashcardPlayerModal
-        deck={activeFlashcardDeck}
-        loading={loadingFlashcardDeck}
-        onClose={() => setActiveFlashcardDeck(null)}
-        onRecordAttempt={handleRecordFlashcardAttempt}
-        onDelete={handleDeleteFlashcardDeck}
       />
 
       <ExplainerGeneratorModal

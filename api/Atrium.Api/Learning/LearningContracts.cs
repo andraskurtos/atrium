@@ -222,7 +222,40 @@ public sealed record ReviewRecommendationDto(
     string? UpcomingExamTitle,
     Guid? QuizId,
     IReadOnlyList<string> WeakConcepts,
-    decimal PriorityScore);
+    decimal PriorityScore,
+    bool IsNew = false,
+    decimal? ProjectedMasteryPercent = null,
+    int? UpcomingExamTargetMasteryPercent = null,
+    Guid? UpcomingExamItemId = null,
+    DateTimeOffset? UpcomingExamAt = null,
+    bool IsExamPullForward = false,
+    bool IsWholeExamPractice = false,
+    string? Reason = null,
+    Guid? FlashcardDeckId = null,
+    bool HasStudyMaterials = false,
+    bool HasPriorLearnSession = false);
+
+public sealed record UpcomingExamDto(
+    Guid ExamItemId,
+    Guid CourseId,
+    string CourseName,
+    string? CourseCode,
+    string? CourseColor,
+    string Title,
+    string ActivityType,
+    DateTimeOffset ExamAt,
+    int DaysRemaining,
+    int TargetMasteryPercent,
+    decimal CurrentAverageMasteryPercent,
+    decimal ProjectedAverageMasteryPercent,
+    int CoveredItemCount,
+    int BelowTargetCount,
+    int UnassessedCount);
+
+public sealed record StudyNextResponseDto(
+    IReadOnlyList<UpcomingExamDto> UpcomingExams,
+    IReadOnlyList<Atrium.Api.University.UpcomingDeadlineDto> UpcomingDeadlines,
+    IReadOnlyList<ReviewRecommendationDto> Recommendations);
 
 public sealed record ExamReadinessItemDto(
     Guid ItemId,
@@ -234,7 +267,8 @@ public sealed record ExamReadinessItemDto(
     decimal? MasteryPercent,
     decimal? EffectiveMasteryPercent,
     bool IsAssessed,
-    bool IsBelowTarget);
+    bool IsBelowTarget,
+    decimal ProjectedMasteryPercent = 0m);
 
 public sealed record CourseExamReadinessDto(
     Guid CourseId,
@@ -249,4 +283,46 @@ public sealed record CourseExamReadinessDto(
     int TotalWindowItemCount,
     int BelowTargetCount,
     int UnassessedCount,
-    IReadOnlyList<ExamReadinessItemDto> WeakItems);
+    IReadOnlyList<ExamReadinessItemDto> WeakItems,
+    decimal? CurrentAverageMasteryPercent = null,
+    decimal? ProjectedAverageMasteryPercent = null,
+    bool HasCustomExamScope = false,
+    int? ExamTargetMasteryOverride = null,
+    IReadOnlyList<ExamReadinessItemDto>? CoveredItems = null);
+
+public sealed record ExamScopeCandidateItemDto(
+    Guid ItemId,
+    Guid ActivityId,
+    string ActivityType,
+    string Title,
+    string? Theme,
+    DateTimeOffset? StartAt,
+    bool IsInDefaultScope,
+    bool IsInResolvedScope);
+
+public sealed record ExamScopeConfigDto(
+    Guid ExamItemId,
+    Guid CourseId,
+    string ExamTitle,
+    string ExamActivityType,
+    DateTimeOffset? ExamAt,
+    bool IsPast,
+    bool HasCustomScope,
+    IReadOnlyList<Guid>? CustomScopeItemIds,
+    IReadOnlyList<Guid> ResolvedScopeItemIds,
+    int? ExamTargetMasteryPercent,
+    int CourseTargetMasteryPercent,
+    int EffectiveTargetMasteryPercent,
+    decimal? CurrentAverageMasteryPercent,
+    decimal? ProjectedAverageMasteryPercent,
+    int CoveredItemCount,
+    int BelowTargetCount,
+    int UnassessedCount,
+    IReadOnlyList<ExamScopeCandidateItemDto> AvailableItems,
+    IReadOnlyList<ExamReadinessItemDto> CoveredItems);
+
+public sealed record UpdateExamScopeRequest(
+    IReadOnlyList<Guid>? ScopeItemIds = null,
+    bool ResetScopeToDefault = false,
+    int? TargetMasteryPercent = null,
+    bool ClearTargetMasteryPercent = false);

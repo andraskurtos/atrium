@@ -18,25 +18,11 @@ public sealed class MasteryService(
     KnowledgeGraphService graphService,
     TimeProvider? timeProvider = null)
 {
-    private const int ExamWindowDays = 14;
     private const int MaxStoredWeakConcepts = 20;
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
-    private static readonly HashSet<string> ReadinessActivityTypes = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "lecture",
-        "practice",
-        "laboratory",
-    };
-
-    private static readonly HashSet<string> ExamActivityTypes = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "midterm",
-        "exam",
     };
 
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
@@ -135,6 +121,7 @@ public sealed class MasteryService(
         await UpdateTargetMasteryStatesAsync(
             userId,
             quiz,
+            attempt.Id,
             questionAttempts,
             percent,
             ownedUniItemIds,
@@ -166,71 +153,185 @@ public sealed class MasteryService(
             attempt.LearnSessionId));
     }
 
-    public async Task RecordPassiveLearnCompletionAsync(
+    public async Task<KnowledgeResult<UniversityFlashcardDeckSummaryDto>> RecordFlashcardAttemptAsync(
         Guid userId,
-        IReadOnlyList<(string TargetKind, Guid TargetId)> targets,
+        Guid deckId,
+        RecordFlashcardAttemptRequest request,
         CancellationToken ct)
     {
-        if (targets is null || targets.Count == 0)
+        ArgumentNullException.ThrowIfNull(request);
+
+        var deck = await db.UniversityFlashcardDecks
+            .FirstOrDefaultAsync(d => d.Id == deckId && d.UserId == userId, ct);
+        if (deck is null)
         {
-            return;
+            return KnowledgeResult.NotFound<UniversityFlashcardDeckSummaryDto>("Flashcard deck not found.");
         }
 
-        var normalizedTargets = targets
-            .Where(t => !string.IsNullOrWhiteSpace(t.TargetKind))
-            .Select(t => (TargetKind: t.TargetKind.Trim().ToLowerInvariant(), t.TargetId))
-            .Where(t => t.TargetKind is LearningConstants.MasteryTargetUniItem or LearningConstants.MasteryTargetLearningTopic)
+        if (request.MasteredCount < 0 || request.MasteredCount > deck.CardCount)
+        {
+            return KnowledgeResult.BadRequest<UniversityFlashcardDeckSummaryDto>(
+                $"MasteredCount must be between 0 and {deck.CardCount}.");
+        }
+
+        var now = _timeProvider.GetUtcNow();
+        deck.AttemptCount += 1;
+        deck.LastMasteredCount = request.MasteredCount;
+        deck.BestMasteredCount = deck.BestMasteredCount.HasValue
+            ? Math.Max(deck.BestMasteredCount.Value, request.MasteredCount)
+            : request.MasteredCount;
+        deck.LastPlayedAt = now;
+        deck.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+
+        FlashcardMasteryUpdateDto? masteryUpdate = null;
+        if (deck.CardCount > 0)
+        {
+            var scorePercent = Math.Round(
+                (decimal)request.MasteredCount / deck.CardCount * 100m,
+                2,
+                MidpointRounding.AwayFromZero);
+
+            var targets = new List<(string TargetKind, Guid TargetId, decimal ScorePercent)>();
+
+            if (request.CardResults is { Count: > 0 })
+            {
+                var cards = FlashcardMapper.DeserializeCards(deck.CardsJson);
+                var grouped = request.CardResults
+                    .Where(r => r.CardIndex >= 0 && r.CardIndex < cards.Count)
+                    .Select(r => (Result: r, Card: cards[r.CardIndex]))
+                    .Where(x => !string.IsNullOrWhiteSpace(x.Card.TargetKind) && x.Card.TargetId.HasValue)
+                    .GroupBy(x => (TargetKind: x.Card.TargetKind!.Trim().ToLowerInvariant(), TargetId: x.Card.TargetId!.Value));
+
+                foreach (var group in grouped)
+                {
+                    var items = group.ToList();
+                    var mastered = items.Count(x => x.Result.Mastered);
+                    var subPercent = Math.Round((decimal)mastered / items.Count * 100m, 2, MidpointRounding.AwayFromZero);
+                    targets.Add((group.Key.TargetKind, group.Key.TargetId, subPercent));
+                }
+            }
+
+            if (targets.Count == 0)
+            {
+                if (deck.UniversityActivityItemId.HasValue)
+                {
+                    var examScopeIds = await ResolveExamScopeTargetIdsAsync(
+                        userId,
+                        deck.UniversityActivityItemId.Value,
+                        ct);
+                    if (examScopeIds is not null)
+                    {
+                        foreach (var scopeItemId in examScopeIds)
+                        {
+                            targets.Add((LearningConstants.MasteryTargetUniItem, scopeItemId, scorePercent));
+                        }
+                    }
+                    else
+                    {
+                        targets.Add((LearningConstants.MasteryTargetUniItem, deck.UniversityActivityItemId.Value, scorePercent));
+                    }
+                }
+
+                if (deck.LearningTopicId.HasValue)
+                {
+                    targets.Add((LearningConstants.MasteryTargetLearningTopic, deck.LearningTopicId.Value, scorePercent));
+                }
+            }
+
+            if (targets.Count > 0)
+            {
+                var updatedStates = await RecordActiveRecallReviewsAsync(
+                    userId,
+                    targets,
+                    "flashcard_deck",
+                    deck.Id,
+                    ct);
+                if (updatedStates.Count > 0)
+                {
+                    var primary = updatedStates[0];
+                    masteryUpdate = new FlashcardMasteryUpdateDto(
+                        primary.TargetKind,
+                        primary.TargetId,
+                        FsrsScheduler.ComputeMasteryPercent(primary, now),
+                        primary.NextReviewAt,
+                        FsrsScheduler.MapScoreToRating(scorePercent).ToString());
+                }
+            }
+        }
+
+        return KnowledgeResult.Ok(FlashcardMapper.ToSummaryDto(deck, masteryUpdate));
+    }
+
+    private async Task<IReadOnlyList<Guid>?> ResolveExamScopeTargetIdsAsync(
+        Guid userId,
+        Guid uniItemId,
+        CancellationToken ct)
+    {
+        var item = await db.UniversityActivityItems
+            .AsNoTracking()
+            .Include(i => i.Activity)
+            .Include(i => i.CalendarEvent)
+            .FirstOrDefaultAsync(i => i.Id == uniItemId && i.UserId == userId, ct);
+
+        if (item is null || !ExamScopeResolver.IsExamActivityType(item.Activity.ActivityType))
+        {
+            return null;
+        }
+
+        var course = await db.UniversityCourses
+            .AsNoTracking()
+            .Include(c => c.Activities)
+                .ThenInclude(a => a.Items)
+                    .ThenInclude(i => i.CalendarEvent)
+            .FirstOrDefaultAsync(c => c.Id == item.CourseId && c.UserId == userId, ct);
+
+        if (course is null)
+        {
+            return [];
+        }
+
+        DateTimeOffset? examAt = item.CalendarEvent is not null
+            ? item.CalendarEvent.StartAt.ToUniversalTime()
+            : null;
+        return ExamScopeResolver.ResolveScopeItems(course, item, item.Activity.ActivityType, examAt)
+            .Select(x => x.Item.Id)
             .Distinct()
             .ToList();
+    }
 
-        if (normalizedTargets.Count == 0)
+    private async Task<IReadOnlyList<TopicMasteryState>> RecordActiveRecallReviewsAsync(
+        Guid userId,
+        List<(string TargetKind, Guid TargetId, decimal ScorePercent)> reviews,
+        string sourceKind,
+        Guid? sourceId,
+        CancellationToken ct)
+    {
+        if (reviews is null || reviews.Count == 0)
         {
-            return;
+            return [];
         }
 
-        var candidateUniIds = normalizedTargets
-            .Where(t => t.TargetKind == LearningConstants.MasteryTargetUniItem)
-            .Select(t => t.TargetId)
-            .ToHashSet();
-        var candidateTopicIds = normalizedTargets
-            .Where(t => t.TargetKind == LearningConstants.MasteryTargetLearningTopic)
-            .Select(t => t.TargetId)
-            .ToHashSet();
-
-        var ownedUniIds = candidateUniIds.Count > 0
-            ? (await db.UniversityActivityItems
-                .AsNoTracking()
-                .Where(i => i.UserId == userId && candidateUniIds.Contains(i.Id))
-                .Select(i => i.Id)
-                .ToListAsync(ct)).ToHashSet()
-            : [];
-
-        var ownedTopics = candidateTopicIds.Count > 0
-            ? await db.LearningTopics
-                .Where(t => t.UserId == userId && candidateTopicIds.Contains(t.Id))
-                .ToListAsync(ct)
-            : [];
-        var ownedTopicMap = ownedTopics.ToDictionary(t => t.Id);
-
-        var validTargets = normalizedTargets
-            .Where(t => t.TargetKind == LearningConstants.MasteryTargetUniItem
-                ? ownedUniIds.Contains(t.TargetId)
-                : ownedTopicMap.ContainsKey(t.TargetId))
+        var normalized = reviews
+            .Where(r => !string.IsNullOrWhiteSpace(r.TargetKind))
+            .Select(r => (TargetKind: r.TargetKind.Trim().ToLowerInvariant(), r.TargetId, r.ScorePercent))
+            .Where(r => r.TargetKind is LearningConstants.MasteryTargetUniItem or LearningConstants.MasteryTargetLearningTopic)
             .ToList();
 
-        if (validTargets.Count == 0)
+        if (normalized.Count == 0)
         {
-            return;
+            return [];
         }
 
-        var validIds = validTargets.Select(t => t.TargetId).Distinct().ToList();
+        var targetIds = normalized.Select(r => r.TargetId).Distinct().ToList();
         var existingStates = (await db.TopicMasteryStates
-            .Where(s => s.UserId == userId && validIds.Contains(s.TargetId))
+            .Where(s => s.UserId == userId && targetIds.Contains(s.TargetId))
             .ToListAsync(ct))
             .ToDictionary(s => (s.TargetKind, s.TargetId));
 
         var now = _timeProvider.GetUtcNow();
-        foreach (var (targetKind, targetId) in validTargets)
+        var updatedStates = new List<TopicMasteryState>(normalized.Count);
+        foreach (var (targetKind, targetId, scorePercent) in normalized)
         {
             if (!existingStates.TryGetValue((targetKind, targetId), out var state))
             {
@@ -240,42 +341,29 @@ public sealed class MasteryService(
                     UserId = userId,
                     TargetKind = targetKind,
                     TargetId = targetId,
-                    MasteryPercent = 40m,
+                    MasteryPercent = 0m,
                     AttemptCount = 0,
-                    LastAssessedAt = now,
-                    NextReviewAt = now.AddDays(2),
-                    IntervalDays = 2m,
+                    IntervalDays = 0m,
                     EaseFactor = 2.50m,
+                    FsrsStability = 0d,
+                    FsrsDifficulty = 0d,
+                    FsrsState = FsrsCardStatus.New,
+                    FsrsReps = 0,
+                    FsrsLapses = 0,
                     WeakConceptsJson = "[]",
                     UpdatedAt = now,
                 };
                 db.TopicMasteryStates.Add(state);
                 existingStates[(targetKind, targetId)] = state;
             }
-            else
-            {
-                var nudged = Math.Min(60m, state.MasteryPercent + 20m);
-                state.MasteryPercent = Math.Max(state.MasteryPercent, nudged);
-                state.LastAssessedAt ??= now;
-                state.NextReviewAt ??= now.AddDays(2);
-                if (state.IntervalDays <= 0m)
-                {
-                    state.IntervalDays = 2m;
-                }
 
-                state.UpdatedAt = now;
-            }
-
-            if (targetKind == LearningConstants.MasteryTargetLearningTopic
-                && ownedTopicMap.TryGetValue(targetId, out var topic)
-                && string.Equals(topic.Status, "not_started", StringComparison.OrdinalIgnoreCase))
-            {
-                topic.Status = "learning";
-                topic.UpdatedAt = now;
-            }
+            var log = ApplyFsrsMasteryUpdate(state, scorePercent, sourceKind, sourceId, [], [], now);
+            db.FsrsReviewLogs.Add(log);
+            updatedStates.Add(state);
         }
 
         await db.SaveChangesAsync(ct);
+        return updatedStates;
     }
 
     public async Task<KnowledgeResult<IReadOnlyList<ReviewRecommendationDto>>> GetRecommendationsAsync(
@@ -300,78 +388,317 @@ public sealed class MasteryService(
         return KnowledgeResult.Ok(items);
     }
 
-    public async Task<IReadOnlyList<ReviewRecommendationDto>> GetRecommendationsAsync(
+    public Task<IReadOnlyList<ReviewRecommendationDto>> GetRecommendationsAsync(
         Guid userId,
         int limit,
         CancellationToken ct,
         bool includeUniversityItems = true)
     {
-        var clampedLimit = Math.Clamp(limit <= 0 ? 20 : limit, 1, 100);
-        var now = _timeProvider.GetUtcNow();
+        return ReviewQueueBuilder.BuildAsync(
+            db,
+            userId,
+            _timeProvider.GetUtcNow(),
+            limit,
+            includeUniversityItems,
+            ct);
+    }
 
-        // Strictly exclude unassessed items (AttemptCount == 0 && LastAssessedAt == null)
-        var statesQuery = db.TopicMasteryStates
+    public async Task<KnowledgeResult<StudyNextResponseDto>> GetStudyNextAsync(
+        ClaimsPrincipal principal,
+        int limit,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(principal);
+
+        var userId = principal.GetUserId();
+        if (userId is null) return KnowledgeResult.Unauthorized<StudyNextResponseDto>();
+
+        var enforceScopes = IsPatPrincipal(principal);
+        if (enforceScopes && !HasScope(principal, "learning:read"))
+        {
+            return KnowledgeResult.Forbidden<StudyNextResponseDto>("Missing required scope: learning:read");
+        }
+
+        var includeUniversityItems = !enforceScopes || HasScope(principal, "university:read");
+        var payload = await ReviewQueueBuilder.BuildStudyNextAsync(
+            db,
+            userId.Value,
+            _timeProvider.GetUtcNow(),
+            limit,
+            includeUniversityItems,
+            ct);
+        return KnowledgeResult.Ok(payload);
+    }
+
+    public async Task<KnowledgeResult<ExamScopeConfigDto>> GetExamScopeConfigAsync(
+        Guid userId,
+        Guid examItemId,
+        CancellationToken ct)
+    {
+        var item = await db.UniversityActivityItems
             .AsNoTracking()
-            .Where(s => s.UserId == userId && (s.AttemptCount > 0 || s.LastAssessedAt != null));
-        if (!includeUniversityItems)
+            .Include(i => i.Activity)
+            .Include(i => i.CalendarEvent)
+            .FirstOrDefaultAsync(i => i.Id == examItemId && i.UserId == userId, ct);
+
+        if (item is null)
         {
-            statesQuery = statesQuery.Where(s => s.TargetKind != LearningConstants.MasteryTargetUniItem);
+            return KnowledgeResult.NotFound<ExamScopeConfigDto>("Exam item not found.");
         }
 
-        var assessedStates = await statesQuery.ToListAsync(ct);
-
-        if (assessedStates.Count == 0)
+        if (!ExamScopeResolver.IsExamActivityType(item.Activity.ActivityType))
         {
-            return [];
+            return KnowledgeResult.BadRequest<ExamScopeConfigDto>(
+                "Exam scope configuration is only supported for midterm and exam items.");
         }
 
-        var uniTargetIds = includeUniversityItems
-            ? assessedStates
-                .Where(s => s.TargetKind == LearningConstants.MasteryTargetUniItem)
-                .Select(s => s.TargetId)
-                .Distinct()
-                .ToList()
-            : [];
+        var course = await db.UniversityCourses
+            .AsNoTracking()
+            .Include(c => c.Activities)
+                .ThenInclude(a => a.Items)
+                    .ThenInclude(i => i.CalendarEvent)
+            .FirstOrDefaultAsync(c => c.Id == item.CourseId && c.UserId == userId, ct);
 
-        var topicTargetIds = assessedStates
-            .Where(s => s.TargetKind == LearningConstants.MasteryTargetLearningTopic)
-            .Select(s => s.TargetId)
-            .Distinct()
+        if (course is null)
+        {
+            return KnowledgeResult.NotFound<ExamScopeConfigDto>("Course not found.");
+        }
+
+        var dto = await BuildExamScopeConfigDtoAsync(userId, course, item, item.Activity.ActivityType, ct);
+        return KnowledgeResult.Ok(dto);
+    }
+
+    public async Task<KnowledgeResult<ExamScopeConfigDto>> UpdateExamScopeConfigAsync(
+        Guid userId,
+        Guid examItemId,
+        UpdateExamScopeRequest request,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var item = await db.UniversityActivityItems
+            .Include(i => i.Activity)
+            .Include(i => i.CalendarEvent)
+            .FirstOrDefaultAsync(i => i.Id == examItemId && i.UserId == userId, ct);
+
+        if (item is null)
+        {
+            return KnowledgeResult.NotFound<ExamScopeConfigDto>("Exam item not found.");
+        }
+
+        if (!ExamScopeResolver.IsExamActivityType(item.Activity.ActivityType))
+        {
+            return KnowledgeResult.BadRequest<ExamScopeConfigDto>(
+                "Exam scope configuration is only supported for midterm and exam items.");
+        }
+
+        if (request.TargetMasteryPercent.HasValue && (request.TargetMasteryPercent.Value < 1 || request.TargetMasteryPercent.Value > 100))
+        {
+            return KnowledgeResult.BadRequest<ExamScopeConfigDto>(
+                "Target mastery percent must be between 1 and 100.");
+        }
+
+        var course = await db.UniversityCourses
+            .AsNoTracking()
+            .Include(c => c.Activities)
+                .ThenInclude(a => a.Items)
+                    .ThenInclude(i => i.CalendarEvent)
+            .FirstOrDefaultAsync(c => c.Id == item.CourseId && c.UserId == userId, ct);
+
+        if (course is null)
+        {
+            return KnowledgeResult.NotFound<ExamScopeConfigDto>("Course not found.");
+        }
+
+        if (request.ResetScopeToDefault)
+        {
+            item.ExamScopeItemIdsJson = null;
+        }
+        else if (request.ScopeItemIds is not null)
+        {
+            var validCourseItemIds = course.Activities
+                .SelectMany(a => a.Items)
+                .Select(i => i.Id)
+                .ToHashSet();
+
+            var invalidIds = request.ScopeItemIds.Where(id => !validCourseItemIds.Contains(id)).ToList();
+            if (invalidIds.Count > 0)
+            {
+                return KnowledgeResult.BadRequest<ExamScopeConfigDto>(
+                    "All exam scope item IDs must belong to the same course.");
+            }
+
+            item.ExamScopeItemIdsJson = ExamScopeResolver.SerializeCustomScopeItemIds(request.ScopeItemIds);
+        }
+
+        if (request.ClearTargetMasteryPercent)
+        {
+            item.ExamTargetMasteryPercent = null;
+        }
+        else if (request.TargetMasteryPercent.HasValue)
+        {
+            item.ExamTargetMasteryPercent = request.TargetMasteryPercent.Value;
+        }
+
+        item.UpdatedAt = _timeProvider.GetUtcNow();
+        await db.SaveChangesAsync(ct);
+
+        var dto = await BuildExamScopeConfigDtoAsync(userId, course, item, item.Activity.ActivityType, ct);
+        return KnowledgeResult.Ok(dto);
+    }
+
+    private async Task<ExamScopeConfigDto> BuildExamScopeConfigDtoAsync(
+        Guid userId,
+        UniversityCourse course,
+        UniversityActivityItem examItem,
+        string examActivityType,
+        CancellationToken ct)
+    {
+        var now = _timeProvider.GetUtcNow();
+        DateTimeOffset? examAt = examItem.CalendarEvent is not null
+            ? examItem.CalendarEvent.StartAt.ToUniversalTime()
+            : null;
+        var isPast = examAt.HasValue && examAt.Value < now;
+
+        var courseTarget = course.TargetMasteryPercent ?? LearningConstants.DefaultTargetMasteryPercent;
+        var effectiveTarget = ExamScopeResolver.ResolveEffectiveTargetMastery(course, examItem);
+        var customIds = ExamScopeResolver.ParseCustomScopeItemIds(examItem.ExamScopeItemIdsJson);
+        var defaultItems = ExamScopeResolver.ResolveDefaultScopeItems(course, examActivityType, examAt);
+        var resolvedItems = ExamScopeResolver.ResolveScopeItems(course, examItem, examActivityType, examAt);
+
+        var defaultIdSet = defaultItems.Select(x => x.Item.Id).ToHashSet();
+        var resolvedIdSet = resolvedItems.Select(x => x.Item.Id).ToHashSet();
+
+        var availableItems = ExamScopeResolver.GetScopeEligibleCourseItems(course)
+            .Select(x => new ExamScopeCandidateItemDto(
+                x.Item.Id,
+                x.Activity.Id,
+                x.Activity.ActivityType,
+                x.Item.Title,
+                x.Item.Theme,
+                x.StartAt,
+                defaultIdSet.Contains(x.Item.Id),
+                resolvedIdSet.Contains(x.Item.Id)))
             .ToList();
 
-        var uniItemsById = await LoadNonArchivedUniItemsAsync(userId, uniTargetIds, ct);
-        var topicsById = await LoadNonArchivedTopicsAsync(userId, topicTargetIds, ct);
-        var (windowItemExamLookup, courseExamLookup) = await LoadUpcomingExamLookupsAsync(
+        var projectionAt = examAt ?? now;
+        var (coveredItems, _, unassessedCount, currentAvg, projectedAvg) = await EvaluateExamReadinessItemsAsync(
             userId,
-            uniItemsById.Values.Select(i => i.CourseId).Distinct().ToList(),
+            resolvedItems,
+            effectiveTarget,
             now,
+            projectionAt,
             ct);
-        var quizLookup = await LoadLatestQuizLookupAsync(userId, ct);
 
-        var recommendations = new List<ReviewRecommendationDto>();
-        foreach (var state in assessedStates)
+        var belowTargetCount = coveredItems.Count(i => i.IsBelowTarget);
+
+        return new ExamScopeConfigDto(
+            examItem.Id,
+            course.Id,
+            examItem.Title,
+            examActivityType,
+            examAt,
+            isPast,
+            HasCustomScope: customIds is not null,
+            CustomScopeItemIds: customIds,
+            ResolvedScopeItemIds: resolvedItems.Select(x => x.Item.Id).ToList(),
+            ExamTargetMasteryPercent: examItem.ExamTargetMasteryPercent,
+            CourseTargetMasteryPercent: courseTarget,
+            EffectiveTargetMasteryPercent: effectiveTarget,
+            CurrentAverageMasteryPercent: currentAvg,
+            ProjectedAverageMasteryPercent: projectedAvg,
+            CoveredItemCount: coveredItems.Count,
+            BelowTargetCount: belowTargetCount,
+            UnassessedCount: unassessedCount,
+            AvailableItems: availableItems,
+            CoveredItems: coveredItems);
+    }
+
+    private async Task<(
+        List<ExamReadinessItemDto> CoveredItems,
+        List<ExamReadinessItemDto> WeakItems,
+        int UnassessedCount,
+        decimal? CurrentAverageMasteryPercent,
+        decimal? ProjectedAverageMasteryPercent)> EvaluateExamReadinessItemsAsync(
+        Guid userId,
+        List<(UniversityCourseActivity Activity, UniversityActivityItem Item, DateTimeOffset? StartAt)> scopeItems,
+        int targetMastery,
+        DateTimeOffset now,
+        DateTimeOffset projectionAt,
+        CancellationToken ct)
+    {
+        var itemIds = scopeItems.Select(w => w.Item.Id).ToList();
+        Dictionary<Guid, TopicMasteryState> masteryByItemId = [];
+        if (itemIds.Count > 0)
         {
-            var recommendation = BuildRecommendationDto(
-                state,
-                uniItemsById,
-                topicsById,
-                windowItemExamLookup,
-                courseExamLookup,
-                quizLookup,
-                now,
-                includeUniversityItems);
-            if (recommendation is not null)
+            masteryByItemId = (await db.TopicMasteryStates
+                .AsNoTracking()
+                .Where(s => s.UserId == userId
+                    && s.TargetKind == LearningConstants.MasteryTargetUniItem
+                    && itemIds.Contains(s.TargetId))
+                .ToListAsync(ct))
+                .ToDictionary(s => s.TargetId);
+        }
+
+        var coveredItems = new List<ExamReadinessItemDto>(scopeItems.Count);
+        var weakItems = new List<ExamReadinessItemDto>();
+        var unassessedCount = 0;
+        decimal currentSum = 0m;
+        decimal projectedSum = 0m;
+
+        foreach (var (activity, item, startAt) in scopeItems)
+        {
+            masteryByItemId.TryGetValue(item.Id, out var state);
+            var isAssessed = state is not null && (state.AttemptCount > 0 || state.LastAssessedAt.HasValue);
+
+            decimal? rawMastery = null;
+            decimal? effectiveMastery = null;
+            decimal projectedMastery;
+
+            if (isAssessed)
             {
-                recommendations.Add(recommendation);
+                effectiveMastery = FsrsScheduler.ComputeMasteryPercent(state, now);
+                rawMastery = effectiveMastery;
+                projectedMastery = ExamScopeResolver.ComputeProjectedMasteryPercent(state, projectionAt);
+                currentSum += effectiveMastery.Value;
+            }
+            else
+            {
+                unassessedCount++;
+                projectedMastery = 0m;
+            }
+
+            projectedSum += projectedMastery;
+            var isBelowTarget = projectedMastery < targetMastery;
+
+            var dto = new ExamReadinessItemDto(
+                item.Id,
+                activity.Id,
+                activity.ActivityType,
+                item.Title,
+                item.Theme,
+                startAt,
+                rawMastery,
+                effectiveMastery,
+                isAssessed,
+                isBelowTarget,
+                projectedMastery);
+
+            coveredItems.Add(dto);
+            if (isBelowTarget)
+            {
+                weakItems.Add(dto);
             }
         }
 
-        return recommendations
-            .OrderByDescending(r => r.PriorityScore)
-            .ThenBy(r => r.EffectiveMasteryPercent)
-            .ThenBy(r => r.LastAssessedAt ?? DateTimeOffset.MaxValue)
-            .Take(clampedLimit)
-            .ToList();
+        decimal? currentAvg = scopeItems.Count > 0
+            ? Math.Round(currentSum / scopeItems.Count, 2, MidpointRounding.AwayFromZero)
+            : null;
+        decimal? projectedAvg = scopeItems.Count > 0
+            ? Math.Round(projectedSum / scopeItems.Count, 2, MidpointRounding.AwayFromZero)
+            : null;
+
+        return (coveredItems, weakItems, unassessedCount, currentAvg, projectedAvg);
     }
 
     public async Task<CourseExamReadinessDto?> GetCourseExamReadinessAsync(
@@ -391,16 +718,16 @@ public sealed class MasteryService(
             return null;
         }
 
-        var targetMastery = course.TargetMasteryPercent ?? LearningConstants.DefaultTargetMasteryPercent;
+        var courseTargetMastery = course.TargetMasteryPercent ?? LearningConstants.DefaultTargetMasteryPercent;
         var now = _timeProvider.GetUtcNow();
-        var examWindow = ResolveUpcomingExamWindow(course, now);
+        var examWindow = ResolveUpcomingExamWindow(course, now, maxDaysAhead: null);
 
         if (examWindow is null)
         {
             return new CourseExamReadinessDto(
                 course.Id,
                 course.Name,
-                targetMastery,
+                courseTargetMastery,
                 HasUpcomingExam: false,
                 NextExamItemId: null,
                 NextExamTitle: null,
@@ -413,58 +740,14 @@ public sealed class MasteryService(
                 WeakItems: []);
         }
 
-        var windowItemIds = examWindow.WindowItems.Select(w => w.Item.Id).ToList();
-        Dictionary<Guid, TopicMasteryState> masteryByItemId = [];
-        if (windowItemIds.Count > 0)
-        {
-            masteryByItemId = (await db.TopicMasteryStates
-                .AsNoTracking()
-                .Where(s => s.UserId == userId
-                    && s.TargetKind == LearningConstants.MasteryTargetUniItem
-                    && windowItemIds.Contains(s.TargetId))
-                .ToListAsync(ct))
-                .ToDictionary(s => s.TargetId);
-        }
-
-        var weakItems = new List<ExamReadinessItemDto>();
-        var unassessedCount = 0;
-
-        foreach (var (activity, item, startAt) in examWindow.WindowItems)
-        {
-            masteryByItemId.TryGetValue(item.Id, out var state);
-            var isAssessed = state is not null && (state.AttemptCount > 0 || state.LastAssessedAt.HasValue);
-
-            decimal? rawMastery = null;
-            decimal? effectiveMastery = null;
-            bool isBelowTarget;
-
-            if (isAssessed)
-            {
-                rawMastery = Math.Round(state!.MasteryPercent, 2, MidpointRounding.AwayFromZero);
-                effectiveMastery = LearningService.ComputeEffectiveMasteryPercent(rawMastery.Value, state.NextReviewAt, now);
-                isBelowTarget = effectiveMastery.Value < targetMastery;
-            }
-            else
-            {
-                unassessedCount++;
-                isBelowTarget = true;
-            }
-
-            if (isBelowTarget)
-            {
-                weakItems.Add(new ExamReadinessItemDto(
-                    item.Id,
-                    activity.Id,
-                    activity.ActivityType,
-                    item.Title,
-                    item.Theme,
-                    startAt,
-                    rawMastery,
-                    effectiveMastery,
-                    isAssessed,
-                    isBelowTarget));
-            }
-        }
+        var targetMastery = ExamScopeResolver.ResolveEffectiveTargetMastery(course, examWindow.NextExamItem);
+        var (coveredItems, weakItems, unassessedCount, currentAvg, projectedAvg) = await EvaluateExamReadinessItemsAsync(
+            userId,
+            examWindow.WindowItems,
+            targetMastery,
+            now,
+            examWindow.NextExamAt,
+            ct);
 
         return new CourseExamReadinessDto(
             course.Id,
@@ -476,10 +759,15 @@ public sealed class MasteryService(
             NextExamActivityType: examWindow.NextExamActivityType,
             NextExamAt: examWindow.NextExamAt,
             DaysUntilExam: examWindow.DaysUntilExam,
-            TotalWindowItemCount: examWindow.WindowItems.Count,
+            TotalWindowItemCount: coveredItems.Count,
             BelowTargetCount: weakItems.Count,
             UnassessedCount: unassessedCount,
-            WeakItems: weakItems);
+            WeakItems: weakItems,
+            CurrentAverageMasteryPercent: currentAvg,
+            ProjectedAverageMasteryPercent: projectedAvg,
+            HasCustomExamScope: examWindow.NextExamItem.ExamScopeItemIdsJson is not null,
+            ExamTargetMasteryOverride: examWindow.NextExamItem.ExamTargetMasteryPercent,
+            CoveredItems: coveredItems);
     }
 
     public async Task<KnowledgeResult<UniversityFlashcardDeckDetailDto>> CreateFlashcardsFromMissedAttemptAsync(
@@ -745,6 +1033,7 @@ public sealed class MasteryService(
     private async Task UpdateTargetMasteryStatesAsync(
         Guid userId,
         UniversityQuiz quiz,
+        Guid quizAttemptId,
         List<QuizQuestionAttempt> questionAttempts,
         decimal attemptPercent,
         HashSet<Guid> ownedUniItemIds,
@@ -795,6 +1084,27 @@ public sealed class MasteryService(
             targetUpdates.Add((LearningConstants.MasteryTargetLearningTopic, quiz.LearningTopicId.Value, attemptPercent, [], []));
         }
 
+        if (quiz.UniversityActivityItemId.HasValue)
+        {
+            var examScopeIds = await ResolveExamScopeTargetIdsAsync(userId, quiz.UniversityActivityItemId.Value, ct);
+            if (examScopeIds is not null)
+            {
+                // Whole-exam quiz: drop fallback attribution to the exam item itself.
+                // Keep explicit per-question targets if any; otherwise distribute across the Exam Scope.
+                targetUpdates.RemoveAll(u =>
+                    u.TargetKind == LearningConstants.MasteryTargetUniItem
+                    && u.TargetId == quiz.UniversityActivityItemId.Value);
+
+                if (targetUpdates.Count == 0 && examScopeIds.Count > 0)
+                {
+                    foreach (var scopeItemId in examScopeIds)
+                    {
+                        targetUpdates.Add((LearningConstants.MasteryTargetUniItem, scopeItemId, attemptPercent, [], []));
+                    }
+                }
+            }
+        }
+
         if (targetUpdates.Count == 0)
         {
             return;
@@ -820,6 +1130,11 @@ public sealed class MasteryService(
                     AttemptCount = 0,
                     IntervalDays = 0m,
                     EaseFactor = 2.50m,
+                    FsrsStability = 0d,
+                    FsrsDifficulty = 0d,
+                    FsrsState = FsrsCardStatus.New,
+                    FsrsReps = 0,
+                    FsrsLapses = 0,
                     WeakConceptsJson = "[]",
                     UpdatedAt = now,
                 };
@@ -827,307 +1142,60 @@ public sealed class MasteryService(
                 existingStates[(targetKind, targetId)] = state;
             }
 
-            ApplyMasteryUpdate(state, latestPercent, missed, masteredOnly, now);
+            var log = ApplyFsrsMasteryUpdate(
+                state,
+                latestPercent,
+                "quiz_attempt",
+                quizAttemptId,
+                missed,
+                masteredOnly,
+                now);
+            db.FsrsReviewLogs.Add(log);
         }
     }
 
     // -------------------------------------------------------------------------
-    // Private Helpers: Recommendations & Exam Readiness
+    // Private Helpers: Exam Readiness
     // -------------------------------------------------------------------------
-
-    private sealed record QuizTargetLookup(
-        Dictionary<Guid, Guid> ByUniItem,
-        Dictionary<Guid, Guid> ByCourse,
-        Dictionary<Guid, Guid> ByTopic,
-        Dictionary<Guid, Guid> ByCurriculum);
-
-    private async Task<Dictionary<Guid, UniversityActivityItem>> LoadNonArchivedUniItemsAsync(
-        Guid userId,
-        List<Guid> uniTargetIds,
-        CancellationToken ct)
-    {
-        if (uniTargetIds.Count == 0)
-        {
-            return [];
-        }
-
-        var items = await db.UniversityActivityItems
-            .AsNoTracking()
-            .Include(i => i.Course)
-            .Include(i => i.CalendarEvent)
-            .Where(i => i.UserId == userId && uniTargetIds.Contains(i.Id))
-            .ToListAsync(ct);
-
-        return items
-            .Where(i => !string.Equals(i.Course.Status, "archived", StringComparison.OrdinalIgnoreCase))
-            .ToDictionary(i => i.Id);
-    }
-
-    private async Task<Dictionary<Guid, LearningTopic>> LoadNonArchivedTopicsAsync(
-        Guid userId,
-        List<Guid> topicTargetIds,
-        CancellationToken ct)
-    {
-        if (topicTargetIds.Count == 0)
-        {
-            return [];
-        }
-
-        var topics = await db.LearningTopics
-            .AsNoTracking()
-            .Include(t => t.Curriculum)
-            .Include(t => t.Module)
-            .Where(t => t.UserId == userId && topicTargetIds.Contains(t.Id))
-            .ToListAsync(ct);
-
-        return topics
-            .Where(t => !string.Equals(t.Curriculum.Status, "archived", StringComparison.OrdinalIgnoreCase))
-            .ToDictionary(t => t.Id);
-    }
-
-    private async Task<(Dictionary<Guid, (string ExamTitle, int DaysRemaining)> WindowItems, Dictionary<Guid, (string ExamTitle, int DaysRemaining)> Courses)> LoadUpcomingExamLookupsAsync(
-        Guid userId,
-        List<Guid> courseIds,
-        DateTimeOffset now,
-        CancellationToken ct)
-    {
-        var windowItemExamLookup = new Dictionary<Guid, (string ExamTitle, int DaysRemaining)>();
-        var courseExamLookup = new Dictionary<Guid, (string ExamTitle, int DaysRemaining)>();
-
-        if (courseIds.Count == 0)
-        {
-            return (windowItemExamLookup, courseExamLookup);
-        }
-
-        var courses = await db.UniversityCourses
-            .AsNoTracking()
-            .Include(c => c.Activities)
-                .ThenInclude(a => a.Items)
-                    .ThenInclude(i => i.CalendarEvent)
-            .Where(c => c.UserId == userId && courseIds.Contains(c.Id))
-            .ToListAsync(ct);
-
-        foreach (var course in courses)
-        {
-            var examWindow = ResolveUpcomingExamWindow(course, now);
-            if (examWindow is null)
-            {
-                continue;
-            }
-
-            courseExamLookup[course.Id] = (examWindow.NextExamItem.Title, examWindow.DaysUntilExam);
-            foreach (var winItem in examWindow.WindowItems)
-            {
-                windowItemExamLookup[winItem.Item.Id] = (examWindow.NextExamItem.Title, examWindow.DaysUntilExam);
-            }
-        }
-
-        return (windowItemExamLookup, courseExamLookup);
-    }
-
-    private async Task<QuizTargetLookup> LoadLatestQuizLookupAsync(Guid userId, CancellationToken ct)
-    {
-        var quizzes = (await db.UniversityQuizzes
-            .AsNoTracking()
-            .Where(q => q.UserId == userId)
-            .Select(q => new
-            {
-                q.Id,
-                q.CourseId,
-                q.UniversityActivityItemId,
-                q.LearningCurriculumId,
-                q.LearningTopicId,
-                q.CreatedAt,
-            })
-            .ToListAsync(ct))
-            .OrderByDescending(q => q.CreatedAt)
-            .ToList();
-
-        var quizByUniItem = new Dictionary<Guid, Guid>();
-        var quizByCourse = new Dictionary<Guid, Guid>();
-        var quizByTopic = new Dictionary<Guid, Guid>();
-        var quizByCurriculum = new Dictionary<Guid, Guid>();
-
-        foreach (var q in quizzes)
-        {
-            if (q.UniversityActivityItemId.HasValue)
-            {
-                quizByUniItem.TryAdd(q.UniversityActivityItemId.Value, q.Id);
-            }
-            else if (q.CourseId.HasValue)
-            {
-                quizByCourse.TryAdd(q.CourseId.Value, q.Id);
-            }
-
-            if (q.LearningTopicId.HasValue)
-            {
-                quizByTopic.TryAdd(q.LearningTopicId.Value, q.Id);
-            }
-            else if (q.LearningCurriculumId.HasValue)
-            {
-                quizByCurriculum.TryAdd(q.LearningCurriculumId.Value, q.Id);
-            }
-        }
-
-        return new QuizTargetLookup(quizByUniItem, quizByCourse, quizByTopic, quizByCurriculum);
-    }
-
-    private static ReviewRecommendationDto? BuildRecommendationDto(
-        TopicMasteryState state,
-        Dictionary<Guid, UniversityActivityItem> uniItemsById,
-        Dictionary<Guid, LearningTopic> topicsById,
-        Dictionary<Guid, (string ExamTitle, int DaysRemaining)> windowItemExamLookup,
-        Dictionary<Guid, (string ExamTitle, int DaysRemaining)> courseExamLookup,
-        QuizTargetLookup quizLookup,
-        DateTimeOffset now,
-        bool includeUniversityItems)
-    {
-        string title;
-        string? parentTitle;
-        Guid? courseId = null;
-        Guid? curriculumId = null;
-        int targetMastery;
-        bool hasUpcomingExam = false;
-        int? upcomingExamDays = null;
-        string? upcomingExamTitle = null;
-        Guid? quizId = null;
-
-        if (state.TargetKind == LearningConstants.MasteryTargetUniItem)
-        {
-            if (!includeUniversityItems || !uniItemsById.TryGetValue(state.TargetId, out var item))
-            {
-                return null;
-            }
-
-            title = item.Title;
-            parentTitle = string.IsNullOrWhiteSpace(item.Course.Code)
-                ? item.Course.Name
-                : $"{item.Course.Code} · {item.Course.Name}";
-            courseId = item.CourseId;
-            targetMastery = item.Course.TargetMasteryPercent ?? LearningConstants.DefaultTargetMasteryPercent;
-
-            if (windowItemExamLookup.TryGetValue(item.Id, out var windowExam))
-            {
-                hasUpcomingExam = true;
-                upcomingExamTitle = windowExam.ExamTitle;
-                upcomingExamDays = windowExam.DaysRemaining;
-            }
-            else if (item.CalendarEvent is null && courseExamLookup.TryGetValue(item.CourseId, out var courseExam))
-            {
-                hasUpcomingExam = true;
-                upcomingExamTitle = courseExam.ExamTitle;
-                upcomingExamDays = courseExam.DaysRemaining;
-            }
-
-            quizId = quizLookup.ByUniItem.TryGetValue(item.Id, out var directQuiz)
-                ? directQuiz
-                : (quizLookup.ByCourse.TryGetValue(item.CourseId, out var courseQuiz) ? courseQuiz : null);
-        }
-        else if (state.TargetKind == LearningConstants.MasteryTargetLearningTopic)
-        {
-            if (!topicsById.TryGetValue(state.TargetId, out var topic))
-            {
-                return null;
-            }
-
-            title = topic.Title;
-            parentTitle = $"{topic.Curriculum.Title} / {topic.Module.Title}";
-            curriculumId = topic.CurriculumId;
-            targetMastery = topic.TargetMasteryPercent;
-            quizId = quizLookup.ByTopic.TryGetValue(topic.Id, out var directQuiz)
-                ? directQuiz
-                : (quizLookup.ByCurriculum.TryGetValue(topic.CurriculumId, out var currQuiz) ? currQuiz : null);
-        }
-        else
-        {
-            return null;
-        }
-
-        var rawMastery = Math.Round(state.MasteryPercent, 2, MidpointRounding.AwayFromZero);
-        var effectiveMastery = LearningService.ComputeEffectiveMasteryPercent(rawMastery, state.NextReviewAt, now);
-        var isDue = state.NextReviewAt.HasValue && state.NextReviewAt.Value <= now;
-        var daysOverdue = isDue
-            ? Math.Round(Math.Max(0d, (now - state.NextReviewAt!.Value).TotalDays), 2)
-            : 0d;
-
-        var deficit = Math.Max(0m, targetMastery - effectiveMastery);
-        var overdueBoost = isDue ? 25m + Math.Min(40m, (decimal)daysOverdue * 3m) : 0m;
-        var examBoost = hasUpcomingExam ? 30m + Math.Max(0, ExamWindowDays - upcomingExamDays!.Value) * 1.5m : 0m;
-        var lowMasteryTieBreaker = (100m - effectiveMastery) * 0.25m;
-        var priorityScore = Math.Round(
-            deficit + overdueBoost + examBoost + lowMasteryTieBreaker,
-            2,
-            MidpointRounding.AwayFromZero);
-
-        return new ReviewRecommendationDto(
-            state.TargetKind,
-            state.TargetId,
-            title,
-            parentTitle,
-            courseId,
-            curriculumId,
-            rawMastery,
-            effectiveMastery,
-            targetMastery,
-            state.AttemptCount,
-            state.LastAssessedAt,
-            state.NextReviewAt,
-            daysOverdue,
-            isDue,
-            hasUpcomingExam,
-            upcomingExamDays,
-            upcomingExamTitle,
-            quizId,
-            DeserializeStringList(state.WeakConceptsJson),
-            priorityScore);
-    }
 
     private sealed record ExamWindowResult(
         UniversityActivityItem NextExamItem,
         string NextExamActivityType,
         DateTimeOffset NextExamAt,
         int DaysUntilExam,
-        List<(UniversityCourseActivity Activity, UniversityActivityItem Item, DateTimeOffset StartAt)> WindowItems);
+        List<(UniversityCourseActivity Activity, UniversityActivityItem Item, DateTimeOffset? StartAt)> WindowItems);
 
-    private static ExamWindowResult? ResolveUpcomingExamWindow(UniversityCourse course, DateTimeOffset now)
+    private static ExamWindowResult? ResolveUpcomingExamWindow(
+        UniversityCourse course,
+        DateTimeOffset now,
+        int? maxDaysAhead)
     {
         if (!string.Equals(course.Status, "active", StringComparison.OrdinalIgnoreCase))
         {
             return null;
         }
 
-        var windowEnd = now.AddDays(ExamWindowDays);
+        DateTimeOffset? windowEnd = maxDaysAhead.HasValue ? now.AddDays(maxDaysAhead.Value) : null;
         var datedExams = course.Activities
-            .Where(a => ExamActivityTypes.Contains(a.ActivityType))
+            .Where(a => ExamScopeResolver.IsExamActivityType(a.ActivityType))
             .SelectMany(a => a.Items
                 .Where(i => i.CalendarEvent is not null)
                 .Select(i => (Activity: a, Item: i, StartAt: i.CalendarEvent!.StartAt.ToUniversalTime())))
             .OrderBy(x => x.StartAt)
             .ToList();
 
-        var nextExam = datedExams.FirstOrDefault(x => x.StartAt >= now && x.StartAt <= windowEnd);
+        var nextExam = datedExams.FirstOrDefault(x =>
+            x.StartAt >= now && (!windowEnd.HasValue || x.StartAt <= windowEnd.Value));
         if (nextExam.Item is null)
         {
             return null;
         }
 
-        DateTimeOffset? priorMidtermAt = datedExams
-            .Where(x => string.Equals(x.Activity.ActivityType, "midterm", StringComparison.OrdinalIgnoreCase)
-                && x.StartAt < nextExam.StartAt)
-            .Select(x => (DateTimeOffset?)x.StartAt)
-            .LastOrDefault();
-
-        var windowItems = course.Activities
-            .Where(a => ReadinessActivityTypes.Contains(a.ActivityType))
-            .SelectMany(a => a.Items
-                .Where(i => i.CalendarEvent is not null)
-                .Select(i => (Activity: a, Item: i, StartAt: i.CalendarEvent!.StartAt.ToUniversalTime())))
-            .Where(x => x.StartAt <= nextExam.StartAt
-                && (!priorMidtermAt.HasValue || x.StartAt > priorMidtermAt.Value))
-            .OrderBy(x => x.StartAt)
-            .ThenBy(x => x.Item.SequenceNumber ?? int.MaxValue)
-            .ThenBy(x => x.Item.Title, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var windowItems = ExamScopeResolver.ResolveScopeItems(
+            course,
+            nextExam.Item,
+            nextExam.Activity.ActivityType,
+            nextExam.StartAt);
 
         var daysUntil = Math.Max(
             0,
@@ -1141,58 +1209,55 @@ public sealed class MasteryService(
             windowItems);
     }
 
-    private static void ApplyMasteryUpdate(
+    private static FsrsReviewLog ApplyFsrsMasteryUpdate(
         TopicMasteryState state,
         decimal latestPercent,
+        string sourceKind,
+        Guid? sourceId,
         HashSet<string> missedConcepts,
         HashSet<string> masteredOnlyConcepts,
         DateTimeOffset now)
     {
-        var isFirstAssessment = state.AttemptCount == 0;
-        state.MasteryPercent = isFirstAssessment
-            ? latestPercent
-            : Math.Round(0.65m * latestPercent + 0.35m * state.MasteryPercent, 2, MidpointRounding.AwayFromZero);
+        var currentStability = state.FsrsStability;
+        var currentDifficulty = state.FsrsDifficulty;
+        var currentReps = state.FsrsReps;
+        var currentLastReviewAt = state.FsrsLastReviewAt ?? state.LastAssessedAt;
+
+        if (currentStability <= 0d && (state.AttemptCount > 0 || state.LastAssessedAt.HasValue))
+        {
+            var seeded = FsrsScheduler.SeedFromLegacySm2(state.IntervalDays, state.EaseFactor);
+            currentStability = seeded.Stability;
+            currentDifficulty = seeded.Difficulty;
+            if (currentReps == 0)
+            {
+                currentReps = Math.Max(1, state.AttemptCount);
+            }
+        }
+
+        var cardState = new FsrsCardState(
+            Stability: currentStability,
+            Difficulty: currentDifficulty,
+            Status: string.IsNullOrWhiteSpace(state.FsrsState) ? FsrsCardStatus.New : state.FsrsState,
+            Reps: currentReps,
+            Lapses: state.FsrsLapses,
+            LastReviewAt: currentLastReviewAt);
+
+        var rating = FsrsScheduler.MapScoreToRating(latestPercent);
+        var result = FsrsScheduler.Review(cardState, rating, now);
+
+        state.FsrsStability = result.State.Stability;
+        state.FsrsDifficulty = result.State.Difficulty;
+        state.FsrsState = result.State.Status;
+        state.FsrsReps = result.State.Reps;
+        state.FsrsLapses = result.State.Lapses;
+        state.FsrsLastReviewAt = now;
 
         state.AttemptCount += 1;
         state.LastAssessedAt = now;
         state.UpdatedAt = now;
-
-        var priorInterval = state.IntervalDays;
-        var ease = state.EaseFactor > 0m ? state.EaseFactor : 2.50m;
-
-        if (latestPercent >= 85m)
-        {
-            if (latestPercent >= 95m)
-            {
-                ease = Math.Min(2.80m, ease + 0.10m);
-            }
-
-            if (priorInterval < 3m)
-            {
-                state.IntervalDays = 3m;
-            }
-            else if (priorInterval < 7m)
-            {
-                state.IntervalDays = 7m;
-            }
-            else
-            {
-                state.IntervalDays = Math.Min(365m, Math.Round(priorInterval * ease, 0, MidpointRounding.AwayFromZero));
-            }
-        }
-        else if (latestPercent >= 60m)
-        {
-            ease = Math.Max(1.30m, ease - 0.10m);
-            state.IntervalDays = 2m;
-        }
-        else
-        {
-            ease = Math.Max(1.30m, ease - 0.20m);
-            state.IntervalDays = 1m;
-        }
-
-        state.EaseFactor = Math.Round(ease, 2, MidpointRounding.AwayFromZero);
-        state.NextReviewAt = now.AddDays((double)state.IntervalDays);
+        state.IntervalDays = Math.Min(9999.99m, Math.Round((decimal)result.ScheduledDays, 2, MidpointRounding.AwayFromZero));
+        state.NextReviewAt = result.NextReviewAt;
+        state.MasteryPercent = FsrsScheduler.ComputeCurrentMasteryPercent(result.State.Stability, now, now);
 
         var existingWeak = DeserializeStringList(state.WeakConceptsJson);
         var updatedWeak = new List<string>();
@@ -1225,6 +1290,24 @@ public sealed class MasteryService(
         }
 
         state.WeakConceptsJson = JsonSerializer.Serialize(updatedWeak, JsonOptions);
+
+        return new FsrsReviewLog
+        {
+            Id = Guid.NewGuid(),
+            UserId = state.UserId,
+            TargetKind = state.TargetKind,
+            TargetId = state.TargetId,
+            ReviewedAt = now,
+            Rating = (int)rating,
+            ElapsedDays = result.ElapsedDays,
+            ScheduledDays = result.ScheduledDays,
+            StabilityBefore = result.StabilityBefore,
+            StabilityAfter = result.State.Stability,
+            DifficultyBefore = result.DifficultyBefore,
+            DifficultyAfter = result.State.Difficulty,
+            SourceKind = sourceKind,
+            SourceId = sourceId,
+        };
     }
 
     private static List<FlashcardItemDto> BuildMissedQuestionFlashcards(

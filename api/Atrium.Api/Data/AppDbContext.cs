@@ -26,6 +26,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<QuizAttempt> QuizAttempts => Set<QuizAttempt>();
     public DbSet<QuizQuestionAttempt> QuizQuestionAttempts => Set<QuizQuestionAttempt>();
     public DbSet<TopicMasteryState> TopicMasteryStates => Set<TopicMasteryState>();
+    public DbSet<FsrsReviewLog> FsrsReviewLogs => Set<FsrsReviewLog>();
     public DbSet<DailyCheckItem> DailyCheckItems => Set<DailyCheckItem>();
     public DbSet<DailyNote> DailyNotes => Set<DailyNote>();
     public DbSet<NoteFolder> NoteFolders => Set<NoteFolder>();
@@ -376,6 +377,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(i => i.GradeMaxScore).HasColumnName("grade_max_score").HasPrecision(8, 2);
             entity.Property(i => i.PassingGradePercent).HasColumnName("passing_grade_percent").HasPrecision(5, 2);
             entity.Property(i => i.RequiredForSignature).HasColumnName("required_for_signature");
+            entity.Property(i => i.IsCompleted).HasColumnName("is_completed").HasDefaultValue(false);
+            entity.Property(i => i.ExamScopeItemIdsJson).HasColumnName("exam_scope_item_ids_json");
+            entity.Property(i => i.ExamTargetMasteryPercent).HasColumnName("exam_target_mastery_percent");
             entity.Property(i => i.MetadataJson).HasColumnName("metadata_json");
             entity.Property(i => i.CreatedAt).HasColumnName("created_at");
             entity.Property(i => i.UpdatedAt).HasColumnName("updated_at");
@@ -848,6 +852,37 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasOne(m => m.User)
                 .WithMany()
                 .HasForeignKey(m => m.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<FsrsReviewLog>(entity =>
+        {
+            entity.ToTable("fsrs_review_logs");
+            entity.HasKey(r => r.Id);
+            entity.Property(r => r.Id).HasColumnName("id");
+            entity.Property(r => r.UserId).HasColumnName("user_id");
+            entity.Property(r => r.TargetKind).HasColumnName("target_kind").HasMaxLength(32).IsRequired();
+            entity.Property(r => r.TargetId).HasColumnName("target_id");
+            entity.Property(r => r.ReviewedAt).HasColumnName("reviewed_at");
+            entity.Property(r => r.Rating).HasColumnName("rating");
+            entity.Property(r => r.ElapsedDays).HasColumnName("elapsed_days");
+            entity.Property(r => r.ScheduledDays).HasColumnName("scheduled_days");
+            entity.Property(r => r.StabilityBefore).HasColumnName("stability_before");
+            entity.Property(r => r.StabilityAfter).HasColumnName("stability_after");
+            entity.Property(r => r.DifficultyBefore).HasColumnName("difficulty_before");
+            entity.Property(r => r.DifficultyAfter).HasColumnName("difficulty_after");
+            entity.Property(r => r.SourceKind).HasColumnName("source_kind").HasMaxLength(32).IsRequired();
+            entity.Property(r => r.SourceId).HasColumnName("source_id");
+
+            entity.HasIndex(r => new { r.UserId, r.TargetKind, r.TargetId, r.ReviewedAt })
+                .HasDatabaseName("ix_fsrs_review_logs_user_target_reviewed");
+
+            entity.HasIndex(r => new { r.UserId, r.ReviewedAt })
+                .HasDatabaseName("ix_fsrs_review_logs_user_reviewed");
+
+            entity.HasOne(r => r.User)
+                .WithMany()
+                .HasForeignKey(r => r.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -1395,6 +1430,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(m => m.NextReviewAt).HasColumnName("next_review_at");
             entity.Property(m => m.IntervalDays).HasColumnName("interval_days").HasPrecision(6, 2);
             entity.Property(m => m.EaseFactor).HasColumnName("ease_factor").HasPrecision(4, 2).HasDefaultValue(2.50m).ValueGeneratedNever();
+            entity.Property(m => m.FsrsStability).HasColumnName("fsrs_stability").HasDefaultValue(0d);
+            entity.Property(m => m.FsrsDifficulty).HasColumnName("fsrs_difficulty").HasDefaultValue(0d);
+            entity.Property(m => m.FsrsState).HasColumnName("fsrs_state").HasMaxLength(16).HasDefaultValue("new").IsRequired();
+            entity.Property(m => m.FsrsReps).HasColumnName("fsrs_reps").HasDefaultValue(0);
+            entity.Property(m => m.FsrsLapses).HasColumnName("fsrs_lapses").HasDefaultValue(0);
+            entity.Property(m => m.FsrsLastReviewAt).HasColumnName("fsrs_last_review_at");
             entity.Property(m => m.WeakConceptsJson).HasColumnName("weak_concepts_json").HasColumnType("text").HasDefaultValue("[]").IsRequired();
             entity.Property(m => m.UpdatedAt).HasColumnName("updated_at");
 
@@ -1405,6 +1446,37 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasOne(m => m.User)
                 .WithMany()
                 .HasForeignKey(m => m.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<FsrsReviewLog>(entity =>
+        {
+            entity.ToTable("fsrs_review_logs");
+            entity.HasKey(r => r.Id);
+            entity.Property(r => r.Id).HasColumnName("id");
+            entity.Property(r => r.UserId).HasColumnName("user_id");
+            entity.Property(r => r.TargetKind).HasColumnName("target_kind").HasMaxLength(32).IsRequired();
+            entity.Property(r => r.TargetId).HasColumnName("target_id");
+            entity.Property(r => r.ReviewedAt).HasColumnName("reviewed_at");
+            entity.Property(r => r.Rating).HasColumnName("rating");
+            entity.Property(r => r.ElapsedDays).HasColumnName("elapsed_days");
+            entity.Property(r => r.ScheduledDays).HasColumnName("scheduled_days");
+            entity.Property(r => r.StabilityBefore).HasColumnName("stability_before");
+            entity.Property(r => r.StabilityAfter).HasColumnName("stability_after");
+            entity.Property(r => r.DifficultyBefore).HasColumnName("difficulty_before");
+            entity.Property(r => r.DifficultyAfter).HasColumnName("difficulty_after");
+            entity.Property(r => r.SourceKind).HasColumnName("source_kind").HasMaxLength(32).IsRequired();
+            entity.Property(r => r.SourceId).HasColumnName("source_id");
+
+            entity.HasIndex(r => new { r.UserId, r.TargetKind, r.TargetId, r.ReviewedAt })
+                .HasDatabaseName("ix_fsrs_review_logs_user_target_reviewed");
+
+            entity.HasIndex(r => new { r.UserId, r.ReviewedAt })
+                .HasDatabaseName("ix_fsrs_review_logs_user_reviewed");
+
+            entity.HasOne(r => r.User)
+                .WithMany()
+                .HasForeignKey(r => r.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
