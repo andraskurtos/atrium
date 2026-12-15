@@ -5,7 +5,9 @@ public sealed record FlashcardItemDto(
     string Back,
     string? Hint = null,
     string? Category = null,
-    string? SourceReference = null);
+    string? SourceReference = null,
+    string? TargetKind = null,
+    Guid? TargetId = null);
 
 public sealed record FlashcardMasteryUpdateDto(
     string TargetKind,
@@ -50,5 +52,10 @@ public sealed record UniversityFlashcardDeckDetailDto(
     Guid? LearningTopicId = null,
     Guid? LearnSessionId = null);
 
+public sealed record FlashcardCardResultInput(
+    int CardIndex,
+    bool Mastered);
+
 public sealed record RecordFlashcardAttemptRequest(
-    int MasteredCount);
+    int MasteredCount,
+    IReadOnlyList<FlashcardCardResultInput>? CardResults = null);

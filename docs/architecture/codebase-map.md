@@ -13,7 +13,7 @@
 | `api/Atrium.Api/Days/` | `DayContracts.cs`, `DayEndpoints.cs` |
 | `api/Atrium.Api/Health/` | `IDatabaseHealthCheck.cs` |
 | `api/Atrium.Api/Knowledge/` | `ArtifactTextExtractor.cs`, `ArtifactTextService.cs`, `KnowledgeContracts.cs`, `KnowledgeEndpoints.cs`, `KnowledgeReadService.cs`, `KnowledgeWriteService.cs` |
-| `api/Atrium.Api/Learning/` | `ExamScopeResolver.cs`, `FsrsScheduler.cs`, `KnowledgeGraphContracts.cs`, `KnowledgeGraphEndpoints.cs`, `KnowledgeGraphExtractionSignal.cs`, `KnowledgeGraphExtractionWorker.cs`, `KnowledgeGraphExtractor.cs`, `KnowledgeGraphService.cs`, `LearnCitationSanitizer.cs`, `LearnContracts.cs`, `LearnEndpoints.cs`, `LearnHarnessService.cs`, `LearningContracts.cs`, `LearningEndpoints.cs`, `LearningService.cs`, `LearnScopeFilter.cs`, `LearnSessionService.cs`, `MasteryService.cs` |
+| `api/Atrium.Api/Learning/` | `ExamScopeResolver.cs`, `FsrsScheduler.cs`, `KnowledgeGraphContracts.cs`, `KnowledgeGraphEndpoints.cs`, `KnowledgeGraphExtractionSignal.cs`, `KnowledgeGraphExtractionWorker.cs`, `KnowledgeGraphExtractor.cs`, `KnowledgeGraphService.cs`, `LearnCitationSanitizer.cs`, `LearnContracts.cs`, `LearnEndpoints.cs`, `LearnHarnessService.cs`, `LearningContracts.cs`, `LearningEndpoints.cs`, `LearningService.cs`, `LearnScopeFilter.cs`, `LearnSessionService.cs`, `MasteryService.cs`, `ReviewQueueBuilder.cs` |
 | `api/Atrium.Api/Mcp/` | `AtriumMcpTools.cs` |
 | `api/Atrium.Api/Notes/` | `NoteContracts.cs`, `NoteEndpoints.cs`, `NoteFrontmatter.cs`, `NoteSketchContracts.cs`, `NoteSketchEndpoints.cs`, `NoteSketchService.cs` |
 | `api/Atrium.Api/Recipes/` | `RecipeContracts.cs`, `RecipeEndpoints.cs`, `RecipeMarkdownSync.cs`, `RecipeService.cs` |
@@ -365,7 +365,7 @@
 
 ## 9. Test Suites
 
-- **Backend (`api/Atrium.Api.Tests/`, 40 suites):** `AccountAndTokensTests.cs`, `AiConfigAndAttachmentsTests.cs`, `ArtifactTextExtractionTests.cs`, `AttachmentEndpointsTests.cs`, `AuthFlowTests.cs`, `CalendarEndpointsTests.cs`, `ChatEndpointsTests.cs`, `DayEndpointsTests.cs`, `ExamScopeAndReadinessTests.cs`, `ExplainerEndpointsTests.cs`, `FlashcardTests.cs`, `FsrsSchedulerTests.cs`, `HealthEndpointTests.cs`, `HouseholdInvitesAndMembersTests.cs`, `IcsParserTests.cs`, `KnowledgeAndMcpTests.cs`, `KnowledgeGraphExtractionTests.cs`, `KnowledgeGraphServiceTests.cs`, `KnowledgeGraphToolsAndMcpTests.cs`, `LearnHarnessServiceTests.cs`, `LearningAiAndMcpTests.cs`, `LearningEndpointsTests.cs`, `LearnSessionEndpointsTests.cs`, `LinkedNoteEndpointsTests.cs`, `MasteryAndQuizAttemptsTests.cs`, `MigrationModelTests.cs`, `NoteEndpointsTests.cs`, `NoteSketchTests.cs`, `PlotRunnerTests.cs`, `QuizTests.cs`, `RecipeEndpointsTests.cs`, `RecurringEventsTests.cs`, `RRuleExpanderTests.cs`, `StartupSecurityTests.cs`, `StaticSpaServingTests.cs`, `UniversityAttendanceCalculatorTests.cs`, `UniversityEndpointsTests.cs`, `UniversityGradeCalculatorTests.cs`, `VoiceEndpointsTests.cs`, `WebToolsTests.cs`
+- **Backend (`api/Atrium.Api.Tests/`, 41 suites):** `AccountAndTokensTests.cs`, `AiConfigAndAttachmentsTests.cs`, `ArtifactTextExtractionTests.cs`, `AttachmentEndpointsTests.cs`, `AuthFlowTests.cs`, `CalendarEndpointsTests.cs`, `ChatEndpointsTests.cs`, `DayEndpointsTests.cs`, `ExamScopeAndReadinessTests.cs`, `ExplainerEndpointsTests.cs`, `FlashcardTests.cs`, `FsrsSchedulerTests.cs`, `HealthEndpointTests.cs`, `HouseholdInvitesAndMembersTests.cs`, `IcsParserTests.cs`, `KnowledgeAndMcpTests.cs`, `KnowledgeGraphExtractionTests.cs`, `KnowledgeGraphServiceTests.cs`, `KnowledgeGraphToolsAndMcpTests.cs`, `LearnHarnessServiceTests.cs`, `LearningAiAndMcpTests.cs`, `LearningEndpointsTests.cs`, `LearnSessionEndpointsTests.cs`, `LinkedNoteEndpointsTests.cs`, `MasteryAndQuizAttemptsTests.cs`, `MigrationModelTests.cs`, `NoteEndpointsTests.cs`, `NoteSketchTests.cs`, `PlotRunnerTests.cs`, `QuizTests.cs`, `RecipeEndpointsTests.cs`, `RecurringEventsTests.cs`, `ReviewQueueAndWholeExamTests.cs`, `RRuleExpanderTests.cs`, `StartupSecurityTests.cs`, `StaticSpaServingTests.cs`, `UniversityAttendanceCalculatorTests.cs`, `UniversityEndpointsTests.cs`, `UniversityGradeCalculatorTests.cs`, `VoiceEndpointsTests.cs`, `WebToolsTests.cs`
 - **Frontend (`web/tests/`, 10 suites):** `explainer-and-svg.test.mjs`, `ink-engine.test.mjs`, `knowledge-graph.test.mjs`, `learn-harness.test.mjs`, `learning-core.test.mjs`, `markdown-notes.test.mjs`, `mobile-ui.test.mjs`, `note-citations.test.mjs`, `note-wikilinks.test.mjs`, `voice-helpers.test.mjs`
 - **Plot Runner (`plot-runner/`):** `test_plot_runner.py`
 - **Repo Scripts (`scripts/`):** `check-docs.test.mjs`, `check-suppressions.test.mjs`
@@ -380,7 +380,6 @@
 - `api/Atrium.Api/Learning/KnowledgeGraphService.cs`
 - `api/Atrium.Api/Learning/LearnHarnessService.cs`
 - `api/Atrium.Api/Learning/LearningService.cs`
-- `api/Atrium.Api/Learning/MasteryService.cs`
 - `api/Atrium.Api/Notes/NoteEndpoints.cs`
 - `api/Atrium.Api/University/UniversityEndpoints.cs`
 - `web/src/App.tsx`

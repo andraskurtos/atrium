@@ -164,14 +164,51 @@ public static class FlashcardEndpoints
                 2,
                 MidpointRounding.AwayFromZero);
 
-            var targets = new List<(string TargetKind, Guid TargetId, decimal ScorePercent)>(2);
-            if (deck.UniversityActivityItemId.HasValue)
+            var targets = new List<(string TargetKind, Guid TargetId, decimal ScorePercent)>();
+
+            if (request.CardResults is { Count: > 0 })
             {
-                targets.Add((LearningConstants.MasteryTargetUniItem, deck.UniversityActivityItemId.Value, scorePercent));
+                var cards = DeserializeCards(deck.CardsJson);
+                var grouped = request.CardResults
+                    .Where(r => r.CardIndex >= 0 && r.CardIndex < cards.Count)
+                    .Select(r => (Result: r, Card: cards[r.CardIndex]))
+                    .Where(x => !string.IsNullOrWhiteSpace(x.Card.TargetKind) && x.Card.TargetId.HasValue)
+                    .GroupBy(x => (TargetKind: x.Card.TargetKind!.Trim().ToLowerInvariant(), TargetId: x.Card.TargetId!.Value));
+
+                foreach (var group in grouped)
+                {
+                    var items = group.ToList();
+                    var mastered = items.Count(x => x.Result.Mastered);
+                    var subPercent = Math.Round((decimal)mastered / items.Count * 100m, 2, MidpointRounding.AwayFromZero);
+                    targets.Add((group.Key.TargetKind, group.Key.TargetId, subPercent));
+                }
             }
-            if (deck.LearningTopicId.HasValue)
+
+            if (targets.Count == 0)
             {
-                targets.Add((LearningConstants.MasteryTargetLearningTopic, deck.LearningTopicId.Value, scorePercent));
+                if (deck.UniversityActivityItemId.HasValue)
+                {
+                    var examScopeIds = await masteryService.ResolveExamScopeTargetIdsAsync(
+                        userId.Value,
+                        deck.UniversityActivityItemId.Value,
+                        ct);
+                    if (examScopeIds is not null)
+                    {
+                        foreach (var scopeItemId in examScopeIds)
+                        {
+                            targets.Add((LearningConstants.MasteryTargetUniItem, scopeItemId, scorePercent));
+                        }
+                    }
+                    else
+                    {
+                        targets.Add((LearningConstants.MasteryTargetUniItem, deck.UniversityActivityItemId.Value, scorePercent));
+                    }
+                }
+
+                if (deck.LearningTopicId.HasValue)
+                {
+                    targets.Add((LearningConstants.MasteryTargetLearningTopic, deck.LearningTopicId.Value, scorePercent));
+                }
             }
 
             if (targets.Count > 0)
@@ -239,17 +276,26 @@ public static class FlashcardEndpoints
         d.LearnSessionId,
         masteryUpdate);
 
-    public static UniversityFlashcardDeckDetailDto ToDetailDto(UniversityFlashcardDeck d)
+    private static List<FlashcardItemDto> DeserializeCards(string? cardsJson)
     {
-        List<FlashcardItemDto> cards;
+        if (string.IsNullOrWhiteSpace(cardsJson))
+        {
+            return [];
+        }
+
         try
         {
-            cards = JsonSerializer.Deserialize<List<FlashcardItemDto>>(d.CardsJson, JsonOptions) ?? [];
+            return JsonSerializer.Deserialize<List<FlashcardItemDto>>(cardsJson, JsonOptions) ?? [];
         }
         catch (JsonException)
         {
-            cards = [];
+            return [];
         }
+    }
+
+    public static UniversityFlashcardDeckDetailDto ToDetailDto(UniversityFlashcardDeck d)
+    {
+        var cards = DeserializeCards(d.CardsJson);
 
         return new UniversityFlashcardDeckDetailDto(
             d.Id,

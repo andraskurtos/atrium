@@ -2547,7 +2547,7 @@ export function LearningPage({
       ) : (
         <div className="stack-md">
           {recommendations.map((rec) => {
-            const key = `${rec.targetKind}:${rec.targetId}`;
+            const key = `${rec.targetKind}:${rec.targetId}:${rec.isWholeExamPractice ? 'exam' : 'item'}`;
             const isAdded = Boolean(addedChecklistKeys[key]);
             const scheduledLabel = scheduledSlotLabels[key];
             const isBusy = busyQueueKey === key;
@@ -2557,14 +2557,29 @@ export function LearningPage({
                 <div className="learn-review-main">
                   <div className="learn-review-badges">
                     <span className="pill-neutral">
-                      {rec.targetKind === 'uni_item'
-                        ? 'University'
-                        : 'Learning'}
+                      {rec.isWholeExamPractice
+                        ? 'Whole-Exam Practice'
+                        : rec.targetKind === 'uni_item'
+                          ? 'University'
+                          : 'Learning'}
                     </span>
                     {rec.parentTitle && (
                       <span className="meta-text">{rec.parentTitle}</span>
                     )}
-                    {rec.isDue && (
+                    {rec.isNew && (
+                      <span className="learn-pill-warn">
+                        New · Needs First Review
+                      </span>
+                    )}
+                    {rec.isExamPullForward && !rec.isWholeExamPractice && (
+                      <span className="pill-accent mono-num">
+                        {rec.projectedMasteryPercent !== null &&
+                        rec.projectedMasteryPercent !== undefined
+                          ? `Projected ${Math.round(rec.projectedMasteryPercent)}%`
+                          : 'Exam pull-forward'}
+                      </span>
+                    )}
+                    {rec.isDue && !rec.isNew && !rec.isWholeExamPractice && (
                       <span className="learn-pill-danger mono-num">
                         {rec.daysOverdue >= 1
                           ? `${Math.round(rec.daysOverdue)}d overdue`
@@ -2585,6 +2600,10 @@ export function LearningPage({
 
                   <h3 className="card-title">{rec.title}</h3>
 
+                  {rec.reason && (
+                    <p className="meta-text">{rec.reason}</p>
+                  )}
+
                   <div className="learn-review-metrics">
                     <span
                       className={getMasteryToneClass(
@@ -2592,12 +2611,13 @@ export function LearningPage({
                         rec.targetMasteryPercent,
                       )}
                     >
-                      {Math.round(rec.effectiveMasteryPercent)}% effective
+                      {Math.round(rec.effectiveMasteryPercent)}% mastery
                     </span>
                     <span className="meta-text mono-num">
-                      Raw {Math.round(rec.masteryPercent)}% · Target{' '}
-                      {rec.targetMasteryPercent}% · {rec.attemptCount} attempt
-                      {rec.attemptCount === 1 ? '' : 's'}
+                      Target {rec.targetMasteryPercent}% ·{' '}
+                      {rec.isWholeExamPractice
+                        ? `${rec.attemptCount} covered`
+                        : `${rec.attemptCount} attempt${rec.attemptCount === 1 ? '' : 's'}`}
                     </span>
                     {rec.nextReviewAt && (
                       <span className="meta-text">
