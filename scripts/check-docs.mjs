@@ -17,6 +17,9 @@ function collectActiveMarkdownFiles(rootDir) {
   const results = [];
   const rootDocs = [
     'README.md',
+    'CONTRIBUTING.md',
+    'SECURITY.md',
+    'CODE_OF_CONDUCT.md',
     'AGENTS.md',
     'CLAUDE.md',
     'api/AGENTS.md',
