@@ -231,7 +231,31 @@ public sealed record ReviewRecommendationDto(
     bool IsExamPullForward = false,
     bool IsWholeExamPractice = false,
     string? Reason = null,
-    Guid? FlashcardDeckId = null);
+    Guid? FlashcardDeckId = null,
+    bool HasStudyMaterials = false,
+    bool HasPriorLearnSession = false);
+
+public sealed record UpcomingExamDto(
+    Guid ExamItemId,
+    Guid CourseId,
+    string CourseName,
+    string? CourseCode,
+    string? CourseColor,
+    string Title,
+    string ActivityType,
+    DateTimeOffset ExamAt,
+    int DaysRemaining,
+    int TargetMasteryPercent,
+    decimal CurrentAverageMasteryPercent,
+    decimal ProjectedAverageMasteryPercent,
+    int CoveredItemCount,
+    int BelowTargetCount,
+    int UnassessedCount);
+
+public sealed record StudyNextResponseDto(
+    IReadOnlyList<UpcomingExamDto> UpcomingExams,
+    IReadOnlyList<Atrium.Api.University.UpcomingDeadlineDto> UpcomingDeadlines,
+    IReadOnlyList<ReviewRecommendationDto> Recommendations);
 
 public sealed record ExamReadinessItemDto(
     Guid ItemId,

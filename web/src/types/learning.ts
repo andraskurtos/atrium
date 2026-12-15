@@ -100,6 +100,32 @@ export interface ReviewRecommendation {
   isWholeExamPractice?: boolean;
   reason?: string | null;
   flashcardDeckId?: string | null;
+  hasStudyMaterials?: boolean;
+  hasPriorLearnSession?: boolean;
+}
+
+export interface UpcomingExam {
+  examItemId: string;
+  courseId: string;
+  courseName: string;
+  courseCode: string | null;
+  courseColor: string | null;
+  title: string;
+  activityType: string;
+  examAt: string;
+  daysRemaining: number;
+  targetMasteryPercent: number;
+  currentAverageMasteryPercent: number;
+  projectedAverageMasteryPercent: number;
+  coveredItemCount: number;
+  belowTargetCount: number;
+  unassessedCount: number;
+}
+
+export interface StudyNextResponse {
+  upcomingExams: UpcomingExam[];
+  upcomingDeadlines: import('./university').UpcomingDeadline[];
+  recommendations: ReviewRecommendation[];
 }
 
 export interface ExamReadinessItem {

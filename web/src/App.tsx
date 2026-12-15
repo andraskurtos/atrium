@@ -14,6 +14,7 @@ import { ChatSidebar } from './features/chat/ChatSidebar';
 import { ChecklistCard } from './features/dashboard/ChecklistCard';
 import { CommandPalette, type CommandItem } from './shared/components/CommandPalette';
 import { DailyNoteCard } from './features/dashboard/DailyNoteCard';
+import { StudyNextCard } from './features/dashboard/StudyNextCard';
 import { ChevronLeftIcon, ChevronRightIcon } from './shared/components/Icons';
 import { LearnSourcePickerModal } from './features/learning/LearnSourcePickerModal';
 import { LearnWorkspace } from './features/learning/LearnWorkspace';
@@ -3758,6 +3759,21 @@ export function App() {
                   selectedDateLabel={selectedDateLabel}
                   timeFormat={preferences.timeFormat}
                   onCapture={handleCapture}
+                />
+              </div>
+
+              <div data-mobile-section="stream">
+                <StudyNextCard
+                  refreshKey={learningRefreshKey + quizRefreshKey + flashcardRefreshKey}
+                  onOpenUniversityItem={(courseId) => openUniversityView(courseId)}
+                  onOpenLearningTopic={(curriculumId) =>
+                    openLearningView(curriculumId, 'curriculums')
+                  }
+                  onOpenReviewQueue={() => openLearningView(undefined, 'review')}
+                  onStartLearn={(scope, title, autoPrompt) =>
+                    void handleStartLearnDirect(scope, title, autoPrompt)
+                  }
+                  onAnnounce={announce}
                 />
               </div>
 

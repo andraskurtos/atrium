@@ -312,6 +312,33 @@ public sealed class MasteryService(
             ct);
     }
 
+    public async Task<KnowledgeResult<StudyNextResponseDto>> GetStudyNextAsync(
+        ClaimsPrincipal principal,
+        int limit,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(principal);
+
+        var userId = principal.GetUserId();
+        if (userId is null) return KnowledgeResult.Unauthorized<StudyNextResponseDto>();
+
+        var enforceScopes = IsPatPrincipal(principal);
+        if (enforceScopes && !HasScope(principal, "learning:read"))
+        {
+            return KnowledgeResult.Forbidden<StudyNextResponseDto>("Missing required scope: learning:read");
+        }
+
+        var includeUniversityItems = !enforceScopes || HasScope(principal, "university:read");
+        var payload = await ReviewQueueBuilder.BuildStudyNextAsync(
+            db,
+            userId.Value,
+            _timeProvider.GetUtcNow(),
+            limit,
+            includeUniversityItems,
+            ct);
+        return KnowledgeResult.Ok(payload);
+    }
+
     public async Task<KnowledgeResult<ExamScopeConfigDto>> GetExamScopeConfigAsync(
         Guid userId,
         Guid examItemId,

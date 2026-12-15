@@ -9,6 +9,7 @@ import type {
   LearningTopic,
   LearningTopicStatus,
   ReviewRecommendation,
+  StudyNextResponse,
   TopicExternalLink,
 } from '../../types/atrium';
 import { apiFetch } from '../account/authClient';
@@ -217,6 +218,15 @@ export async function getCourseExamReadiness(
 ): Promise<CourseExamReadiness> {
   return apiFetch<CourseExamReadiness>(
     `/api/university/courses/${encodeURIComponent(courseId)}/exam-readiness`,
+    { method: 'GET' },
+  );
+}
+
+export async function getStudyNext(limit = 5): Promise<StudyNextResponse> {
+  const qs = new URLSearchParams();
+  if (limit > 0) qs.set('limit', String(limit));
+  return apiFetch<StudyNextResponse>(
+    `/api/learning/study-next?${qs.toString()}`,
     { method: 'GET' },
   );
 }
