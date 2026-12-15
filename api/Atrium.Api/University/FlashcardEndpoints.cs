@@ -4,6 +4,7 @@ using System.Text.Json;
 using Atrium.Api.Auth;
 using Atrium.Api.Data;
 using Atrium.Api.Data.Entities;
+using Atrium.Api.Learning;
 using Atrium.Api.University;
 using Microsoft.EntityFrameworkCore;
 
@@ -40,7 +41,7 @@ public static class FlashcardEndpoints
                 .Where(d => d.UserId == userId.Value && d.CourseId == courseId)
                 .ToListAsync(ct))
                 .OrderByDescending(d => d.CreatedAt)
-                .Select(ToSummaryDto)
+                .Select(d => ToSummaryDto(d))
                 .ToList();
 
             return Results.Ok(decks);
@@ -98,7 +99,7 @@ public static class FlashcardEndpoints
 
             var decks = (await query.ToListAsync(ct))
                 .OrderByDescending(d => d.CreatedAt)
-                .Select(ToSummaryDto)
+                .Select(d => ToSummaryDto(d))
                 .ToList();
 
             return Results.Ok(decks);
@@ -129,6 +130,7 @@ public static class FlashcardEndpoints
         RecordFlashcardAttemptRequest request,
         ClaimsPrincipal principal,
         AppDbContext db,
+        MasteryService masteryService,
         TimeProvider timeProvider,
         CancellationToken ct)
     {
@@ -154,7 +156,46 @@ public static class FlashcardEndpoints
         deck.UpdatedAt = now;
         await db.SaveChangesAsync(ct);
 
-        return Results.Ok(ToSummaryDto(deck));
+        FlashcardMasteryUpdateDto? masteryUpdate = null;
+        if (deck.CardCount > 0)
+        {
+            var scorePercent = Math.Round(
+                (decimal)request.MasteredCount / deck.CardCount * 100m,
+                2,
+                MidpointRounding.AwayFromZero);
+
+            var targets = new List<(string TargetKind, Guid TargetId, decimal ScorePercent)>(2);
+            if (deck.UniversityActivityItemId.HasValue)
+            {
+                targets.Add((LearningConstants.MasteryTargetUniItem, deck.UniversityActivityItemId.Value, scorePercent));
+            }
+            if (deck.LearningTopicId.HasValue)
+            {
+                targets.Add((LearningConstants.MasteryTargetLearningTopic, deck.LearningTopicId.Value, scorePercent));
+            }
+
+            if (targets.Count > 0)
+            {
+                var updatedStates = await masteryService.RecordActiveRecallReviewsAsync(
+                    userId.Value,
+                    targets,
+                    "flashcard_deck",
+                    deck.Id,
+                    ct);
+                if (updatedStates.Count > 0)
+                {
+                    var primary = updatedStates[0];
+                    masteryUpdate = new FlashcardMasteryUpdateDto(
+                        primary.TargetKind,
+                        primary.TargetId,
+                        MasteryService.ComputeFsrsMasteryPercent(primary, now),
+                        primary.NextReviewAt,
+                        FsrsScheduler.MapScoreToRating(scorePercent).ToString());
+                }
+            }
+        }
+
+        return Results.Ok(ToSummaryDto(deck, masteryUpdate));
     }
 
     private static async Task<IResult> DeleteDeckCoreAsync(
@@ -175,7 +216,12 @@ public static class FlashcardEndpoints
         return Results.NoContent();
     }
 
-    public static UniversityFlashcardDeckSummaryDto ToSummaryDto(UniversityFlashcardDeck d) => new(
+    public static UniversityFlashcardDeckSummaryDto ToSummaryDto(UniversityFlashcardDeck d) =>
+        ToSummaryDto(d, null);
+
+    public static UniversityFlashcardDeckSummaryDto ToSummaryDto(
+        UniversityFlashcardDeck d,
+        FlashcardMasteryUpdateDto? masteryUpdate) => new(
         d.Id,
         d.CourseId,
         d.UniversityActivityItemId,
@@ -190,7 +236,8 @@ public static class FlashcardEndpoints
         d.UpdatedAt,
         d.LearningCurriculumId,
         d.LearningTopicId,
-        d.LearnSessionId);
+        d.LearnSessionId,
+        masteryUpdate);
 
     public static UniversityFlashcardDeckDetailDto ToDetailDto(UniversityFlashcardDeck d)
     {

@@ -13,7 +13,9 @@ import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
 import { normalizeBlockMathFences } from '../notes/markdownUtils';
 import type {
   FlashcardItem,
+  FlashcardMasteryUpdate,
   UniversityFlashcardDeckDetail,
+  UniversityFlashcardDeckSummary,
 } from '../../types/atrium';
 import { CloseIcon } from '../../shared/components/Icons';
 
@@ -21,8 +23,25 @@ interface FlashcardPlayerModalProps {
   deck: UniversityFlashcardDeckDetail | null;
   loading: boolean;
   onClose: () => void;
-  onRecordAttempt: (deckId: string, masteredCount: number) => Promise<void>;
+  onRecordAttempt: (
+    deckId: string,
+    masteredCount: number,
+  ) => Promise<UniversityFlashcardDeckSummary | void>;
   onDelete: (deckId: string) => Promise<void>;
+}
+
+function formatNextReviewTiming(nextReviewAt: string | null): string {
+  if (!nextReviewAt) return 'Not scheduled';
+  const target = new Date(nextReviewAt);
+  if (Number.isNaN(target.getTime())) return 'Scheduled';
+  const diffMs = target.getTime() - Date.now();
+  if (diffMs <= 0) return 'Due now';
+  const diffHours = Math.round(diffMs / (1000 * 60 * 60));
+  if (diffHours < 24) {
+    return diffHours <= 1 ? 'in ~1 hour' : `in ${diffHours} hours`;
+  }
+  const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
+  return diffDays === 1 ? 'in 1 day' : `in ${diffDays} days`;
 }
 
 const SWIPE_THRESHOLD_PX = 84;
@@ -73,6 +92,8 @@ export function FlashcardPlayerModal({
   const [roundFinished, setRoundFinished] = useState(false);
   const [firstPassRecorded, setFirstPassRecorded] = useState(false);
   const [savingAttempt, setSavingAttempt] = useState(false);
+  const [lastMasteryUpdate, setLastMasteryUpdate] =
+    useState<FlashcardMasteryUpdate | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   // Swipe gesture state
@@ -137,6 +158,7 @@ export function FlashcardPlayerModal({
       animatingRef.current = false;
       if (resetFirstPass) {
         setFirstPassRecorded(false);
+        setLastMasteryUpdate(null);
       }
     },
     [clearFlyOutTimer],
@@ -206,6 +228,11 @@ export function FlashcardPlayerModal({
             setFirstPassRecorded(true);
             setSavingAttempt(true);
             void Promise.resolve(onRecordAttempt(deckId, nextPassed.length))
+              .then((result) => {
+                if (result && result.masteryUpdate) {
+                  setLastMasteryUpdate(result.masteryUpdate);
+                }
+              })
               .catch(() => {
                 // Error announced by parent handler
               })
@@ -535,6 +562,14 @@ export function FlashcardPlayerModal({
                           roundNumber === 1 ? 'round' : 'rounds'
                         }.`}
                 </p>
+                {!savingAttempt && lastMasteryUpdate && (
+                  <p className="meta-text flashcard-mastery-feedback">
+                    Mastery: <strong>{Math.round(lastMasteryUpdate.masteryPercent)}%</strong>
+                    {' · '}Rating: <strong>{lastMasteryUpdate.rating}</strong>
+                    {' · '}Next review:{' '}
+                    <strong>{formatNextReviewTiming(lastMasteryUpdate.nextReviewAt)}</strong>
+                  </p>
+                )}
                 <div className="flashcard-summary-actions">
                   {missedInRound.length > 0 && (
                     <button
