@@ -31,8 +31,7 @@ export interface LaunchFlashcardDeckOptions {
 }
 
 export interface UseStudyActivityLauncherOptions {
-  onQuizChanged: () => void;
-  onFlashcardChanged: () => void;
+  onActivityChanged?: () => void;
   onAnnounce?: (message: string) => void;
 }
 
@@ -51,10 +50,29 @@ function applyQuizAttempt<T extends UniversityQuizSummary>(
 }
 
 export function useStudyActivityLauncher({
-  onQuizChanged,
-  onFlashcardChanged,
+  onActivityChanged,
   onAnnounce,
 }: UseStudyActivityLauncherOptions) {
+  const [quizRefreshKey, setQuizRefreshKey] = useState(0);
+  const [flashcardRefreshKey, setFlashcardRefreshKey] = useState(0);
+
+  const bumpQuizRefresh = useCallback(() => {
+    setQuizRefreshKey((k) => k + 1);
+  }, []);
+
+  const bumpFlashcardRefresh = useCallback(() => {
+    setFlashcardRefreshKey((k) => k + 1);
+  }, []);
+
+  const notifyQuizChanged = useCallback(() => {
+    setQuizRefreshKey((k) => k + 1);
+    onActivityChanged?.();
+  }, [onActivityChanged]);
+
+  const notifyFlashcardChanged = useCallback(() => {
+    setFlashcardRefreshKey((k) => k + 1);
+    onActivityChanged?.();
+  }, [onActivityChanged]);
   const [activeQuiz, setActiveQuiz] = useState<UniversityQuizDetail | null>(null);
   const [loadingQuiz, setLoadingQuiz] = useState(false);
   const [quizOptions, setQuizOptions] = useState<LaunchQuizOptions | null>(null);
@@ -115,10 +133,10 @@ export function useStudyActivityLauncher({
       setActiveQuiz((prev) =>
         prev && prev.id === quizId ? applyQuizAttempt(prev, attempt) : prev,
       );
-      onQuizChanged();
+      notifyQuizChanged();
       return attempt;
     },
-    [onQuizChanged, quizOptions],
+    [notifyQuizChanged, quizOptions],
   );
 
   const handleQuizAttemptCompleted = useCallback(
@@ -138,13 +156,13 @@ export function useStudyActivityLauncher({
       setQuizOptions(null);
       setDeckOptions(onMutated ? { onMutated } : null);
       setActiveDeck(deck);
-      onFlashcardChanged();
+      notifyFlashcardChanged();
       onMutated?.();
       onAnnounce?.(
         `Created flashcard deck "${deck.title}" from missed questions`,
       );
     },
-    [onAnnounce, onFlashcardChanged, quizOptions],
+    [onAnnounce, notifyFlashcardChanged, quizOptions],
   );
 
   const handleDeleteQuiz = useCallback(
@@ -153,11 +171,11 @@ export function useStudyActivityLauncher({
       const onMutated = quizOptions?.onMutated;
       setActiveQuiz(null);
       setQuizOptions(null);
-      onQuizChanged();
+      notifyQuizChanged();
       onMutated?.();
       onAnnounce?.('Quiz deleted');
     },
-    [onAnnounce, onQuizChanged, quizOptions],
+    [onAnnounce, notifyQuizChanged, quizOptions],
   );
 
   const handleRecordFlashcardAttempt = useCallback(
@@ -167,7 +185,7 @@ export function useStudyActivityLauncher({
         setActiveDeck((prev) =>
           prev && prev.id === updated.id ? { ...prev, ...updated } : prev,
         );
-        onFlashcardChanged();
+        notifyFlashcardChanged();
         deckOptions?.onMutated?.();
         return updated;
       } catch (err) {
@@ -178,7 +196,7 @@ export function useStudyActivityLauncher({
         );
       }
     },
-    [deckOptions, onAnnounce, onFlashcardChanged],
+    [deckOptions, onAnnounce, notifyFlashcardChanged],
   );
 
   const handleDeleteFlashcardDeck = useCallback(
@@ -188,7 +206,7 @@ export function useStudyActivityLauncher({
         const onMutated = deckOptions?.onMutated;
         setActiveDeck(null);
         setDeckOptions(null);
-        onFlashcardChanged();
+        notifyFlashcardChanged();
         onMutated?.();
         onAnnounce?.('Flashcard deck deleted');
       } catch (err) {
@@ -199,7 +217,7 @@ export function useStudyActivityLauncher({
         );
       }
     },
-    [deckOptions, onAnnounce, onFlashcardChanged],
+    [deckOptions, onAnnounce, notifyFlashcardChanged],
   );
 
   const studyModals = (
@@ -233,6 +251,10 @@ export function useStudyActivityLauncher({
   return {
     launchQuiz,
     launchFlashcardDeck,
+    quizRefreshKey,
+    flashcardRefreshKey,
+    bumpQuizRefresh,
+    bumpFlashcardRefresh,
     studyModals,
   };
 }

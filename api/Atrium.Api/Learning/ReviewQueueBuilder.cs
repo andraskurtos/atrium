@@ -250,7 +250,7 @@ internal static class ReviewQueueBuilder
                 foreach (var scopeEntry in scopeItems)
                 {
                     stateByKey.TryGetValue((LearningConstants.MasteryTargetUniItem, scopeEntry.Item.Id), out var itemState);
-                    var isAssessed = itemState is not null && (itemState.AttemptCount > 0 || itemState.LastAssessedAt.HasValue);
+                    var isAssessed = FsrsScheduler.IsAssessed(itemState);
                     var currentMastery = FsrsScheduler.ComputeMasteryPercent(itemState, now);
                     var projectedMastery = ExamScopeResolver.ComputeProjectedMasteryPercent(itemState, exam.StartAt);
 

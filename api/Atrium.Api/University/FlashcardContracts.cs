@@ -1,3 +1,6 @@
+using System.Text.Json;
+using Atrium.Api.Data.Entities;
+
 namespace Atrium.Api.University;
 
 public sealed record FlashcardItemDto(
@@ -59,3 +62,45 @@ public sealed record FlashcardCardResultInput(
 public sealed record RecordFlashcardAttemptRequest(
     int MasteredCount,
     IReadOnlyList<FlashcardCardResultInput>? CardResults = null);
+
+public static class FlashcardMapper
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public static UniversityFlashcardDeckSummaryDto ToSummaryDto(
+        UniversityFlashcardDeck d,
+        FlashcardMasteryUpdateDto? masteryUpdate = null) => new(
+        d.Id,
+        d.CourseId,
+        d.UniversityActivityItemId,
+        d.Title,
+        d.Description,
+        d.CardCount,
+        d.AttemptCount,
+        d.LastMasteredCount,
+        d.BestMasteredCount,
+        d.LastPlayedAt,
+        d.CreatedAt,
+        d.UpdatedAt,
+        d.LearningCurriculumId,
+        d.LearningTopicId,
+        d.LearnSessionId,
+        masteryUpdate);
+
+    public static List<FlashcardItemDto> DeserializeCards(string? cardsJson)
+    {
+        if (string.IsNullOrWhiteSpace(cardsJson))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<FlashcardItemDto>>(cardsJson, JsonOptions) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+}

@@ -196,7 +196,7 @@ public sealed class MasteryService(
 
             if (request.CardResults is { Count: > 0 })
             {
-                var cards = FlashcardEndpoints.DeserializeCards(deck.CardsJson);
+                var cards = FlashcardMapper.DeserializeCards(deck.CardsJson);
                 var grouped = request.CardResults
                     .Where(r => r.CardIndex >= 0 && r.CardIndex < cards.Count)
                     .Select(r => (Result: r, Card: cards[r.CardIndex]))
@@ -260,7 +260,7 @@ public sealed class MasteryService(
             }
         }
 
-        return KnowledgeResult.Ok(FlashcardEndpoints.ToSummaryDto(deck, masteryUpdate));
+        return KnowledgeResult.Ok(FlashcardMapper.ToSummaryDto(deck, masteryUpdate));
     }
 
     private async Task<IReadOnlyList<Guid>?> ResolveExamScopeTargetIdsAsync(

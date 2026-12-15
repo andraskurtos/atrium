@@ -1,6 +1,4 @@
 using System.Security.Claims;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using Atrium.Api.Auth;
 using Atrium.Api.Data;
 using Atrium.Api.Data.Entities;
@@ -12,11 +10,6 @@ namespace Atrium.Api.Endpoints;
 
 public static class FlashcardEndpoints
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
     public static void MapFlashcardEndpoints(this IEndpointRouteBuilder app)
     {
         var uniGroup = app.MapGroup("/api/university")
@@ -164,48 +157,11 @@ public static class FlashcardEndpoints
     }
 
     public static UniversityFlashcardDeckSummaryDto ToSummaryDto(UniversityFlashcardDeck d) =>
-        ToSummaryDto(d, null);
-
-    public static UniversityFlashcardDeckSummaryDto ToSummaryDto(
-        UniversityFlashcardDeck d,
-        FlashcardMasteryUpdateDto? masteryUpdate) => new(
-        d.Id,
-        d.CourseId,
-        d.UniversityActivityItemId,
-        d.Title,
-        d.Description,
-        d.CardCount,
-        d.AttemptCount,
-        d.LastMasteredCount,
-        d.BestMasteredCount,
-        d.LastPlayedAt,
-        d.CreatedAt,
-        d.UpdatedAt,
-        d.LearningCurriculumId,
-        d.LearningTopicId,
-        d.LearnSessionId,
-        masteryUpdate);
-
-    internal static List<FlashcardItemDto> DeserializeCards(string? cardsJson)
-    {
-        if (string.IsNullOrWhiteSpace(cardsJson))
-        {
-            return [];
-        }
-
-        try
-        {
-            return JsonSerializer.Deserialize<List<FlashcardItemDto>>(cardsJson, JsonOptions) ?? [];
-        }
-        catch (JsonException)
-        {
-            return [];
-        }
-    }
+        FlashcardMapper.ToSummaryDto(d);
 
     public static UniversityFlashcardDeckDetailDto ToDetailDto(UniversityFlashcardDeck d)
     {
-        var cards = DeserializeCards(d.CardsJson);
+        var cards = FlashcardMapper.DeserializeCards(d.CardsJson);
 
         return new UniversityFlashcardDeckDetailDto(
             d.Id,

@@ -859,22 +859,20 @@ export function App() {
   const [chatStreaming, setChatStreaming] = useState(false);
   const [chatStatusText, setChatStatusText] = useState<string | null>(null);
   const [notesRefreshKey, setNotesRefreshKey] = useState(0);
-  const [quizRefreshKey, setQuizRefreshKey] = useState(0);
-  const [flashcardRefreshKey, setFlashcardRefreshKey] = useState(0);
   const [explainerRefreshKey, setExplainerRefreshKey] = useState(0);
-  const handleQuizChanged = useCallback(() => {
-    setQuizRefreshKey((k) => k + 1);
-    setLearningRefreshKey((k) => k + 1);
-  }, []);
-  const handleFlashcardChanged = useCallback(() => {
-    setFlashcardRefreshKey((k) => k + 1);
+  const handleStudyActivityChanged = useCallback(() => {
     setLearningRefreshKey((k) => k + 1);
   }, []);
   const studyLauncher = useStudyActivityLauncher({
-    onQuizChanged: handleQuizChanged,
-    onFlashcardChanged: handleFlashcardChanged,
+    onActivityChanged: handleStudyActivityChanged,
     onAnnounce: announce,
   });
+  const {
+    quizRefreshKey,
+    flashcardRefreshKey,
+    bumpQuizRefresh,
+    bumpFlashcardRefresh,
+  } = studyLauncher;
   const [studyGuideJobs, setStudyGuideJobs] = useState<Record<string, StudyGuideJob>>({});
   const [quizJobs, setQuizJobs] = useState<Record<string, StudyGuideJob>>({});
   const [flashcardJobs, setFlashcardJobs] = useState<Record<string, StudyGuideJob>>({});
@@ -1004,15 +1002,15 @@ export function App() {
       } else if (domain === 'university') {
         void loadUniversityData();
         void loadCalendarData(calendarViewYearRef.current);
-        setQuizRefreshKey((k) => k + 1);
-        setFlashcardRefreshKey((k) => k + 1);
+        bumpQuizRefresh();
+        bumpFlashcardRefresh();
         setExplainerRefreshKey((k) => k + 1);
       } else if (domain === 'learning') {
         void loadLearningCurriculums();
         setLearningRefreshKey((k) => k + 1);
         setLearnSessionsRefreshKey((k) => k + 1);
-        setQuizRefreshKey((k) => k + 1);
-        setFlashcardRefreshKey((k) => k + 1);
+        bumpQuizRefresh();
+        bumpFlashcardRefresh();
         setExplainerRefreshKey((k) => k + 1);
         setNotesRefreshKey((k) => k + 1);
       }
@@ -1569,7 +1567,7 @@ export function App() {
             }
           },
           onMutation: () => {
-            setQuizRefreshKey((k) => k + 1);
+            bumpQuizRefresh();
           },
           onError: (message) => {
             setQuizJobs((prev) => ({
@@ -1610,7 +1608,7 @@ export function App() {
               syncBgStreamToChat(liveThreadId);
               delete bgStreamsRef.current[liveThreadId];
             }
-            setQuizRefreshKey((k) => k + 1);
+            bumpQuizRefresh();
             void refreshChatThreads();
             announce(`Quiz ready for ${item ? item.title : course.name}`);
           },
@@ -1774,7 +1772,7 @@ export function App() {
             }
           },
           onMutation: () => {
-            setFlashcardRefreshKey((k) => k + 1);
+            bumpFlashcardRefresh();
           },
           onDone: () => {
             if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
@@ -1788,7 +1786,7 @@ export function App() {
               delete next[jobKey];
               return next;
             });
-            setFlashcardRefreshKey((k) => k + 1);
+            bumpFlashcardRefresh();
             void refreshChatThreads();
             announce(`Flashcards ready for ${item ? item.title : course.name}`);
           },
@@ -2049,11 +2047,11 @@ export function App() {
         prompt,
         startStatusText: 'Starting topic quiz generation…',
         onMutation: () => {
-          setQuizRefreshKey((k) => k + 1);
+          bumpQuizRefresh();
           setLearningRefreshKey((k) => k + 1);
         },
         onDoneRefresh: () => {
-          setQuizRefreshKey((k) => k + 1);
+          bumpQuizRefresh();
           setLearningRefreshKey((k) => k + 1);
           void loadLearningCurriculums();
         },
@@ -2111,11 +2109,11 @@ export function App() {
         prompt,
         startStatusText: 'Starting flashcard generation…',
         onMutation: () => {
-          setFlashcardRefreshKey((k) => k + 1);
+          bumpFlashcardRefresh();
           setLearningRefreshKey((k) => k + 1);
         },
         onDoneRefresh: () => {
-          setFlashcardRefreshKey((k) => k + 1);
+          bumpFlashcardRefresh();
           setLearningRefreshKey((k) => k + 1);
           void loadLearningCurriculums();
         },
