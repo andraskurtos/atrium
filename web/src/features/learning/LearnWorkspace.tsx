@@ -22,17 +22,6 @@ import {
   downloadChatAttachment,
   uploadChatAttachment,
 } from '../chat/chatClient';
-import {
-  createFlashcardsFromMissedAttempt,
-  deleteUniversityQuiz,
-  getQuiz,
-  recordQuizAttempt,
-} from '../study/quizClient';
-import {
-  deleteFlashcardDeck,
-  getFlashcardDeck,
-  recordFlashcardAttempt,
-} from '../study/flashcardClient';
 import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
 import {
   createEmptyInkDocument,
@@ -93,13 +82,13 @@ import type {
   LearnEventKind,
   LearnSessionDetail,
   QuizAttemptDetail,
-  RecordQuizAttemptOptions,
   ThemePreference,
-  UniversityFlashcardDeckDetail,
-  UniversityQuizDetail,
   VoiceConfig,
 } from '../../types/atrium';
-import { FlashcardPlayerModal } from '../study/FlashcardPlayerModal';
+import type {
+  LaunchFlashcardDeckOptions,
+  LaunchQuizOptions,
+} from '../study/useStudyActivityLauncher';
 import { ChevronLeftIcon, CloseIcon, PlusIcon } from '../../shared/components/Icons';
 import { InlineExplainerFrame } from '../study/InlineExplainerFrame';
 import { InkCanvas } from '../notes/InkCanvas';
@@ -109,7 +98,6 @@ import {
 } from '../notes/MarkdownAttachmentImage';
 import { NoteSourcesFooter } from '../notes/NoteSourcesFooter';
 import { ReadAloudScriptPanel } from '../notes/ReadAloudScriptPanel';
-import { QuizPlayerModal } from '../study/QuizPlayerModal';
 import { PdfViewerPane } from '../notes/SplitPanes';
 import { StaticSvgFigure } from '../study/StaticSvgFigure';
 
@@ -135,6 +123,11 @@ export interface LearnWorkspaceProps {
   onSessionMutated?: (session: LearnSessionDetail) => void;
   onRefreshDomain?: (
     domain: 'notes' | 'calendar' | 'tasks' | 'university' | 'learning',
+  ) => void;
+  onLaunchQuiz: (quizId: string, options?: LaunchQuizOptions) => void;
+  onLaunchFlashcardDeck: (
+    deckId: string,
+    options?: LaunchFlashcardDeckOptions,
   ) => void;
 }
 
@@ -215,6 +208,8 @@ export function LearnWorkspace({
   onOpenConceptInGraph,
   onSessionMutated,
   onRefreshDomain,
+  onLaunchQuiz,
+  onLaunchFlashcardDeck,
 }: LearnWorkspaceProps) {
   const [session, setSession] = useState<LearnSessionDetail | null>(null);
   const [loadingSession, setLoadingSession] = useState(false);
@@ -266,18 +261,11 @@ export function LearnWorkspace({
   const [pdfPreview, setPdfPreview] = useState<PdfPreviewState | null>(null);
   const [pdfLoadError, setPdfLoadError] = useState<string | null>(null);
 
-  const [activeQuiz, setActiveQuiz] = useState<UniversityQuizDetail | null>(
-    null,
-  );
-  const [loadingQuiz, setLoadingQuiz] = useState(false);
   const [failedQuizSubmission, setFailedQuizSubmission] = useState<{
     quizId: string;
     attempt: QuizAttemptDetail;
     error: string;
   } | null>(null);
-  const [activeFlashcardDeck, setActiveFlashcardDeck] =
-    useState<UniversityFlashcardDeckDetail | null>(null);
-  const [loadingFlashcardDeck, setLoadingFlashcardDeck] = useState(false);
 
   const [scratchpadOpen, setScratchpadOpen] = useState(false);
   const [scratchpadDoc, setScratchpadDoc] = useState<InkDocument>(() =>
@@ -399,10 +387,8 @@ export function LearnWorkspace({
       setFloatingAsk(null);
       setPdfPreview(null);
       setPlanDrawerOpen(false);
-      setActiveQuiz(null);
       setFailedQuizSubmission(null);
       inFlightQuizAttemptIdsRef.current.clear();
-      setActiveFlashcardDeck(null);
       consumedAutoPromptKeyRef.current = null;
       flushScratchpadSave();
       setScratchpadOpen(false);
@@ -659,27 +645,25 @@ export function LearnWorkspace({
     [onOpenNote, onOpenPdfCitation],
   );
 
-  const handleOpenQuiz = useCallback(async (quizId: string) => {
-    setLoadingQuiz(true);
-    try {
-      const detail = await getQuiz(quizId);
-      setActiveQuiz(detail);
-    } catch {
-      // Keep UI resilient
-    } finally {
-      setLoadingQuiz(false);
-    }
-  }, []);
+  const handleOpenQuiz = (quizId: string) => {
+    onLaunchQuiz(quizId, {
+      learnSessionId: session?.id ?? null,
+      onAttemptCompleted: (id, attempt) => {
+        void handleSubmitQuizResult(id, attempt);
+      },
+      onMutated: () => {
+        if (session) void reloadSessionQuietly(session.id);
+      },
+    });
+  };
 
-  const handleOpenFlashcardDeck = useCallback(async (deckId: string) => {
-    setLoadingFlashcardDeck(true);
-    try {
-      const detail = await getFlashcardDeck(deckId);
-      setActiveFlashcardDeck(detail);
-    } finally {
-      setLoadingFlashcardDeck(false);
-    }
-  }, []);
+  const handleOpenFlashcardDeck = (deckId: string) => {
+    onLaunchFlashcardDeck(deckId, {
+      onMutated: () => {
+        if (session) void reloadSessionQuietly(session.id);
+      },
+    });
+  };
 
   const runStreamTurn = useCallback(
     async (
@@ -1953,10 +1937,9 @@ export function LearnWorkspace({
                   <button
                     type="button"
                     className="btn btn-primary"
-                    disabled={loadingQuiz}
-                    onClick={() => void handleOpenQuiz(quizCard.quizId)}
+                    onClick={() => handleOpenQuiz(quizCard.quizId)}
                   >
-                    {loadingQuiz ? 'Loading…' : quizCard.buttonLabel}
+                    {quizCard.buttonLabel}
                   </button>
                 </div>
               )}
@@ -2306,7 +2289,7 @@ export function LearnWorkspace({
                           key={q.id}
                           type="button"
                           className="btn btn-outline btn-sm"
-                          onClick={() => void handleOpenQuiz(q.id)}
+                          onClick={() => handleOpenQuiz(q.id)}
                         >
                           📝 {q.title}
                           {q.lastScore !== null
@@ -2319,7 +2302,7 @@ export function LearnWorkspace({
                           key={d.id}
                           type="button"
                           className="btn btn-outline btn-sm"
-                          onClick={() => void handleOpenFlashcardDeck(d.id)}
+                          onClick={() => handleOpenFlashcardDeck(d.id)}
                         >
                           🃏 {d.title} ({d.cardCount} cards)
                         </button>
@@ -2890,53 +2873,6 @@ export function LearnWorkspace({
           </section>
         </div>
       ) : null}
-
-      <QuizPlayerModal
-        quiz={activeQuiz}
-        loading={loadingQuiz}
-        onClose={() => setActiveQuiz(null)}
-        onRecordAttempt={(quizId, score, options?: RecordQuizAttemptOptions) =>
-          recordQuizAttempt(quizId, score, {
-            ...options,
-            learnSessionId: session?.id ?? null,
-          })
-        }
-        onAttemptCompleted={(attempt) => {
-          if (activeQuiz) {
-            void handleSubmitQuizResult(activeQuiz.id, attempt);
-          }
-        }}
-        onCreateFlashcardsFromMisses={async (quizId, attemptId) => {
-          const deck = await createFlashcardsFromMissedAttempt(
-            quizId,
-            attemptId,
-          );
-          setActiveQuiz(null);
-          setActiveFlashcardDeck(deck);
-          if (session) await reloadSessionQuietly(session.id);
-        }}
-        onDelete={async (quizId) => {
-          await deleteUniversityQuiz(quizId);
-          setActiveQuiz(null);
-          if (session) await reloadSessionQuietly(session.id);
-        }}
-      />
-
-      <FlashcardPlayerModal
-        deck={activeFlashcardDeck}
-        loading={loadingFlashcardDeck}
-        onClose={() => setActiveFlashcardDeck(null)}
-        onRecordAttempt={async (deckId, masteredCount) => {
-          const updated = await recordFlashcardAttempt(deckId, masteredCount);
-          if (session) await reloadSessionQuietly(session.id);
-          return updated;
-        }}
-        onDelete={async (deckId) => {
-          await deleteFlashcardDeck(deckId);
-          setActiveFlashcardDeck(null);
-          if (session) await reloadSessionQuietly(session.id);
-        }}
-      />
 
       <dialog
         ref={scratchpadDialogRef}

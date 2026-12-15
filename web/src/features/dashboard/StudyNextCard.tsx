@@ -1,22 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import type {
   LearnScope,
-  RecordQuizAttemptOptions,
   ReviewRecommendation,
   StudyNextResponse,
-  UniversityFlashcardDeckDetail,
-  UniversityQuizDetail,
 } from '../../types/atrium';
 import { getStudyNext } from '../learning/learningClient';
 import { updateUniversityItemCompletion } from '../university/universityClient';
-import { deleteQuiz, getQuiz, recordQuizAttempt } from '../study/quizClient';
-import {
-  deleteFlashcardDeck,
-  getFlashcardDeck,
-  recordFlashcardAttempt,
-} from '../study/flashcardClient';
-import { QuizPlayerModal } from '../study/QuizPlayerModal';
-import { FlashcardPlayerModal } from '../study/FlashcardPlayerModal';
 import {
   formatDeadlineCountdown,
   formatExamCountdown,
@@ -30,6 +19,8 @@ interface StudyNextCardProps {
   onOpenLearningTopic: (curriculumId: string, topicId?: string) => void;
   onOpenReviewQueue: () => void;
   onStartLearn: (scope: LearnScope, title?: string, autoPrompt?: string) => void;
+  onLaunchQuiz: (quizId: string) => void;
+  onLaunchFlashcardDeck: (deckId: string) => void;
   onAnnounce?: (message: string) => void;
 }
 
@@ -39,6 +30,8 @@ export function StudyNextCard({
   onOpenLearningTopic,
   onOpenReviewQueue,
   onStartLearn,
+  onLaunchQuiz,
+  onLaunchFlashcardDeck,
   onAnnounce,
 }: StudyNextCardProps) {
   const [data, setData] = useState<StudyNextResponse | null>(null);
@@ -46,13 +39,6 @@ export function StudyNextCard({
   const [completingDeadlineIds, setCompletingDeadlineIds] = useState<Set<string>>(
     () => new Set(),
   );
-
-  // Direct 1-click Quiz & Flashcard modals
-  const [activeQuiz, setActiveQuiz] = useState<UniversityQuizDetail | null>(null);
-  const [loadingQuiz, setLoadingQuiz] = useState(false);
-  const [activeDeck, setActiveDeck] =
-    useState<UniversityFlashcardDeckDetail | null>(null);
-  const [loadingDeck, setLoadingDeck] = useState(false);
 
   const loadStudyNext = useCallback(async () => {
     try {
@@ -95,31 +81,15 @@ export function StudyNextCard({
     }
   };
 
-  const handleRecommendationClick = async (rec: ReviewRecommendation) => {
+  const handleRecommendationClick = (rec: ReviewRecommendation) => {
     const route = resolveStudyNextAction(rec);
     switch (route.kind) {
       case 'quiz': {
-        setLoadingQuiz(true);
-        try {
-          const quiz = await getQuiz(route.quizId);
-          setActiveQuiz(quiz);
-        } catch {
-          onAnnounce?.('Could not open quiz.');
-        } finally {
-          setLoadingQuiz(false);
-        }
+        onLaunchQuiz(route.quizId);
         return;
       }
       case 'flashcard': {
-        setLoadingDeck(true);
-        try {
-          const deck = await getFlashcardDeck(route.deckId);
-          setActiveDeck(deck);
-        } catch {
-          onAnnounce?.('Could not open flashcard deck.');
-        } finally {
-          setLoadingDeck(false);
-        }
+        onLaunchFlashcardDeck(route.deckId);
         return;
       }
       case 'learn': {
@@ -139,37 +109,6 @@ export function StudyNextCard({
     }
   };
 
-  const handleRecordQuizAttempt = async (
-    quizId: string,
-    score: number,
-    options?: RecordQuizAttemptOptions,
-  ) => {
-    const attempt = await recordQuizAttempt(quizId, score, options);
-    void loadStudyNext();
-    return attempt;
-  };
-
-  const handleDeleteQuiz = async (quizId: string) => {
-    await deleteQuiz(quizId);
-    setActiveQuiz(null);
-    void loadStudyNext();
-  };
-
-  const handleRecordDeckAttempt = async (
-    deckId: string,
-    masteredCount: number,
-  ) => {
-    const summary = await recordFlashcardAttempt(deckId, masteredCount);
-    void loadStudyNext();
-    return summary;
-  };
-
-  const handleDeleteDeck = async (deckId: string) => {
-    await deleteFlashcardDeck(deckId);
-    setActiveDeck(null);
-    void loadStudyNext();
-  };
-
   const hasExams = (data?.upcomingExams.length ?? 0) > 0;
   const hasDeadlines = (data?.upcomingDeadlines.length ?? 0) > 0;
   const hasRecs = (data?.recommendations.length ?? 0) > 0;
@@ -179,8 +118,7 @@ export function StudyNextCard({
   }
 
   return (
-    <>
-      <section className="card study-next-card" aria-labelledby="study-next-heading">
+    <section className="card study-next-card" aria-labelledby="study-next-heading">
         <div className="card-header study-next-header">
           <div>
             <h2 id="study-next-heading" className="card-title">
@@ -326,7 +264,7 @@ export function StudyNextCard({
                       <button
                         type="button"
                         className={`btn ${isPrimaryAction ? 'btn-primary' : 'btn-secondary'} btn-compact study-next-action-btn`}
-                        onClick={() => void handleRecommendationClick(rec)}
+                        onClick={() => handleRecommendationClick(rec)}
                       >
                         {actionLabel}
                       </button>
@@ -338,26 +276,5 @@ export function StudyNextCard({
           </div>
         )}
       </section>
-
-      {(activeQuiz || loadingQuiz) && (
-        <QuizPlayerModal
-          quiz={activeQuiz}
-          loading={loadingQuiz}
-          onClose={() => setActiveQuiz(null)}
-          onRecordAttempt={handleRecordQuizAttempt}
-          onDelete={handleDeleteQuiz}
-        />
-      )}
-
-      {(activeDeck || loadingDeck) && (
-        <FlashcardPlayerModal
-          deck={activeDeck}
-          loading={loadingDeck}
-          onClose={() => setActiveDeck(null)}
-          onRecordAttempt={handleRecordDeckAttempt}
-          onDelete={handleDeleteDeck}
-        />
-      )}
-    </>
   );
 }

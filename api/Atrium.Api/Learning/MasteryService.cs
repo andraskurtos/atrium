@@ -153,6 +153,116 @@ public sealed class MasteryService(
             attempt.LearnSessionId));
     }
 
+    public async Task<KnowledgeResult<UniversityFlashcardDeckSummaryDto>> RecordFlashcardAttemptAsync(
+        Guid userId,
+        Guid deckId,
+        RecordFlashcardAttemptRequest request,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var deck = await db.UniversityFlashcardDecks
+            .FirstOrDefaultAsync(d => d.Id == deckId && d.UserId == userId, ct);
+        if (deck is null)
+        {
+            return KnowledgeResult.NotFound<UniversityFlashcardDeckSummaryDto>("Flashcard deck not found.");
+        }
+
+        if (request.MasteredCount < 0 || request.MasteredCount > deck.CardCount)
+        {
+            return KnowledgeResult.BadRequest<UniversityFlashcardDeckSummaryDto>(
+                $"MasteredCount must be between 0 and {deck.CardCount}.");
+        }
+
+        var now = _timeProvider.GetUtcNow();
+        deck.AttemptCount += 1;
+        deck.LastMasteredCount = request.MasteredCount;
+        deck.BestMasteredCount = deck.BestMasteredCount.HasValue
+            ? Math.Max(deck.BestMasteredCount.Value, request.MasteredCount)
+            : request.MasteredCount;
+        deck.LastPlayedAt = now;
+        deck.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+
+        FlashcardMasteryUpdateDto? masteryUpdate = null;
+        if (deck.CardCount > 0)
+        {
+            var scorePercent = Math.Round(
+                (decimal)request.MasteredCount / deck.CardCount * 100m,
+                2,
+                MidpointRounding.AwayFromZero);
+
+            var targets = new List<(string TargetKind, Guid TargetId, decimal ScorePercent)>();
+
+            if (request.CardResults is { Count: > 0 })
+            {
+                var cards = FlashcardEndpoints.DeserializeCards(deck.CardsJson);
+                var grouped = request.CardResults
+                    .Where(r => r.CardIndex >= 0 && r.CardIndex < cards.Count)
+                    .Select(r => (Result: r, Card: cards[r.CardIndex]))
+                    .Where(x => !string.IsNullOrWhiteSpace(x.Card.TargetKind) && x.Card.TargetId.HasValue)
+                    .GroupBy(x => (TargetKind: x.Card.TargetKind!.Trim().ToLowerInvariant(), TargetId: x.Card.TargetId!.Value));
+
+                foreach (var group in grouped)
+                {
+                    var items = group.ToList();
+                    var mastered = items.Count(x => x.Result.Mastered);
+                    var subPercent = Math.Round((decimal)mastered / items.Count * 100m, 2, MidpointRounding.AwayFromZero);
+                    targets.Add((group.Key.TargetKind, group.Key.TargetId, subPercent));
+                }
+            }
+
+            if (targets.Count == 0)
+            {
+                if (deck.UniversityActivityItemId.HasValue)
+                {
+                    var examScopeIds = await ResolveExamScopeTargetIdsAsync(
+                        userId,
+                        deck.UniversityActivityItemId.Value,
+                        ct);
+                    if (examScopeIds is not null)
+                    {
+                        foreach (var scopeItemId in examScopeIds)
+                        {
+                            targets.Add((LearningConstants.MasteryTargetUniItem, scopeItemId, scorePercent));
+                        }
+                    }
+                    else
+                    {
+                        targets.Add((LearningConstants.MasteryTargetUniItem, deck.UniversityActivityItemId.Value, scorePercent));
+                    }
+                }
+
+                if (deck.LearningTopicId.HasValue)
+                {
+                    targets.Add((LearningConstants.MasteryTargetLearningTopic, deck.LearningTopicId.Value, scorePercent));
+                }
+            }
+
+            if (targets.Count > 0)
+            {
+                var updatedStates = await RecordActiveRecallReviewsAsync(
+                    userId,
+                    targets,
+                    "flashcard_deck",
+                    deck.Id,
+                    ct);
+                if (updatedStates.Count > 0)
+                {
+                    var primary = updatedStates[0];
+                    masteryUpdate = new FlashcardMasteryUpdateDto(
+                        primary.TargetKind,
+                        primary.TargetId,
+                        ComputeFsrsMasteryPercent(primary, now),
+                        primary.NextReviewAt,
+                        FsrsScheduler.MapScoreToRating(scorePercent).ToString());
+                }
+            }
+        }
+
+        return KnowledgeResult.Ok(FlashcardEndpoints.ToSummaryDto(deck, masteryUpdate));
+    }
+
     public static decimal ComputeFsrsMasteryPercent(TopicMasteryState state, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(state);
@@ -172,7 +282,7 @@ public sealed class MasteryService(
         return FsrsScheduler.ComputeCurrentMasteryPercent(stability, lastReviewAt, now);
     }
 
-    public async Task<IReadOnlyList<Guid>?> ResolveExamScopeTargetIdsAsync(
+    private async Task<IReadOnlyList<Guid>?> ResolveExamScopeTargetIdsAsync(
         Guid userId,
         Guid uniItemId,
         CancellationToken ct)
@@ -209,9 +319,9 @@ public sealed class MasteryService(
             .ToList();
     }
 
-    public async Task<IReadOnlyList<TopicMasteryState>> RecordActiveRecallReviewsAsync(
+    private async Task<IReadOnlyList<TopicMasteryState>> RecordActiveRecallReviewsAsync(
         Guid userId,
-        IReadOnlyList<(string TargetKind, Guid TargetId, decimal ScorePercent)> reviews,
+        List<(string TargetKind, Guid TargetId, decimal ScorePercent)> reviews,
         string sourceKind,
         Guid? sourceId,
         CancellationToken ct)

@@ -21,12 +21,7 @@ import {
   listCurriculumExplainers,
   restoreUniversityExplainerRevision,
 } from '../study/explainerClient';
-import {
-  deleteFlashcardDeck,
-  getFlashcardDeck,
-  listFlashcards,
-  recordFlashcardAttempt,
-} from '../study/flashcardClient';
+import { listFlashcards } from '../study/flashcardClient';
 import {
   deleteLearnSession,
   listLearnSessions,
@@ -51,13 +46,7 @@ import {
 } from './learningClient';
 import { groupTopicsByModule } from './learningHelpers';
 import { getNotesTree } from '../notes/notesClient';
-import {
-  createFlashcardsFromMissedAttempt,
-  deleteQuiz,
-  getQuiz,
-  listQuizzes,
-  recordQuizAttempt,
-} from '../study/quizClient';
+import { listQuizzes } from '../study/quizClient';
 import type {
   AttachmentSummary,
   ExplainerGenerateOptions,
@@ -73,24 +62,19 @@ import type {
   NoteSummary,
   LearningCurriculumNotesTree,
   PendingNoteTarget,
-  QuizAttemptDetail,
   QuizGenerateOptions,
-  RecordQuizAttemptOptions,
   ReviewRecommendation,
   StudyGuideJob,
   ThemePreference,
   TopicExternalLink,
   UniversityExplainerDetail,
   UniversityExplainerSummary,
-  UniversityFlashcardDeckDetail,
   UniversityFlashcardDeckSummary,
-  UniversityQuizDetail,
   UniversityQuizSummary,
 } from '../../types/atrium';
 import { ExplainerGeneratorModal } from '../study/ExplainerGeneratorModal';
 import { ExplainerViewerModal } from '../study/ExplainerViewerModal';
 import { FlashcardGeneratorModal } from '../study/FlashcardGeneratorModal';
-import { FlashcardPlayerModal } from '../study/FlashcardPlayerModal';
 import {
   AgentIcon,
   ArrowLeftIcon,
@@ -101,7 +85,6 @@ import {
   PlusIcon,
 } from '../../shared/components/Icons';
 import { QuizGeneratorModal } from '../study/QuizGeneratorModal';
-import { QuizPlayerModal } from '../study/QuizPlayerModal';
 import { KnowledgeMapView } from './KnowledgeMapView';
 
 export type LearningSubTab = 'curriculums' | 'sessions' | 'graph' | 'review';
@@ -161,6 +144,8 @@ interface LearningPageProps {
   onStartLearn?: (scope: LearnScope, title?: string, autoPrompt?: string) => void;
   onOpenLearnSession?: (sessionId: string) => void;
   onOpenLearnPicker?: (initialScope?: Partial<LearnScope>) => void;
+  onLaunchQuiz: (quizId: string) => void;
+  onLaunchFlashcardDeck: (deckId: string) => void;
   onAnnounce?: (message: string) => void;
 }
 
@@ -259,6 +244,8 @@ export function LearningPage({
   onStartLearn,
   onOpenLearnSession,
   onOpenLearnPicker,
+  onLaunchQuiz,
+  onLaunchFlashcardDeck,
   onAnnounce,
 }: LearningPageProps) {
   const [activeTab, setActiveTab] = useState<LearningSubTab>(initialTab);
@@ -287,10 +274,6 @@ export function LearningPage({
     useState<LearningCurriculumNotesTree | null>(null);
 
   // Study modals state
-  const [activeQuiz, setActiveQuiz] = useState<UniversityQuizDetail | null>(
-    null,
-  );
-  const [loadingQuiz, setLoadingQuiz] = useState(false);
   const [quizGenTarget, setQuizGenTarget] = useState<{
     curriculum: LearningCurriculumDetail;
     topic: LearningTopic | null;
@@ -298,9 +281,6 @@ export function LearningPage({
     scopeKind: 'topic' | 'curriculum';
   } | null>(null);
 
-  const [activeFlashcardDeck, setActiveFlashcardDeck] =
-    useState<UniversityFlashcardDeckDetail | null>(null);
-  const [loadingFlashcardDeck, setLoadingFlashcardDeck] = useState(false);
   const [flashcardGenTarget, setFlashcardGenTarget] = useState<{
     curriculum: LearningCurriculumDetail;
     topic: LearningTopic | null;
@@ -701,112 +681,6 @@ export function LearningPage({
   }
 
   // ── Study Player Handlers ──
-
-  const handleOpenQuiz = async (quizId: string) => {
-    setLoadingQuiz(true);
-    try {
-      const detail = await getQuiz(quizId);
-      setActiveQuiz(detail);
-    } catch (err) {
-      onAnnounce?.(err instanceof Error ? err.message : 'Could not load quiz');
-    } finally {
-      setLoadingQuiz(false);
-    }
-  };
-
-  const handleRecordQuizAttempt = async (
-    quizId: string,
-    score: number,
-    options?: RecordQuizAttemptOptions,
-  ): Promise<QuizAttemptDetail> => {
-    const attempt = await recordQuizAttempt(quizId, score, options);
-    const applyAttempt = <T extends UniversityQuizSummary>(q: T): T => ({
-      ...q,
-      attemptCount: q.attemptCount + 1,
-      lastScore: attempt.score,
-      bestScore:
-        q.bestScore !== null ? Math.max(q.bestScore, attempt.score) : attempt.score,
-      lastPlayedAt: attempt.completedAt,
-    });
-    setCurriculumQuizzes((prev) =>
-      prev.map((q) => (q.id === quizId ? applyAttempt(q) : q)),
-    );
-    setActiveQuiz((prev) =>
-      prev && prev.id === quizId ? applyAttempt(prev) : prev,
-    );
-    return attempt;
-  };
-
-  const handleQuizAttemptCompleted = () => {
-    if (selectedCurriculumId) {
-      void loadCurriculumDetail(selectedCurriculumId);
-    }
-    void onRefreshCurriculums();
-    void loadRecommendations();
-  };
-
-  const handleCreateFlashcardsFromMisses = async (
-    quizId: string,
-    attemptId: string,
-  ) => {
-    const deck = await createFlashcardsFromMissedAttempt(quizId, attemptId);
-    setCurriculumFlashcards((prev) => [deck, ...prev]);
-    setActiveQuiz(null);
-    setActiveFlashcardDeck(deck);
-    onAnnounce?.(
-      `Created flashcard deck "${deck.title}" from missed questions`,
-    );
-  };
-
-  const handleDeleteQuiz = async (quizId: string) => {
-    await deleteQuiz(quizId);
-    setCurriculumQuizzes((prev) => prev.filter((q) => q.id !== quizId));
-    setActiveQuiz(null);
-    onAnnounce?.('Quiz deleted');
-  };
-
-  const handleOpenFlashcardDeck = async (deckId: string) => {
-    setLoadingFlashcardDeck(true);
-    try {
-      const detail = await getFlashcardDeck(deckId);
-      setActiveFlashcardDeck(detail);
-    } catch (err) {
-      onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not load flashcard deck',
-      );
-    } finally {
-      setLoadingFlashcardDeck(false);
-    }
-  };
-
-  const handleRecordFlashcardAttempt = async (
-    deckId: string,
-    masteredCount: number,
-  ) => {
-    try {
-      const updated = await recordFlashcardAttempt(deckId, masteredCount);
-      setCurriculumFlashcards((prev) =>
-        prev.map((d) => (d.id === updated.id ? updated : d)),
-      );
-      setActiveFlashcardDeck((prev) =>
-        prev && prev.id === updated.id ? { ...prev, ...updated } : prev,
-      );
-      return updated;
-    } catch (err) {
-      onAnnounce?.(
-        err instanceof Error
-          ? `Could not save flashcard attempt: ${err.message}`
-          : 'Could not save flashcard attempt',
-      );
-    }
-  };
-
-  const handleDeleteFlashcardDeck = async (deckId: string) => {
-    await deleteFlashcardDeck(deckId);
-    setCurriculumFlashcards((prev) => prev.filter((d) => d.id !== deckId));
-    setActiveFlashcardDeck(null);
-    onAnnounce?.('Flashcard deck deleted');
-  };
 
   const handleOpenExplainer = async (explainerId: string) => {
     setLoadingExplainer(true);
@@ -1685,7 +1559,7 @@ export function LearningPage({
                   key={quiz.id}
                   type="button"
                   className="btn btn-ghost btn-xs quiz-chip"
-                  onClick={() => void handleOpenQuiz(quiz.id)}
+                  onClick={() => onLaunchQuiz(quiz.id)}
                 >
                   <span>📝 {quiz.title}</span>
                   <span className="meta-text mono-num">
@@ -1700,7 +1574,7 @@ export function LearningPage({
                   key={deck.id}
                   type="button"
                   className="btn btn-ghost btn-xs flashcard-chip"
-                  onClick={() => void handleOpenFlashcardDeck(deck.id)}
+                  onClick={() => onLaunchFlashcardDeck(deck.id)}
                 >
                   <span>🃏 {deck.title}</span>
                   <span className="meta-text mono-num">
@@ -2092,7 +1966,7 @@ export function LearningPage({
                                     key={quiz.id}
                                     type="button"
                                     className="btn btn-ghost btn-xs quiz-chip"
-                                    onClick={() => void handleOpenQuiz(quiz.id)}
+                                    onClick={() => onLaunchQuiz(quiz.id)}
                                   >
                                     <span>📝 {quiz.title}</span>
                                     <span className="meta-text mono-num">
@@ -2108,7 +1982,7 @@ export function LearningPage({
                                     type="button"
                                     className="btn btn-ghost btn-xs flashcard-chip"
                                     onClick={() =>
-                                      void handleOpenFlashcardDeck(deck.id)
+                                      onLaunchFlashcardDeck(deck.id)
                                     }
                                   >
                                     <span>🃏 {deck.title}</span>
@@ -2669,7 +2543,7 @@ export function LearningPage({
                     <button
                       type="button"
                       className="btn btn-primary btn-compact"
-                      onClick={() => void handleOpenQuiz(rec.quizId!)}
+                      onClick={() => onLaunchQuiz(rec.quizId!)}
                     >
                       Take Quiz
                     </button>
@@ -3497,16 +3371,6 @@ export function LearningPage({
         }}
       />
 
-      <QuizPlayerModal
-        quiz={activeQuiz}
-        loading={loadingQuiz}
-        onClose={() => setActiveQuiz(null)}
-        onRecordAttempt={handleRecordQuizAttempt}
-        onAttemptCompleted={handleQuizAttemptCompleted}
-        onCreateFlashcardsFromMisses={handleCreateFlashcardsFromMisses}
-        onDelete={handleDeleteQuiz}
-      />
-
       <FlashcardGeneratorModal
         isOpen={Boolean(flashcardGenTarget)}
         targetLabel={flashcardGenTarget?.label ?? ''}
@@ -3520,14 +3384,6 @@ export function LearningPage({
             opts,
           );
         }}
-      />
-
-      <FlashcardPlayerModal
-        deck={activeFlashcardDeck}
-        loading={loadingFlashcardDeck}
-        onClose={() => setActiveFlashcardDeck(null)}
-        onRecordAttempt={handleRecordFlashcardAttempt}
-        onDelete={handleDeleteFlashcardDeck}
       />
 
       <ExplainerGeneratorModal

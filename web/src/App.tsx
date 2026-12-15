@@ -25,6 +25,7 @@ import { QuickCapture } from './features/dashboard/QuickCapture';
 import { TopBar } from './shared/components/TopBar';
 import { UniversityPage } from './features/university/UniversityPage';
 import { UniversityTileCard } from './features/university/UniversityTileCard';
+import { useStudyActivityLauncher } from './features/study/useStudyActivityLauncher';
 import {
   formatLongDate,
   formatShortDate,
@@ -861,6 +862,19 @@ export function App() {
   const [quizRefreshKey, setQuizRefreshKey] = useState(0);
   const [flashcardRefreshKey, setFlashcardRefreshKey] = useState(0);
   const [explainerRefreshKey, setExplainerRefreshKey] = useState(0);
+  const handleQuizChanged = useCallback(() => {
+    setQuizRefreshKey((k) => k + 1);
+    setLearningRefreshKey((k) => k + 1);
+  }, []);
+  const handleFlashcardChanged = useCallback(() => {
+    setFlashcardRefreshKey((k) => k + 1);
+    setLearningRefreshKey((k) => k + 1);
+  }, []);
+  const studyLauncher = useStudyActivityLauncher({
+    onQuizChanged: handleQuizChanged,
+    onFlashcardChanged: handleFlashcardChanged,
+    onAnnounce: announce,
+  });
   const [studyGuideJobs, setStudyGuideJobs] = useState<Record<string, StudyGuideJob>>({});
   const [quizJobs, setQuizJobs] = useState<Record<string, StudyGuideJob>>({});
   const [flashcardJobs, setFlashcardJobs] = useState<Record<string, StudyGuideJob>>({});
@@ -3399,6 +3413,7 @@ export function App() {
               void handleGenerateQuiz(course, activity, item, opts)
             }
             onOpenQuizThread={(jobKey) => void handleOpenQuizThread(jobKey)}
+            onLaunchQuiz={(quizId) => void studyLauncher.launchQuiz(quizId)}
             flashcardRefreshKey={flashcardRefreshKey}
             flashcardJobs={flashcardJobs}
             onGenerateFlashcards={(course, activity, item, opts) =>
@@ -3406,6 +3421,9 @@ export function App() {
             }
             onOpenFlashcardThread={(jobKey) =>
               void handleOpenFlashcardThread(jobKey)
+            }
+            onLaunchFlashcardDeck={(deckId) =>
+              void studyLauncher.launchFlashcardDeck(deckId)
             }
             theme={theme}
             explainerRefreshKey={explainerRefreshKey}
@@ -3516,6 +3534,10 @@ export function App() {
             onOpenLearnSession={(sessionId) => handleOpenLearnSession(sessionId)}
             onOpenLearnPicker={(initialScope) =>
               handleOpenLearnPicker(initialScope)
+            }
+            onLaunchQuiz={(quizId) => void studyLauncher.launchQuiz(quizId)}
+            onLaunchFlashcardDeck={(deckId) =>
+              void studyLauncher.launchFlashcardDeck(deckId)
             }
             onAnnounce={announce}
           />
@@ -3778,6 +3800,12 @@ export function App() {
                   onStartLearn={(scope, title, autoPrompt) =>
                     void handleStartLearnDirect(scope, title, autoPrompt)
                   }
+                  onLaunchQuiz={(quizId) =>
+                    void studyLauncher.launchQuiz(quizId)
+                  }
+                  onLaunchFlashcardDeck={(deckId) =>
+                    void studyLauncher.launchFlashcardDeck(deckId)
+                  }
                   onAnnounce={announce}
                 />
               </div>
@@ -3991,7 +4019,15 @@ export function App() {
         }}
         onSessionMutated={() => setLearnSessionsRefreshKey((k) => k + 1)}
         onRefreshDomain={refreshAiDomain}
+        onLaunchQuiz={(quizId, options) =>
+          void studyLauncher.launchQuiz(quizId, options)
+        }
+        onLaunchFlashcardDeck={(deckId, options) =>
+          void studyLauncher.launchFlashcardDeck(deckId, options)
+        }
       />
+
+      {studyLauncher.studyModals}
 
       <CommandPalette
         isOpen={isCommandOpen}
