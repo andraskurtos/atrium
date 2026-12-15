@@ -24,7 +24,12 @@ import {
   downloadChatAttachment,
   uploadChatAttachment,
 } from './chatClient';
-import { normalizeBlockMathFences } from '../notes/markdownUtils';
+import {
+  normalizeBlockMathFences,
+  sanitizeMarkdownUrl,
+} from '../notes/markdownUtils';
+import { readingUrlTransform } from '../notes/markdownReading';
+import { parseNoteCitationUrl } from '../notes/noteCitations';
 import { useVoice } from './useVoice';
 import type {
   AiModel,
@@ -115,10 +120,48 @@ function ChatMarkdownPre({ children }: { children?: ReactNode }) {
   return <pre>{children}</pre>;
 }
 
+function ChatMarkdownLink({
+  href,
+  children,
+}: {
+  href?: string;
+  children?: ReactNode;
+}) {
+  const citation = href ? parseNoteCitationUrl(href) : null;
+  if (citation?.kind === 'web') {
+    return (
+      <a
+        href={citation.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="notes-reading-link"
+        title={citation.title ?? citation.site}
+      >
+        {children}
+      </a>
+    );
+  }
+  const safeHref = href ? sanitizeMarkdownUrl(href, 'link') : null;
+  if (!safeHref || safeHref.toLowerCase().startsWith('atrium://')) {
+    return <span>{children}</span>;
+  }
+  return (
+    <a
+      href={safeHref}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="notes-reading-link"
+    >
+      {children}
+    </a>
+  );
+}
+
 const CHAT_MARKDOWN_COMPONENTS = {
   table: ChatMarkdownTable,
   pre: ChatMarkdownPre,
   img: MarkdownAttachmentImage,
+  a: ChatMarkdownLink,
 };
 
 interface ChatMarkdownContentProps {
@@ -155,6 +198,7 @@ const ChatMarkdownContent = memo(function ChatMarkdownContent({
       <ReactMarkdown
         remarkPlugins={CHAT_REMARK_PLUGINS}
         rehypePlugins={CHAT_REHYPE_PLUGINS}
+        urlTransform={readingUrlTransform}
         components={CHAT_MARKDOWN_COMPONENTS}
       >
         {normalized}
@@ -501,6 +545,13 @@ export function ChatSidebar({
   }
 
   function handleCitationClick(citation: ChatCitation) {
+    if (citation.sourceType === 'web') {
+      const safe = citation.url ? sanitizeMarkdownUrl(citation.url, 'link') : null;
+      if (safe) {
+        window.open(safe, '_blank', 'noopener,noreferrer');
+      }
+      return;
+    }
     if (citation.sourceType === 'note') {
       onOpenNote(citation.id);
     } else {
@@ -867,13 +918,19 @@ export function ChatSidebar({
                                 className="chat-citation-chip"
                                 onClick={() => handleCitationClick(c)}
                                 title={
-                                  c.sourceType === 'note'
-                                    ? `Open note: ${c.title}`
-                                    : `Download artifact: ${c.title}`
+                                  c.sourceType === 'web'
+                                    ? `Open website: ${c.url ?? c.title}`
+                                    : c.sourceType === 'note'
+                                      ? `Open note: ${c.title}`
+                                      : `Download artifact: ${c.title}`
                                 }
                               >
                                 <span aria-hidden="true">
-                                  {c.sourceType === 'note' ? '📄' : '📎'}
+                                  {c.sourceType === 'web'
+                                    ? '🌐'
+                                    : c.sourceType === 'note'
+                                      ? '📄'
+                                      : '📎'}
                                 </span>
                                 <span className="chat-citation-title">
                                   {c.title}

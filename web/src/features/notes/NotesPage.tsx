@@ -103,6 +103,7 @@ import {
   getRecipeByNoteId,
 } from './recipesClient';
 import { useVoice } from '../chat/useVoice';
+import { resolveReadAloudText } from '../chat/voiceHelpers';
 import type {
   AttachmentSummary,
   EventNotesGroup,
@@ -131,6 +132,7 @@ import { MobileActionSheet, type ActionSheetItem } from '../../shared/components
 import { NotePropertiesBar } from './NotePropertiesBar';
 import { NotesSidebar } from './NotesSidebar';
 import { NoteSourcesFooter } from './NoteSourcesFooter';
+import { ReadAloudScriptPanel } from './ReadAloudScriptPanel';
 import { RecipeIngredientsPanel } from './RecipeIngredientsPanel';
 import { NoteReadPane, PdfViewerPane } from './SplitPanes';
 
@@ -269,6 +271,8 @@ export function NotesPage({
   const [activeExplainer, setActiveExplainer] =
     useState<UniversityExplainerDetail | null>(null);
   const voice = useVoice(voiceConfig);
+  const [showReadAloudScript, setShowReadAloudScript] = useState(false);
+  const [savingReadAloudScript, setSavingReadAloudScript] = useState(false);
   const [loadingExplainer, setLoadingExplainer] = useState(false);
   const explainerRequestIdRef = useRef(0);
   const activeExplainerIdRef = useRef<string | null>(null);
@@ -2258,6 +2262,63 @@ export function NotesPage({
     });
   };
 
+  const handleToggleNoteReadAloud = () => {
+    const note = activeNoteRef.current;
+    if (!note) return;
+    const noteVoiceId = `note:${note.id}`;
+    if (
+      voice.speakingId === noteVoiceId ||
+      voice.ttsLoadingId === noteVoiceId
+    ) {
+      voice.stopSpeaking();
+      return;
+    }
+    const textToSpeak = resolveReadAloudText({
+      title: draftTitleRef.current || note.title,
+      markdownContent: stripFrontmatterForReading(draftContentRef.current),
+      readAloudScript: note.readAloudScript,
+    });
+    if (!textToSpeak) {
+      onAnnounce('Nothing to read aloud in this note.');
+      return;
+    }
+    voice.speak(textToSpeak, noteVoiceId);
+  };
+
+  const handleSaveReadAloudScript = async (nextScript: string | null) => {
+    const note = activeNoteRef.current;
+    if (!note) return;
+    flushCurrentNote(false);
+    setSavingReadAloudScript(true);
+    try {
+      await enqueueNoteTask(note.id, async () => {
+        try {
+          const updated = await updateNote(note.id, {
+            readAloudScript: nextScript,
+          });
+          latestVersionByNoteRef.current.set(updated.id, updated.version);
+          if (selectedNoteIdRef.current === updated.id) {
+            setActiveNote(updated);
+            activeNoteRef.current = updated;
+          }
+          onAnnounce(
+            nextScript
+              ? 'Read aloud script saved'
+              : 'Read aloud script cleared (using auto-fallback)',
+          );
+        } catch (err) {
+          onAnnounce(
+            err instanceof Error
+              ? err.message
+              : 'Could not update read aloud script',
+          );
+        }
+      });
+    } finally {
+      setSavingReadAloudScript(false);
+    }
+  };
+
   const handleCreateFolder = async (
     name: string,
     parentFolderId: string | null,
@@ -2727,6 +2788,27 @@ export function NotesPage({
 
   const mobileNoteActions: ActionSheetItem[] = activeNote
     ? [
+        {
+          id: 'note-read-aloud',
+          label:
+            voice.speakingId === `note:${activeNote.id}` ||
+            voice.ttsLoadingId === `note:${activeNote.id}`
+              ? 'Stop reading aloud'
+              : 'Read note aloud',
+          description: activeNote.readAloudScript?.trim()
+            ? 'Uses this note’s Read Aloud script'
+            : 'Auto-cleans Markdown, LaTeX, and image captions',
+          onSelect: () => handleToggleNoteReadAloud(),
+        },
+        {
+          id: 'note-read-aloud-script',
+          label: showReadAloudScript
+            ? 'Hide Read Aloud script'
+            : activeNote.readAloudScript?.trim()
+              ? 'View / edit Read Aloud script'
+              : 'Add Read Aloud script',
+          onSelect: () => setShowReadAloudScript((prev) => !prev),
+        },
         ...(mode !== 'reading'
           ? [
               {
@@ -3097,6 +3179,48 @@ export function NotesPage({
           {activeNote && (
             <>
               <div className="notes-toolbar-right">
+                <div className="notes-desktop-only learn-page-voice-actions">
+                  <button
+                    type="button"
+                    className={`btn btn-ghost btn-xs voice-listen-btn ${
+                      voice.speakingId === `note:${activeNote.id}`
+                        ? 'is-speaking'
+                        : ''
+                    }`}
+                    aria-pressed={voice.speakingId === `note:${activeNote.id}`}
+                    title={
+                      activeNote.readAloudScript?.trim()
+                        ? 'Read note aloud using its Read Aloud script'
+                        : 'Read note aloud (auto-cleans Markdown, LaTeX, and image captions)'
+                    }
+                    onClick={handleToggleNoteReadAloud}
+                  >
+                    {voice.ttsLoadingId === `note:${activeNote.id}`
+                      ? 'Loading…'
+                      : voice.speakingId === `note:${activeNote.id}`
+                        ? '⏹ Stop Reading'
+                        : '🔊 Read Aloud'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-ghost btn-xs ${
+                      showReadAloudScript ? 'is-active' : ''
+                    }`}
+                    aria-expanded={showReadAloudScript}
+                    title={
+                      activeNote.readAloudScript?.trim()
+                        ? 'View or edit this note’s Read Aloud script'
+                        : 'Add a custom Read Aloud script'
+                    }
+                    onClick={() => setShowReadAloudScript((prev) => !prev)}
+                  >
+                    {showReadAloudScript
+                      ? 'Hide Script'
+                      : activeNote.readAloudScript?.trim()
+                        ? '📝 Script'
+                        : 'Script'}
+                  </button>
+                </div>
                 <div className="notes-split-controls notes-desktop-only">
                   <select
                     className="input notes-split-select"
@@ -3719,6 +3843,22 @@ export function NotesPage({
                   onJumpToUniversityCourse={onJumpToUniversityCourse}
                   onJumpToLearningCurriculum={onJumpToLearningCurriculum}
                 />
+
+                {voice.ttsError && (
+                  <div className="notes-voice-banner is-error" role="alert">
+                    <span>{voice.ttsError}</span>
+                  </div>
+                )}
+
+                {showReadAloudScript && (
+                  <ReadAloudScriptPanel
+                    script={activeNote.readAloudScript}
+                    readOnly={activeRecipe !== null && !activeRecipe.isOwner}
+                    saving={savingReadAloudScript}
+                    onSave={handleSaveReadAloudScript}
+                    onClose={() => setShowReadAloudScript(false)}
+                  />
+                )}
 
                 {activeRecipe && activeRecipe.noteId === activeNote.id && (
                   <RecipeIngredientsPanel

@@ -762,7 +762,8 @@ public sealed class KnowledgeReadService(
             LearningCurriculumId: note.LearningCurriculumId,
             LearningTopicId: note.LearningTopicId,
             NoteKind: note.NoteKind,
-            PrimarySketchId: note.PrimarySketchId);
+            PrimarySketchId: note.PrimarySketchId,
+            ReadAloudScript: note.ReadAloudScript);
 
         var artifactsRaw = await db.Attachments
             .AsNoTracking()

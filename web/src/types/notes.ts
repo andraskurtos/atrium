@@ -117,6 +117,7 @@ export interface NoteDetail {
   effectiveSyncToKnowledgeGraph?: boolean;
   noteKind?: NoteKind;
   primarySketchId?: string | null;
+  readAloudScript?: string | null;
 }
 
 export interface UniversityItemNotesTree {

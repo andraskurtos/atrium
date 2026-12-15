@@ -91,7 +91,8 @@ public sealed record LearnPageDto(
     IReadOnlyList<Guid> AnalogyConceptIds,
     IReadOnlyList<ChatCitationDto> Citations,
     DateTimeOffset UpdatedAt,
-    IReadOnlyList<LearnPageAnalogyDto>? AnalogyConcepts = null);
+    IReadOnlyList<LearnPageAnalogyDto>? AnalogyConcepts = null,
+    string? ReadAloudScript = null);
 
 public sealed record LearnSessionSummaryDto(
     Guid Id,

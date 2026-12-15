@@ -180,7 +180,7 @@ public sealed class LearnHarnessService(
             .ToList();
 
         var allowedNotes = candidateNotes
-            .Where(n => scope.IsNoteAllowed(n, effectiveFolderAccess))
+            .Where(n => !string.IsNullOrWhiteSpace(n.Content) && scope.IsNoteAllowed(n, effectiveFolderAccess))
             .Take(25)
             .ToList();
 
@@ -306,7 +306,7 @@ public sealed class LearnHarnessService(
                 STAGE: teaching (Active Page Index: {session.CurrentPageIndex})
                 - Teach page by page in the Split-View Textbook!
                 - Before explaining a tough or abstract concept, call `query_knowledge_graph(mode="analogies", topic="<concept>", currentDomain="<this lesson's domain>")` to find high-mastery concepts from OTHER domains, then pass their `conceptId`s to `publish_textbook_page(..., analogyConceptIds: [...])` so the learner sees "Connects to what you know" pills.
-                - To render or update a textbook page, ALWAYS call `publish_textbook_page(pageIndex, markdownContent, checkInPrompt?, analogyConceptIds?)` — put the rich lesson content inside `markdownContent`, and keep your right-pane chat reply concise (1–3 sentences guiding the learner or answering their side question).
+                - To render or update a textbook page, ALWAYS call `publish_textbook_page(pageIndex, markdownContent, readAloudScript?, checkInPrompt?, analogyConceptIds?)` — put the rich lesson content inside `markdownContent`, provide a natural spoken `readAloudScript` (plain conversational narration that reads all LaTeX formulas in spoken English, verbally describes any images/plots/diagrams/tables, and contains zero Markdown syntax like `#`, `*`, backticks, or raw URLs), and keep your right-pane chat reply concise (1–3 sentences guiding the learner or answering their side question).
                 - Do NOT overwrite an already-published textbook page unless the learner asks to revise it; answer side Q&A directly in the right chat pane.
                 - If a surprise knowledge gap appears, call `update_study_plan` to append remedial pages without wiping published pages.
                 - When writing `markdownContent`, use crisp structure, LaTeX (`$...$` / `$$...$$`), GFM tables, `atrium://` citations, static ```svg diagrams, inline ```explainer simulations when genuinely clarifying interactive dynamics{(enablePlotRunner ? ", and `render_plot` for quantitative Matplotlib figures" : string.Empty)}.
@@ -317,12 +317,12 @@ public sealed class LearnHarnessService(
                 STAGE: verifying (recall)
                 - For `mcq`: generate a verification quiz via `create_learn_quiz` targeting the study plan and earlier diagnostic weak spots, then pause for the learner to take it.
                 - For `detailed_answer`: ask 2–4 verification prompts in chat and grade against the target mastery.
-                - After grading (or if the learner skips quiz verification), give concise weak-spot feedback, offer to save a structured **Reference Note** via `save_reference_note`, and call `complete_learn_session`.
+                - After grading (or if the learner skips quiz verification), give concise weak-spot feedback, offer to save a structured **Reference Note** via `save_reference_note` (including a clean spoken `readAloudScript`), and call `complete_learn_session`.
                 """
                 : """
                 STAGE: verifying (deepen / custom)
                 - Summarize key insights synthesized during the session without forcing a recall exam unless requested.
-                - Offer to save a structured **Reference Note** (`save_reference_note`) linked to the chosen lecture, topic, or folder (including citations and plots), then call `complete_learn_session`.
+                - Offer to save a structured **Reference Note** (`save_reference_note`, including citations, plots, and a clean spoken `readAloudScript`) linked to the chosen lecture, topic, or folder, then call `complete_learn_session`.
                 """,
             LearnConstants.StageCompleted => """
                 STAGE: completed
@@ -332,12 +332,23 @@ public sealed class LearnHarnessService(
             _ => "Guide the learner step by step.",
         };
 
-        var citationGuidance = """
+        var hasInScopeNotesOrArtifacts = !string.IsNullOrWhiteSpace(sourceManifest)
+            && (sourceManifest.Contains("In-Scope Notes", StringComparison.Ordinal)
+                || sourceManifest.Contains("In-Scope Artifacts", StringComparison.Ordinal));
+
+        var citationGuidance = hasInScopeNotesOrArtifacts
+            ? """
             CITATIONS inside textbook pages (`publish_textbook_page`) and Reference Notes (`save_reference_note`):
-            - PDF/slide: `[Short Label](atrium://pdf/<attachmentId>?page=<1-based-page>&quote=<url-encoded-excerpt>)`
-            - Note: `[Note Title](atrium://note/<noteId>?section=<url-encoded-heading>&quote=<url-encoded-excerpt>)`
-            - Website: `[Site Title](atrium://web?url=<url-encoded-https-url>&title=<url-encoded-title>&quote=<optional-excerpt>)`
-            Always use exact IDs from tools and URL-encode spaces/parentheses (`%20`, `%28`, `%29`).
+            - PDF/slide: `[Short Label](atrium://pdf/<attachmentId>?page=<1-based-page>&quote=<url-encoded-excerpt>)` — ONLY for artifacts you actually read via `read_artifact_text`.
+            - Note: `[Note Title](atrium://note/<noteId>?section=<url-encoded-heading>&quote=<url-encoded-excerpt>)` — ONLY for non-empty notes you actually read via `read_note`. NEVER cite empty notes or invent note IDs.
+            - Website: `[Site Title](atrium://web?url=<url-encoded-https-url>&title=<url-encoded-title>&quote=<optional-url-encoded-excerpt>)` — ALWAYS cite web pages you used from `web_search` or `fetch_url`.
+            Always use exact IDs/URLs from tool outputs and URL-encode spaces/parentheses (`%20`, `%28`, `%29`).
+            """
+            : """
+            CITATIONS inside textbook pages (`publish_textbook_page`) and Reference Notes (`save_reference_note`):
+            - Website: `[Site Title](atrium://web?url=<url-encoded-https-url>&title=<url-encoded-title>&quote=<optional-url-encoded-excerpt>)` — ALWAYS cite the real web pages you read via `web_search` or `fetch_url`.
+            - Do NOT invent `atrium://note/...` or `atrium://pdf/...` citations and NEVER cite empty notes when writing from the internet.
+            Always use exact URLs from tool outputs and URL-encode spaces/parentheses (`%20`, `%28`, `%29`).
             """;
 
         var webDirective = effectiveWebSearch
@@ -523,6 +534,7 @@ public sealed class LearnHarnessService(
                     {
                         ["pageIndex"] = new JsonObject { ["type"] = "integer" },
                         ["markdownContent"] = new JsonObject { ["type"] = "string" },
+                        ["readAloudScript"] = new JsonObject { ["type"] = "string", ["description"] = "Natural spoken narration script for Read Aloud (plain English math, verbal descriptions of images/plots/diagrams, zero Markdown syntax)." },
                         ["checkInPrompt"] = new JsonObject { ["type"] = "string" },
                         ["analogyConceptIds"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" } },
                     },
@@ -616,7 +628,7 @@ public sealed class LearnHarnessService(
             "record_diagnostic_summary" => await ExecuteRecordDiagnosticSummaryAsync(userId, session, root, writeEventAsync, ct),
             "save_study_plan" => await ExecuteSaveStudyPlanAsync(userId, session, scope, root, writeEventAsync, ct),
             "update_study_plan" => await ExecuteUpdateStudyPlanAsync(userId, session, scope, root, writeEventAsync, ct),
-            "publish_textbook_page" => await ExecutePublishTextbookPageAsync(userId, session, root, citations, writeEventAsync, ct),
+            "publish_textbook_page" => await ExecutePublishTextbookPageAsync(userId, session, scope, root, citations, writeEventAsync, ct),
             "complete_teaching_phase" => await ExecuteCompleteTeachingPhaseAsync(userId, session, scope, root, writeEventAsync, ct),
             "save_reference_note" => await ExecuteSaveReferenceNoteAsync(principal, userId, session, scope, root, citations, writeEventAsync, ct),
             "complete_learn_session" => await ExecuteCompleteLearnSessionAsync(userId, session, scope, root, writeEventAsync, ct),
@@ -1193,6 +1205,7 @@ public sealed class LearnHarnessService(
     private async Task<LearnToolExecutionResult> ExecutePublishTextbookPageAsync(
         Guid userId,
         LearnSession session,
+        LearnScopeFilter scope,
         JsonElement root,
         Dictionary<(string SourceType, Guid Id), ChatCitationDto> citations,
         Func<object, Task> writeEventAsync,
@@ -1215,12 +1228,14 @@ public sealed class LearnHarnessService(
             return new LearnToolExecutionResult(ErrorJson($"Study plan pageIndex {pageIndex.Value} does not exist."));
         }
 
-        var markdown = GetOptionalString(root, "markdownContent")?.Trim() ?? string.Empty;
-        if (markdown.Length == 0 || markdown.Length > MaxPageMarkdownChars)
+        var rawMarkdown = GetOptionalString(root, "markdownContent")?.Trim() ?? string.Empty;
+        if (rawMarkdown.Length == 0 || rawMarkdown.Length > MaxPageMarkdownChars)
         {
             return new LearnToolExecutionResult(ErrorJson($"markdownContent must be 1–{MaxPageMarkdownChars} characters."));
         }
 
+        var markdown = await SanitizeMarkdownAndCitationsAsync(userId, scope, rawMarkdown, citations, ct);
+        var readAloudScript = TrimOrNull(GetOptionalString(root, "readAloudScript"), MaxPageMarkdownChars);
         var checkIn = TrimOrNull(GetOptionalString(root, "checkInPrompt"), 1000);
         var analogyIds = new List<Guid>();
         if (root.TryGetProperty("analogyConceptIds", out var analogyEl) && analogyEl.ValueKind == JsonValueKind.Array)
@@ -1257,6 +1272,7 @@ public sealed class LearnHarnessService(
         }
 
         targetPage.MarkdownContent = markdown;
+        targetPage.ReadAloudScript = readAloudScript;
         targetPage.CheckInPrompt = checkIn;
         targetPage.AnalogyConceptIdsJson = JsonSerializer.Serialize(analogyIds.Distinct().ToList(), JsonOptions);
         targetPage.CitationsJson = JsonSerializer.Serialize(citations.Values.ToList(), JsonOptions);
@@ -1280,6 +1296,101 @@ public sealed class LearnHarnessService(
             }, JsonOptions),
             PauseAfterTurn: false,
             RefreshPromptAndTools: true);
+    }
+
+    private async Task<string> SanitizeMarkdownAndCitationsAsync(
+        Guid userId,
+        LearnScopeFilter scope,
+        string rawMarkdown,
+        Dictionary<(string SourceType, Guid Id), ChatCitationDto> citations,
+        CancellationToken ct)
+    {
+        var normalized = LearnCitationSanitizer.NormalizeMarkdownLinks(rawMarkdown);
+        var (referencedNoteIds, referencedArtifactIds) = LearnCitationSanitizer.ExtractReferencedAtriumIds(normalized);
+
+        // Also validate any note citations already in the turn citation map so empty notes never leak through
+        var allNoteIdsToCheck = new HashSet<Guid>(referencedNoteIds);
+        foreach (var key in citations.Keys)
+        {
+            if (string.Equals(key.SourceType, "note", StringComparison.OrdinalIgnoreCase))
+            {
+                allNoteIdsToCheck.Add(key.Id);
+            }
+        }
+
+        var validNoteIds = new HashSet<Guid>();
+        Dictionary<Guid, bool>? effectiveFolderAccess = null;
+        if (allNoteIdsToCheck.Count > 0 || referencedArtifactIds.Count > 0)
+        {
+            var folders = await db.NoteFolders
+                .AsNoTracking()
+                .Where(f => f.UserId == userId && f.DeletedAt == null)
+                .ToListAsync(ct);
+            effectiveFolderAccess = ComputeEffectiveFolderAccess(folders.ToDictionary(f => f.Id));
+        }
+
+        if (allNoteIdsToCheck.Count > 0)
+        {
+            var notes = await db.Notes
+                .AsNoTracking()
+                .Where(n => n.UserId == userId && n.DeletedAt == null && allNoteIdsToCheck.Contains(n.Id))
+                .ToListAsync(ct);
+            foreach (var n in notes)
+            {
+                if (!string.IsNullOrWhiteSpace(n.Content) && scope.IsNoteAllowed(n, effectiveFolderAccess))
+                {
+                    validNoteIds.Add(n.Id);
+                }
+            }
+
+            // Prune any empty or invalid note citations from the turn citation map
+            var staleNoteKeys = citations.Keys
+                .Where(k => string.Equals(k.SourceType, "note", StringComparison.OrdinalIgnoreCase) && !validNoteIds.Contains(k.Id))
+                .ToList();
+            foreach (var key in staleNoteKeys)
+            {
+                citations.Remove(key);
+            }
+        }
+
+        var validArtifactIds = new HashSet<Guid>();
+        if (referencedArtifactIds.Count > 0)
+        {
+            var attachments = await db.Attachments
+                .AsNoTracking()
+                .Where(a => a.UserId == userId && a.DeletedAt == null && a.Kind == AttachmentKinds.Artifact && referencedArtifactIds.Contains(a.Id))
+                .ToListAsync(ct);
+            var linkedNoteIds = attachments
+                .Where(a => a.NoteId.HasValue)
+                .Select(a => a.NoteId!.Value)
+                .Distinct()
+                .ToList();
+            var linkedNotes = linkedNoteIds.Count > 0
+                ? await db.Notes
+                    .AsNoTracking()
+                    .Where(n => n.UserId == userId && linkedNoteIds.Contains(n.Id))
+                    .ToDictionaryAsync(n => n.Id, ct)
+                : new Dictionary<Guid, Note>();
+
+            foreach (var a in attachments)
+            {
+                Note? linkedNote = a.NoteId.HasValue && linkedNotes.TryGetValue(a.NoteId.Value, out var ln) ? ln : null;
+                if (scope.IsAttachmentAllowed(a, linkedNote, effectiveFolderAccess))
+                {
+                    validArtifactIds.Add(a.Id);
+                }
+            }
+        }
+
+        var sanitized = LearnCitationSanitizer.StripInvalidAtriumCitations(normalized, validNoteIds, validArtifactIds);
+
+        // Record every verified web link / atrium://web citation used in the page
+        foreach (var webCit in LearnCitationSanitizer.ExtractWebCitations(sanitized))
+        {
+            citations.TryAdd(("web", webCit.Id), webCit);
+        }
+
+        return sanitized;
     }
 
     private async Task<LearnToolExecutionResult> ExecuteCompleteTeachingPhaseAsync(
@@ -1342,7 +1453,8 @@ public sealed class LearnHarnessService(
         }
 
         var title = GetOptionalString(root, "title");
-        var content = GetOptionalString(root, "content");
+        var rawContent = GetOptionalString(root, "content");
+        var readAloudScript = TrimOrNull(GetOptionalString(root, "readAloudScript"), MaxPageMarkdownChars);
         var folderId = GetOptionalGuid(root, "folderId");
         var courseId = GetOptionalGuid(root, "universityCourseId");
         var itemId = GetOptionalGuid(root, "universityActivityItemId");
@@ -1387,6 +1499,10 @@ public sealed class LearnHarnessService(
             }
         }
 
+        var content = rawContent is not null
+            ? await SanitizeMarkdownAndCitationsAsync(userId, scope, rawContent, citations, ct)
+            : null;
+
         var noteResult = await writeService.CreateNoteAsync(
             principal,
             enforceAgentRules: false,
@@ -1400,7 +1516,8 @@ public sealed class LearnHarnessService(
             dailyDate: null,
             ct: ct,
             learningCurriculumId: curriculumId,
-            learningTopicId: topicId);
+            learningTopicId: topicId,
+            readAloudScript: readAloudScript);
 
         if (!noteResult.IsSuccess || noteResult.Value is null)
         {
@@ -1831,6 +1948,7 @@ public sealed class LearnHarnessService(
         {
             ["title"] = new JsonObject { ["type"] = "string" },
             ["content"] = new JsonObject { ["type"] = "string" },
+            ["readAloudScript"] = new JsonObject { ["type"] = "string", ["description"] = "Natural spoken narration script for Read Aloud (plain English math, verbal descriptions of images/plots/diagrams, zero Markdown syntax)." },
             ["universityCourseId"] = new JsonObject { ["type"] = "string" },
             ["universityActivityItemId"] = new JsonObject { ["type"] = "string" },
             ["learningCurriculumId"] = new JsonObject { ["type"] = "string" },

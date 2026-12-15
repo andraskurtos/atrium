@@ -13,7 +13,7 @@
 | `api/Atrium.Api/Days/` | `DayContracts.cs`, `DayEndpoints.cs` |
 | `api/Atrium.Api/Health/` | `IDatabaseHealthCheck.cs` |
 | `api/Atrium.Api/Knowledge/` | `ArtifactTextExtractor.cs`, `ArtifactTextService.cs`, `KnowledgeContracts.cs`, `KnowledgeEndpoints.cs`, `KnowledgeReadService.cs`, `KnowledgeWriteService.cs` |
-| `api/Atrium.Api/Learning/` | `KnowledgeGraphContracts.cs`, `KnowledgeGraphEndpoints.cs`, `KnowledgeGraphExtractionSignal.cs`, `KnowledgeGraphExtractionWorker.cs`, `KnowledgeGraphExtractor.cs`, `KnowledgeGraphService.cs`, `LearnContracts.cs`, `LearnEndpoints.cs`, `LearnHarnessService.cs`, `LearningContracts.cs`, `LearningEndpoints.cs`, `LearningService.cs`, `LearnScopeFilter.cs`, `LearnSessionService.cs`, `MasteryService.cs` |
+| `api/Atrium.Api/Learning/` | `KnowledgeGraphContracts.cs`, `KnowledgeGraphEndpoints.cs`, `KnowledgeGraphExtractionSignal.cs`, `KnowledgeGraphExtractionWorker.cs`, `KnowledgeGraphExtractor.cs`, `KnowledgeGraphService.cs`, `LearnCitationSanitizer.cs`, `LearnContracts.cs`, `LearnEndpoints.cs`, `LearnHarnessService.cs`, `LearningContracts.cs`, `LearningEndpoints.cs`, `LearningService.cs`, `LearnScopeFilter.cs`, `LearnSessionService.cs`, `MasteryService.cs` |
 | `api/Atrium.Api/Mcp/` | `AtriumMcpTools.cs` |
 | `api/Atrium.Api/Notes/` | `NoteContracts.cs`, `NoteEndpoints.cs`, `NoteFrontmatter.cs`, `NoteSketchContracts.cs`, `NoteSketchEndpoints.cs`, `NoteSketchService.cs` |
 | `api/Atrium.Api/Recipes/` | `RecipeContracts.cs`, `RecipeEndpoints.cs`, `RecipeMarkdownSync.cs`, `RecipeService.cs` |
@@ -252,7 +252,7 @@
 | `Data/Entities/Recipes/` | `Ingredient`, `Recipe`, `RecipeIngredient` |
 | `Data/Entities/University/` | `UniversityActivityItem`, `UniversityCourse`, `UniversityCourseActivity`, `UniversityExplainer`, `UniversityFlashcardDeck`, `UniversityQuiz` |
 
-## 4. EF Core Migrations (24 total)
+## 4. EF Core Migrations (25 total)
 
 - `20261125222000_InitialAuthAndAccounts`
 - `20261126120000_AddCalendarsAndEvents`
@@ -278,6 +278,7 @@
 - `20261212120000_AddKnowledgeGraphAndNoteSync`
 - `20261214120000_AddNoteSketchesAndHandwrittenNotes`
 - `20261215120000_AddVoiceConfigPreferences`
+- `20261216120000_AddReadAloudScript`
 
 ## 5. MCP Server Tools (32 tools on `/mcp`)
 
@@ -329,7 +330,7 @@
 | `web/src/features/chat/` | `aiConfigClient.ts`, `chatClient.ts`, `ChatSidebar.tsx`, `useVoice.ts`, `voiceClient.ts`, `voiceHelpers.ts`, `VoiceSettingsCard.tsx` |
 | `web/src/features/dashboard/` | `AgentProposalsCard.tsx`, `ChecklistCard.tsx`, `DailyNoteCard.tsx`, `dayClient.ts`, `LocalStatusCard.tsx`, `NotesCard.tsx`, `QuickCapture.tsx`, `VaultCard.tsx` |
 | `web/src/features/learning/` | `knowledgeGraphClient.ts`, `knowledgeGraphHelpers.ts`, `KnowledgeMapView.tsx`, `learnClient.ts`, `learnHelpers.ts`, `learningClient.ts`, `learningHelpers.ts`, `LearningPage.tsx`, `LearnSourcePickerModal.tsx`, `LearnWorkspace.tsx` |
-| `web/src/features/notes/` | `attachmentsClient.ts`, `frontmatter.ts`, `InkCanvas.tsx`, `inkEngine.ts`, `MarkdownAttachmentImage.tsx`, `markdownCommands.ts`, `MarkdownEditor.tsx`, `markdownLivePreview.ts`, `markdownReading.ts`, `markdownUtils.ts`, `noteCitations.ts`, `NotePropertiesBar.tsx`, `notesClient.ts`, `NoteSourcesFooter.tsx`, `NotesPage.tsx`, `NotesSidebar.tsx`, `noteWikilinks.ts`, `RecipeIngredientsPanel.tsx`, `recipesClient.ts`, `sketchClient.ts`, `SplitPanes.tsx` |
+| `web/src/features/notes/` | `attachmentsClient.ts`, `frontmatter.ts`, `InkCanvas.tsx`, `inkEngine.ts`, `MarkdownAttachmentImage.tsx`, `markdownCommands.ts`, `MarkdownEditor.tsx`, `markdownLinks.ts`, `markdownLivePreview.ts`, `markdownReading.ts`, `markdownUtils.ts`, `noteCitations.ts`, `NotePropertiesBar.tsx`, `notesClient.ts`, `NoteSourcesFooter.tsx`, `NotesPage.tsx`, `NotesSidebar.tsx`, `noteWikilinks.ts`, `ReadAloudScriptPanel.tsx`, `RecipeIngredientsPanel.tsx`, `recipesClient.ts`, `sketchClient.ts`, `SplitPanes.tsx` |
 | `web/src/features/study/` | `explainerClient.ts`, `ExplainerGeneratorModal.tsx`, `explainerHtml.ts`, `explainerShell.ts`, `ExplainerViewerModal.tsx`, `flashcardClient.ts`, `FlashcardGeneratorModal.tsx`, `FlashcardPlayerModal.tsx`, `InlineExplainerFrame.tsx`, `quizClient.ts`, `QuizGeneratorModal.tsx`, `QuizPlayerModal.tsx`, `staticSvgFigure.ts`, `StaticSvgFigure.tsx`, `svgSanitizer.ts` |
 | `web/src/features/university/` | `CourseGradingCard.tsx`, `CourseGradingModal.tsx`, `ItemGradeModal.tsx`, `UniversityCalendarCard.tsx`, `universityClient.ts`, `UniversityPage.tsx`, `UniversityTileCard.tsx` |
 

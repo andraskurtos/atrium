@@ -71,11 +71,17 @@ import {
   readingRemarkPlugins,
   readingUrlTransform,
 } from '../notes/markdownReading';
-import { normalizeBlockMathFences } from '../notes/markdownUtils';
+import {
+  normalizeBlockMathFences,
+  sanitizeMarkdownUrl,
+} from '../notes/markdownUtils';
 import { useVoice } from '../chat/useVoice';
+import { resolveReadAloudText } from '../chat/voiceHelpers';
 import { formatAnalogyPillLabel } from './knowledgeGraphHelpers';
 import {
   extractNoteCitations,
+  parseNoteCitationUrl,
+  type IndexedNoteCitation,
   type ParsedNoteCitation,
 } from '../notes/noteCitations';
 import type {
@@ -102,6 +108,7 @@ import {
   MarkdownAttachmentImage,
 } from '../notes/MarkdownAttachmentImage';
 import { NoteSourcesFooter } from '../notes/NoteSourcesFooter';
+import { ReadAloudScriptPanel } from '../notes/ReadAloudScriptPanel';
 import { QuizPlayerModal } from '../study/QuizPlayerModal';
 import { PdfViewerPane } from '../notes/SplitPanes';
 import { StaticSvgFigure } from '../study/StaticSvgFigure';
@@ -215,6 +222,7 @@ export function LearnWorkspace({
 
   const [activePageIndex, setActivePageIndex] = useState<number>(0);
   const [expandedAnalogyId, setExpandedAnalogyId] = useState<string | null>(null);
+  const [showReadAloudScript, setShowReadAloudScript] = useState(false);
   const [planDrawerOpen, setPlanDrawerOpen] = useState(false);
   const [mobilePane, setMobilePane] = useState<'textbook' | 'chat'>('textbook');
   const [unreadTextbookUpdate, setUnreadTextbookUpdate] = useState(false);
@@ -1357,6 +1365,41 @@ export function LearnWorkspace({
     [activePageMarkdown],
   );
 
+  const mergedPageCitations = useMemo<IndexedNoteCitation[]>(() => {
+    const items: IndexedNoteCitation[] = [...citationIndex.items];
+    const seenKeys = new Set<string>(citationIndex.byKey.keys());
+    for (const c of activePage?.citations ?? []) {
+      if (c.sourceType !== 'web' || !c.url) continue;
+      const safeUrl = sanitizeMarkdownUrl(c.url, 'link');
+      if (!safeUrl) continue;
+      const key = `web:${safeUrl}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      let site = c.linkLabel ?? '';
+      if (!site) {
+        try {
+          site = new URL(safeUrl).hostname.replace(/^www\./i, '');
+        } catch {
+          site = safeUrl;
+        }
+      }
+      items.push({
+        index: items.length + 1,
+        key,
+        label: c.title || site,
+        citation: {
+          kind: 'web',
+          url: safeUrl,
+          site,
+          title: c.title || null,
+          quote: null,
+          rawUrl: `atrium://web?url=${encodeURIComponent(safeUrl)}`,
+        },
+      });
+    }
+    return items;
+  }, [activePage?.citations, citationIndex]);
+
   const textbookMarkdownComponents: Components = useMemo(() => {
     const base = createReadingMarkdownComponents({
       citationIndex,
@@ -1400,6 +1443,16 @@ export function LearnWorkspace({
     };
   }, [citationIndex, handleOpenCitation, streaming, theme]);
 
+  const inlineTextbookMarkdownComponents: Components = useMemo(
+    () => ({
+      ...textbookMarkdownComponents,
+      p({ children }) {
+        return <>{children}</>;
+      },
+    }),
+    [textbookMarkdownComponents],
+  );
+
   const chatMarkdownComponents: Components = useMemo(
     () => ({
       table({ children }) {
@@ -1415,8 +1468,49 @@ export function LearnWorkspace({
       img({ src, alt }) {
         return <MarkdownAttachmentImage src={src} alt={alt} />;
       },
+      a({ href, children }) {
+        const citation = href ? parseNoteCitationUrl(href) : null;
+        if (citation) {
+          if (citation.kind === 'web') {
+            return (
+              <a
+                href={citation.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="notes-reading-link"
+                title={citation.title ?? citation.site}
+              >
+                {children}
+              </a>
+            );
+          }
+          return (
+            <button
+              type="button"
+              className="btn btn-ghost btn-xs notes-reading-link"
+              onClick={() => void handleOpenCitation(citation)}
+            >
+              {children}
+            </button>
+          );
+        }
+        const safeHref = href ? sanitizeMarkdownUrl(href, 'link') : null;
+        if (!safeHref) {
+          return <span className="cm-md-link-invalid">{children}</span>;
+        }
+        return (
+          <a
+            href={safeHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="notes-reading-link"
+          >
+            {children}
+          </a>
+        );
+      },
     }),
-    [streaming, theme],
+    [handleOpenCitation, streaming, theme],
   );
 
   if (!isOpen) return null;
@@ -2004,40 +2098,69 @@ export function LearnWorkspace({
                           ✓ Completed
                         </span>
                       )}
-                      <button
-                        type="button"
-                        className={`btn btn-ghost btn-xs voice-listen-btn ${
-                          voice.speakingId === `page:${activePage.id}`
-                            ? 'is-speaking'
-                            : ''
-                        }`}
-                        aria-pressed={voice.speakingId === `page:${activePage.id}`}
-                        onClick={() => {
-                          const pageVoiceId = `page:${activePage.id}`;
-                          if (
-                            voice.speakingId === pageVoiceId ||
-                            voice.ttsLoadingId === pageVoiceId
-                          ) {
-                            voice.stopSpeaking();
-                          } else {
-                            voice.speak(
-                              `${activePage.title}. ${activePage.markdownContent}`,
-                              pageVoiceId,
-                            );
+                      <div className="learn-page-voice-actions">
+                        {activePage.readAloudScript?.trim() && (
+                          <button
+                            type="button"
+                            className={`btn btn-ghost btn-xs ${
+                              showReadAloudScript ? 'is-active' : ''
+                            }`}
+                            aria-expanded={showReadAloudScript}
+                            onClick={() =>
+                              setShowReadAloudScript((prev) => !prev)
+                            }
+                          >
+                            {showReadAloudScript ? 'Hide Script' : '📝 Script'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={`btn btn-ghost btn-xs voice-listen-btn ${
+                            voice.speakingId === `page:${activePage.id}`
+                              ? 'is-speaking'
+                              : ''
+                          }`}
+                          aria-pressed={
+                            voice.speakingId === `page:${activePage.id}`
                           }
-                        }}
-                      >
-                        {voice.ttsLoadingId === `page:${activePage.id}`
-                          ? 'Loading…'
-                          : voice.speakingId === `page:${activePage.id}`
-                            ? '⏹ Stop Reading'
-                            : '🔊 Read Page'}
-                      </button>
+                          onClick={() => {
+                            const pageVoiceId = `page:${activePage.id}`;
+                            if (
+                              voice.speakingId === pageVoiceId ||
+                              voice.ttsLoadingId === pageVoiceId
+                            ) {
+                              voice.stopSpeaking();
+                            } else {
+                              voice.speak(
+                                resolveReadAloudText({
+                                  title: activePage.title,
+                                  markdownContent: activePage.markdownContent,
+                                  readAloudScript: activePage.readAloudScript,
+                                }),
+                                pageVoiceId,
+                              );
+                            }
+                          }}
+                        >
+                          {voice.ttsLoadingId === `page:${activePage.id}`
+                            ? 'Loading…'
+                            : voice.speakingId === `page:${activePage.id}`
+                              ? '⏹ Stop Reading'
+                              : '🔊 Read Page'}
+                        </button>
+                      </div>
                     </div>
                     <h2 className="learn-page-title">{activePage.title}</h2>
                     {activePage.objective && (
                       <p className="learn-page-objective muted">
-                        {activePage.objective}
+                        <ReactMarkdown
+                          remarkPlugins={readingRemarkPlugins}
+                          rehypePlugins={readingRehypePlugins}
+                          urlTransform={readingUrlTransform}
+                          components={inlineTextbookMarkdownComponents}
+                        >
+                          {normalizeBlockMathFences(activePage.objective)}
+                        </ReactMarkdown>
                       </p>
                     )}
                     {activePage.prerequisitePageIndices.length > 0 && (
@@ -2056,6 +2179,14 @@ export function LearnWorkspace({
                       </div>
                     )}
                   </header>
+
+                  {showReadAloudScript && activePage.readAloudScript?.trim() && (
+                    <ReadAloudScriptPanel
+                      script={activePage.readAloudScript}
+                      readOnly
+                      onClose={() => setShowReadAloudScript(false)}
+                    />
+                  )}
 
                   {activePage.analogyConcepts &&
                     activePage.analogyConcepts.length > 0 && (
@@ -2120,7 +2251,7 @@ export function LearnWorkspace({
                   </div>
 
                   <NoteSourcesFooter
-                    citations={citationIndex.items}
+                    citations={mergedPageCitations}
                     onOpenCitation={(c) => void handleOpenCitation(c)}
                   />
 
@@ -2131,7 +2262,14 @@ export function LearnWorkspace({
                     >
                       <span className="kicker">Quick Check-In</span>
                       <p className="learn-checkin-question">
-                        {activePage.checkInPrompt}
+                        <ReactMarkdown
+                          remarkPlugins={readingRemarkPlugins}
+                          rehypePlugins={readingRehypePlugins}
+                          urlTransform={readingUrlTransform}
+                          components={inlineTextbookMarkdownComponents}
+                        >
+                          {normalizeBlockMathFences(activePage.checkInPrompt)}
+                        </ReactMarkdown>
                       </p>
                       <div className="learn-checkin-row">
                         <input
@@ -2380,6 +2518,7 @@ export function LearnWorkspace({
                         <ReactMarkdown
                           remarkPlugins={CHAT_REMARK_PLUGINS}
                           rehypePlugins={CHAT_REHYPE_PLUGINS}
+                          urlTransform={readingUrlTransform}
                           components={chatMarkdownComponents}
                         >
                           {normalizeBlockMathFences(msg.content)}
@@ -2448,36 +2587,67 @@ export function LearnWorkspace({
 
                   {msg.citations && msg.citations.length > 0 && (
                     <div className="chat-citations">
-                      {msg.citations.map((c) => (
-                        <button
-                          key={`${c.sourceType}:${c.id}`}
-                          type="button"
-                          className="chat-citation-chip"
-                          onClick={() => {
-                            if (c.sourceType === 'note') {
-                              onOpenNote(c.id);
-                            } else {
-                              void handleOpenCitation({
-                                kind: 'pdf',
-                                id: c.id,
-                                page: null,
-                                quote: null,
-                                rawUrl: `atrium://pdf/${c.id}`,
-                              });
-                            }
-                          }}
-                        >
-                          <span aria-hidden="true">
-                            {c.sourceType === 'note' ? '📄' : '📎'}
-                          </span>
-                          <span className="chat-citation-title">{c.title}</span>
-                          {c.pageLabel && (
-                            <span className="chat-citation-page">
-                              {c.pageLabel}
+                      {msg.citations.map((c) => {
+                        if (c.sourceType === 'web') {
+                          const safeWebUrl = c.url
+                            ? sanitizeMarkdownUrl(c.url, 'link')
+                            : null;
+                          if (!safeWebUrl) return null;
+                          return (
+                            <a
+                              key={`${c.sourceType}:${c.id}`}
+                              href={safeWebUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="chat-citation-chip"
+                              title={`Open website: ${safeWebUrl}`}
+                            >
+                              <span aria-hidden="true">🌐</span>
+                              <span className="chat-citation-title">
+                                {c.title}
+                              </span>
+                              {c.linkLabel && (
+                                <span className="chat-citation-page">
+                                  {c.linkLabel}
+                                </span>
+                              )}
+                            </a>
+                          );
+                        }
+
+                        return (
+                          <button
+                            key={`${c.sourceType}:${c.id}`}
+                            type="button"
+                            className="chat-citation-chip"
+                            onClick={() => {
+                              if (c.sourceType === 'note') {
+                                onOpenNote(c.id);
+                              } else {
+                                void handleOpenCitation({
+                                  kind: 'pdf',
+                                  id: c.id,
+                                  page: null,
+                                  quote: null,
+                                  rawUrl: `atrium://pdf/${c.id}`,
+                                });
+                              }
+                            }}
+                          >
+                            <span aria-hidden="true">
+                              {c.sourceType === 'note' ? '📄' : '📎'}
                             </span>
-                          )}
-                        </button>
-                      ))}
+                            <span className="chat-citation-title">
+                              {c.title}
+                            </span>
+                            {c.pageLabel && (
+                              <span className="chat-citation-page">
+                                {c.pageLabel}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </article>
@@ -2513,6 +2683,7 @@ export function LearnWorkspace({
                       <ReactMarkdown
                         remarkPlugins={CHAT_REMARK_PLUGINS}
                         rehypePlugins={CHAT_REHYPE_PLUGINS}
+                        urlTransform={readingUrlTransform}
                         components={chatMarkdownComponents}
                       >
                         {normalizeBlockMathFences(streamingReplyText)}
@@ -2530,6 +2701,13 @@ export function LearnWorkspace({
                           key={`${c.sourceType}:${c.id}`}
                           className="chat-citation-chip"
                         >
+                          <span aria-hidden="true">
+                            {c.sourceType === 'web'
+                              ? '🌐'
+                              : c.sourceType === 'note'
+                                ? '📄'
+                                : '📎'}
+                          </span>
                           <span className="chat-citation-title">{c.title}</span>
                         </span>
                       ))}

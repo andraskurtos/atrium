@@ -171,6 +171,7 @@ export interface LearnPage {
   targetSourceRefs: LearnTargetRef[];
   status: LearnPageStatus | string;
   markdownContent: string | null;
+  readAloudScript?: string | null;
   checkInPrompt: string | null;
   analogyConceptIds: string[];
   citations: ChatCitation[];

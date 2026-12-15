@@ -1238,6 +1238,10 @@ namespace Atrium.Api.Data.Migrations
                         .HasDefaultValue("[]")
                         .HasColumnName("prerequisite_page_indices_json");
 
+                    b.Property<string>("ReadAloudScript")
+                        .HasColumnType("text")
+                        .HasColumnName("read_aloud_script");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -1627,6 +1631,10 @@ namespace Atrium.Api.Data.Migrations
                     b.Property<Guid?>("PrimarySketchId")
                         .HasColumnType("uuid")
                         .HasColumnName("primary_sketch_id");
+
+                    b.Property<string>("ReadAloudScript")
+                        .HasColumnType("text")
+                        .HasColumnName("read_aloud_script");
 
                     b.Property<bool?>("SyncToKnowledgeGraph")
                         .HasColumnType("boolean")

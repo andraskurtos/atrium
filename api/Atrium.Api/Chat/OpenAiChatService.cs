@@ -358,6 +358,11 @@ public sealed partial class OpenAiChatService(
 
             if (roundResult.ToolCalls.Count == 0)
             {
+                foreach (var webCit in LearnCitationSanitizer.ExtractWebCitations(totalAssistantText.ToString()))
+                {
+                    citations.TryAdd(("web", webCit.Id), webCit);
+                }
+
                 if (citations.Count > 0)
                 {
                     await writeEventAsync(new { type = "citations", citations = citations.Values.ToList() });
@@ -1058,7 +1063,7 @@ public sealed partial class OpenAiChatService(
                         "update_explainer" => await RunUpdateExplainerAsync(principal, userId, threadId, root, lockedCourseId, writeEventAsync, ct),
                         "patch_explainer" => await RunPatchExplainerAsync(principal, userId, threadId, root, lockedCourseId, writeEventAsync, ct),
                         "web_search" => await webToolsService.WebSearchAsync(userId, GetOptionalString(root, "query") ?? string.Empty, GetOptionalInt(root, "maxResults", 5), ct),
-                        "fetch_url" => await webToolsService.FetchUrlAsync(GetOptionalString(root, "url") ?? string.Empty, GetOptionalInt(root, "maxChars", 16_000), ct),
+                        "fetch_url" => await RunFetchUrlAsync(root, citations, ct),
                         "query_chat_ics" => await RunQueryChatIcsAsync(userId, threadId, userTimezone, root, ct),
                         "read_chat_attachment" => await RunReadChatAttachmentAsync(userId, threadId, root, ct),
                         "render_plot" => await RunRenderPlotAsync(userId, root, lockedCourseId, null, ct),
@@ -1131,7 +1136,7 @@ public sealed partial class OpenAiChatService(
                     "create_recipe" => await RunCreateRecipeAsync(userId, root, citations, writeEventAsync, ct),
                     "update_recipe" => await RunUpdateRecipeAsync(userId, root, citations, writeEventAsync, ct),
                     "web_search" => await webToolsService.WebSearchAsync(userId, GetOptionalString(root, "query") ?? string.Empty, GetOptionalInt(root, "maxResults", 5), ct),
-                    "fetch_url" => await webToolsService.FetchUrlAsync(GetOptionalString(root, "url") ?? string.Empty, GetOptionalInt(root, "maxChars", 16_000), ct),
+                    "fetch_url" => await RunFetchUrlAsync(root, citations, ct),
                     "query_chat_ics" => await RunQueryChatIcsAsync(userId, threadId, userTimezone, root, ct),
                     "read_chat_attachment" => await RunReadChatAttachmentAsync(userId, threadId, root, ct),
                     "render_plot" => await RunRenderPlotAsync(userId, root, null, null, ct),
@@ -1144,6 +1149,36 @@ public sealed partial class OpenAiChatService(
                 return JsonSerializer.Serialize(new { error = $"Tool '{toolName}' failed: {ex.Message}" }, JsonOptions);
             }
         }
+    }
+
+    private async Task<string> RunFetchUrlAsync(
+        JsonElement root,
+        Dictionary<(string SourceType, Guid Id), ChatCitationDto> citations,
+        CancellationToken ct)
+    {
+        var url = GetOptionalString(root, "url") ?? string.Empty;
+        var maxChars = GetOptionalInt(root, "maxChars", 16_000);
+        var rawResult = await webToolsService.FetchUrlAsync(url, maxChars, ct);
+
+        try
+        {
+            using var doc = JsonDocument.Parse(rawResult);
+            if (!doc.RootElement.TryGetProperty("error", out _))
+            {
+                var finalUrl = doc.RootElement.TryGetProperty("finalUrl", out var fEl) ? fEl.GetString() : url;
+                var title = doc.RootElement.TryGetProperty("title", out var tEl) ? tEl.GetString() : null;
+                if (LearnCitationSanitizer.TryCreateWebCitation(finalUrl ?? url, title, out var webCit))
+                {
+                    citations[("web", webCit.Id)] = webCit;
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // Ignore malformed tool payload
+        }
+
+        return rawResult;
     }
 
     private async Task<string> RunQueryKnowledgeGraphAsync(ClaimsPrincipal principal, JsonElement root, CancellationToken ct)
@@ -1175,6 +1210,7 @@ public sealed partial class OpenAiChatService(
     {
         var title = GetOptionalString(root, "title");
         var content = GetOptionalString(root, "content");
+        var readAloudScript = GetOptionalString(root, "readAloudScript");
         var folderId = lockedCourseId.HasValue ? null : GetOptionalGuid(root, "folderId");
         var courseId = lockedCourseId ?? GetOptionalGuid(root, "universityCourseId");
         var itemId = GetOptionalGuid(root, "universityActivityItemId");
@@ -1193,18 +1229,23 @@ public sealed partial class OpenAiChatService(
             }
         }
 
+        var normalizedContent = content is not null
+            ? LearnCitationSanitizer.NormalizeMarkdownLinks(content)
+            : null;
+
         var result = await writeService.CreateNoteAsync(
             principal,
             false,
             title,
-            content,
+            normalizedContent,
             folderId,
             courseId,
             itemId,
             eventId,
             occStart,
             dailyDate,
-            ct);
+            ct,
+            readAloudScript: readAloudScript);
         if (result.IsSuccess && result.Value is not null)
         {
             citations[("note", result.Value.Id)] = new ChatCitationDto("note", result.Value.Id, result.Value.Title, result.Value.LinkLabel, null);
@@ -1237,13 +1278,19 @@ public sealed partial class OpenAiChatService(
             }
         }
 
+        var rawContent = GetOptionalString(root, "content");
+        var normalizedContent = rawContent is not null
+            ? LearnCitationSanitizer.NormalizeMarkdownLinks(rawContent)
+            : null;
+
         var result = await writeService.UpdateNoteAsync(
             principal,
             false,
             noteId.Value,
             GetOptionalString(root, "title"),
-            GetOptionalString(root, "content"),
-            ct);
+            normalizedContent,
+            ct,
+            readAloudScript: GetOptionalString(root, "readAloudScript"));
         if (result.IsSuccess && result.Value is not null)
         {
             citations[("note", result.Value.Id)] = new ChatCitationDto("note", result.Value.Id, result.Value.Title, result.Value.LinkLabel, null);
@@ -1569,7 +1616,7 @@ public sealed partial class OpenAiChatService(
             "create_explainer" => await RunCreateExplainerAsync(principal, userId, threadId, root, null, learnScope, learnSession?.Id, writeEventAsync, ct),
             "render_plot" => await RunRenderPlotAsync(userId, root, null, learnScope, ct),
             "web_search" => await webToolsService.WebSearchAsync(userId, GetOptionalString(root, "query") ?? string.Empty, GetOptionalInt(root, "maxResults", 5), ct),
-            "fetch_url" => await webToolsService.FetchUrlAsync(GetOptionalString(root, "url") ?? string.Empty, GetOptionalInt(root, "maxChars", 16_000), ct),
+            "fetch_url" => await RunFetchUrlAsync(root, citations, ct),
             "query_chat_ics" => await RunQueryChatIcsAsync(userId, threadId, userTimezone, root, ct),
             "read_chat_attachment" => await RunReadChatAttachmentAsync(userId, threadId, root, ct),
             _ => JsonSerializer.Serialize(new { error = $"Tool '{toolName}' is not available in Learn mode." }, JsonOptions),
@@ -2495,10 +2542,16 @@ public sealed partial class OpenAiChatService(
         var limit = GetOptionalInt(root, "limit", KnowledgeReadService.DefaultSearchLimit);
 
         var result = await knowledge.SearchKnowledgeAsync(principal, false, query, scope, courseId, limit, ct, learnScope);
-        if (result.IsSuccess && result.Value is not null)
+        if (learnScope is null && result.IsSuccess && result.Value is not null)
         {
             foreach (var hit in result.Value.Hits)
             {
+                if (string.Equals(hit.SourceType, "note", StringComparison.OrdinalIgnoreCase)
+                    && string.IsNullOrWhiteSpace(hit.Snippet))
+                {
+                    continue;
+                }
+
                 citations.TryAdd(
                     (hit.SourceType, hit.Id),
                     new ChatCitationDto(hit.SourceType, hit.Id, hit.Title, hit.LinkLabel, hit.PageLabel));
@@ -2546,12 +2599,15 @@ public sealed partial class OpenAiChatService(
                     JsonOptions);
             }
 
-            citations[("note", result.Value.Note.Id)] = new ChatCitationDto(
-                "note",
-                result.Value.Note.Id,
-                result.Value.Note.Title,
-                result.Value.Note.LinkLabel,
-                null);
+            if (!string.IsNullOrWhiteSpace(result.Value.Note.Content))
+            {
+                citations[("note", result.Value.Note.Id)] = new ChatCitationDto(
+                    "note",
+                    result.Value.Note.Id,
+                    result.Value.Note.Title,
+                    result.Value.Note.LinkLabel,
+                    null);
+            }
         }
 
         return SerializeResult(result);
@@ -2806,6 +2862,7 @@ public sealed partial class OpenAiChatService(
             - Website citation: `[Site or Page Title](atrium://web?url=<url-encoded-https-url>&title=<url-encoded-page-or-site-title>&quote=<optional-url-encoded-short-excerpt>)` — use when citing information from `web_search` or `fetch_url`.
             - Always URL-encode spaces and parentheses (`%20`, `%28`, `%29`) in query parameters (or pick plain-word excerpts without parentheses) so Markdown link syntax stays valid.
             These inline citations render as compact numbered superscripts (`¹`, `²`, …) with hover details, a numbered Sources footer at the bottom of the note, and click-to-open navigation (split-pane jump & highlight for PDFs/notes, external link for websites).
+            Whenever creating or updating a study/reference note via `create_note` or `update_note`, also provide an optional `readAloudScript` containing natural spoken narration (read LaTeX formulas in spoken English, describe any embedded images/plots/diagrams verbally, and omit Markdown formatting characters like `#`, `*`, backticks, or raw URLs).
             """
             : string.Empty;
 
@@ -3138,6 +3195,7 @@ public sealed partial class OpenAiChatService(
             {
                 ["title"] = new JsonObject { ["type"] = "string", ["description"] = "Note title." },
                 ["content"] = new JsonObject { ["type"] = "string", ["description"] = "Full Markdown content." },
+                ["readAloudScript"] = new JsonObject { ["type"] = "string", ["description"] = "Optional natural spoken narration script for Read Aloud (plain English math, verbal descriptions of images/plots/diagrams, zero Markdown syntax)." },
                 ["universityCourseId"] = new JsonObject { ["type"] = "string", ["description"] = "Optional university course GUID." },
                 ["universityActivityItemId"] = new JsonObject { ["type"] = "string", ["description"] = "Optional university lecture/item GUID." },
                 ["folderId"] = new JsonObject { ["type"] = "string", ["description"] = "Optional folder GUID." },
@@ -3152,6 +3210,7 @@ public sealed partial class OpenAiChatService(
                 ["noteId"] = new JsonObject { ["type"] = "string", ["description"] = "Note GUID." },
                 ["title"] = new JsonObject { ["type"] = "string", ["description"] = "Optional new title." },
                 ["content"] = new JsonObject { ["type"] = "string", ["description"] = "Optional new Markdown content." },
+                ["readAloudScript"] = new JsonObject { ["type"] = "string", ["description"] = "Optional updated spoken narration script for Read Aloud." },
             },
             ["noteId"]));
 

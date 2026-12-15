@@ -11,6 +11,7 @@ public sealed class LearnPage
     public string TargetSourceRefsJson { get; set; } = "[]";
     public string Status { get; set; } = "pending";
     public string? MarkdownContent { get; set; }
+    public string? ReadAloudScript { get; set; }
     public string? CheckInPrompt { get; set; }
     public string AnalogyConceptIdsJson { get; set; } = "[]";
     public string CitationsJson { get; set; } = "[]";

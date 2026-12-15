@@ -1,9 +1,10 @@
 export interface ChatCitation {
-  sourceType: 'note' | 'artifact';
+  sourceType: 'note' | 'artifact' | 'web';
   id: string;
   title: string;
   linkLabel?: string | null;
   pageLabel?: string | null;
+  url?: string | null;
 }
 
 export interface ChatAttachment {

@@ -134,6 +134,66 @@
   vertical-align: middle;
 }
 
+.learn-page-voice-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.voice-script-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.voice-script-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.voice-script-panel-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.voice-script-panel-text {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: var(--text);
+  white-space: pre-wrap;
+}
+
+.voice-script-panel-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.voice-script-textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 84px;
+  font-family: inherit;
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+.voice-script-panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 @media (max-width: 767px) {
   .ink-modal-dialog {
     width: 100%;
@@ -177,6 +237,7 @@
   .ink-modal-title-input,
   .notes-handwritten-title-input,
   .notes-handwritten-transcript-input,
+  .voice-script-textarea,
   .voice-settings-input,
   .voice-settings-select {
     font-size: 16px;
