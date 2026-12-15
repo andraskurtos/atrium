@@ -431,14 +431,12 @@ public sealed class MasteryAndQuizAttemptsTests
         Assert.Contains(readiness.WeakItems, w => w.ItemId == lab1.Id && !w.IsAssessed);
         Assert.DoesNotContain(readiness.WeakItems, w => w.ItemId == lec1.Id || w.ItemId == lec2.Id || w.ItemId == lec3.Id || w.ItemId == lec5.Id || w.ItemId == hw1.Id);
 
-        // 2. Review Queue strictly excludes unassessed items
+        // 2. Review Queue includes past/Exam-Scope items as New / Needs First Review, while excluding future non-scope items and deadlines
         var recommendations = await ownerClient.GetFromJsonAsync<List<ReviewRecommendationDto>>("/api/learning/recommendations");
         Assert.NotNull(recommendations);
-        Assert.All(recommendations, r =>
-        {
-            Assert.True(r.AttemptCount > 0 || r.LastAssessedAt.HasValue);
-        });
-        Assert.DoesNotContain(recommendations, r => r.TargetId == lec4.Id || r.TargetId == lab1.Id || r.TargetId == lec1.Id || r.TargetId == lec2.Id || r.TargetId == lec5.Id);
+        Assert.Contains(recommendations, r => r.TargetId == lec4.Id && r.IsNew && r.IsExamPullForward);
+        Assert.Contains(recommendations, r => r.TargetId == lab1.Id && r.IsNew && r.IsExamPullForward);
+        Assert.DoesNotContain(recommendations, r => r.TargetId == lec5.Id || r.TargetId == hw1.Id);
 
         // 3. Updating TargetMasteryPercent on course to 95 persists; Lecture 3's Projected Mastery on Midterm 2 (+5d) is ~85.44% < 95%
         var updCourseRes = await ownerClient.PutAsJsonAsync(
@@ -834,10 +832,11 @@ public sealed class MasteryAndQuizAttemptsTests
 
         var recs = await client.GetFromJsonAsync<List<ReviewRecommendationDto>>("/api/learning/recommendations");
         Assert.NotNull(recs);
-        Assert.Equal(2, recs.Count);
-        Assert.Equal(p1.Id, recs[0].TargetId);
-        Assert.True(recs[0].HasUpcomingExam);
-        Assert.Equal(7, recs[0].UpcomingExamDaysRemaining);
+        var studyRecs = recs.Where(r => !r.IsWholeExamPractice).ToList();
+        Assert.Equal(2, studyRecs.Count);
+        Assert.Equal(p1.Id, studyRecs[0].TargetId);
+        Assert.True(studyRecs[0].HasUpcomingExam);
+        Assert.Equal(7, studyRecs[0].UpcomingExamDaysRemaining);
 
         // Generalized filter + delete endpoints
         Assert.Single((await client.GetFromJsonAsync<List<UniversityQuizSummaryDto>>($"/api/quizzes?curriculumId={curr.Id}&topicId={topic.Id}"))!);

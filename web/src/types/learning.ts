@@ -91,6 +91,15 @@ export interface ReviewRecommendation {
   quizId: string | null;
   weakConcepts: string[];
   priorityScore: number;
+  isNew?: boolean;
+  projectedMasteryPercent?: number | null;
+  upcomingExamTargetMasteryPercent?: number | null;
+  upcomingExamItemId?: string | null;
+  upcomingExamAt?: string | null;
+  isExamPullForward?: boolean;
+  isWholeExamPractice?: boolean;
+  reason?: string | null;
+  flashcardDeckId?: string | null;
 }
 
 export interface ExamReadinessItem {

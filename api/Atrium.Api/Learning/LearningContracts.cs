@@ -222,7 +222,16 @@ public sealed record ReviewRecommendationDto(
     string? UpcomingExamTitle,
     Guid? QuizId,
     IReadOnlyList<string> WeakConcepts,
-    decimal PriorityScore);
+    decimal PriorityScore,
+    bool IsNew = false,
+    decimal? ProjectedMasteryPercent = null,
+    int? UpcomingExamTargetMasteryPercent = null,
+    Guid? UpcomingExamItemId = null,
+    DateTimeOffset? UpcomingExamAt = null,
+    bool IsExamPullForward = false,
+    bool IsWholeExamPractice = false,
+    string? Reason = null,
+    Guid? FlashcardDeckId = null);
 
 public sealed record ExamReadinessItemDto(
     Guid ItemId,
