@@ -19,6 +19,7 @@
 | `api/Atrium.Api/Recipes/` | `RecipeContracts.cs`, `RecipeEndpoints.cs`, `RecipeMarkdownSync.cs`, `RecipeService.cs` |
 | `api/Atrium.Api/Storage/` | `AttachmentContracts.cs`, `AttachmentEndpoints.cs`, `IAttachmentStorage.cs`, `StorageOptions.cs` |
 | `api/Atrium.Api/University/` | `ExplainerContracts.cs`, `ExplainerEndpoints.cs`, `FlashcardContracts.cs`, `FlashcardEndpoints.cs`, `QuizContracts.cs`, `QuizEndpoints.cs`, `UniversityAttendanceCalculator.cs`, `UniversityContracts.cs`, `UniversityEndpoints.cs`, `UniversityGradeCalculator.cs` |
+| `api/Atrium.Api/uploads/` |  |
 
 ## 2. API Route Inventory
 
@@ -335,7 +336,7 @@
 | :--- | :--- |
 | `web/src/features/account/` | `AccountPage.tsx`, `authClient.ts`, `AuthScreen.tsx` |
 | `web/src/features/calendar/` | `CalendarCard.tsx`, `calendarClient.ts` |
-| `web/src/features/chat/` | `aiConfigClient.ts`, `chatClient.ts`, `ChatSidebar.tsx`, `useVoice.ts`, `voiceClient.ts`, `voiceHelpers.ts`, `VoiceSettingsCard.tsx` |
+| `web/src/features/chat/` | `aiConfigClient.ts`, `chatClient.ts`, `ChatMessageBubble.tsx`, `ChatSidebar.tsx`, `useVoice.ts`, `voiceClient.ts`, `voiceHelpers.ts`, `VoiceSettingsCard.tsx` |
 | `web/src/features/dashboard/` | `AgentProposalsCard.tsx`, `ChecklistCard.tsx`, `DailyNoteCard.tsx`, `dayClient.ts`, `LocalStatusCard.tsx`, `NotesCard.tsx`, `QuickCapture.tsx`, `StudyNextCard.tsx`, `studyNextHelpers.ts`, `VaultCard.tsx` |
 | `web/src/features/learning/` | `knowledgeGraphClient.ts`, `knowledgeGraphHelpers.ts`, `KnowledgeMapView.tsx`, `learnClient.ts`, `learnHelpers.ts`, `learningClient.ts`, `learningHelpers.ts`, `LearningPage.tsx`, `LearnSourcePickerModal.tsx`, `LearnWorkspace.tsx` |
 | `web/src/features/notes/` | `attachmentsClient.ts`, `frontmatter.ts`, `InkCanvas.tsx`, `inkEngine.ts`, `MarkdownAttachmentImage.tsx`, `markdownCommands.ts`, `MarkdownEditor.tsx`, `markdownLinks.ts`, `markdownLivePreview.ts`, `markdownReading.ts`, `markdownUtils.ts`, `noteCitations.ts`, `NotePropertiesBar.tsx`, `notesClient.ts`, `NoteSourcesFooter.tsx`, `NotesPage.tsx`, `NotesSidebar.tsx`, `noteWikilinks.ts`, `ReadAloudScriptPanel.tsx`, `RecipeIngredientsPanel.tsx`, `recipesClient.ts`, `sketchClient.ts`, `SplitPanes.tsx` |

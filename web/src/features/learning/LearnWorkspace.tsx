@@ -13,15 +13,10 @@ import {
   type ReactNode,
 } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
-import rehypeKatex from 'rehype-katex';
-import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
 import { getAttachmentMeta } from '../notes/attachmentsClient';
 import { formatRelativeTime } from '../account/authClient';
-import {
-  downloadChatAttachment,
-  uploadChatAttachment,
-} from '../chat/chatClient';
+import { uploadChatAttachment } from '../chat/chatClient';
+import { ChatMessageBubble } from '../chat/ChatMessageBubble';
 import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
 import {
   createEmptyInkDocument,
@@ -69,7 +64,6 @@ import { resolveReadAloudText } from '../chat/voiceHelpers';
 import { formatAnalogyPillLabel } from './knowledgeGraphHelpers';
 import {
   extractNoteCitations,
-  parseNoteCitationUrl,
   type IndexedNoteCitation,
   type ParsedNoteCitation,
 } from '../notes/noteCitations';
@@ -92,17 +86,10 @@ import type {
 import { ChevronLeftIcon, CloseIcon, PlusIcon } from '../../shared/components/Icons';
 import { InlineExplainerFrame } from '../study/InlineExplainerFrame';
 import { InkCanvas } from '../notes/InkCanvas';
-import {
-  ChatAttachmentThumb,
-  MarkdownAttachmentImage,
-} from '../notes/MarkdownAttachmentImage';
+import { MarkdownAttachmentImage } from '../notes/MarkdownAttachmentImage';
 import { NoteSourcesFooter } from '../notes/NoteSourcesFooter';
 import { ReadAloudScriptPanel } from '../notes/ReadAloudScriptPanel';
 import { PdfViewerPane } from '../notes/SplitPanes';
-import { StaticSvgFigure } from '../study/StaticSvgFigure';
-
-const CHAT_REMARK_PLUGINS = [remarkGfm, remarkMath];
-const CHAT_REHYPE_PLUGINS = [rehypeKatex];
 
 export interface LearnWorkspaceProps {
   isOpen: boolean;
@@ -142,52 +129,6 @@ interface FloatingAskState {
   text: string;
   top: number;
   left: number;
-}
-
-function renderChatPreBlock(
-  children: ReactNode,
-  theme: ThemePreference,
-  isStreaming: boolean,
-) {
-  if (isValidElement(children)) {
-    const props = children.props as {
-      className?: string;
-      children?: ReactNode;
-    };
-    const classTokens = (props.className ?? '').split(/\s+/);
-    const rawCode =
-      typeof props.children === 'string'
-        ? props.children
-        : Array.isArray(props.children)
-          ? props.children.join('')
-          : '';
-    if (
-      classTokens.includes('language-explainer') ||
-      classTokens.includes('language-atrium-explainer')
-    ) {
-      return (
-        <InlineExplainerFrame
-          html={rawCode}
-          theme={theme}
-          isFullscreen
-          isStreaming={isStreaming}
-        />
-      );
-    }
-    if (
-      classTokens.includes('language-svg') &&
-      rawCode.toLowerCase().includes('<svg')
-    ) {
-      return (
-        <StaticSvgFigure
-          svg={rawCode}
-          isStreaming={isStreaming}
-          allowSourceToggle
-        />
-      );
-    }
-  }
-  return <pre>{children}</pre>;
 }
 
 export function LearnWorkspace({
@@ -1437,66 +1378,6 @@ export function LearnWorkspace({
     [textbookMarkdownComponents],
   );
 
-  const chatMarkdownComponents: Components = useMemo(
-    () => ({
-      table({ children }) {
-        return (
-          <div className="chat-table-scroll">
-            <table>{children}</table>
-          </div>
-        );
-      },
-      pre({ children }) {
-        return renderChatPreBlock(children, theme, streaming);
-      },
-      img({ src, alt }) {
-        return <MarkdownAttachmentImage src={src} alt={alt} />;
-      },
-      a({ href, children }) {
-        const citation = href ? parseNoteCitationUrl(href) : null;
-        if (citation) {
-          if (citation.kind === 'web') {
-            return (
-              <a
-                href={citation.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="notes-reading-link"
-                title={citation.title ?? citation.site}
-              >
-                {children}
-              </a>
-            );
-          }
-          return (
-            <button
-              type="button"
-              className="btn btn-ghost btn-xs notes-reading-link"
-              onClick={() => void handleOpenCitation(citation)}
-            >
-              {children}
-            </button>
-          );
-        }
-        const safeHref = href ? sanitizeMarkdownUrl(href, 'link') : null;
-        if (!safeHref) {
-          return <span className="cm-md-link-invalid">{children}</span>;
-        }
-        return (
-          <a
-            href={safeHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="notes-reading-link"
-          >
-            {children}
-          </a>
-        );
-      },
-    }),
-    [handleOpenCitation, streaming, theme],
-  );
-
   if (!isOpen) return null;
 
   const sourceChips = session
@@ -2465,238 +2346,69 @@ export function LearnWorkspace({
               )}
 
               {visibleMessages.map((msg) => (
-                <article
+                <ChatMessageBubble
                   key={msg.id}
-                  className={`chat-message is-${msg.role} ${msg.error ? 'is-error' : ''}`}
-                >
-                  <div className="chat-message-meta">
-                    <span className="chat-message-role">
-                      {msg.role === 'user' ? 'You' : 'Atrium Tutor'}
-                    </span>
-                    {msg.learnEventKind && (
-                      <span className="learn-msg-kind-badge">
-                        {msg.learnEventKind.replace('_', ' ')}
-                      </span>
-                    )}
-                    {msg.createdAt && (
-                      <span className="chat-message-time muted">
-                        {formatRelativeTime(msg.createdAt)}
-                      </span>
-                    )}
-                  </div>
-
-                  {msg.role === 'assistant' ? (
+                  id={msg.id}
+                  role={msg.role}
+                  content={msg.content}
+                  reasoning={msg.reasoning}
+                  error={msg.error}
+                  meta={
                     <>
-                      {msg.reasoning && (
-                        <details className="chat-reasoning-drawer">
-                          <summary className="chat-reasoning-summary">
-                            Reasoning
-                          </summary>
-                          <div className="chat-reasoning-body">
-                            {msg.reasoning}
-                          </div>
-                        </details>
+                      <span className="chat-message-role">
+                        {msg.role === 'user' ? 'You' : 'Atrium Tutor'}
+                      </span>
+                      {msg.learnEventKind && (
+                        <span className="learn-msg-kind-badge">
+                          {msg.learnEventKind.replace('_', ' ')}
+                        </span>
                       )}
-                      <div className="chat-markdown-body">
-                        <ReactMarkdown
-                          remarkPlugins={CHAT_REMARK_PLUGINS}
-                          rehypePlugins={CHAT_REHYPE_PLUGINS}
-                          urlTransform={readingUrlTransform}
-                          components={chatMarkdownComponents}
-                        >
-                          {normalizeBlockMathFences(msg.content)}
-                        </ReactMarkdown>
-                      </div>
-                      {msg.content.trim().length > 0 && (
-                        <div className="voice-msg-actions">
-                          <button
-                            type="button"
-                            className={`btn btn-ghost btn-xs voice-listen-btn ${
-                              voice.speakingId === msg.id ? 'is-speaking' : ''
-                            }`}
-                            aria-pressed={voice.speakingId === msg.id}
-                            onClick={() => {
-                              if (
-                                voice.speakingId === msg.id ||
-                                voice.ttsLoadingId === msg.id
-                              ) {
-                                voice.stopSpeaking();
-                              } else {
-                                voice.speak(msg.content, msg.id);
-                              }
-                            }}
-                          >
-                            {voice.ttsLoadingId === msg.id
-                              ? 'Loading…'
-                              : voice.speakingId === msg.id
-                                ? '⏹ Stop'
-                                : '🔊 Listen'}
-                          </button>
-                        </div>
+                      {msg.createdAt && (
+                        <span className="chat-message-time">
+                          {formatRelativeTime(msg.createdAt)}
+                        </span>
                       )}
                     </>
-                  ) : (
-                    <>
-                      {msg.attachments && msg.attachments.length > 0 && (
-                        <div className="chat-msg-attachments">
-                          {msg.attachments.map((att) =>
-                            att.kind === 'image' ? (
-                              <ChatAttachmentThumb
-                                key={att.id}
-                                attachment={att}
-                              />
-                            ) : (
-                              <button
-                                key={att.id}
-                                type="button"
-                                className="chat-attachment-chip"
-                                onClick={() =>
-                                  void downloadChatAttachment(
-                                    att.id,
-                                    att.fileName,
-                                  )
-                                }
-                              >
-                                <span aria-hidden="true">📎</span>
-                                <span>{att.fileName}</span>
-                              </button>
-                            ),
-                          )}
-                        </div>
-                      )}
-                      <p className="chat-user-text">{msg.content}</p>
-                    </>
-                  )}
-
-                  {msg.citations && msg.citations.length > 0 && (
-                    <div className="chat-citations">
-                      {msg.citations.map((c) => {
-                        if (c.sourceType === 'web') {
-                          const safeWebUrl = c.url
-                            ? sanitizeMarkdownUrl(c.url, 'link')
-                            : null;
-                          if (!safeWebUrl) return null;
-                          return (
-                            <a
-                              key={`${c.sourceType}:${c.id}`}
-                              href={safeWebUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="chat-citation-chip"
-                              title={`Open website: ${safeWebUrl}`}
-                            >
-                              <span aria-hidden="true">🌐</span>
-                              <span className="chat-citation-title">
-                                {c.title}
-                              </span>
-                              {c.linkLabel && (
-                                <span className="chat-citation-page">
-                                  {c.linkLabel}
-                                </span>
-                              )}
-                            </a>
-                          );
-                        }
-
-                        return (
-                          <button
-                            key={`${c.sourceType}:${c.id}`}
-                            type="button"
-                            className="chat-citation-chip"
-                            onClick={() => {
-                              if (c.sourceType === 'note') {
-                                onOpenNote(c.id);
-                              } else {
-                                void handleOpenCitation({
-                                  kind: 'pdf',
-                                  id: c.id,
-                                  page: null,
-                                  quote: null,
-                                  rawUrl: `atrium://pdf/${c.id}`,
-                                });
-                              }
-                            }}
-                          >
-                            <span aria-hidden="true">
-                              {c.sourceType === 'note' ? '📄' : '📎'}
-                            </span>
-                            <span className="chat-citation-title">
-                              {c.title}
-                            </span>
-                            {c.pageLabel && (
-                              <span className="chat-citation-page">
-                                {c.pageLabel}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </article>
+                  }
+                  attachments={msg.attachments}
+                  citations={msg.citations}
+                  theme={theme}
+                  onOpenCitation={(c) => void handleOpenCitation(c)}
+                  onOpenNote={onOpenNote}
+                  voice={voice}
+                />
               ))}
 
               {streaming && (
-                <article className="chat-message is-assistant is-streaming">
-                  <div className="chat-message-meta">
-                    <span className="chat-message-role">Atrium Tutor</span>
-                    {statusText && (
-                      <span className="chat-status-pill">
-                        <span
-                          className="status-dot"
-                          data-state="checking"
-                          aria-hidden="true"
-                        />
-                        {statusText}
-                      </span>
-                    )}
-                  </div>
-                  {streamingReasoning && (
-                    <details className="chat-reasoning-drawer" open>
-                      <summary className="chat-reasoning-summary">
-                        Thinking
-                      </summary>
-                      <div className="chat-reasoning-body">
-                        {streamingReasoning}
-                      </div>
-                    </details>
-                  )}
-                  <div className="chat-markdown-body">
-                    {streamingReplyText ? (
-                      <ReactMarkdown
-                        remarkPlugins={CHAT_REMARK_PLUGINS}
-                        rehypePlugins={CHAT_REHYPE_PLUGINS}
-                        urlTransform={readingUrlTransform}
-                        components={chatMarkdownComponents}
-                      >
-                        {normalizeBlockMathFences(streamingReplyText)}
-                      </ReactMarkdown>
-                    ) : (
-                      <span className="meta-text">
-                        {statusText ?? 'Streaming…'}
-                      </span>
-                    )}
-                  </div>
-                  {streamingCitations.length > 0 && (
-                    <div className="chat-citations">
-                      {streamingCitations.map((c) => (
-                        <span
-                          key={`${c.sourceType}:${c.id}`}
-                          className="chat-citation-chip"
-                        >
-                          <span aria-hidden="true">
-                            {c.sourceType === 'web'
-                              ? '🌐'
-                              : c.sourceType === 'note'
-                                ? '📄'
-                                : '📎'}
-                          </span>
-                          <span className="chat-citation-title">{c.title}</span>
+                <ChatMessageBubble
+                  id="learn-streaming"
+                  role="assistant"
+                  content={streamingReplyText}
+                  reasoning={streamingReasoning}
+                  isStreaming
+                  reasoningOpenByDefault
+                  reasoningLabel="Thinking"
+                  emptyPlaceholder={statusText ?? 'Streaming…'}
+                  meta={
+                    <>
+                      <span className="chat-message-role">Atrium Tutor</span>
+                      {statusText && (
+                        <span className="chat-status-pill">
+                          <span
+                            className="status-dot"
+                            data-state="checking"
+                            aria-hidden="true"
+                          />
+                          {statusText}
                         </span>
-                      ))}
-                    </div>
-                  )}
-                </article>
+                      )}
+                    </>
+                  }
+                  citations={streamingCitations}
+                  citationsInteractive={false}
+                  theme={theme}
+                  onOpenCitation={(c) => void handleOpenCitation(c)}
+                />
               )}
             </div>
 

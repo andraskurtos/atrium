@@ -1,10 +1,5 @@
 import {
-  createContext,
-  isValidElement,
-  memo,
-  useContext,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -12,24 +7,11 @@ import {
   type DragEvent,
   type FormEvent,
   type KeyboardEvent,
-  type ReactNode,
 } from 'react';
-import ReactMarkdown from 'react-markdown';
-import rehypeKatex from 'rehype-katex';
-import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
 import { downloadAttachment } from '../notes/attachmentsClient';
 import { formatRelativeTime } from '../account/authClient';
-import {
-  downloadChatAttachment,
-  uploadChatAttachment,
-} from './chatClient';
-import {
-  normalizeBlockMathFences,
-  sanitizeMarkdownUrl,
-} from '../notes/markdownUtils';
-import { readingUrlTransform } from '../notes/markdownReading';
-import { parseNoteCitationUrl } from '../notes/noteCitations';
+import { uploadChatAttachment } from './chatClient';
+import { sanitizeMarkdownUrl } from '../notes/markdownUtils';
 import { useVoice } from './useVoice';
 import type {
   AiModel,
@@ -43,174 +25,7 @@ import type {
   VoiceConfig,
 } from '../../types/atrium';
 import { ChatIcon, CloseIcon, PlusIcon } from '../../shared/components/Icons';
-import { InlineExplainerFrame } from '../study/InlineExplainerFrame';
-import {
-  ChatAttachmentThumb,
-  MarkdownAttachmentImage,
-} from '../notes/MarkdownAttachmentImage';
-import { StaticSvgFigure } from '../study/StaticSvgFigure';
-
-const CHAT_REMARK_PLUGINS = [remarkGfm, remarkMath];
-const CHAT_REHYPE_PLUGINS = [rehypeKatex];
-
-interface ChatMarkdownRenderCtx {
-  theme: ThemePreference;
-  isFullscreen: boolean;
-  isStreaming: boolean;
-  onToggleFullscreen: () => void;
-}
-
-const ChatMarkdownContext = createContext<ChatMarkdownRenderCtx>({
-  theme: 'system',
-  isFullscreen: false,
-  isStreaming: false,
-  onToggleFullscreen: () => undefined,
-});
-
-function ChatMarkdownTable({ children }: { children?: ReactNode }) {
-  return (
-    <div className="chat-table-scroll">
-      <table>{children}</table>
-    </div>
-  );
-}
-
-function ChatMarkdownPre({ children }: { children?: ReactNode }) {
-  const { theme, isFullscreen, isStreaming, onToggleFullscreen } =
-    useContext(ChatMarkdownContext);
-
-  if (isValidElement(children)) {
-    const props = children.props as {
-      className?: string;
-      children?: ReactNode;
-    };
-    const classTokens = (props.className ?? '').split(/\s+/);
-    if (
-      classTokens.includes('language-explainer') ||
-      classTokens.includes('language-atrium-explainer')
-    ) {
-      const rawCode =
-        typeof props.children === 'string'
-          ? props.children
-          : Array.isArray(props.children)
-            ? props.children.join('')
-            : '';
-      return (
-        <InlineExplainerFrame
-          html={rawCode}
-          theme={theme}
-          isFullscreen={isFullscreen}
-          isStreaming={isStreaming}
-          onExpandChat={!isFullscreen ? onToggleFullscreen : undefined}
-        />
-      );
-    }
-    if (classTokens.includes('language-svg')) {
-      const rawCode =
-        typeof props.children === 'string'
-          ? props.children
-          : Array.isArray(props.children)
-            ? props.children.join('')
-            : '';
-      if (rawCode.toLowerCase().includes('<svg')) {
-        return <StaticSvgFigure svg={rawCode} isStreaming={isStreaming} />;
-      }
-    }
-  }
-  return <pre>{children}</pre>;
-}
-
-function ChatMarkdownLink({
-  href,
-  children,
-}: {
-  href?: string;
-  children?: ReactNode;
-}) {
-  const citation = href ? parseNoteCitationUrl(href) : null;
-  if (citation?.kind === 'web') {
-    return (
-      <a
-        href={citation.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="notes-reading-link"
-        title={citation.title ?? citation.site}
-      >
-        {children}
-      </a>
-    );
-  }
-  const safeHref = href ? sanitizeMarkdownUrl(href, 'link') : null;
-  if (!safeHref || safeHref.toLowerCase().startsWith('atrium://')) {
-    return <span>{children}</span>;
-  }
-  return (
-    <a
-      href={safeHref}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="notes-reading-link"
-    >
-      {children}
-    </a>
-  );
-}
-
-const CHAT_MARKDOWN_COMPONENTS = {
-  table: ChatMarkdownTable,
-  pre: ChatMarkdownPre,
-  img: MarkdownAttachmentImage,
-  a: ChatMarkdownLink,
-};
-
-interface ChatMarkdownContentProps {
-  content: string;
-  theme: ThemePreference;
-  isFullscreen: boolean;
-  isStreaming: boolean;
-  onToggleFullscreen: () => void;
-}
-
-const ChatMarkdownContent = memo(function ChatMarkdownContent({
-  content,
-  theme,
-  isFullscreen,
-  isStreaming,
-  onToggleFullscreen,
-}: ChatMarkdownContentProps) {
-  const onToggleRef = useRef(onToggleFullscreen);
-  onToggleRef.current = onToggleFullscreen;
-
-  const normalized = useMemo(() => normalizeBlockMathFences(content), [content]);
-  const ctxValue = useMemo<ChatMarkdownRenderCtx>(
-    () => ({
-      theme,
-      isFullscreen,
-      isStreaming,
-      onToggleFullscreen: () => onToggleRef.current(),
-    }),
-    [theme, isFullscreen, isStreaming],
-  );
-
-  return (
-    <ChatMarkdownContext.Provider value={ctxValue}>
-      <ReactMarkdown
-        remarkPlugins={CHAT_REMARK_PLUGINS}
-        rehypePlugins={CHAT_REHYPE_PLUGINS}
-        urlTransform={readingUrlTransform}
-        components={CHAT_MARKDOWN_COMPONENTS}
-      >
-        {normalized}
-      </ReactMarkdown>
-    </ChatMarkdownContext.Provider>
-  );
-}, (prev, next) =>
-  prev.content === next.content &&
-  prev.theme === next.theme &&
-  prev.isFullscreen === next.isFullscreen &&
-  prev.isStreaming === next.isStreaming,
-);
+import { ChatMessageBubble } from './ChatMessageBubble';
 
 interface ChatSidebarProps {
   isOpen: boolean;
@@ -815,135 +630,25 @@ export function ChatSidebar({
                   </div>
                 ) : (
                   messages.map((msg) => (
-                    <div
+                    <ChatMessageBubble
                       key={msg.id}
-                      className={`chat-bubble-row is-${msg.role} ${msg.error ? 'is-error' : ''}`}
-                    >
-                      <div className="chat-bubble">
-                        {msg.role === 'assistant' ? (
-                          <>
-                            {msg.reasoning && msg.reasoning.trim().length > 0 && (
-                              <details className="chat-reasoning-box">
-                                <summary className="chat-reasoning-summary">
-                                  <span>Reasoning</span>
-                                </summary>
-                                <div className="chat-reasoning-body">
-                                  {msg.reasoning}
-                                </div>
-                              </details>
-                            )}
-                            <div className="chat-markdown-body">
-                              {msg.content ? (
-                                <ChatMarkdownContent
-                                  content={msg.content}
-                                  theme={theme}
-                                  isFullscreen={isFullscreen}
-                                  isStreaming={
-                                    streaming &&
-                                    msg.id === messages[messages.length - 1]?.id
-                                  }
-                                  onToggleFullscreen={onToggleFullscreen}
-                                />
-                              ) : (
-                                <span className="meta-text">
-                                  {msg.reasoning ? 'Thinking…' : '…'}
-                                </span>
-                              )}
-                            </div>
-                            {msg.content &&
-                              !(streaming && msg.id === messages[messages.length - 1]?.id) && (
-                                <div className="voice-msg-actions">
-                                  <button
-                                    type="button"
-                                    className={`btn btn-ghost btn-xs voice-listen-btn ${
-                                      voice.speakingId === msg.id ? 'is-speaking' : ''
-                                    }`}
-                                    aria-pressed={voice.speakingId === msg.id}
-                                    onClick={() => {
-                                      if (
-                                        voice.speakingId === msg.id ||
-                                        voice.ttsLoadingId === msg.id
-                                      ) {
-                                        voice.stopSpeaking();
-                                      } else {
-                                        voice.speak(msg.content, msg.id);
-                                      }
-                                    }}
-                                  >
-                                    {voice.ttsLoadingId === msg.id
-                                      ? 'Loading…'
-                                      : voice.speakingId === msg.id
-                                        ? '⏹ Stop'
-                                        : '🔊 Listen'}
-                                  </button>
-                                </div>
-                              )}
-                          </>
-                        ) : (
-                          <>
-                            {msg.attachments && msg.attachments.length > 0 && (
-                              <div className="chat-msg-attachments">
-                                {msg.attachments.map((att) =>
-                                  att.kind === 'image' ? (
-                                    <ChatAttachmentThumb key={att.id} attachment={att} />
-                                  ) : (
-                                    <button
-                                      key={att.id}
-                                      type="button"
-                                      className="chat-attachment-chip"
-                                      onClick={() =>
-                                        void downloadChatAttachment(att.id, att.fileName)
-                                      }
-                                      title={att.summary ?? `Download ${att.fileName}`}
-                                    >
-                                      <span aria-hidden="true">
-                                        {att.kind === 'ics' ? '📅' : '📎'}
-                                      </span>
-                                      <span>{att.fileName}</span>
-                                    </button>
-                                  ),
-                                )}
-                              </div>
-                            )}
-                            <p className="chat-user-text">{msg.content}</p>
-                          </>
-                        )}
-
-                        {msg.citations && msg.citations.length > 0 && (
-                          <div className="chat-citations" aria-label="Sources">
-                            {msg.citations.map((c) => (
-                              <button
-                                key={`${c.sourceType}:${c.id}`}
-                                type="button"
-                                className="chat-citation-chip"
-                                onClick={() => handleCitationClick(c)}
-                                title={
-                                  c.sourceType === 'web'
-                                    ? `Open website: ${c.url ?? c.title}`
-                                    : c.sourceType === 'note'
-                                      ? `Open note: ${c.title}`
-                                      : `Download artifact: ${c.title}`
-                                }
-                              >
-                                <span aria-hidden="true">
-                                  {c.sourceType === 'web'
-                                    ? '🌐'
-                                    : c.sourceType === 'note'
-                                      ? '📄'
-                                      : '📎'}
-                                </span>
-                                <span className="chat-citation-title">
-                                  {c.title}
-                                </span>
-                                {c.pageLabel && (
-                                  <span className="meta-text">· {c.pageLabel}</span>
-                                )}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
+                      id={msg.id}
+                      role={msg.role}
+                      content={msg.content}
+                      reasoning={msg.reasoning}
+                      error={msg.error}
+                      isStreaming={
+                        streaming &&
+                        msg.id === messages[messages.length - 1]?.id
+                      }
+                      attachments={msg.attachments}
+                      citations={msg.citations}
+                      theme={theme}
+                      isFullscreen={isFullscreen}
+                      onToggleFullscreen={onToggleFullscreen}
+                      onCitationClick={handleCitationClick}
+                      voice={voice}
+                    />
                   ))
                 )}
 
