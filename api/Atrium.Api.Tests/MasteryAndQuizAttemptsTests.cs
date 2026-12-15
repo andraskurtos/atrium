@@ -252,18 +252,22 @@ public sealed class MasteryAndQuizAttemptsTests
             Assert.NotNull(l1State);
             Assert.Equal(100.00m, l1State.MasteryPercent);
             Assert.Equal(1, l1State.AttemptCount);
-            Assert.Equal(3.00m, l1State.IntervalDays);
+            Assert.Equal(15.69m, l1State.IntervalDays);
+            Assert.Equal(1, l1State.FsrsReps);
+            Assert.Equal(0, l1State.FsrsLapses);
 
             Assert.NotNull(l2State);
-            Assert.Equal(0.00m, l2State.MasteryPercent);
+            Assert.Equal(100.00m, l2State.MasteryPercent);
             Assert.Equal(1, l2State.AttemptCount);
             Assert.Equal(1.00m, l2State.IntervalDays);
+            Assert.Equal(1, l2State.FsrsReps);
+            Assert.Equal(1, l2State.FsrsLapses);
             Assert.Contains("Deadlocks", l2State.WeakConceptsJson, StringComparison.Ordinal);
 
             Assert.Null(l3State);
         }
 
-        // Second attempt: L1 100% (interval expands 3d -> 7d), L2 50% (EWMA = 0.65 * 50 + 0.35 * 0 = 32.50%)
+        // Second attempt: L1 100% (Easy same-day short-term stability increase), L2 50% (Again -> lapses = 2, interval stays 1d)
         var secondAttemptRes = await ownerClient.PostAsJsonAsync(
             $"/api/quizzes/{quiz.Id}/attempt",
             new RecordQuizAttemptRequest(
@@ -289,10 +293,12 @@ public sealed class MasteryAndQuizAttemptsTests
 
             Assert.Equal(100.00m, l1State.MasteryPercent);
             Assert.Equal(2, l1State.AttemptCount);
-            Assert.Equal(7.00m, l1State.IntervalDays);
+            Assert.True(l1State.IntervalDays > 15.69m);
+            Assert.Equal(2, l1State.FsrsReps);
 
-            Assert.Equal(32.50m, l2State.MasteryPercent);
             Assert.Equal(2, l2State.AttemptCount);
+            Assert.Equal(2, l2State.FsrsLapses);
+            Assert.Equal(1.00m, l2State.IntervalDays);
         }
 
         // Foreign target attribution must be ignored and never create TopicMasteryState for another user's item
@@ -434,7 +440,7 @@ public sealed class MasteryAndQuizAttemptsTests
         });
         Assert.DoesNotContain(recommendations, r => r.TargetId == lec4.Id || r.TargetId == lab1.Id || r.TargetId == lec1.Id || r.TargetId == lec2.Id || r.TargetId == lec5.Id);
 
-        // 3. Updating TargetMasteryPercent on course to 95 flags Lecture 3 (90%) as weak too
+        // 3. Updating TargetMasteryPercent on course to 95 persists; freshly reviewed Lecture 3 has 100% FSRS retrievability at t=0
         var updCourseRes = await ownerClient.PutAsJsonAsync(
             $"/api/university/courses/{course.Id}",
             new UpdateCourseRequest("Computer Networks", Code: "NET-201", TargetMasteryPercent: 95));
@@ -446,9 +452,8 @@ public sealed class MasteryAndQuizAttemptsTests
             $"/api/university/courses/{course.Id}/exam-readiness");
         Assert.NotNull(updatedReadiness);
         Assert.Equal(95, updatedReadiness.TargetMasteryPercent);
-        Assert.Equal(3, updatedReadiness.BelowTargetCount);
+        Assert.Equal(2, updatedReadiness.BelowTargetCount);
         Assert.Equal(2, updatedReadiness.UnassessedCount);
-        Assert.Contains(updatedReadiness.WeakItems, w => w.ItemId == lec3.Id && w.IsAssessed);
 
         // 4. Isolation & PAT scope checks
         Assert.Equal(HttpStatusCode.NotFound, (await memberClient.GetAsync($"/api/university/courses/{course.Id}/exam-readiness")).StatusCode);
@@ -670,12 +675,13 @@ public sealed class MasteryAndQuizAttemptsTests
         Assert.Equal(2, recs.Count);
 
         var recA = recs.Single(r => r.TargetId == topicA.Id);
-        Assert.Equal(90.00m, recA.MasteryPercent);
-        Assert.True(recA.EffectiveMasteryPercent < recA.MasteryPercent);
-        var expectedDecayed = Math.Round(90.00m * (decimal)Math.Exp(-0.4), 2, MidpointRounding.AwayFromZero);
-        Assert.Equal(expectedDecayed, recA.EffectiveMasteryPercent);
+        // Topic A scored 90% (Good -> S = 3.173d); after 13 days, FSRS retrievability decays below 80%
+        var expectedFsrsMastery = FsrsScheduler.ComputeRetrievabilityPercent(3.173, 13.0);
+        Assert.Equal(expectedFsrsMastery, recA.MasteryPercent);
+        Assert.Equal(expectedFsrsMastery, recA.EffectiveMasteryPercent);
+        Assert.True(recA.EffectiveMasteryPercent < 80m);
         Assert.True(recA.IsDue);
-        Assert.Equal(10, Math.Round(recA.DaysOverdue));
+        Assert.True(recA.DaysOverdue >= 9.0);
 
         // Overdue decayed Topic A must rise to the very top of recommendations
         Assert.Equal(topicA.Id, recs[0].TargetId);
@@ -822,7 +828,8 @@ public sealed class MasteryAndQuizAttemptsTests
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var topicState = await db.TopicMasteryStates.AsNoTracking().SingleAsync(m => m.TargetKind == "learning_topic" && m.TargetId == topic.Id);
-            Assert.Equal(2.00m, topicState.IntervalDays);
+            Assert.True(topicState.FsrsStability > 0d);
+            Assert.True(topicState.IntervalDays >= 1.00m);
         }
 
         var recs = await client.GetFromJsonAsync<List<ReviewRecommendationDto>>("/api/learning/recommendations");
@@ -836,5 +843,75 @@ public sealed class MasteryAndQuizAttemptsTests
         Assert.Single((await client.GetFromJsonAsync<List<UniversityQuizSummaryDto>>($"/api/quizzes?curriculumId={curr.Id}&topicId={topic.Id}"))!);
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/quizzes/{topicQuiz.Id}")).StatusCode);
         Assert.Empty((await client.GetFromJsonAsync<List<UniversityQuizSummaryDto>>($"/api/quizzes?topicId={topic.Id}"))!);
+    }
+
+    [Fact]
+    public async Task FsrsFourRatingBands_ReviewLogPersistence_Decay_AndUserIsolation_Work()
+    {
+        var t0 = new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+        var timeProvider = new MutableTimeProvider(t0);
+
+        await using var baseFactory = new TestAppFactory();
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(timeProvider);
+            });
+        });
+
+        using var ownerClient = factory.CreateClient();
+        var owner = await SetupOwnerAsync(ownerClient);
+
+        var currRes = await ownerClient.PostAsJsonAsync("/api/learning/curriculums", new CreateCurriculumRequest("FSRS Bands"));
+        Assert.Equal(HttpStatusCode.Created, currRes.StatusCode);
+        var curr = (await currRes.Content.ReadFromJsonAsync<LearningCurriculumSummaryDto>())!;
+        var mod = (await (await ownerClient.PostAsJsonAsync($"/api/learning/curriculums/{curr.Id}/modules", new CreateLearningModuleRequest("Core"))).Content.ReadFromJsonAsync<LearningModuleDto>())!;
+
+        // 4 topics, one for each rating band: Again (<60%), Hard (60-79%), Good (80-94%), Easy (>=95%)
+        var tAgain = (await (await ownerClient.PostAsJsonAsync($"/api/learning/modules/{mod.Id}/topics", new CreateLearningTopicRequest("Topic Again"))).Content.ReadFromJsonAsync<LearningTopicDto>())!;
+        var tHard = (await (await ownerClient.PostAsJsonAsync($"/api/learning/modules/{mod.Id}/topics", new CreateLearningTopicRequest("Topic Hard"))).Content.ReadFromJsonAsync<LearningTopicDto>())!;
+        var tGood = (await (await ownerClient.PostAsJsonAsync($"/api/learning/modules/{mod.Id}/topics", new CreateLearningTopicRequest("Topic Good"))).Content.ReadFromJsonAsync<LearningTopicDto>())!;
+        var tEasy = (await (await ownerClient.PostAsJsonAsync($"/api/learning/modules/{mod.Id}/topics", new CreateLearningTopicRequest("Topic Easy"))).Content.ReadFromJsonAsync<LearningTopicDto>())!;
+
+        var questions = Enumerable.Range(0, 10)
+            .Select(i => new QuizQuestionDto($"Q{i + 1}", ["A", "B"], 0, "Exp"))
+            .ToArray();
+
+        var qAgain = await SeedQuizAsync(factory.Services, owner.User.Id, "Q Again", questions, learningCurriculumId: curr.Id, learningTopicId: tAgain.Id);
+        var qHard = await SeedQuizAsync(factory.Services, owner.User.Id, "Q Hard", questions, learningCurriculumId: curr.Id, learningTopicId: tHard.Id);
+        var qGood = await SeedQuizAsync(factory.Services, owner.User.Id, "Q Good", questions, learningCurriculumId: curr.Id, learningTopicId: tGood.Id);
+        var qEasy = await SeedQuizAsync(factory.Services, owner.User.Id, "Q Easy", questions, learningCurriculumId: curr.Id, learningTopicId: tEasy.Id);
+
+        static List<QuizQuestionAnswerInput> AnswersWithCorrect(int correctCount) =>
+            Enumerable.Range(0, 10).Select(i => new QuizQuestionAnswerInput(i, i < correctCount ? 0 : 1)).ToList();
+
+        Assert.Equal(HttpStatusCode.OK, (await ownerClient.PostAsJsonAsync($"/api/quizzes/{qAgain.Id}/attempt", new RecordQuizAttemptRequest(5, Answers: AnswersWithCorrect(5)))).StatusCode);  // 50% -> Again
+        Assert.Equal(HttpStatusCode.OK, (await ownerClient.PostAsJsonAsync($"/api/quizzes/{qHard.Id}/attempt", new RecordQuizAttemptRequest(7, Answers: AnswersWithCorrect(7)))).StatusCode);   // 70% -> Hard
+        Assert.Equal(HttpStatusCode.OK, (await ownerClient.PostAsJsonAsync($"/api/quizzes/{qGood.Id}/attempt", new RecordQuizAttemptRequest(8, Answers: AnswersWithCorrect(8)))).StatusCode);   // 80% -> Good
+        Assert.Equal(HttpStatusCode.OK, (await ownerClient.PostAsJsonAsync($"/api/quizzes/{qEasy.Id}/attempt", new RecordQuizAttemptRequest(10, Answers: AnswersWithCorrect(10)))).StatusCode); // 100% -> Easy
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var logs = await db.FsrsReviewLogs.AsNoTracking().Where(l => l.UserId == owner.User.Id).ToListAsync();
+            Assert.Equal(4, logs.Count);
+            Assert.Equal((int)FsrsRating.Again, logs.Single(l => l.TargetId == tAgain.Id).Rating);
+            Assert.Equal((int)FsrsRating.Hard, logs.Single(l => l.TargetId == tHard.Id).Rating);
+            Assert.Equal((int)FsrsRating.Good, logs.Single(l => l.TargetId == tGood.Id).Rating);
+            Assert.Equal((int)FsrsRating.Easy, logs.Single(l => l.TargetId == tEasy.Id).Rating);
+            Assert.All(logs, l => Assert.Equal("quiz_attempt", l.SourceKind));
+        }
+
+        // Advance 2 days: retrievability ordering must strictly reflect stability: Again < Hard < Good < Easy
+        timeProvider.Advance(TimeSpan.FromDays(2));
+        var recs = await ownerClient.GetFromJsonAsync<List<ReviewRecommendationDto>>("/api/learning/recommendations");
+        Assert.NotNull(recs);
+        var mAgain = recs.Single(r => r.TargetId == tAgain.Id).EffectiveMasteryPercent;
+        var mHard = recs.Single(r => r.TargetId == tHard.Id).EffectiveMasteryPercent;
+        var mGood = recs.Single(r => r.TargetId == tGood.Id).EffectiveMasteryPercent;
+        var mEasy = recs.Single(r => r.TargetId == tEasy.Id).EffectiveMasteryPercent;
+        Assert.True(mAgain < mHard && mHard < mGood && mGood < mEasy);
     }
 }

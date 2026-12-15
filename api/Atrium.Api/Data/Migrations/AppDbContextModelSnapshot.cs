@@ -2183,6 +2183,42 @@ namespace Atrium.Api.Data.Migrations
                         .HasDefaultValue(2.50m)
                         .HasColumnName("ease_factor");
 
+                    b.Property<double>("FsrsDifficulty")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("double precision")
+                        .HasDefaultValue(0.0)
+                        .HasColumnName("fsrs_difficulty");
+
+                    b.Property<int>("FsrsLapses")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("fsrs_lapses");
+
+                    b.Property<DateTimeOffset?>("FsrsLastReviewAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fsrs_last_review_at");
+
+                    b.Property<int>("FsrsReps")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("fsrs_reps");
+
+                    b.Property<double>("FsrsStability")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("double precision")
+                        .HasDefaultValue(0.0)
+                        .HasColumnName("fsrs_stability");
+
+                    b.Property<string>("FsrsState")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("new")
+                        .HasColumnName("fsrs_state");
+
                     b.Property<decimal>("IntervalDays")
                         .HasPrecision(6, 2)
                         .HasColumnType("numeric(6,2)")
@@ -2233,6 +2269,80 @@ namespace Atrium.Api.Data.Migrations
                         .HasDatabaseName("ix_topic_mastery_states_user_target");
 
                     b.ToTable("topic_mastery_states", (string)null);
+                });
+
+            modelBuilder.Entity("Atrium.Api.Data.Entities.FsrsReviewLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<double>("DifficultyAfter")
+                        .HasColumnType("double precision")
+                        .HasColumnName("difficulty_after");
+
+                    b.Property<double>("DifficultyBefore")
+                        .HasColumnType("double precision")
+                        .HasColumnName("difficulty_before");
+
+                    b.Property<double>("ElapsedDays")
+                        .HasColumnType("double precision")
+                        .HasColumnName("elapsed_days");
+
+                    b.Property<int>("Rating")
+                        .HasColumnType("integer")
+                        .HasColumnName("rating");
+
+                    b.Property<DateTimeOffset>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<double>("ScheduledDays")
+                        .HasColumnType("double precision")
+                        .HasColumnName("scheduled_days");
+
+                    b.Property<Guid?>("SourceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_id");
+
+                    b.Property<string>("SourceKind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("source_kind");
+
+                    b.Property<double>("StabilityAfter")
+                        .HasColumnType("double precision")
+                        .HasColumnName("stability_after");
+
+                    b.Property<double>("StabilityBefore")
+                        .HasColumnType("double precision")
+                        .HasColumnName("stability_before");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_id");
+
+                    b.Property<string>("TargetKind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("target_kind");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "ReviewedAt")
+                        .HasDatabaseName("ix_fsrs_review_logs_user_reviewed");
+
+                    b.HasIndex("UserId", "TargetKind", "TargetId", "ReviewedAt")
+                        .HasDatabaseName("ix_fsrs_review_logs_user_target_reviewed");
+
+                    b.ToTable("fsrs_review_logs", (string)null);
                 });
 
             modelBuilder.Entity("Atrium.Api.Data.Entities.UniversityActivityItem", b =>
@@ -3791,6 +3901,17 @@ namespace Atrium.Api.Data.Migrations
                 });
 
             modelBuilder.Entity("Atrium.Api.Data.Entities.TopicMasteryState", b =>
+                {
+                    b.HasOne("Atrium.Api.Data.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Atrium.Api.Data.Entities.FsrsReviewLog", b =>
                 {
                     b.HasOne("Atrium.Api.Data.Entities.User", "User")
                         .WithMany()

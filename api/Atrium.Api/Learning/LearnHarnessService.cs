@@ -24,7 +24,6 @@ public sealed class LearnHarnessService(
     AppDbContext db,
     LearnSessionService sessionService,
     KnowledgeWriteService writeService,
-    MasteryService masteryService,
     KnowledgeGraphService graphService,
     TimeProvider? timeProvider = null)
 {
@@ -1419,7 +1418,6 @@ public sealed class LearnHarnessService(
         var skipVerification = GetOptionalBool(root, "skipVerification", false);
         if (skipVerification && !string.Equals(session.GoalKind, LearnConstants.GoalRecall, StringComparison.Ordinal))
         {
-            await ApplyPassiveMasteryForSessionAsync(userId, session, scope, [], ct);
             session.Stage = LearnConstants.StageCompleted;
         }
         else
@@ -1575,16 +1573,6 @@ public sealed class LearnHarnessService(
             }
         }
 
-        var hasVerificationAttempt = session.VerificationQuizId.HasValue
-            && await db.QuizAttempts.AsNoTracking().AnyAsync(
-                a => a.UserId == userId && a.QuizId == session.VerificationQuizId.Value,
-                ct);
-
-        if (!hasVerificationAttempt)
-        {
-            await ApplyPassiveMasteryForSessionAsync(userId, session, scope, extraRefs, ct);
-        }
-
         session.Stage = LearnConstants.StageCompleted;
         session.UpdatedAt = now;
         await db.SaveChangesAsync(ct);
@@ -1618,48 +1606,6 @@ public sealed class LearnHarnessService(
         }
 
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
-    }
-
-    private async Task ApplyPassiveMasteryForSessionAsync(
-        Guid userId,
-        LearnSession session,
-        LearnScopeFilter scope,
-        List<LearnTargetRefDto> extraRefs,
-        CancellationToken ct)
-    {
-        var rawScope = LearnSessionService.DeserializeScope(session.ScopeJson);
-        var targets = new List<(string TargetKind, Guid TargetId)>();
-
-        foreach (var itemId in rawScope.ActivityItemIds)
-        {
-            targets.Add((LearningConstants.MasteryTargetUniItem, itemId));
-        }
-
-        foreach (var topicId in rawScope.TopicIds)
-        {
-            targets.Add((LearningConstants.MasteryTargetLearningTopic, topicId));
-        }
-
-        foreach (var page in session.Pages)
-        {
-            foreach (var r in DeserializeList<LearnTargetRefDto>(page.TargetSourceRefsJson))
-            {
-                if (scope.IsTargetRefAllowed(r.Kind, r.Id))
-                {
-                    targets.Add((r.Kind, r.Id));
-                }
-            }
-        }
-
-        foreach (var r in extraRefs)
-        {
-            if (scope.IsTargetRefAllowed(r.Kind, r.Id))
-            {
-                targets.Add((r.Kind, r.Id));
-            }
-        }
-
-        await masteryService.RecordPassiveLearnCompletionAsync(userId, targets, ct);
     }
 
     private async Task EmitLearnStateAsync(

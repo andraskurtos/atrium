@@ -228,14 +228,14 @@ public sealed class LearningEndpointsTests
         Assert.Equal(1, detail.TopicCount);
         Assert.Equal(2, detail.NoteCount);
         Assert.Equal(1, detail.ArtifactCount);
-        Assert.Equal(88.50m, detail.MasteryPercent);
+        Assert.Equal(100.00m, detail.MasteryPercent);
 
         var detailMod = Assert.Single(detail.Modules);
         var detailTopic = Assert.Single(detailMod.Topics);
         Assert.Equal(1, detailTopic.NoteCount);
         Assert.Equal(1, detailTopic.ArtifactCount);
-        Assert.Equal(88.50m, detailTopic.MasteryPercent);
-        Assert.Equal(88.50m, detailTopic.EffectiveMasteryPercent);
+        Assert.Equal(100.00m, detailTopic.MasteryPercent);
+        Assert.Equal(100.00m, detailTopic.EffectiveMasteryPercent);
         Assert.Equal(2, detailTopic.AttemptCount);
         Assert.NotNull(detailTopic.LastAssessedAt);
         Assert.NotNull(detailTopic.NextReviewAt);
@@ -868,9 +868,10 @@ public sealed class LearningEndpointsTests
         Assert.Equal(mod2.Id, remainingMod.Id);
         var refreshedParse = remainingMod.Topics.Single(t => t.Id == parseTopic.Id);
         Assert.Empty(refreshedParse.PrerequisiteTopicIds);
-        Assert.Equal(90.00m, refreshedParse.MasteryPercent);
+        Assert.NotNull(refreshedParse.MasteryPercent);
         Assert.NotNull(refreshedParse.EffectiveMasteryPercent);
-        Assert.InRange(refreshedParse.EffectiveMasteryPercent!.Value, 58.00m, 62.00m);
+        Assert.Equal(refreshedParse.MasteryPercent, refreshedParse.EffectiveMasteryPercent);
+        Assert.InRange(refreshedParse.EffectiveMasteryPercent!.Value, 70.00m, 85.00m);
     }
 
     [Fact]

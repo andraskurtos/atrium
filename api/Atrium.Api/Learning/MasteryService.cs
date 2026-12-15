@@ -135,6 +135,7 @@ public sealed class MasteryService(
         await UpdateTargetMasteryStatesAsync(
             userId,
             quiz,
+            attempt.Id,
             questionAttempts,
             percent,
             ownedUniItemIds,
@@ -166,71 +167,56 @@ public sealed class MasteryService(
             attempt.LearnSessionId));
     }
 
-    public async Task RecordPassiveLearnCompletionAsync(
+    public static decimal ComputeFsrsMasteryPercent(TopicMasteryState state, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+
+        var lastReviewAt = state.FsrsLastReviewAt ?? state.LastAssessedAt;
+        if (!lastReviewAt.HasValue)
+        {
+            return 0m;
+        }
+
+        var stability = state.FsrsStability;
+        if (stability <= 0d && (state.AttemptCount > 0 || state.LastAssessedAt.HasValue))
+        {
+            stability = FsrsScheduler.SeedFromLegacySm2(state.IntervalDays, state.EaseFactor).Stability;
+        }
+
+        return FsrsScheduler.ComputeCurrentMasteryPercent(stability, lastReviewAt, now);
+    }
+
+    public async Task RecordActiveRecallReviewsAsync(
         Guid userId,
-        IReadOnlyList<(string TargetKind, Guid TargetId)> targets,
+        IReadOnlyList<(string TargetKind, Guid TargetId, decimal ScorePercent)> reviews,
+        string sourceKind,
+        Guid? sourceId,
         CancellationToken ct)
     {
-        if (targets is null || targets.Count == 0)
+        if (reviews is null || reviews.Count == 0)
         {
             return;
         }
 
-        var normalizedTargets = targets
-            .Where(t => !string.IsNullOrWhiteSpace(t.TargetKind))
-            .Select(t => (TargetKind: t.TargetKind.Trim().ToLowerInvariant(), t.TargetId))
-            .Where(t => t.TargetKind is LearningConstants.MasteryTargetUniItem or LearningConstants.MasteryTargetLearningTopic)
-            .Distinct()
+        var normalized = reviews
+            .Where(r => !string.IsNullOrWhiteSpace(r.TargetKind))
+            .Select(r => (TargetKind: r.TargetKind.Trim().ToLowerInvariant(), r.TargetId, r.ScorePercent))
+            .Where(r => r.TargetKind is LearningConstants.MasteryTargetUniItem or LearningConstants.MasteryTargetLearningTopic)
             .ToList();
 
-        if (normalizedTargets.Count == 0)
+        if (normalized.Count == 0)
         {
             return;
         }
 
-        var candidateUniIds = normalizedTargets
-            .Where(t => t.TargetKind == LearningConstants.MasteryTargetUniItem)
-            .Select(t => t.TargetId)
-            .ToHashSet();
-        var candidateTopicIds = normalizedTargets
-            .Where(t => t.TargetKind == LearningConstants.MasteryTargetLearningTopic)
-            .Select(t => t.TargetId)
-            .ToHashSet();
-
-        var ownedUniIds = candidateUniIds.Count > 0
-            ? (await db.UniversityActivityItems
-                .AsNoTracking()
-                .Where(i => i.UserId == userId && candidateUniIds.Contains(i.Id))
-                .Select(i => i.Id)
-                .ToListAsync(ct)).ToHashSet()
-            : [];
-
-        var ownedTopics = candidateTopicIds.Count > 0
-            ? await db.LearningTopics
-                .Where(t => t.UserId == userId && candidateTopicIds.Contains(t.Id))
-                .ToListAsync(ct)
-            : [];
-        var ownedTopicMap = ownedTopics.ToDictionary(t => t.Id);
-
-        var validTargets = normalizedTargets
-            .Where(t => t.TargetKind == LearningConstants.MasteryTargetUniItem
-                ? ownedUniIds.Contains(t.TargetId)
-                : ownedTopicMap.ContainsKey(t.TargetId))
-            .ToList();
-
-        if (validTargets.Count == 0)
-        {
-            return;
-        }
-
-        var validIds = validTargets.Select(t => t.TargetId).Distinct().ToList();
+        var targetIds = normalized.Select(r => r.TargetId).Distinct().ToList();
         var existingStates = (await db.TopicMasteryStates
-            .Where(s => s.UserId == userId && validIds.Contains(s.TargetId))
+            .Where(s => s.UserId == userId && targetIds.Contains(s.TargetId))
             .ToListAsync(ct))
             .ToDictionary(s => (s.TargetKind, s.TargetId));
 
         var now = _timeProvider.GetUtcNow();
-        foreach (var (targetKind, targetId) in validTargets)
+        foreach (var (targetKind, targetId, scorePercent) in normalized)
         {
             if (!existingStates.TryGetValue((targetKind, targetId), out var state))
             {
@@ -240,39 +226,24 @@ public sealed class MasteryService(
                     UserId = userId,
                     TargetKind = targetKind,
                     TargetId = targetId,
-                    MasteryPercent = 40m,
+                    MasteryPercent = 0m,
                     AttemptCount = 0,
-                    LastAssessedAt = now,
-                    NextReviewAt = now.AddDays(2),
-                    IntervalDays = 2m,
+                    IntervalDays = 0m,
                     EaseFactor = 2.50m,
+                    FsrsStability = 0d,
+                    FsrsDifficulty = 0d,
+                    FsrsState = FsrsCardStatus.New,
+                    FsrsReps = 0,
+                    FsrsLapses = 0,
                     WeakConceptsJson = "[]",
                     UpdatedAt = now,
                 };
                 db.TopicMasteryStates.Add(state);
                 existingStates[(targetKind, targetId)] = state;
             }
-            else
-            {
-                var nudged = Math.Min(60m, state.MasteryPercent + 20m);
-                state.MasteryPercent = Math.Max(state.MasteryPercent, nudged);
-                state.LastAssessedAt ??= now;
-                state.NextReviewAt ??= now.AddDays(2);
-                if (state.IntervalDays <= 0m)
-                {
-                    state.IntervalDays = 2m;
-                }
 
-                state.UpdatedAt = now;
-            }
-
-            if (targetKind == LearningConstants.MasteryTargetLearningTopic
-                && ownedTopicMap.TryGetValue(targetId, out var topic)
-                && string.Equals(topic.Status, "not_started", StringComparison.OrdinalIgnoreCase))
-            {
-                topic.Status = "learning";
-                topic.UpdatedAt = now;
-            }
+            var log = ApplyFsrsMasteryUpdate(state, scorePercent, sourceKind, sourceId, [], [], now);
+            db.FsrsReviewLogs.Add(log);
         }
 
         await db.SaveChangesAsync(ct);
@@ -440,8 +411,8 @@ public sealed class MasteryService(
 
             if (isAssessed)
             {
-                rawMastery = Math.Round(state!.MasteryPercent, 2, MidpointRounding.AwayFromZero);
-                effectiveMastery = LearningService.ComputeEffectiveMasteryPercent(rawMastery.Value, state.NextReviewAt, now);
+                effectiveMastery = ComputeFsrsMasteryPercent(state!, now);
+                rawMastery = effectiveMastery;
                 isBelowTarget = effectiveMastery.Value < targetMastery;
             }
             else
@@ -745,6 +716,7 @@ public sealed class MasteryService(
     private async Task UpdateTargetMasteryStatesAsync(
         Guid userId,
         UniversityQuiz quiz,
+        Guid quizAttemptId,
         List<QuizQuestionAttempt> questionAttempts,
         decimal attemptPercent,
         HashSet<Guid> ownedUniItemIds,
@@ -820,6 +792,11 @@ public sealed class MasteryService(
                     AttemptCount = 0,
                     IntervalDays = 0m,
                     EaseFactor = 2.50m,
+                    FsrsStability = 0d,
+                    FsrsDifficulty = 0d,
+                    FsrsState = FsrsCardStatus.New,
+                    FsrsReps = 0,
+                    FsrsLapses = 0,
                     WeakConceptsJson = "[]",
                     UpdatedAt = now,
                 };
@@ -827,7 +804,15 @@ public sealed class MasteryService(
                 existingStates[(targetKind, targetId)] = state;
             }
 
-            ApplyMasteryUpdate(state, latestPercent, missed, masteredOnly, now);
+            var log = ApplyFsrsMasteryUpdate(
+                state,
+                latestPercent,
+                "quiz_attempt",
+                quizAttemptId,
+                missed,
+                masteredOnly,
+                now);
+            db.FsrsReviewLogs.Add(log);
         }
     }
 
@@ -1045,8 +1030,8 @@ public sealed class MasteryService(
             return null;
         }
 
-        var rawMastery = Math.Round(state.MasteryPercent, 2, MidpointRounding.AwayFromZero);
-        var effectiveMastery = LearningService.ComputeEffectiveMasteryPercent(rawMastery, state.NextReviewAt, now);
+        var effectiveMastery = ComputeFsrsMasteryPercent(state, now);
+        var rawMastery = effectiveMastery;
         var isDue = state.NextReviewAt.HasValue && state.NextReviewAt.Value <= now;
         var daysOverdue = isDue
             ? Math.Round(Math.Max(0d, (now - state.NextReviewAt!.Value).TotalDays), 2)
@@ -1143,58 +1128,55 @@ public sealed class MasteryService(
             windowItems);
     }
 
-    private static void ApplyMasteryUpdate(
+    private static FsrsReviewLog ApplyFsrsMasteryUpdate(
         TopicMasteryState state,
         decimal latestPercent,
+        string sourceKind,
+        Guid? sourceId,
         HashSet<string> missedConcepts,
         HashSet<string> masteredOnlyConcepts,
         DateTimeOffset now)
     {
-        var isFirstAssessment = state.AttemptCount == 0;
-        state.MasteryPercent = isFirstAssessment
-            ? latestPercent
-            : Math.Round(0.65m * latestPercent + 0.35m * state.MasteryPercent, 2, MidpointRounding.AwayFromZero);
+        var currentStability = state.FsrsStability;
+        var currentDifficulty = state.FsrsDifficulty;
+        var currentReps = state.FsrsReps;
+        var currentLastReviewAt = state.FsrsLastReviewAt ?? state.LastAssessedAt;
+
+        if (currentStability <= 0d && (state.AttemptCount > 0 || state.LastAssessedAt.HasValue))
+        {
+            var seeded = FsrsScheduler.SeedFromLegacySm2(state.IntervalDays, state.EaseFactor);
+            currentStability = seeded.Stability;
+            currentDifficulty = seeded.Difficulty;
+            if (currentReps == 0)
+            {
+                currentReps = Math.Max(1, state.AttemptCount);
+            }
+        }
+
+        var cardState = new FsrsCardState(
+            Stability: currentStability,
+            Difficulty: currentDifficulty,
+            Status: string.IsNullOrWhiteSpace(state.FsrsState) ? FsrsCardStatus.New : state.FsrsState,
+            Reps: currentReps,
+            Lapses: state.FsrsLapses,
+            LastReviewAt: currentLastReviewAt);
+
+        var rating = FsrsScheduler.MapScoreToRating(latestPercent);
+        var result = FsrsScheduler.Review(cardState, rating, now);
+
+        state.FsrsStability = result.State.Stability;
+        state.FsrsDifficulty = result.State.Difficulty;
+        state.FsrsState = result.State.Status;
+        state.FsrsReps = result.State.Reps;
+        state.FsrsLapses = result.State.Lapses;
+        state.FsrsLastReviewAt = now;
 
         state.AttemptCount += 1;
         state.LastAssessedAt = now;
         state.UpdatedAt = now;
-
-        var priorInterval = state.IntervalDays;
-        var ease = state.EaseFactor > 0m ? state.EaseFactor : 2.50m;
-
-        if (latestPercent >= 85m)
-        {
-            if (latestPercent >= 95m)
-            {
-                ease = Math.Min(2.80m, ease + 0.10m);
-            }
-
-            if (priorInterval < 3m)
-            {
-                state.IntervalDays = 3m;
-            }
-            else if (priorInterval < 7m)
-            {
-                state.IntervalDays = 7m;
-            }
-            else
-            {
-                state.IntervalDays = Math.Min(365m, Math.Round(priorInterval * ease, 0, MidpointRounding.AwayFromZero));
-            }
-        }
-        else if (latestPercent >= 60m)
-        {
-            ease = Math.Max(1.30m, ease - 0.10m);
-            state.IntervalDays = 2m;
-        }
-        else
-        {
-            ease = Math.Max(1.30m, ease - 0.20m);
-            state.IntervalDays = 1m;
-        }
-
-        state.EaseFactor = Math.Round(ease, 2, MidpointRounding.AwayFromZero);
-        state.NextReviewAt = now.AddDays((double)state.IntervalDays);
+        state.IntervalDays = Math.Min(9999.99m, Math.Round((decimal)result.ScheduledDays, 2, MidpointRounding.AwayFromZero));
+        state.NextReviewAt = result.NextReviewAt;
+        state.MasteryPercent = FsrsScheduler.ComputeCurrentMasteryPercent(result.State.Stability, now, now);
 
         var existingWeak = DeserializeStringList(state.WeakConceptsJson);
         var updatedWeak = new List<string>();
@@ -1227,6 +1209,24 @@ public sealed class MasteryService(
         }
 
         state.WeakConceptsJson = JsonSerializer.Serialize(updatedWeak, JsonOptions);
+
+        return new FsrsReviewLog
+        {
+            Id = Guid.NewGuid(),
+            UserId = state.UserId,
+            TargetKind = state.TargetKind,
+            TargetId = state.TargetId,
+            ReviewedAt = now,
+            Rating = (int)rating,
+            ElapsedDays = result.ElapsedDays,
+            ScheduledDays = result.ScheduledDays,
+            StabilityBefore = result.StabilityBefore,
+            StabilityAfter = result.State.Stability,
+            DifficultyBefore = result.DifficultyBefore,
+            DifficultyAfter = result.State.Difficulty,
+            SourceKind = sourceKind,
+            SourceId = sourceId,
+        };
     }
 
     private static List<FlashcardItemDto> BuildMissedQuestionFlashcards(
