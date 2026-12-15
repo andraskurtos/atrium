@@ -287,6 +287,7 @@ export function App() {
   const [universityCourses, setUniversityCourses] = useState<UniversityCourse[]>([]);
   const [universityLoading, setUniversityLoading] = useState(false);
   const [focusedUniversityCourseId, setFocusedUniversityCourseId] = useState<string | null>(null);
+  const [focusedUniversityItemId, setFocusedUniversityItemId] = useState<string | null>(null);
   const [learningCurriculums, setLearningCurriculums] = useState<LearningCurriculumSummary[]>([]);
   const [learningLoading, setLearningLoading] = useState(false);
   const [learningRefreshKey, setLearningRefreshKey] = useState(0);
@@ -780,8 +781,9 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
-  const openUniversityView = (courseId?: string) => {
+  const openUniversityView = (courseId?: string, itemId?: string) => {
     setFocusedUniversityCourseId(courseId ?? null);
+    setFocusedUniversityItemId(itemId ?? null);
     navigateTo('university');
   };
 
@@ -3356,6 +3358,7 @@ export function App() {
             courses={universityCourses}
             loading={universityLoading}
             initialCourseId={focusedUniversityCourseId}
+            initialFocusItemId={focusedUniversityItemId}
             weekStartsOn={preferences.weekStartsOn}
             timeFormat={preferences.timeFormat}
             onBackToDashboard={() => navigateTo('dashboard')}
@@ -3765,7 +3768,9 @@ export function App() {
               <div data-mobile-section="stream">
                 <StudyNextCard
                   refreshKey={learningRefreshKey + quizRefreshKey + flashcardRefreshKey}
-                  onOpenUniversityItem={(courseId) => openUniversityView(courseId)}
+                  onOpenUniversityItem={(courseId, itemId) =>
+                    openUniversityView(courseId, itemId)
+                  }
                   onOpenLearningTopic={(curriculumId) =>
                     openLearningView(curriculumId, 'curriculums')
                   }

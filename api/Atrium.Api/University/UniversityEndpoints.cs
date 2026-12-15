@@ -154,26 +154,7 @@ public static partial class UniversityEndpoints
                 .ToListAsync(ct);
 
             var deadlines = items
-                .Select(i =>
-                {
-                    var effectiveGradePercent = UniversityGradeCalculator.GetEffectiveGradePercent(i);
-                    var effectiveIsCompleted = i.IsCompleted || effectiveGradePercent.HasValue;
-                    return new UpcomingDeadlineDto(
-                        i.Id,
-                        i.ActivityId,
-                        i.CourseId,
-                        i.Course.Name,
-                        i.Course.Code,
-                        i.Course.Color,
-                        i.Activity.ActivityType,
-                        i.Title,
-                        i.Theme,
-                        i.CalendarEvent!.StartAt.ToUniversalTime(),
-                        i.CalendarEvent.IsAllDay,
-                        i.IsCompleted,
-                        effectiveIsCompleted,
-                        effectiveGradePercent);
-                })
+                .Select(i => ToUpcomingDeadlineDto(i, i.Course, i.Activity))
                 .Where(d => showCompleted || !d.EffectiveIsCompleted)
                 .OrderBy(d => d.DueAt)
                 .ThenBy(d => d.Title, StringComparer.OrdinalIgnoreCase)
@@ -1821,5 +1802,29 @@ public static partial class UniversityEndpoints
             effectiveSignature,
             i.IsCompleted,
             effectiveIsCompleted);
+    }
+
+    internal static UpcomingDeadlineDto ToUpcomingDeadlineDto(
+        UniversityActivityItem item,
+        UniversityCourse course,
+        UniversityCourseActivity activity)
+    {
+        var effectiveGradePercent = UniversityGradeCalculator.GetEffectiveGradePercent(item);
+        var effectiveIsCompleted = item.IsCompleted || effectiveGradePercent.HasValue;
+        return new UpcomingDeadlineDto(
+            item.Id,
+            item.ActivityId,
+            item.CourseId,
+            course.Name,
+            course.Code,
+            course.Color,
+            activity.ActivityType,
+            item.Title,
+            item.Theme,
+            item.CalendarEvent!.StartAt.ToUniversalTime(),
+            item.CalendarEvent.IsAllDay,
+            item.IsCompleted,
+            effectiveIsCompleted,
+            effectiveGradePercent);
     }
 }

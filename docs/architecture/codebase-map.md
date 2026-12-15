@@ -19,6 +19,7 @@
 | `api/Atrium.Api/Recipes/` | `RecipeContracts.cs`, `RecipeEndpoints.cs`, `RecipeMarkdownSync.cs`, `RecipeService.cs` |
 | `api/Atrium.Api/Storage/` | `AttachmentContracts.cs`, `AttachmentEndpoints.cs`, `IAttachmentStorage.cs`, `StorageOptions.cs` |
 | `api/Atrium.Api/University/` | `ExplainerContracts.cs`, `ExplainerEndpoints.cs`, `FlashcardContracts.cs`, `FlashcardEndpoints.cs`, `QuizContracts.cs`, `QuizEndpoints.cs`, `UniversityAttendanceCalculator.cs`, `UniversityContracts.cs`, `UniversityEndpoints.cs`, `UniversityGradeCalculator.cs` |
+| `api/Atrium.Api/uploads/` |  |
 
 ## 2. API Route Inventory
 

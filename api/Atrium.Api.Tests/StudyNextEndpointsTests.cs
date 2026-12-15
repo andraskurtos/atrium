@@ -295,4 +295,78 @@ public sealed class StudyNextEndpointsTests
         Assert.Empty(memberStudyNext.UpcomingDeadlines);
         Assert.Empty(memberStudyNext.Recommendations);
     }
+
+    [Fact]
+    public async Task StudyNext_IncludesZeroScopeUpcomingExam_AndDoesNotFallbackCourseQuizToIndividualLecture()
+    {
+        var now = new DateTimeOffset(2026, 4, 10, 10, 0, 0, TimeSpan.Zero);
+        var clock = new MutableTimeProvider(now);
+        await using var baseFactory = new TestAppFactory();
+        using var factory = baseFactory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(clock);
+            });
+        });
+
+        using var client = factory.CreateClient();
+        await SetupOwnerAsync(client);
+
+        // Course 1: Upcoming exam with 0 scope items (no lectures/practices/labs)
+        var emptyExamCourse = (await (await client.PostAsJsonAsync(
+            "/api/university/courses",
+            new CreateCourseRequest("History", Code: "HIST101", Color: "#f59e0b", Semester: "2026-Spring")))
+            .Content.ReadFromJsonAsync<UniversityCourseDto>())!;
+        var emptyExamAct = (await (await client.PostAsJsonAsync(
+            $"/api/university/courses/{emptyExamCourse.Id}/activities",
+            new CreateActivityRequest("midterm", "Midterm")))
+            .Content.ReadFromJsonAsync<UniversityCourseActivityDto>())!;
+        var zeroScopeExam = await CreateItemAsync(client, emptyExamAct.Id, "History Midterm", now.AddDays(5));
+
+        // Course 2: Course-level quiz + unassessed past lecture (no item-level quiz)
+        var course = (await (await client.PostAsJsonAsync(
+            "/api/university/courses",
+            new CreateCourseRequest("Biology", Code: "BIO101", Color: "#10b981", Semester: "2026-Spring")))
+            .Content.ReadFromJsonAsync<UniversityCourseDto>())!;
+        var lecAct = (await (await client.PostAsJsonAsync(
+            $"/api/university/courses/{course.Id}/activities",
+            new CreateActivityRequest("lecture", "Lectures")))
+            .Content.ReadFromJsonAsync<UniversityCourseActivityDto>())!;
+        var lecture = await CreateItemAsync(client, lecAct.Id, "Cell Structure", now.AddDays(-2), "attended");
+
+        // Create a course-level quiz (not linked to the lecture item)
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var userId = db.Users.Select(u => u.Id).First();
+            db.UniversityQuizzes.Add(new UniversityQuiz
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                CourseId = course.Id,
+                UniversityActivityItemId = null,
+                Title = "Biology Course Quiz",
+                QuestionsJson = "[]",
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var studyNext = await client.GetFromJsonAsync<StudyNextResponseDto>("/api/learning/study-next?limit=10");
+        Assert.NotNull(studyNext);
+
+        // 0-scope upcoming exam must still appear in UpcomingExams
+        var examDto = Assert.Single(studyNext.UpcomingExams, e => e.ExamItemId == zeroScopeExam.Id);
+        Assert.Equal(0, examDto.CoveredItemCount);
+        Assert.Equal(0m, examDto.CurrentAverageMasteryPercent);
+        Assert.Equal(0m, examDto.ProjectedAverageMasteryPercent);
+
+        // Course-level quiz must NOT hijack individual lecture recommendation's QuizId
+        var lectureRec = Assert.Single(studyNext.Recommendations, r => r.TargetId == lecture.Id);
+        Assert.Null(lectureRec.QuizId);
+        Assert.Null(lectureRec.FlashcardDeckId);
+    }
 }

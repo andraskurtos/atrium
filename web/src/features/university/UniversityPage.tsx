@@ -132,6 +132,7 @@ interface UniversityPageProps {
   courses: UniversityCourse[];
   loading: boolean;
   initialCourseId: string | null;
+  initialFocusItemId?: string | null;
   weekStartsOn?: 'monday' | 'sunday';
   timeFormat?: '24h' | '12h';
   onBackToDashboard: () => void;
@@ -461,6 +462,7 @@ export function UniversityPage({
   courses,
   loading,
   initialCourseId,
+  initialFocusItemId = null,
   weekStartsOn = 'monday',
   timeFormat = '24h',
   onBackToDashboard,
@@ -529,6 +531,7 @@ export function UniversityPage({
   const courseArtifactInputRef = useRef<HTMLInputElement | null>(null);
   const itemArtifactInputRef = useRef<HTMLInputElement | null>(null);
   const pendingItemUploadIdRef = useRef<string | null>(null);
+  const itemRowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
   useEffect(() => {
     if (!selectedCourseId) {
@@ -843,6 +846,19 @@ export function UniversityPage({
       setSelectedCourseId(initialCourseId);
     }
   }, [initialCourseId]);
+
+  useEffect(() => {
+    if (!initialFocusItemId) {
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      const row = itemRowRefs.current.get(initialFocusItemId);
+      if (row) {
+        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [initialFocusItemId, selectedCourseId, courses]);
 
   useEffect(() => {
     if (!selectedCourseId) {
@@ -3449,7 +3465,17 @@ export function UniversityPage({
                                 : null;
 
                               return (
-                                <div key={item.id} className="uni-item-row">
+                                <div
+                                  key={item.id}
+                                  ref={(el) => {
+                                    if (el) {
+                                      itemRowRefs.current.set(item.id, el);
+                                    } else {
+                                      itemRowRefs.current.delete(item.id);
+                                    }
+                                  }}
+                                  className="uni-item-row"
+                                >
                                   <div className="uni-item-main">
                                     <div className="uni-item-top">
                                       <span className="row-title">
