@@ -114,6 +114,7 @@ Write naturally with **bold text**, *italic emphasis*, and ***bold italic*** com
 `;
 
 import { parseNoteCitationUrl } from './noteCitations.ts';
+import { normalizeMarkdownLinksLine } from './markdownLinks.ts';
 import {
   escapeWikilinkPipesInTableLine,
   parseWikilinkUrl,
@@ -124,6 +125,8 @@ const INTERNAL_ATTACHMENT_IMAGE_RE =
 
 const INTERNAL_SKETCH_PREVIEW_RE =
   /^\/api\/notes\/sketches\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/preview(?:\?[^\s#]*)?$/i;
+
+const BARE_WWW_URL_RE = /^www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/?#][^\s]*)?$/i;
 
 export function sanitizeMarkdownUrl(
   rawUrl: string,
@@ -151,6 +154,9 @@ export function sanitizeMarkdownUrl(
     const wikilink = parseWikilinkUrl(trimmed);
     if (wikilink) {
       return wikilink.rawUrl;
+    }
+    if (BARE_WWW_URL_RE.test(trimmed)) {
+      trimmed = `https://${trimmed}`;
     }
   }
 
@@ -180,9 +186,10 @@ export function countWordsAndChars(markdown: string): {
 }
 
 /**
- * Normalizes triple-dollar block math fences (`$$$`) to standard `$$` fences
- * and escapes pipes inside `[[note|display]]` on GFM table lines outside fenced
- * code blocks so remark-gfm, remark-math, and remarkWikilinks render cleanly.
+ * Normalizes triple-dollar block math fences (`$$$`) to standard `$$` fences,
+ * repairs common LLM-generated Markdown link syntax issues, and escapes pipes
+ * inside `[[note|display]]` on GFM table lines outside fenced code blocks so
+ * remark-gfm, remark-math, and remarkWikilinks render cleanly.
  */
 export function normalizeBlockMathFences(markdown: string): string {
   const lines = markdown.split('\n');
@@ -220,7 +227,7 @@ export function normalizeBlockMathFences(markdown: string): string {
       }
     }
 
-    return escapeWikilinkPipesInTableLine(line);
+    return escapeWikilinkPipesInTableLine(normalizeMarkdownLinksLine(line));
   });
 
   return out.join('\n');

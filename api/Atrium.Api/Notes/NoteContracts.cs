@@ -88,7 +88,8 @@ public sealed record NoteDetailDto(
     bool? SyncToKnowledgeGraph = null,
     bool EffectiveSyncToKnowledgeGraph = false,
     string NoteKind = NoteKinds.Markdown,
-    Guid? PrimarySketchId = null);
+    Guid? PrimarySketchId = null,
+    string? ReadAloudScript = null);
 
 public sealed record UniversityItemNotesTreeDto(
     Guid Id,
@@ -192,7 +193,8 @@ public sealed record CreateNoteRequest(
     Guid? LearningCurriculumId = null,
     Guid? LearningTopicId = null,
     bool? SyncToKnowledgeGraph = null,
-    string? NoteKind = null);
+    string? NoteKind = null,
+    string? ReadAloudScript = null);
 
 public sealed record UpdateNoteRequest(
     string? Title = null,
@@ -202,7 +204,9 @@ public sealed record UpdateNoteRequest(
     bool? AllowAgentRead = null,
     int? ExpectedVersion = null,
     bool? SyncToKnowledgeGraph = null,
-    bool ClearSyncToKnowledgeGraph = false);
+    bool ClearSyncToKnowledgeGraph = false,
+    string? ReadAloudScript = null,
+    bool ClearReadAloudScript = false);
 
 public sealed record OpenLinkedNoteRequest(
     string Kind,

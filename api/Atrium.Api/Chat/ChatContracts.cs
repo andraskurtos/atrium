@@ -18,7 +18,8 @@ public sealed record ChatCitationDto(
     Guid Id,
     string Title,
     string? LinkLabel,
-    string? PageLabel);
+    string? PageLabel,
+    string? Url = null);
 
 public sealed record ChatAttachmentDto(
     Guid Id,

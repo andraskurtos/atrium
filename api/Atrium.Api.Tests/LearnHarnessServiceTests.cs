@@ -1032,6 +1032,149 @@ public sealed class LearnHarnessServiceTests
         Assert.Contains("update_study_plan", turn2ToolNames);
     }
 
+    [Fact]
+    public async Task LearnStream_InternetSession_StripsHallucinatedAndEmptyNotes_RepairsLinks_CitesWebPages_AndSavesReadAloudScript()
+    {
+        var emptyNoteId = Guid.Empty;
+        var hallucinatedNoteId = Guid.Parse("99999999-9999-9999-9999-999999999999");
+
+        var handler = new FakeOpenAiHandler((_, _, callIdx) => callIdx switch
+        {
+            0 => SseToolCall("sk0", "search_knowledge", new { query = "Fourier Transform" }),
+            1 => SseToolCall("rn0", "read_note", new { noteId = emptyNoteId.ToString() }),
+            2 => SseToolCall("pub0", "publish_textbook_page", new
+            {
+                pageIndex = 0,
+                markdownContent =
+                    "## Core Intuition\n\n" +
+                    "Decompose signals [MIT OCW](atrium://web?url=https://ocw.mit.edu/18-03&title=MIT OCW 18.03&quote=linear superposition). " +
+                    "Also see \\[asd\\](https://asd.com) and [Example] (https://example.org/guide).\n\n" +
+                    $"Bad note cites: [Fourier Transform Notes](atrium://note/{emptyNoteId}?section=Intro) and [Fake Note](atrium://note/{hallucinatedNoteId}?section=Waves).",
+                readAloudScript = "Welcome to Core Intuition. A signal decomposes into frequencies.",
+                checkInPrompt = "How does scaling time affect frequency?",
+            }),
+            3 => SseText("Published Page 1 from web references! See [MIT OCW](https://ocw.mit.edu/18-03)."),
+            4 => SseToolCall("ref0", "save_reference_note", new
+            {
+                title = "Fourier Reference Note",
+                content =
+                    "# Fourier Reference\n\n" +
+                    $"See [MIT OCW](atrium://web?url=https://ocw.mit.edu/18-03&title=MIT OCW 18.03) and [Fake](atrium://note/{hallucinatedNoteId}).",
+                readAloudScript = "Fourier reference note spoken summary.",
+            }),
+            _ => SseText("Saved your reference note."),
+        });
+
+        using var factory = new TestAppFactory();
+        using var client = CreateAiClient(factory, handler);
+        await SetupOwnerAndAiAsync(client);
+
+        // Create an empty note that matches the topic title
+        var emptyNoteRes = await client.PostAsJsonAsync(
+            "/api/notes",
+            new CreateNoteRequest(Title: "Fourier Transform Notes", Content: "   "));
+        Assert.Equal(HttpStatusCode.Created, emptyNoteRes.StatusCode);
+        var emptyNote = await emptyNoteRes.Content.ReadFromJsonAsync<NoteDetailDto>();
+        Assert.NotNull(emptyNote);
+        emptyNoteId = emptyNote.Id;
+
+        // Also verify direct Notes API persists & clears ReadAloudScript
+        var scriptedNoteRes = await client.PostAsJsonAsync(
+            "/api/notes",
+            new CreateNoteRequest(
+                Title: "Scripted Study Note",
+                Content: "# Heading\n\n$E=mc^2$",
+                ReadAloudScript: "Energy equals m c squared."));
+        Assert.Equal(HttpStatusCode.Created, scriptedNoteRes.StatusCode);
+        var scriptedNote = await scriptedNoteRes.Content.ReadFromJsonAsync<NoteDetailDto>();
+        Assert.NotNull(scriptedNote);
+        Assert.Equal("Energy equals m c squared.", scriptedNote.ReadAloudScript);
+
+        var session = await (await client.PostAsJsonAsync(
+            "/api/learn/sessions",
+            new CreateLearnSessionRequest(new LearnScopeDto([], [], [], [], FreeformTopic: "Fourier Transform", AllowWebSearch: true))))
+            .Content.ReadFromJsonAsync<LearnSessionDetailDto>();
+        Assert.NotNull(session);
+
+        // Put session in teaching stage with Page 0 ready
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var now = DateTimeOffset.UtcNow;
+            var s = await db.LearnSessions.Include(x => x.Pages).FirstAsync(x => x.Id == session.Id);
+            s.Stage = LearnConstants.StageTeaching;
+            s.GoalKind = LearnConstants.GoalDeepen;
+            db.LearnPages.Add(new LearnPage
+            {
+                Id = Guid.NewGuid(),
+                LearnSessionId = s.Id,
+                PageIndex = 0,
+                Title = "From Time to Frequency",
+                Objective = "Understand Fourier decomposition.",
+                Status = LearnConstants.PageStatusActive,
+                UpdatedAt = now,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        // Turn 1: publish textbook page with broken links + empty/hallucinated note cites + readAloudScript
+        var res1 = await client.PostAsJsonAsync(
+            $"/api/learn/sessions/{session.Id}/stream",
+            new StreamLearnTurnRequest("Write Page 1 from the internet.", PageIndex: 0));
+        Assert.Equal(HttpStatusCode.OK, res1.StatusCode);
+        _ = await res1.Content.ReadAsStringAsync();
+
+        var detail = await client.GetFromJsonAsync<LearnSessionDetailDto>($"/api/learn/sessions/{session.Id}");
+        Assert.NotNull(detail);
+        var page0 = Assert.Single(detail.Pages);
+
+        // #26: broken links repaired on stored textbook page
+        Assert.NotNull(page0.MarkdownContent);
+        Assert.Contains(
+            "[MIT OCW](atrium://web?url=https://ocw.mit.edu/18-03&title=MIT%20OCW%2018.03&quote=linear%20superposition)",
+            page0.MarkdownContent,
+            StringComparison.Ordinal);
+        Assert.Contains("[asd](https://asd.com)", page0.MarkdownContent, StringComparison.Ordinal);
+        Assert.Contains("[Example](https://example.org/guide)", page0.MarkdownContent, StringComparison.Ordinal);
+
+        // #27: empty note and hallucinated note stripped from markdown AND absent from page & message citations
+        Assert.DoesNotContain(emptyNoteId.ToString(), page0.MarkdownContent, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(hallucinatedNoteId.ToString(), page0.MarkdownContent, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(page0.Citations, c => c.SourceType == "note");
+        Assert.Contains(page0.Citations, c => c.SourceType == "web" && c.Url == "https://ocw.mit.edu/18-03");
+        Assert.Contains(page0.Citations, c => c.SourceType == "web" && c.Url == "https://asd.com/");
+
+        var assistantMsg = detail.Messages.Last(m => m.Role == "assistant");
+        Assert.DoesNotContain(assistantMsg.Citations, c => c.SourceType == "note");
+        Assert.Contains(assistantMsg.Citations, c => c.SourceType == "web" && c.Url == "https://ocw.mit.edu/18-03");
+
+        // #32: readAloudScript persisted on LearnPageDto
+        Assert.Equal("Welcome to Core Intuition. A signal decomposes into frequencies.", page0.ReadAloudScript);
+
+        // Move to verifying stage and test save_reference_note strips hallucinated note & saves readAloudScript
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var s = await db.LearnSessions.FirstAsync(x => x.Id == session.Id);
+            s.Stage = LearnConstants.StageVerifying;
+            await db.SaveChangesAsync();
+        }
+
+        var res2 = await client.PostAsJsonAsync(
+            $"/api/learn/sessions/{session.Id}/stream",
+            new StreamLearnTurnRequest("Save a reference note."));
+        Assert.Equal(HttpStatusCode.OK, res2.StatusCode);
+        _ = await res2.Content.ReadAsStringAsync();
+
+        var afterRef = await client.GetFromJsonAsync<LearnSessionDetailDto>($"/api/learn/sessions/{session.Id}");
+        Assert.NotNull(afterRef?.SavedReferenceNoteId);
+        var savedNote = await client.GetFromJsonAsync<NoteDetailDto>($"/api/notes/{afterRef.SavedReferenceNoteId}");
+        Assert.NotNull(savedNote);
+        Assert.DoesNotContain(hallucinatedNoteId.ToString(), savedNote.Content, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("title=MIT%20OCW%2018.03", savedNote.Content, StringComparison.Ordinal);
+        Assert.Equal("Fourier reference note spoken summary.", savedNote.ReadAloudScript);
+    }
+
     private static List<string> ExtractToolNames(string openAiRequestBody)
     {
         using var doc = JsonDocument.Parse(openAiRequestBody);

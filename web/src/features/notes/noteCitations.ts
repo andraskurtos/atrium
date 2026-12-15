@@ -151,6 +151,8 @@ export function getCitationKey(citation: ParsedNoteCitation): string {
   return `web:${citation.url}`;
 }
 
+import { normalizeMarkdownLinks } from './markdownLinks.ts';
+
 const MARKDOWN_CITATION_LINK_RE = /\[([^\]]+)\]\((<atrium:\/\/[^>]+>|atrium:\/\/[^)\s]+)\)/g;
 
 /**
@@ -162,7 +164,9 @@ export function extractNoteCitations(markdown: string): NoteCitationIndex {
   const byKey = new Map<string, IndexedNoteCitation>();
 
   // Skip fenced code blocks so literal examples aren't indexed as citations
-  const stripped = markdown.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, '');
+  const stripped = normalizeMarkdownLinks(
+    markdown.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, ''),
+  );
 
   for (const match of stripped.matchAll(MARKDOWN_CITATION_LINK_RE)) {
     const label = (match[1] ?? '').trim();

@@ -79,7 +79,8 @@ public sealed partial class KnowledgeWriteService(
         string? dailyDate,
         CancellationToken ct,
         Guid? learningCurriculumId = null,
-        Guid? learningTopicId = null)
+        Guid? learningTopicId = null,
+        string? readAloudScript = null)
     {
         var userId = principal.GetUserId();
         if (userId is null) return KnowledgeResult.Unauthorized<NoteDetailDto>();
@@ -264,6 +265,12 @@ public sealed partial class KnowledgeWriteService(
             resolvedFolderId = folder.Id;
         }
 
+        var normalizedScript = string.IsNullOrWhiteSpace(readAloudScript)
+            ? null
+            : readAloudScript.Trim().Length > MaxNoteContentLength
+                ? readAloudScript.Trim()[..MaxNoteContentLength]
+                : readAloudScript.Trim();
+
         var now = DateTimeOffset.UtcNow;
         var note = new Note
         {
@@ -279,6 +286,7 @@ public sealed partial class KnowledgeWriteService(
             DailyDate = resolvedDailyDate,
             Title = resolvedTitle,
             Content = rawContent,
+            ReadAloudScript = normalizedScript,
             ContentHash = NoteFrontmatter.ComputeContentHash(rawContent),
             Version = 1,
             AllowAgentRead = true,
@@ -308,7 +316,8 @@ public sealed partial class KnowledgeWriteService(
         Guid noteId,
         string? title,
         string? content,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? readAloudScript = null)
     {
         var userId = principal.GetUserId();
         if (userId is null) return KnowledgeResult.Unauthorized<NoteDetailDto>();
@@ -345,6 +354,17 @@ public sealed partial class KnowledgeWriteService(
             }
 
             note.Title = trimmed;
+        }
+
+        if (readAloudScript is not null)
+        {
+            var trimmedScript = readAloudScript.Trim();
+            if (trimmedScript.Length > MaxNoteContentLength)
+            {
+                return KnowledgeResult.BadRequest<NoteDetailDto>($"Read aloud script must be {MaxNoteContentLength} characters or fewer.");
+            }
+
+            note.ReadAloudScript = trimmedScript.Length == 0 ? null : trimmedScript;
         }
 
         if (content is not null)
@@ -2312,7 +2332,8 @@ public sealed partial class KnowledgeWriteService(
             LearningCurriculumId: n.LearningCurriculumId,
             LearningTopicId: n.LearningTopicId,
             NoteKind: n.NoteKind,
-            PrimarySketchId: n.PrimarySketchId);
+            PrimarySketchId: n.PrimarySketchId,
+            ReadAloudScript: n.ReadAloudScript);
     }
 }
 

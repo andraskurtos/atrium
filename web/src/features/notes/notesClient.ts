@@ -99,6 +99,7 @@ export async function createNote(input: {
   allowAgentRead?: boolean;
   syncToKnowledgeGraph?: boolean | null;
   noteKind?: NoteKind | null;
+  readAloudScript?: string | null;
 }): Promise<NoteDetail> {
   return apiFetch<NoteDetail>('/api/notes', {
     method: 'POST',
@@ -113,6 +114,7 @@ export async function createNote(input: {
       allowAgentRead: input.allowAgentRead ?? true,
       syncToKnowledgeGraph: input.syncToKnowledgeGraph ?? null,
       noteKind: input.noteKind ?? null,
+      readAloudScript: input.readAloudScript ?? null,
     }),
   });
 }
@@ -143,6 +145,7 @@ export async function updateNote(
     allowAgentRead?: boolean;
     expectedVersion?: number;
     syncToKnowledgeGraph?: boolean | null;
+    readAloudScript?: string | null;
   },
 ): Promise<NoteDetail> {
   try {
@@ -151,6 +154,7 @@ export async function updateNote(
       body: JSON.stringify({
         ...input,
         clearSyncToKnowledgeGraph: input.syncToKnowledgeGraph === null,
+        clearReadAloudScript: input.readAloudScript === null,
       }),
     });
   } catch (err) {

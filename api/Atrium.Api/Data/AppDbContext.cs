@@ -500,6 +500,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(n => n.DailyDate).HasColumnName("daily_date").HasColumnType("date");
             entity.Property(n => n.Title).HasColumnName("title").HasMaxLength(200).IsRequired();
             entity.Property(n => n.Content).HasColumnName("content").IsRequired();
+            entity.Property(n => n.ReadAloudScript).HasColumnName("read_aloud_script").HasColumnType("text");
             entity.Property(n => n.ContentHash).HasColumnName("content_hash").HasMaxLength(64).IsRequired();
             entity.Property(n => n.Version).HasColumnName("version").HasDefaultValue(1).IsConcurrencyToken();
             entity.Property(n => n.AllowAgentRead).HasColumnName("allow_agent_read").HasDefaultValue(true);
@@ -919,6 +920,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(p => p.TargetSourceRefsJson).HasColumnName("target_source_refs_json").HasColumnType("text").HasDefaultValue("[]").IsRequired();
             entity.Property(p => p.Status).HasColumnName("status").HasMaxLength(24).HasDefaultValue("pending").IsRequired();
             entity.Property(p => p.MarkdownContent).HasColumnName("markdown_content").HasColumnType("text");
+            entity.Property(p => p.ReadAloudScript).HasColumnName("read_aloud_script").HasColumnType("text");
             entity.Property(p => p.CheckInPrompt).HasColumnName("check_in_prompt").HasColumnType("text");
             entity.Property(p => p.AnalogyConceptIdsJson).HasColumnName("analogy_concept_ids_json").HasColumnType("text").HasDefaultValue("[]").IsRequired();
             entity.Property(p => p.CitationsJson).HasColumnName("citations_json").HasColumnType("text").HasDefaultValue("[]").IsRequired();

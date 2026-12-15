@@ -840,7 +840,8 @@ public sealed class LearnSessionService(
             p.CheckInPrompt,
             analogies,
             citations,
-            p.UpdatedAt);
+            p.UpdatedAt,
+            ReadAloudScript: p.ReadAloudScript);
     }
 
     private static List<T> DeserializeList<T>(string? json)

@@ -14,6 +14,7 @@ public sealed class Note
     public DateOnly? DailyDate { get; set; }
     public string Title { get; set; } = string.Empty;
     public string Content { get; set; } = string.Empty;
+    public string? ReadAloudScript { get; set; }
     public string ContentHash { get; set; } = string.Empty;
     public int Version { get; set; } = 1;
     public bool AllowAgentRead { get; set; } = true;

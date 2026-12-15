@@ -5,7 +5,10 @@ import {
   formatCitationHoverMeta,
   parseNoteCitationUrl,
 } from '../src/features/notes/noteCitations.ts';
-import { sanitizeMarkdownUrl } from '../src/features/notes/markdownUtils.ts';
+import {
+  normalizeBlockMathFences,
+  sanitizeMarkdownUrl,
+} from '../src/features/notes/markdownUtils.ts';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -148,3 +151,83 @@ test('ReactMarkdown Reading View and NoteReadPane pass readingUrlTransform so at
   assert.match(notesPage, /urlTransform=\{readingUrlTransform\}/);
   assert.match(splitPanes, /urlTransform=\{readingUrlTransform\}/);
 });
+
+test('normalizeBlockMathFences repairs broken textbook markdown links while preserving code spans and fences', () => {
+  const raw = [
+    '- Unencoded web citation: [MIT OCW](atrium://web?url=https://ocw.mit.edu/18-03&title=MIT OCW 18.03&quote=linear superposition)',
+    '- Escaped brackets: \\[asd\\](https://asd.com)',
+    '- Space before parens: [asd] (https://asd.com)',
+    '- Balanced parens citation: [Wiki](atrium://web?url=https://en.wikipedia.org/wiki/Function_(mathematics)&title=Function (mathematics))',
+    '- Inline code untouched: `\\[asd\\](https://asd.com)` and `[asd] (https://asd.com)`',
+    '```md',
+    '\\[code\\](https://asd.com)',
+    '```',
+  ].join('\n');
+
+  const normalized = normalizeBlockMathFences(raw);
+  assert.match(
+    normalized,
+    /\[MIT OCW\]\(atrium:\/\/web\?url=https:\/\/ocw\.mit\.edu\/18-03&title=MIT%20OCW%2018\.03&quote=linear%20superposition\)/,
+  );
+  assert.match(normalized, /- Escaped brackets: \[asd\]\(https:\/\/asd\.com\)/);
+  assert.match(normalized, /- Space before parens: \[asd\]\(https:\/\/asd\.com\)/);
+  assert.match(
+    normalized,
+    /\[Wiki\]\(atrium:\/\/web\?url=https:\/\/en\.wikipedia\.org\/wiki\/Function_%28mathematics%29&title=Function%20%28mathematics%29\)/,
+  );
+  assert.ok(normalized.includes('`\\[asd\\](https://asd.com)`'));
+  assert.ok(normalized.includes('`[asd] (https://asd.com)`'));
+  assert.ok(normalized.includes('```md\n\\[code\\](https://asd.com)\n```'));
+
+  // extractNoteCitations should extract both the unencoded-space and balanced-paren atrium://web citations
+  const extracted = extractNoteCitations(raw);
+  assert.equal(extracted.items.length, 2);
+  assert.equal(extracted.items[0].citation.kind, 'web');
+  if (extracted.items[0].citation.kind === 'web') {
+    assert.equal(extracted.items[0].citation.url, 'https://ocw.mit.edu/18-03');
+    assert.equal(extracted.items[0].citation.title, 'MIT OCW 18.03');
+  }
+  assert.equal(extracted.items[1].citation.kind, 'web');
+  if (extracted.items[1].citation.kind === 'web') {
+    assert.equal(
+      extracted.items[1].citation.url,
+      'https://en.wikipedia.org/wiki/Function_(mathematics)',
+    );
+    assert.equal(extracted.items[1].citation.title, 'Function (mathematics)');
+  }
+});
+
+test('sanitizeMarkdownUrl normalizes bare www. links to https:// while still rejecting javascript:', () => {
+  assert.equal(sanitizeMarkdownUrl('www.asd.com', 'link'), 'https://www.asd.com/');
+  assert.equal(sanitizeMarkdownUrl('www.asd.com/docs', 'link'), 'https://www.asd.com/docs');
+  assert.equal(sanitizeMarkdownUrl('www.asd.com/img.png', 'image'), null);
+});
+
+test('LearnWorkspace and ChatSidebar pass readingUrlTransform on all ReactMarkdown views and wire resolveReadAloudText', () => {
+  const learnWs = readFileSync(
+    resolve(WEB_ROOT, 'src/features/learning/LearnWorkspace.tsx'),
+    'utf8',
+  );
+  const chatSidebar = readFileSync(
+    resolve(WEB_ROOT, 'src/features/chat/ChatSidebar.tsx'),
+    'utf8',
+  );
+  const notesPage = readFileSync(
+    resolve(WEB_ROOT, 'src/features/notes/NotesPage.tsx'),
+    'utf8',
+  );
+
+  const learnMdCount = (learnWs.match(/<ReactMarkdown\b/g) ?? []).length;
+  const learnTransformCount = (
+    learnWs.match(/urlTransform=\{readingUrlTransform\}/g) ?? []
+  ).length;
+  assert.equal(
+    learnTransformCount,
+    learnMdCount,
+    'Every ReactMarkdown in LearnWorkspace must pass urlTransform={readingUrlTransform}',
+  );
+  assert.match(chatSidebar, /urlTransform=\{readingUrlTransform\}/);
+  assert.match(learnWs, /resolveReadAloudText\(/);
+  assert.match(notesPage, /resolveReadAloudText\(/);
+});
+

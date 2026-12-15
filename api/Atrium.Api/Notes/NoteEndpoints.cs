@@ -710,6 +710,11 @@ public static class NoteEndpoints
                 LearningTopicId = resolvedTopicId,
                 Title = title,
                 Content = content,
+                ReadAloudScript = string.IsNullOrWhiteSpace(request.ReadAloudScript)
+                    ? null
+                    : request.ReadAloudScript.Trim().Length > MaxNoteContentLength
+                        ? request.ReadAloudScript.Trim()[..MaxNoteContentLength]
+                        : request.ReadAloudScript.Trim(),
                 ContentHash = NoteFrontmatter.ComputeContentHash(content),
                 Version = 1,
                 AllowAgentRead = request.AllowAgentRead,
@@ -1157,6 +1162,21 @@ public static class NoteEndpoints
             else if (request.SyncToKnowledgeGraph.HasValue)
             {
                 note.SyncToKnowledgeGraph = request.SyncToKnowledgeGraph.Value;
+            }
+
+            if (request.ClearReadAloudScript)
+            {
+                note.ReadAloudScript = null;
+            }
+            else if (request.ReadAloudScript is not null)
+            {
+                var trimmedScript = request.ReadAloudScript.Trim();
+                if (trimmedScript.Length > MaxNoteContentLength)
+                {
+                    return Results.BadRequest(new { error = $"Read aloud script must be {MaxNoteContentLength} characters or fewer." });
+                }
+
+                note.ReadAloudScript = trimmedScript.Length == 0 ? null : trimmedScript;
             }
 
             if (request.Content is not null)
@@ -2087,6 +2107,7 @@ public static class NoteEndpoints
             n.SyncToKnowledgeGraph,
             effectiveSync ?? (effectiveAgent && (n.SyncToKnowledgeGraph ?? false)),
             n.NoteKind,
-            n.PrimarySketchId);
+            n.PrimarySketchId,
+            n.ReadAloudScript);
 }
 
