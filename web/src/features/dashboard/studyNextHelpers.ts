@@ -93,6 +93,23 @@ export function resolveStudyNextAction(rec: ReviewRecommendation): StudyNextRout
   };
 }
 
+export interface StudyNextItemViewModel {
+  route: StudyNextRoute;
+  actionLabel: string;
+  isPrimaryAction: boolean;
+  badgeLabel: string | null;
+  badgeTone: 'accent' | 'neutral' | null;
+  masteryLabel: string;
+}
+
+export interface StudyNextActionHandlers {
+  onLaunchQuiz: (quizId: string) => void;
+  onLaunchFlashcardDeck: (deckId: string) => void;
+  onStartLearn: (scope: LearnScope, title?: string, autoPrompt?: string) => void;
+  onOpenUniversityItem: (courseId: string, itemId?: string) => void;
+  onOpenLearningTopic: (curriculumId: string, topicId?: string) => void;
+}
+
 export function getStudyNextActionLabel(route: StudyNextRoute): string {
   switch (route.kind) {
     case 'quiz':
@@ -107,6 +124,65 @@ export function getStudyNextActionLabel(route: StudyNextRoute): string {
       if (route.isExam) return 'Open exam';
       return route.needsMaterials ? 'Upload materials' : 'Open lecture';
   }
+}
+
+export function buildStudyNextItem(rec: ReviewRecommendation): StudyNextItemViewModel {
+  const route = resolveStudyNextAction(rec);
+  const actionLabel = getStudyNextActionLabel(route);
+  const isPrimaryAction =
+    route.kind === 'quiz' ||
+    route.kind === 'flashcard' ||
+    route.kind === 'learn';
+
+  let badgeLabel: string | null = null;
+  let badgeTone: 'accent' | 'neutral' | null = null;
+  if (rec.isWholeExamPractice) {
+    badgeLabel = 'Whole Exam';
+    badgeTone = 'accent';
+  } else if (rec.isNew) {
+    badgeLabel = 'New';
+    badgeTone = 'neutral';
+  }
+
+  const masteryLabel = rec.isNew
+    ? 'Unassessed'
+    : `${Math.round(rec.effectiveMasteryPercent)}% / ${rec.targetMasteryPercent}%`;
+
+  return {
+    route,
+    actionLabel,
+    isPrimaryAction,
+    badgeLabel,
+    badgeTone,
+    masteryLabel,
+  };
+}
+
+export function dispatchStudyNextAction(
+  rec: ReviewRecommendation,
+  handlers: StudyNextActionHandlers,
+): StudyNextRoute {
+  const route = resolveStudyNextAction(rec);
+  switch (route.kind) {
+    case 'quiz':
+      handlers.onLaunchQuiz(route.quizId);
+      break;
+    case 'flashcard':
+      handlers.onLaunchFlashcardDeck(route.deckId);
+      break;
+    case 'learn':
+      handlers.onStartLearn(route.scope, route.title, route.autoPrompt);
+      break;
+    case 'university_item':
+      if (route.courseId) {
+        handlers.onOpenUniversityItem(route.courseId, route.itemId);
+      }
+      break;
+    case 'learning_topic':
+      handlers.onOpenLearningTopic(route.curriculumId, route.topicId);
+      break;
+  }
+  return route;
 }
 
 export function formatExamCountdown(daysRemaining: number): string {

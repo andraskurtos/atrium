@@ -1428,7 +1428,7 @@ public sealed partial class LearningService(AppDbContext db, TimeProvider? timeP
         stats.MasteryByTopicId.TryGetValue(topic.Id, out var mastery);
         var hasMastery = mastery is not null && (mastery.AttemptCount > 0 || mastery.LastAssessedAt.HasValue);
         decimal? effectiveMasteryPercent = hasMastery
-            ? MasteryService.ComputeFsrsMasteryPercent(mastery!, now)
+            ? FsrsScheduler.ComputeMasteryPercent(mastery, now)
             : null;
         decimal? masteryPercent = effectiveMasteryPercent;
 

@@ -1,3 +1,5 @@
+using Atrium.Api.Data.Entities;
+
 namespace Atrium.Api.Learning;
 
 public enum FsrsRating
@@ -113,6 +115,31 @@ public static class FsrsScheduler
 
         var elapsedDays = Math.Max(0d, (now - lastReviewAt.Value).TotalDays);
         return ComputeRetrievabilityPercent(stability, elapsedDays);
+    }
+
+    public static bool IsAssessed(TopicMasteryState? state) =>
+        state is not null && (state.AttemptCount > 0 || state.LastAssessedAt.HasValue);
+
+    public static decimal ComputeMasteryPercent(TopicMasteryState? state, DateTimeOffset asOf)
+    {
+        if (!IsAssessed(state))
+        {
+            return 0m;
+        }
+
+        var lastReviewAt = state!.FsrsLastReviewAt ?? state.LastAssessedAt;
+        if (!lastReviewAt.HasValue)
+        {
+            return 0m;
+        }
+
+        var stability = state.FsrsStability;
+        if (stability <= 0d)
+        {
+            stability = SeedFromLegacySm2(state.IntervalDays, state.EaseFactor).Stability;
+        }
+
+        return ComputeCurrentMasteryPercent(stability, lastReviewAt, asOf);
     }
 
     public static double NextIntervalDays(double stability, double desiredRetention = DefaultDesiredRetention)

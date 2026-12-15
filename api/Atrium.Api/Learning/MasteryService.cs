@@ -253,7 +253,7 @@ public sealed class MasteryService(
                     masteryUpdate = new FlashcardMasteryUpdateDto(
                         primary.TargetKind,
                         primary.TargetId,
-                        ComputeFsrsMasteryPercent(primary, now),
+                        FsrsScheduler.ComputeMasteryPercent(primary, now),
                         primary.NextReviewAt,
                         FsrsScheduler.MapScoreToRating(scorePercent).ToString());
                 }
@@ -261,25 +261,6 @@ public sealed class MasteryService(
         }
 
         return KnowledgeResult.Ok(FlashcardEndpoints.ToSummaryDto(deck, masteryUpdate));
-    }
-
-    public static decimal ComputeFsrsMasteryPercent(TopicMasteryState state, DateTimeOffset now)
-    {
-        ArgumentNullException.ThrowIfNull(state);
-
-        var lastReviewAt = state.FsrsLastReviewAt ?? state.LastAssessedAt;
-        if (!lastReviewAt.HasValue)
-        {
-            return 0m;
-        }
-
-        var stability = state.FsrsStability;
-        if (stability <= 0d && (state.AttemptCount > 0 || state.LastAssessedAt.HasValue))
-        {
-            stability = FsrsScheduler.SeedFromLegacySm2(state.IntervalDays, state.EaseFactor).Stability;
-        }
-
-        return FsrsScheduler.ComputeCurrentMasteryPercent(stability, lastReviewAt, now);
     }
 
     private async Task<IReadOnlyList<Guid>?> ResolveExamScopeTargetIdsAsync(
@@ -676,7 +657,7 @@ public sealed class MasteryService(
 
             if (isAssessed)
             {
-                effectiveMastery = ComputeFsrsMasteryPercent(state!, now);
+                effectiveMastery = FsrsScheduler.ComputeMasteryPercent(state, now);
                 rawMastery = effectiveMastery;
                 projectedMastery = ExamScopeResolver.ComputeProjectedMasteryPercent(state, projectionAt);
                 currentSum += effectiveMastery.Value;

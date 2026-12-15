@@ -59,15 +59,8 @@ public static class ExamScopeResolver
         ?? course.TargetMasteryPercent
         ?? LearningConstants.DefaultTargetMasteryPercent;
 
-    public static decimal ComputeProjectedMasteryPercent(TopicMasteryState? state, DateTimeOffset examAt)
-    {
-        if (state is null || (state.AttemptCount <= 0 && !state.LastAssessedAt.HasValue))
-        {
-            return 0m;
-        }
-
-        return MasteryService.ComputeFsrsMasteryPercent(state, examAt);
-    }
+    public static decimal ComputeProjectedMasteryPercent(TopicMasteryState? state, DateTimeOffset examAt) =>
+        FsrsScheduler.ComputeMasteryPercent(state, examAt);
 
     public static List<(UniversityCourseActivity Activity, UniversityActivityItem Item, DateTimeOffset? StartAt)> GetScopeEligibleCourseItems(
         UniversityCourse course)

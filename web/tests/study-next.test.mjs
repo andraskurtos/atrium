@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildStudyNextItem,
+  dispatchStudyNextAction,
   resolveStudyNextAction,
   formatExamCountdown,
   formatDeadlineCountdown,
@@ -229,4 +231,103 @@ test('formatDeadlineCountdown flags overdue, today, tomorrow, and future deadlin
     isOverdue: false,
     isUrgent: false,
   });
+});
+
+test('buildStudyNextItem builds view model for primary, secondary, badge, and mastery states', () => {
+  const newQuiz = buildStudyNextItem(
+    makeRec({
+      quizId: 'quiz-1',
+      isNew: true,
+      isWholeExamPractice: false,
+      effectiveMasteryPercent: 0,
+      targetMasteryPercent: 80,
+    }),
+  );
+  assert.equal(newQuiz.actionLabel, 'Start quiz');
+  assert.equal(newQuiz.isPrimaryAction, true);
+  assert.equal(newQuiz.badgeLabel, 'New');
+  assert.equal(newQuiz.badgeTone, 'neutral');
+  assert.equal(newQuiz.masteryLabel, 'Unassessed');
+
+  const wholeExam = buildStudyNextItem(
+    makeRec({
+      targetId: 'exam-1',
+      isWholeExamPractice: true,
+      isNew: true,
+      hasStudyMaterials: false,
+      effectiveMasteryPercent: 64.6,
+      targetMasteryPercent: 85,
+    }),
+  );
+  assert.equal(wholeExam.actionLabel, 'Open exam');
+  assert.equal(wholeExam.isPrimaryAction, false);
+  assert.equal(wholeExam.badgeLabel, 'Whole Exam');
+  assert.equal(wholeExam.badgeTone, 'accent');
+  assert.equal(wholeExam.masteryLabel, 'Unassessed');
+
+  const assessedLecture = buildStudyNextItem(
+    makeRec({
+      isNew: false,
+      isWholeExamPractice: false,
+      hasStudyMaterials: true,
+      hasPriorLearnSession: true,
+      effectiveMasteryPercent: 64.6,
+      targetMasteryPercent: 85,
+    }),
+  );
+  assert.equal(assessedLecture.actionLabel, 'Open lecture');
+  assert.equal(assessedLecture.isPrimaryAction, false);
+  assert.equal(assessedLecture.badgeLabel, null);
+  assert.equal(assessedLecture.badgeTone, null);
+  assert.equal(assessedLecture.masteryLabel, '65% / 85%');
+});
+
+test('dispatchStudyNextAction dispatches all 5 route kinds and guards missing courseId', () => {
+  const calls = [];
+  const handlers = {
+    onLaunchQuiz: (quizId) => calls.push(['quiz', quizId]),
+    onLaunchFlashcardDeck: (deckId) => calls.push(['flashcard', deckId]),
+    onStartLearn: (scope, title, autoPrompt) =>
+      calls.push(['learn', scope, title, autoPrompt]),
+    onOpenUniversityItem: (courseId, itemId) =>
+      calls.push(['university_item', courseId, itemId]),
+    onOpenLearningTopic: (curriculumId, topicId) =>
+      calls.push(['learning_topic', curriculumId, topicId]),
+  };
+
+  dispatchStudyNextAction(makeRec({ quizId: 'quiz-7' }), handlers);
+  dispatchStudyNextAction(makeRec({ flashcardDeckId: 'deck-3' }), handlers);
+  dispatchStudyNextAction(
+    makeRec({ hasStudyMaterials: true, hasPriorLearnSession: false }),
+    handlers,
+  );
+  dispatchStudyNextAction(
+    makeRec({ courseId: 'course-9', targetId: 'item-4', hasStudyMaterials: false }),
+    handlers,
+  );
+  dispatchStudyNextAction(
+    makeRec({
+      targetKind: 'learning_topic',
+      curriculumId: 'curr-5',
+      targetId: 'topic-8',
+      courseId: null,
+      hasStudyMaterials: false,
+    }),
+    handlers,
+  );
+  // Missing courseId on university_item should be a no-op
+  dispatchStudyNextAction(
+    makeRec({ courseId: null, targetId: 'orphan-1', hasStudyMaterials: false }),
+    handlers,
+  );
+
+  assert.equal(calls.length, 5);
+  assert.deepEqual(calls[0], ['quiz', 'quiz-7']);
+  assert.deepEqual(calls[1], ['flashcard', 'deck-3']);
+  assert.equal(calls[2][0], 'learn');
+  assert.deepEqual(calls[2][1].courseIds, ['course-1']);
+  assert.deepEqual(calls[2][1].activityItemIds, ['item-1']);
+  assert.equal(calls[2][2], 'L1: Sorting');
+  assert.deepEqual(calls[3], ['university_item', 'course-9', 'item-4']);
+  assert.deepEqual(calls[4], ['learning_topic', 'curr-5', 'topic-8']);
 });

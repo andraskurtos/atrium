@@ -251,7 +251,7 @@ internal static class ReviewQueueBuilder
                 {
                     stateByKey.TryGetValue((LearningConstants.MasteryTargetUniItem, scopeEntry.Item.Id), out var itemState);
                     var isAssessed = itemState is not null && (itemState.AttemptCount > 0 || itemState.LastAssessedAt.HasValue);
-                    var currentMastery = isAssessed ? MasteryService.ComputeFsrsMasteryPercent(itemState!, now) : 0m;
+                    var currentMastery = FsrsScheduler.ComputeMasteryPercent(itemState, now);
                     var projectedMastery = ExamScopeResolver.ComputeProjectedMasteryPercent(itemState, exam.StartAt);
 
                     if (isAssessed)
@@ -283,8 +283,8 @@ internal static class ReviewQueueBuilder
                 var avgProjectedForExam = Math.Round(projectedSum / scopeItems.Count, 2, MidpointRounding.AwayFromZero);
                 var belowTargetCount = scopeItems.Count(entry =>
                 {
-                    var hasState = stateByKey.TryGetValue((LearningConstants.MasteryTargetUniItem, entry.Item.Id), out var st);
-                    var proj = hasState ? MasteryService.ComputeFsrsMasteryPercent(st!, exam.StartAt) : 0m;
+                    stateByKey.TryGetValue((LearningConstants.MasteryTargetUniItem, entry.Item.Id), out var st);
+                    var proj = FsrsScheduler.ComputeMasteryPercent(st, exam.StartAt);
                     return proj < examTarget;
                 });
 
@@ -398,7 +398,7 @@ internal static class ReviewQueueBuilder
                     }
 
                     var effectiveTarget = examCtx?.TargetMasteryPercent ?? courseTarget;
-                    var effectiveMastery = isAssessed ? MasteryService.ComputeFsrsMasteryPercent(state!, now) : 0m;
+                    var effectiveMastery = FsrsScheduler.ComputeMasteryPercent(state, now);
                     var isDue = isNewSession || (isAssessed && state!.NextReviewAt.HasValue && state.NextReviewAt.Value <= now);
                     var daysOverdue = isAssessed && state!.NextReviewAt.HasValue && state.NextReviewAt.Value <= now
                         ? Math.Round(Math.Max(0d, (now - state.NextReviewAt.Value).TotalDays), 2)
@@ -485,7 +485,7 @@ internal static class ReviewQueueBuilder
         StudyAssetLookup assets,
         DateTimeOffset now)
     {
-        var effectiveMastery = MasteryService.ComputeFsrsMasteryPercent(state, now);
+        var effectiveMastery = FsrsScheduler.ComputeMasteryPercent(state, now);
         var isDue = state.NextReviewAt.HasValue && state.NextReviewAt.Value <= now;
         var daysOverdue = isDue
             ? Math.Round(Math.Max(0d, (now - state.NextReviewAt!.Value).TotalDays), 2)

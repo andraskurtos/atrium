@@ -7,10 +7,10 @@ import type {
 import { getStudyNext } from '../learning/learningClient';
 import { updateUniversityItemCompletion } from '../university/universityClient';
 import {
+  buildStudyNextItem,
+  dispatchStudyNextAction,
   formatDeadlineCountdown,
   formatExamCountdown,
-  getStudyNextActionLabel,
-  resolveStudyNextAction,
 } from './studyNextHelpers';
 
 interface StudyNextCardProps {
@@ -82,31 +82,13 @@ export function StudyNextCard({
   };
 
   const handleRecommendationClick = (rec: ReviewRecommendation) => {
-    const route = resolveStudyNextAction(rec);
-    switch (route.kind) {
-      case 'quiz': {
-        onLaunchQuiz(route.quizId);
-        return;
-      }
-      case 'flashcard': {
-        onLaunchFlashcardDeck(route.deckId);
-        return;
-      }
-      case 'learn': {
-        onStartLearn(route.scope, route.title, route.autoPrompt);
-        return;
-      }
-      case 'university_item': {
-        if (route.courseId) {
-          onOpenUniversityItem(route.courseId, route.itemId);
-        }
-        return;
-      }
-      case 'learning_topic': {
-        onOpenLearningTopic(route.curriculumId, route.topicId);
-        return;
-      }
-    }
+    dispatchStudyNextAction(rec, {
+      onLaunchQuiz,
+      onLaunchFlashcardDeck,
+      onStartLearn,
+      onOpenUniversityItem,
+      onOpenLearningTopic,
+    });
   };
 
   const hasExams = (data?.upcomingExams.length ?? 0) > 0;
@@ -229,13 +211,7 @@ export function StudyNextCard({
                 aria-label="Recommended study actions"
               >
                 {data!.recommendations.slice(0, 5).map((rec) => {
-                  const route = resolveStudyNextAction(rec);
-                  const actionLabel = getStudyNextActionLabel(route);
-                  const masteryRounded = Math.round(rec.effectiveMasteryPercent);
-                  const isPrimaryAction =
-                    route.kind === 'quiz' ||
-                    route.kind === 'flashcard' ||
-                    route.kind === 'learn';
+                  const item = buildStudyNextItem(rec);
                   return (
                     <li
                       key={`${rec.targetKind}:${rec.targetId}:${rec.isWholeExamPractice ? 'exam' : 'item'}`}
@@ -244,29 +220,24 @@ export function StudyNextCard({
                       <div className="study-next-rec-info">
                         <div className="study-next-rec-title-line">
                           <span className="row-title">{rec.title}</span>
-                          {rec.isWholeExamPractice && (
-                            <span className="pill-accent">Whole Exam</span>
-                          )}
-                          {rec.isNew && !rec.isWholeExamPractice && (
-                            <span className="pill-neutral">New</span>
+                          {item.badgeLabel && item.badgeTone && (
+                            <span className={`pill-${item.badgeTone}`}>
+                              {item.badgeLabel}
+                            </span>
                           )}
                         </div>
                         <div className="study-next-rec-meta meta-text">
                           {rec.parentTitle && <span>{rec.parentTitle}</span>}
-                          <span className="mono-num">
-                            {rec.isNew
-                              ? 'Unassessed'
-                              : `${masteryRounded}% / ${rec.targetMasteryPercent}%`}
-                          </span>
+                          <span className="mono-num">{item.masteryLabel}</span>
                           {rec.reason && <span>{rec.reason}</span>}
                         </div>
                       </div>
                       <button
                         type="button"
-                        className={`btn ${isPrimaryAction ? 'btn-primary' : 'btn-secondary'} btn-compact study-next-action-btn`}
+                        className={`btn ${item.isPrimaryAction ? 'btn-primary' : 'btn-secondary'} btn-compact study-next-action-btn`}
                         onClick={() => handleRecommendationClick(rec)}
                       >
-                        {actionLabel}
+                        {item.actionLabel}
                       </button>
                     </li>
                   );
