@@ -141,6 +141,16 @@ public static class LearningEndpoints
             var result = await mastery.GetRecommendationsAsync(principal, enforceAgentPrivacy: false, limit ?? 20, ct);
             return ToHttpResult(result);
         }).RequireAuthorization(AuthConstants.HumanOrAgentPolicy);
+
+        group.MapGet("/study-next", async (
+            int? limit,
+            ClaimsPrincipal principal,
+            MasteryService mastery,
+            CancellationToken ct) =>
+        {
+            var result = await mastery.GetStudyNextAsync(principal, limit ?? 5, ct);
+            return ToHttpResult(result);
+        }).RequireAuthorization(AuthConstants.HumanOrAgentPolicy);
     }
 
     private static IResult ToHttpResult<T>(KnowledgeResult<T> result) => result.StatusCode switch

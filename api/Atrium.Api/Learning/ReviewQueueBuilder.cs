@@ -36,7 +36,106 @@ internal static class ReviewQueueBuilder
         Dictionary<Guid, Guid> DeckByUniItem,
         Dictionary<Guid, Guid> DeckByCourse,
         Dictionary<Guid, Guid> DeckByTopic,
-        Dictionary<Guid, Guid> DeckByCurriculum);
+        Dictionary<Guid, Guid> DeckByCurriculum,
+        HashSet<Guid> UniItemsWithMaterials,
+        HashSet<Guid> TopicsWithMaterials,
+        HashSet<Guid> UniItemsWithPriorLearnSession,
+        HashSet<Guid> TopicsWithPriorLearnSession);
+
+    public static async Task<StudyNextResponseDto> BuildStudyNextAsync(
+        AppDbContext db,
+        Guid userId,
+        DateTimeOffset now,
+        int recommendationLimit,
+        bool includeUniversityItems,
+        CancellationToken ct)
+    {
+        var clampedRecLimit = Math.Clamp(recommendationLimit <= 0 ? 5 : recommendationLimit, 1, 50);
+
+        var statesQuery = db.TopicMasteryStates
+            .AsNoTracking()
+            .Where(s => s.UserId == userId && (s.AttemptCount > 0 || s.LastAssessedAt != null));
+        if (!includeUniversityItems)
+        {
+            statesQuery = statesQuery.Where(s => s.TargetKind != LearningConstants.MasteryTargetUniItem);
+        }
+
+        var assessedStates = await statesQuery.ToListAsync(ct);
+        var stateByKey = assessedStates.ToDictionary(s => (s.TargetKind, s.TargetId));
+
+        var activeCourses = includeUniversityItems
+            ? await db.UniversityCourses
+                .AsNoTracking()
+                .Include(c => c.Activities)
+                    .ThenInclude(a => a.Items)
+                        .ThenInclude(i => i.CalendarEvent)
+                .Where(c => c.UserId == userId && c.Status == "active")
+                .ToListAsync(ct)
+            : [];
+
+        var topicTargetIds = assessedStates
+            .Where(s => s.TargetKind == LearningConstants.MasteryTargetLearningTopic)
+            .Select(s => s.TargetId)
+            .Distinct()
+            .ToList();
+
+        var topicsById = await LoadNonArchivedTopicsAsync(db, userId, topicTargetIds, ct);
+
+        if (activeCourses.Count == 0 && topicsById.Count == 0)
+        {
+            return new StudyNextResponseDto([], [], []);
+        }
+
+        var assets = await LoadStudyAssetLookupAsync(db, userId, ct);
+        var recommendations = new List<ReviewRecommendationDto>();
+        var upcomingExams = new List<UpcomingExamDto>();
+        var upcomingDeadlines = new List<UpcomingDeadlineDto>();
+
+        if (includeUniversityItems && activeCourses.Count > 0)
+        {
+            BuildUniversityRecommendations(
+                activeCourses,
+                stateByKey,
+                assets,
+                now,
+                recommendations,
+                upcomingExams);
+
+            BuildUpcomingDeadlines(activeCourses, upcomingDeadlines);
+        }
+
+        foreach (var state in assessedStates.Where(s => s.TargetKind == LearningConstants.MasteryTargetLearningTopic))
+        {
+            if (!topicsById.TryGetValue(state.TargetId, out var topic))
+            {
+                continue;
+            }
+
+            recommendations.Add(BuildLearningTopicRecommendation(state, topic, assets, now));
+        }
+
+        var orderedExams = upcomingExams
+            .OrderBy(e => e.ExamAt)
+            .ThenBy(e => e.Title, StringComparer.OrdinalIgnoreCase)
+            .Take(6)
+            .ToList();
+
+        var orderedDeadlines = upcomingDeadlines
+            .OrderBy(d => d.DueAt)
+            .ThenBy(d => d.Title, StringComparer.OrdinalIgnoreCase)
+            .Take(8)
+            .ToList();
+
+        var orderedRecs = recommendations
+            .OrderByDescending(r => r.PriorityScore)
+            .ThenBy(r => r.ProjectedMasteryPercent ?? r.EffectiveMasteryPercent)
+            .ThenBy(r => r.EffectiveMasteryPercent)
+            .ThenBy(r => r.LastAssessedAt ?? DateTimeOffset.MaxValue)
+            .Take(clampedRecLimit)
+            .ToList();
+
+        return new StudyNextResponseDto(orderedExams, orderedDeadlines, orderedRecs);
+    }
 
     public static async Task<IReadOnlyList<ReviewRecommendationDto>> BuildAsync(
         AppDbContext db,
@@ -121,7 +220,8 @@ internal static class ReviewQueueBuilder
         Dictionary<(string TargetKind, Guid TargetId), TopicMasteryState> stateByKey,
         StudyAssetLookup assets,
         DateTimeOffset now,
-        List<ReviewRecommendationDto> recommendations)
+        List<ReviewRecommendationDto> recommendations,
+        List<UpcomingExamDto>? upcomingExamSummaries = null)
     {
         foreach (var course in activeCourses)
         {
@@ -191,13 +291,39 @@ internal static class ReviewQueueBuilder
                     }
                 }
 
+                var avgCurrentForExam = Math.Round(currentSum / scopeItems.Count, 2, MidpointRounding.AwayFromZero);
+                var avgProjectedForExam = Math.Round(projectedSum / scopeItems.Count, 2, MidpointRounding.AwayFromZero);
+                var belowTargetCount = scopeItems.Count(entry =>
+                {
+                    var hasState = stateByKey.TryGetValue((LearningConstants.MasteryTargetUniItem, entry.Item.Id), out var st);
+                    var proj = hasState ? MasteryService.ComputeFsrsMasteryPercent(st!, exam.StartAt) : 0m;
+                    return proj < examTarget;
+                });
+
+                upcomingExamSummaries?.Add(new UpcomingExamDto(
+                    ExamItemId: exam.Item.Id,
+                    CourseId: course.Id,
+                    CourseName: course.Name,
+                    CourseCode: course.Code,
+                    CourseColor: course.Color,
+                    Title: exam.Item.Title,
+                    ActivityType: exam.Activity.ActivityType,
+                    ExamAt: exam.StartAt,
+                    DaysRemaining: daysUntil,
+                    TargetMasteryPercent: examTarget,
+                    CurrentAverageMasteryPercent: avgCurrentForExam,
+                    ProjectedAverageMasteryPercent: avgProjectedForExam,
+                    CoveredItemCount: scopeItems.Count,
+                    BelowTargetCount: belowTargetCount,
+                    UnassessedCount: scopeItems.Count - assessedCount));
+
                 // Surface Whole-Exam Practice recommendation when most items are covered or exam is within ~3-5 days
                 var mostlyCovered = assessedCount > 0 && assessedCount * 2 >= scopeItems.Count;
                 var isImminent = daysUntil <= WholeExamUrgencyWindowDays;
                 if (mostlyCovered || isImminent)
                 {
-                    var avgCurrent = Math.Round(currentSum / scopeItems.Count, 2, MidpointRounding.AwayFromZero);
-                    var avgProjected = Math.Round(projectedSum / scopeItems.Count, 2, MidpointRounding.AwayFromZero);
+                    var avgCurrent = avgCurrentForExam;
+                    var avgProjected = avgProjectedForExam;
                     var deficit = Math.Max(0m, examTarget - avgProjected);
                     var urgencyBoost = 45m + Math.Max(0m, (14m - Math.Min(14, daysUntil)) * 2.5m);
                     var coverageBonus = mostlyCovered ? 12m : 0m;
@@ -216,6 +342,9 @@ internal static class ReviewQueueBuilder
                     var examDeckId = assets.DeckByUniItem.TryGetValue(exam.Item.Id, out var directExamDeck)
                         ? directExamDeck
                         : (assets.DeckByCourse.TryGetValue(course.Id, out var courseDeck) ? courseDeck : (Guid?)null);
+                    var examHasMaterials = assets.UniItemsWithMaterials.Contains(exam.Item.Id)
+                        || scopeItems.Any(s => assets.UniItemsWithMaterials.Contains(s.Item.Id));
+                    var examHasPriorLearn = assets.UniItemsWithPriorLearnSession.Contains(exam.Item.Id);
 
                     recommendations.Add(new ReviewRecommendationDto(
                         TargetKind: LearningConstants.MasteryTargetUniItem,
@@ -246,7 +375,9 @@ internal static class ReviewQueueBuilder
                         IsExamPullForward: avgProjected < examTarget,
                         IsWholeExamPractice: true,
                         Reason: reason,
-                        FlashcardDeckId: examDeckId));
+                        FlashcardDeckId: examDeckId,
+                        HasStudyMaterials: examHasMaterials,
+                        HasPriorLearnSession: examHasPriorLearn));
                 }
             }
 
@@ -352,7 +483,9 @@ internal static class ReviewQueueBuilder
                         IsExamPullForward: isExamPullForward,
                         IsWholeExamPractice: false,
                         Reason: reason,
-                        FlashcardDeckId: deckId));
+                        FlashcardDeckId: deckId,
+                        HasStudyMaterials: assets.UniItemsWithMaterials.Contains(item.Id),
+                        HasPriorLearnSession: assets.UniItemsWithPriorLearnSession.Contains(item.Id)));
                 }
             }
         }
@@ -414,7 +547,56 @@ internal static class ReviewQueueBuilder
             IsExamPullForward: false,
             IsWholeExamPractice: false,
             Reason: isDue ? $"Overdue by {daysOverdue:0.#}d" : null,
-            FlashcardDeckId: deckId);
+            FlashcardDeckId: deckId,
+            HasStudyMaterials: assets.TopicsWithMaterials.Contains(topic.Id),
+            HasPriorLearnSession: assets.TopicsWithPriorLearnSession.Contains(topic.Id));
+    }
+
+    private static void BuildUpcomingDeadlines(
+        List<UniversityCourse> activeCourses,
+        List<UpcomingDeadlineDto> upcomingDeadlines)
+    {
+        foreach (var course in activeCourses)
+        {
+            foreach (var activity in course.Activities)
+            {
+                if (!UniversityConstants.IsDeadlineActivityType(activity.ActivityType))
+                {
+                    continue;
+                }
+
+                foreach (var item in activity.Items)
+                {
+                    if (item.CalendarEvent is null)
+                    {
+                        continue;
+                    }
+
+                    var effectiveGradePercent = UniversityGradeCalculator.GetEffectiveGradePercent(item);
+                    var effectiveIsCompleted = item.IsCompleted || effectiveGradePercent.HasValue;
+                    if (effectiveIsCompleted)
+                    {
+                        continue;
+                    }
+
+                    upcomingDeadlines.Add(new UpcomingDeadlineDto(
+                        item.Id,
+                        item.ActivityId,
+                        item.CourseId,
+                        course.Name,
+                        course.Code,
+                        course.Color,
+                        activity.ActivityType,
+                        item.Title,
+                        item.Theme,
+                        item.CalendarEvent.StartAt.ToUniversalTime(),
+                        item.CalendarEvent.IsAllDay,
+                        item.IsCompleted,
+                        effectiveIsCompleted,
+                        effectiveGradePercent));
+                }
+            }
+        }
     }
 
     private static bool IsMoreUrgentExamContext(ExamPullContext candidate, ExamPullContext existing)
@@ -549,6 +731,49 @@ internal static class ReviewQueueBuilder
             else if (d.LearningCurriculumId.HasValue) deckByCurriculum.TryAdd(d.LearningCurriculumId.Value, d.Id);
         }
 
+        var attachments = await db.Attachments
+            .AsNoTracking()
+            .Where(a => a.UserId == userId
+                && (a.UniversityActivityItemId != null || a.LearningTopicId != null))
+            .Select(a => new { a.UniversityActivityItemId, a.LearningTopicId })
+            .ToListAsync(ct);
+
+        var notes = await db.Notes
+            .AsNoTracking()
+            .Where(n => n.UserId == userId
+                && n.DeletedAt == null
+                && (n.UniversityActivityItemId != null || n.LearningTopicId != null))
+            .Select(n => new { n.UniversityActivityItemId, n.LearningTopicId })
+            .ToListAsync(ct);
+
+        var uniItemsWithMaterials = new HashSet<Guid>();
+        var topicsWithMaterials = new HashSet<Guid>();
+        foreach (var a in attachments)
+        {
+            if (a.UniversityActivityItemId.HasValue) uniItemsWithMaterials.Add(a.UniversityActivityItemId.Value);
+            if (a.LearningTopicId.HasValue) topicsWithMaterials.Add(a.LearningTopicId.Value);
+        }
+        foreach (var n in notes)
+        {
+            if (n.UniversityActivityItemId.HasValue) uniItemsWithMaterials.Add(n.UniversityActivityItemId.Value);
+            if (n.LearningTopicId.HasValue) topicsWithMaterials.Add(n.LearningTopicId.Value);
+        }
+
+        var learnScopeJsons = await db.LearnSessions
+            .AsNoTracking()
+            .Where(s => s.UserId == userId)
+            .Select(s => s.ScopeJson)
+            .ToListAsync(ct);
+
+        var uniItemsWithPriorLearn = new HashSet<Guid>();
+        var topicsWithPriorLearn = new HashSet<Guid>();
+        foreach (var scopeJson in learnScopeJsons)
+        {
+            var scope = LearnSessionService.DeserializeScope(scopeJson);
+            foreach (var itemId in scope.ActivityItemIds) uniItemsWithPriorLearn.Add(itemId);
+            foreach (var topicId in scope.TopicIds) topicsWithPriorLearn.Add(topicId);
+        }
+
         return new StudyAssetLookup(
             quizByUniItem,
             quizByCourse,
@@ -557,7 +782,11 @@ internal static class ReviewQueueBuilder
             deckByUniItem,
             deckByCourse,
             deckByTopic,
-            deckByCurriculum);
+            deckByCurriculum,
+            uniItemsWithMaterials,
+            topicsWithMaterials,
+            uniItemsWithPriorLearn,
+            topicsWithPriorLearn);
     }
 
     private static List<string> DeserializeStringList(string? json)

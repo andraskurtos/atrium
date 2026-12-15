@@ -170,3 +170,204 @@
     align-items: flex-start;
   }
 }
+
+/* ── Study Next Card (Main Dashboard) ── */
+.study-next-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.study-next-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.study-next-loading {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--ink-muted);
+}
+
+.study-next-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.study-next-reminders {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.study-next-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.study-next-strip-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-muted);
+}
+
+.study-next-exam-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.study-next-exam-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.study-next-exam-chip:hover {
+  border-color: var(--accent);
+}
+
+.study-next-exam-chip.is-at-risk {
+  border-color: var(--warning, #d97706);
+}
+
+.study-next-exam-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.study-next-exam-meta {
+  display: flex;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+}
+
+.study-next-deadline-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.study-next-deadline-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.84rem;
+}
+
+.study-next-deadline-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.study-next-deadline-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.study-next-deadline-due {
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.study-next-deadline-due.is-urgent {
+  color: var(--warning, #d97706);
+  font-weight: 600;
+}
+
+.study-next-deadline-due.is-overdue {
+  color: var(--danger, #dc2626);
+  font-weight: 600;
+}
+
+.study-next-rec-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.study-next-rec-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.study-next-rec-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.study-next-rec-title-line {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.study-next-rec-title {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.study-next-badge {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  background: var(--surface-3, var(--surface-1));
+  color: var(--ink-muted);
+}
+
+.study-next-badge.is-exam {
+  color: var(--accent);
+}
+
+.study-next-rec-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+}
+
+.study-next-action-btn {
+  flex-shrink: 0;
+}
