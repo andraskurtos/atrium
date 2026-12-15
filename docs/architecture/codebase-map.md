@@ -224,6 +224,7 @@
 - `GET /api/university/courses`
 - `GET /api/university/courses/{courseId:guid}`
 - `GET /api/university/courses/{courseId:guid}/exam-readiness`
+- `GET /api/university/deadlines`
 - `POST /api/university/courses`
 - `PUT /api/university/courses/{courseId:guid}`
 - `PATCH /api/university/courses/{courseId:guid}/grading`
@@ -236,6 +237,7 @@
 - `PUT /api/university/items/{itemId:guid}`
 - `PATCH /api/university/items/{itemId:guid}/grade`
 - `PATCH /api/university/items/{itemId:guid}/attendance`
+- `PATCH /api/university/items/{itemId:guid}/completion`
 - `DELETE /api/university/items/{itemId:guid}`
 
 ## 3. EF Core Entities (`api/Atrium.Api/Data/Entities/`)
@@ -252,7 +254,7 @@
 | `Data/Entities/Recipes/` | `Ingredient`, `Recipe`, `RecipeIngredient` |
 | `Data/Entities/University/` | `UniversityActivityItem`, `UniversityCourse`, `UniversityCourseActivity`, `UniversityExplainer`, `UniversityFlashcardDeck`, `UniversityQuiz` |
 
-## 4. EF Core Migrations (25 total)
+## 4. EF Core Migrations (26 total)
 
 - `20261125222000_InitialAuthAndAccounts`
 - `20261126120000_AddCalendarsAndEvents`
@@ -279,6 +281,7 @@
 - `20261214120000_AddNoteSketchesAndHandwrittenNotes`
 - `20261215120000_AddVoiceConfigPreferences`
 - `20261216120000_AddReadAloudScript`
+- `20261217120000_AddUniversityActivityItemCompletion`
 
 ## 5. MCP Server Tools (32 tools on `/mcp`)
 

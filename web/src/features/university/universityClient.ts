@@ -9,6 +9,7 @@ import type {
   UniversityCourseActivity,
   UniversityCourseStatus,
   UniversityWorkspace,
+  UpcomingDeadline,
 } from '../../types/atrium';
 import { apiFetch } from '../account/authClient';
 
@@ -427,6 +428,36 @@ export async function updateUniversityItemAttendance(
       method: 'PATCH',
       body: JSON.stringify({ attendanceStatus }),
     },
+  );
+}
+
+export async function updateUniversityItemCompletion(
+  itemId: string,
+  isCompleted: boolean,
+): Promise<UniversityActivityItem> {
+  return apiFetch<UniversityActivityItem>(
+    `/api/university/items/${itemId}/completion`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ isCompleted }),
+    },
+  );
+}
+
+export async function getUniversityDeadlines(options?: {
+  includeCompleted?: boolean;
+  limit?: number;
+}): Promise<UpcomingDeadline[]> {
+  const params = new URLSearchParams();
+  if (options?.includeCompleted) {
+    params.set('includeCompleted', 'true');
+  }
+  if (options?.limit !== undefined) {
+    params.set('limit', String(options.limit));
+  }
+  const qs = params.toString();
+  return apiFetch<UpcomingDeadline[]>(
+    `/api/university/deadlines${qs ? `?${qs}` : ''}`,
   );
 }
 

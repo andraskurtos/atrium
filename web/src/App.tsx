@@ -102,6 +102,7 @@ import {
   updateUniversityCourseGrading,
   updateUniversityItem,
   updateUniversityItemAttendance,
+  updateUniversityItemCompletion,
   updateUniversityItemGrade,
   type CreateActivityInput,
   type CreateActivityItemInput,
@@ -2833,6 +2834,37 @@ export function App() {
     }
   };
 
+  const handleUpdateUniversityItemCompletion = async (
+    itemId: string,
+    isCompleted: boolean,
+  ) => {
+    try {
+      const updated = await updateUniversityItemCompletion(itemId, isCompleted);
+      setUniversityCourses((prev) =>
+        prev.map((course) => {
+          if (course.id !== updated.courseId) return course;
+          return {
+            ...course,
+            activities: course.activities.map((act) => {
+              if (act.id !== updated.activityId) return act;
+              return {
+                ...act,
+                items: act.items.map((it) =>
+                  it.id === updated.id ? updated : it,
+                ),
+              };
+            }),
+          };
+        }),
+      );
+    } catch (err) {
+      announce(
+        err instanceof Error ? err.message : 'Could not update completion',
+      );
+      throw err;
+    }
+  };
+
   const handleDeleteUniversityItem = async (itemId: string) => {
     try {
       await deleteUniversityItem(itemId);
@@ -3338,6 +3370,7 @@ export function App() {
             onUpdateItem={handleUpdateUniversityItem}
             onUpdateItemGrade={handleUpdateUniversityItemGrade}
             onUpdateItemAttendance={handleUpdateUniversityItemAttendance}
+            onUpdateItemCompletion={handleUpdateUniversityItemCompletion}
             onDeleteItem={handleDeleteUniversityItem}
             onGenerateSeries={handleGenerateUniversitySeries}
             onToggleCalendarVisibility={handleToggleCalendarVisibility}

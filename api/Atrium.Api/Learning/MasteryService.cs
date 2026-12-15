@@ -854,12 +854,14 @@ public sealed class MasteryService(
         var items = await db.UniversityActivityItems
             .AsNoTracking()
             .Include(i => i.Course)
+            .Include(i => i.Activity)
             .Include(i => i.CalendarEvent)
             .Where(i => i.UserId == userId && uniTargetIds.Contains(i.Id))
             .ToListAsync(ct);
 
         return items
-            .Where(i => !string.Equals(i.Course.Status, "archived", StringComparison.OrdinalIgnoreCase))
+            .Where(i => !string.Equals(i.Course.Status, "archived", StringComparison.OrdinalIgnoreCase)
+                && !UniversityConstants.IsDeadlineActivityType(i.Activity.ActivityType))
             .ToDictionary(i => i.Id);
     }
 
