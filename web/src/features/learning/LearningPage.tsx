@@ -16,6 +16,10 @@ import {
 import { CALENDAR_COLOR_PALETTE } from '../calendar/calendarClient';
 import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
 import {
+  MobileActionSheet,
+  type ActionSheetItem,
+} from '../../shared/components/MobileActionSheet';
+import {
   deleteUniversityExplainer,
   getUniversityExplainer,
   listCurriculumExplainers,
@@ -353,6 +357,11 @@ export function LearningPage({
     string | null
   >(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [mobileSheet, setMobileSheet] = useState<{
+    title: string;
+    subtitle?: string;
+    actions: ActionSheetItem[];
+  } | null>(null);
 
   // Curriculum modal state
   const [curriculumModalOpen, setCurriculumModalOpen] = useState(false);
@@ -1222,7 +1231,7 @@ export function LearningPage({
 
     return (
       <div className="learn-detail-stack">
-        <div className="uni-header-top">
+        <div className="study-header-top">
           <button
             type="button"
             className="btn btn-ghost btn-compact"
@@ -1236,7 +1245,7 @@ export function LearningPage({
             <ArrowLeftIcon />
             <span>All Curriculums</span>
           </button>
-          <div className="uni-detail-actions">
+          <div className="study-detail-actions">
             {onStartLearn && (
               <button
                 type="button"
@@ -1263,7 +1272,7 @@ export function LearningPage({
             {onAskAboutCurriculum && (
               <button
                 type="button"
-                className="btn btn-secondary btn-compact"
+                className="btn btn-secondary btn-compact study-desktop-only"
                 onClick={() => onAskAboutCurriculum(detail)}
               >
                 <AgentIcon />
@@ -1272,7 +1281,7 @@ export function LearningPage({
             )}
             <button
               type="button"
-              className="btn btn-secondary btn-compact"
+              className="btn btn-secondary btn-compact study-desktop-only"
               disabled={busyId === detail.id}
               onClick={() =>
                 void handleQuickCurriculumStatus(
@@ -1285,13 +1294,13 @@ export function LearningPage({
             </button>
             <button
               type="button"
-              className="btn btn-secondary btn-compact"
+              className="btn btn-secondary btn-compact study-desktop-only"
               onClick={() => openEditCurriculum(detail)}
             >
               Edit
             </button>
             {confirmDeleteCurriculumId === detail.id ? (
-              <div className="uni-inline-confirm">
+              <div className="study-inline-confirm study-desktop-only">
                 <button
                   type="button"
                   className="btn btn-danger btn-compact"
@@ -1311,12 +1320,57 @@ export function LearningPage({
             ) : (
               <button
                 type="button"
-                className="btn btn-ghost btn-compact uni-danger-text"
+                className="btn btn-ghost btn-compact study-danger-text study-desktop-only"
                 onClick={() => setConfirmDeleteCurriculumId(detail.id)}
               >
                 Delete
               </button>
             )}
+            <button
+              type="button"
+              className="btn btn-secondary btn-compact study-mobile-only"
+              aria-label={`More actions for ${detail.title}`}
+              onClick={() => {
+                const actions: ActionSheetItem[] = [];
+                if (onAskAboutCurriculum) {
+                  actions.push({
+                    id: 'ask-ai',
+                    label: 'Study with AI',
+                    onSelect: () => onAskAboutCurriculum(detail),
+                  });
+                }
+                actions.push(
+                  {
+                    id: 'toggle-status',
+                    label:
+                      detail.status === 'active' ? 'Mark completed' : 'Reopen',
+                    disabled: busyId === detail.id,
+                    onSelect: () =>
+                      void handleQuickCurriculumStatus(
+                        detail,
+                        detail.status === 'active' ? 'completed' : 'active',
+                      ),
+                  },
+                  {
+                    id: 'edit',
+                    label: 'Edit curriculum',
+                    onSelect: () => openEditCurriculum(detail),
+                  },
+                  {
+                    id: 'delete',
+                    label: 'Delete curriculum',
+                    tone: 'danger',
+                    confirmLabel: 'Confirm delete',
+                    disabled: busyId === detail.id,
+                    onSelect: () =>
+                      void handleConfirmDeleteCurriculum(detail.id),
+                  },
+                );
+                setMobileSheet({ title: detail.title, actions });
+              }}
+            >
+              ⋯
+            </button>
           </div>
         </div>
 
@@ -1717,13 +1771,13 @@ export function LearningPage({
                       </button>
                       <button
                         type="button"
-                        className="btn btn-ghost btn-xs"
+                        className="btn btn-ghost btn-xs study-desktop-only"
                         onClick={() => openEditModule(mod)}
                       >
                         Edit
                       </button>
                       {confirmDeleteModuleId === mod.id ? (
-                        <span className="uni-inline-confirm">
+                        <span className="study-inline-confirm study-desktop-only">
                           <button
                             type="button"
                             className="btn btn-danger btn-xs"
@@ -1743,12 +1797,39 @@ export function LearningPage({
                       ) : (
                         <button
                           type="button"
-                          className="btn btn-ghost btn-xs uni-danger-text"
+                          className="btn btn-ghost btn-xs study-danger-text study-desktop-only"
                           onClick={() => setConfirmDeleteModuleId(mod.id)}
                         >
                           Delete
                         </button>
                       )}
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-xs study-mobile-only"
+                        aria-label={`More actions for ${mod.title}`}
+                        onClick={() =>
+                          setMobileSheet({
+                            title: mod.title,
+                            actions: [
+                              {
+                                id: 'edit',
+                                label: 'Edit module',
+                                onSelect: () => openEditModule(mod),
+                              },
+                              {
+                                id: 'delete',
+                                label: 'Delete module',
+                                tone: 'danger',
+                                confirmLabel: 'Confirm delete',
+                                disabled: busyId === mod.id,
+                                onSelect: () => void handleDeleteModule(mod.id),
+                              },
+                            ],
+                          })
+                        }
+                      >
+                        ⋯
+                      </button>
                     </div>
                   </div>
 
@@ -1899,13 +1980,13 @@ export function LearningPage({
                                 </select>
                                 <button
                                   type="button"
-                                  className="btn btn-ghost btn-xs"
+                                  className="btn btn-ghost btn-xs study-desktop-only"
                                   onClick={() => openEditTopic(topic)}
                                 >
                                   Edit
                                 </button>
                                 {confirmDeleteTopicId === topic.id ? (
-                                  <span className="uni-inline-confirm">
+                                  <span className="study-inline-confirm study-desktop-only">
                                     <button
                                       type="button"
                                       className="btn btn-danger btn-xs"
@@ -1929,7 +2010,7 @@ export function LearningPage({
                                 ) : (
                                   <button
                                     type="button"
-                                    className="btn btn-ghost btn-xs uni-danger-text"
+                                    className="btn btn-ghost btn-xs study-danger-text study-desktop-only"
                                     onClick={() =>
                                       setConfirmDeleteTopicId(topic.id)
                                     }
@@ -1937,6 +2018,34 @@ export function LearningPage({
                                     Delete
                                   </button>
                                 )}
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-xs study-mobile-only"
+                                  aria-label={`More actions for ${topic.title}`}
+                                  onClick={() =>
+                                    setMobileSheet({
+                                      title: topic.title,
+                                      actions: [
+                                        {
+                                          id: 'edit',
+                                          label: 'Edit topic',
+                                          onSelect: () => openEditTopic(topic),
+                                        },
+                                        {
+                                          id: 'delete',
+                                          label: 'Delete topic',
+                                          tone: 'danger',
+                                          confirmLabel: 'Confirm delete',
+                                          disabled: busyId === topic.id,
+                                          onSelect: () =>
+                                            void handleDeleteTopic(topic.id),
+                                        },
+                                      ],
+                                    })
+                                  }
+                                >
+                                  ⋯
+                                </button>
                               </div>
                             </div>
 
@@ -3412,6 +3521,14 @@ export function LearningPage({
         }}
         onRestoreRevision={handleRestoreExplainerRevision}
         onDelete={handleDeleteExplainer}
+      />
+
+      <MobileActionSheet
+        isOpen={Boolean(mobileSheet)}
+        title={mobileSheet?.title ?? ''}
+        subtitle={mobileSheet?.subtitle}
+        actions={mobileSheet?.actions ?? []}
+        onClose={() => setMobileSheet(null)}
       />
     </main>
   );

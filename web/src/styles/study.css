@@ -1199,3 +1199,44 @@
   height: auto;
   display: block;
 }
+
+/* ── Shared Study Header & Responsive Action Primitives ───────────────── */
+
+.study-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.study-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.study-inline-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.study-danger-text {
+  color: var(--danger);
+}
+
+.study-mobile-only {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .study-desktop-only {
+    display: none !important;
+  }
+
+  .study-mobile-only {
+    display: inline-flex;
+  }
+}
