@@ -180,17 +180,19 @@ export function StudyNextCard({
 
   return (
     <>
-      <section className="panel study-next-card" aria-label="Study Next">
-        <div className="panel-header study-next-header">
+      <section className="card study-next-card" aria-labelledby="study-next-heading">
+        <div className="card-header study-next-header">
           <div>
-            <h2 className="panel-title">Study Next</h2>
-            <p className="panel-subtitle">
+            <h2 id="study-next-heading" className="card-title">
+              Study Next
+            </h2>
+            <p className="meta-text">
               FSRS review priorities, upcoming exams, and deadlines
             </p>
           </div>
           <button
             type="button"
-            className="btn-ghost btn-sm"
+            className="btn btn-ghost btn-compact"
             onClick={onOpenReviewQueue}
           >
             Full queue
@@ -198,7 +200,7 @@ export function StudyNextCard({
         </div>
 
         {loading ? (
-          <p className="study-next-loading" role="status">
+          <p className="empty-state meta-text" role="status">
             Loading study priorities…
           </p>
         ) : (
@@ -207,7 +209,7 @@ export function StudyNextCard({
               <div className="study-next-reminders">
                 {hasExams && (
                   <div className="study-next-strip" aria-label="Upcoming exams">
-                    <span className="study-next-strip-label">Exams</span>
+                    <span className="kicker">Exams</span>
                     <div className="study-next-exam-chips">
                       {data!.upcomingExams.slice(0, 3).map((exam) => {
                         const projected = Math.round(
@@ -228,7 +230,7 @@ export function StudyNextCard({
                               {exam.courseCode ? `${exam.courseCode} · ` : ''}
                               {exam.title}
                             </span>
-                            <span className="study-next-exam-meta">
+                            <span className="study-next-exam-meta mono-num">
                               <span>{formatExamCountdown(exam.daysRemaining)}</span>
                               <span>
                                 {projected}% / {exam.targetMasteryPercent}%
@@ -246,8 +248,8 @@ export function StudyNextCard({
                     className="study-next-strip"
                     aria-label="Upcoming deadlines"
                   >
-                    <span className="study-next-strip-label">Deadlines</span>
-                    <ul className="study-next-deadline-list">
+                    <span className="kicker">Deadlines</span>
+                    <ul className="hairline-list study-next-deadline-list">
                       {data!.upcomingDeadlines.slice(0, 4).map((dl) => {
                         const countdown = formatDeadlineCountdown(dl.dueAt);
                         const busy = completingDeadlineIds.has(dl.itemId);
@@ -256,6 +258,7 @@ export function StudyNextCard({
                             <label className="study-next-deadline-check">
                               <input
                                 type="checkbox"
+                                className="native-checkbox"
                                 checked={false}
                                 disabled={busy}
                                 aria-label={`Mark ${dl.title} as completed`}
@@ -263,13 +266,13 @@ export function StudyNextCard({
                                   void handleToggleDeadline(dl.itemId, dl.title)
                                 }
                               />
-                              <span className="study-next-deadline-title">
+                              <span className="row-title study-next-deadline-title">
                                 {dl.courseCode ? `${dl.courseCode} · ` : ''}
                                 {dl.title}
                               </span>
                             </label>
                             <span
-                              className={`study-next-deadline-due${countdown.isOverdue ? ' is-overdue' : countdown.isUrgent ? ' is-urgent' : ''}`}
+                              className={`study-next-deadline-due mono-num${countdown.isOverdue ? ' is-overdue' : countdown.isUrgent ? ' is-urgent' : ''}`}
                             >
                               {countdown.label}
                             </span>
@@ -283,11 +286,18 @@ export function StudyNextCard({
             )}
 
             {hasRecs && (
-              <ul className="study-next-rec-list" aria-label="Recommended study actions">
+              <ul
+                className="study-next-rec-list"
+                aria-label="Recommended study actions"
+              >
                 {data!.recommendations.slice(0, 5).map((rec) => {
                   const route = resolveStudyNextAction(rec);
                   const actionLabel = getStudyNextActionLabel(route);
                   const masteryRounded = Math.round(rec.effectiveMasteryPercent);
+                  const isPrimaryAction =
+                    route.kind === 'quiz' ||
+                    route.kind === 'flashcard' ||
+                    route.kind === 'learn';
                   return (
                     <li
                       key={`${rec.targetKind}:${rec.targetId}:${rec.isWholeExamPractice ? 'exam' : 'item'}`}
@@ -295,19 +305,17 @@ export function StudyNextCard({
                     >
                       <div className="study-next-rec-info">
                         <div className="study-next-rec-title-line">
-                          <span className="study-next-rec-title">{rec.title}</span>
+                          <span className="row-title">{rec.title}</span>
                           {rec.isWholeExamPractice && (
-                            <span className="study-next-badge is-exam">
-                              Whole Exam
-                            </span>
+                            <span className="pill-accent">Whole Exam</span>
                           )}
                           {rec.isNew && !rec.isWholeExamPractice && (
-                            <span className="study-next-badge is-new">New</span>
+                            <span className="pill-neutral">New</span>
                           )}
                         </div>
-                        <div className="study-next-rec-meta">
+                        <div className="study-next-rec-meta meta-text">
                           {rec.parentTitle && <span>{rec.parentTitle}</span>}
-                          <span>
+                          <span className="mono-num">
                             {rec.isNew
                               ? 'Unassessed'
                               : `${masteryRounded}% / ${rec.targetMasteryPercent}%`}
@@ -317,7 +325,7 @@ export function StudyNextCard({
                       </div>
                       <button
                         type="button"
-                        className="btn-secondary btn-sm study-next-action-btn"
+                        className={`btn ${isPrimaryAction ? 'btn-primary' : 'btn-secondary'} btn-compact study-next-action-btn`}
                         onClick={() => void handleRecommendationClick(rec)}
                       >
                         {actionLabel}
