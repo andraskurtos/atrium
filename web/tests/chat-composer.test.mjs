@@ -35,6 +35,14 @@ test('useChatAttachments owns attachment state, five-file cap, upload and drag h
   assert.match(src, /const clearUploadError = useCallback\(/);
 });
 
+test('ChatComposer supports a non-streaming disabled state for background page generation', () => {
+  const src = readSrc('features/chat/ChatComposer.tsx');
+  assert.match(src, /disabled\?: boolean;/);
+  assert.match(src, /const textareaDisabled = isLearn\s*\?\s*streaming \|\| disabled/);
+  assert.match(src, /const micDisabled = isLearn\s*\?\s*streaming \|\| disabled \|\| voice\.sttBusy/);
+  assert.match(src, /disabled=\{disabled \|\| sendDisabled\}/);
+});
+
 test('ChatComposer owns shared chrome while preserving chat and learn markup', () => {
   const src = readSrc('features/chat/ChatComposer.tsx');
   assert.match(src, /export function ChatComposer\(/);
