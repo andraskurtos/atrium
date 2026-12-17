@@ -9,7 +9,6 @@ export type StudyGeneratorScopeKind = 'lecture' | 'course' | 'topic' | 'curricul
 export type StudyGeneratorKind = 'quiz' | 'flashcards' | 'explainer';
 
 export interface StudyGeneratorKindConfig {
-  kind: StudyGeneratorKind;
   idPrefix: string;
   titleNoun: string;
   scopeTitles: Record<StudyGeneratorScopeKind, string>;
@@ -57,7 +56,6 @@ const EXPLAINER_DEFAULT_INSTRUCTIONS: Record<StudyGeneratorScopeKind, string> = 
 
 export const STUDY_GENERATOR_CONFIGS: Record<StudyGeneratorKind, StudyGeneratorKindConfig> = {
   quiz: {
-    kind: 'quiz',
     idPrefix: 'quiz-gen',
     titleNoun: 'Quiz',
     scopeTitles: {
@@ -76,7 +74,6 @@ export const STUDY_GENERATOR_CONFIGS: Record<StudyGeneratorKind, StudyGeneratorK
     submitLabel: 'Generate Quiz',
   },
   flashcards: {
-    kind: 'flashcards',
     idPrefix: 'flashcard-gen',
     titleNoun: 'Flashcards',
     scopeTitles: {
@@ -95,7 +92,6 @@ export const STUDY_GENERATOR_CONFIGS: Record<StudyGeneratorKind, StudyGeneratorK
     submitLabel: 'Generate Flashcards',
   },
   explainer: {
-    kind: 'explainer',
     idPrefix: 'explainer-gen',
     titleNoun: 'Explainer',
     scopeTitles: {

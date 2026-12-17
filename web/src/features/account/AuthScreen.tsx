@@ -11,9 +11,9 @@ import { FormField } from '../../shared/components/FormField';
 import { FormFooter } from '../../shared/components/FormFooter';
 import { FormGrid } from '../../shared/components/FormGrid';
 import { SecretField } from '../../shared/components/SecretField';
-import { PasswordRules } from '../../shared/components/PasswordRules';
+import { PasswordRules } from './PasswordRules';
 import { errorMessage } from '../../shared/lib/errorMessage';
-import { evaluatePasswordRules } from '../../shared/lib/passwordRules';
+import { evaluatePasswordRules } from './passwordRules';
 import {
   ArrowRightIcon,
   MoonIcon,

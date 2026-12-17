@@ -245,7 +245,7 @@ export function LearnWorkspace({
     pendingAttachments,
     uploadingFiles,
     isDragOver,
-    fileInputRef,
+    openFilePicker,
     clearAttachments,
     clearUploadError,
     appendAttachment,
@@ -2479,7 +2479,7 @@ export function LearnWorkspace({
                 <button
                   type="button"
                   className="btn btn-ghost btn-xs learn-attach-btn"
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => openFilePicker()}
                   disabled={streaming || uploadingFiles}
                   title="Attach image or document"
                   aria-label="Attach image or document"

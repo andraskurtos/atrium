@@ -1,6 +1,7 @@
 import { useState, type MouseEvent, type ReactNode } from 'react';
 import { EyeIcon, EyeOffIcon } from './Icons';
 import { FormField } from './FormField';
+import { joinClasses } from '../lib/joinClasses';
 
 export interface SecretFieldClearAction {
   onClick: (event: MouseEvent<HTMLButtonElement>) => void;
@@ -18,7 +19,6 @@ export interface SecretFieldProps {
   autoComplete?: string;
   inputClassName?: string;
   className?: string;
-  labelClassName?: string;
   labelRowClassName?: string;
   required?: boolean;
   disabled?: boolean;
@@ -27,7 +27,6 @@ export interface SecretFieldProps {
   showToggle?: boolean;
   showToggleText?: boolean;
   toggleId?: string;
-  toggleClassName?: string;
   /** Noun used to build the existing "Show/Hide <noun>" aria-label. */
   toggleAriaLabel?: string;
   actionsClassName?: string;
@@ -35,10 +34,6 @@ export interface SecretFieldProps {
   hint?: ReactNode;
   error?: ReactNode;
   children?: ReactNode;
-}
-
-function joinClasses(...parts: Array<string | undefined | null | false>): string {
-  return parts.filter(Boolean).join(' ');
 }
 
 /**
@@ -55,7 +50,6 @@ export function SecretField({
   autoComplete = 'off',
   inputClassName,
   className,
-  labelClassName,
   labelRowClassName,
   required,
   disabled,
@@ -64,7 +58,6 @@ export function SecretField({
   showToggle = true,
   showToggleText = false,
   toggleId,
-  toggleClassName,
   toggleAriaLabel,
   actionsClassName,
   clearAction,
@@ -85,7 +78,7 @@ export function SecretField({
     <button
       id={toggleId}
       type="button"
-      className={toggleClassName ?? 'btn btn-ghost btn-xs'}
+      className="btn btn-ghost btn-xs"
       aria-label={
         toggleAriaLabel ? `${isVisible ? 'Hide' : 'Show'} ${toggleAriaLabel}` : undefined
       }
@@ -130,7 +123,6 @@ export function SecretField({
       hint={hint}
       error={error}
       className={className}
-      labelClassName={labelClassName}
       labelRowClassName={labelRowClassName}
     >
       <input

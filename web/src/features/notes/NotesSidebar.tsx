@@ -39,8 +39,8 @@ import {
   UploadIcon,
 } from '../../shared/components/Icons';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
-import { useFileDropUpload } from '../../shared/hooks/useFileDropUpload';
-import { usePersistedBoolean } from '../../shared/hooks/usePersistedBoolean';
+import { useFileDropUpload } from './useFileDropUpload';
+import { usePersistedBoolean } from './usePersistedBoolean';
 import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
 import { InlineConfirm } from '../../shared/components/InlineConfirm';
 import { SidebarSection } from './NotesSidebarSection';

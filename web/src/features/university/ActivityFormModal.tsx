@@ -183,7 +183,7 @@ export function ActivityFormModal({
         <FormField
           htmlFor="uni-activity-type"
           label="Activity type"
-          labelAs="span"
+          rootAs="label"
           className="field-group"
         >
           <select
@@ -211,7 +211,7 @@ export function ActivityFormModal({
           <FormField
             htmlFor="uni-activity-title"
             label="Custom title (optional)"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <input
@@ -228,7 +228,7 @@ export function ActivityFormModal({
           <FormField
             htmlFor="uni-activity-location"
             label="Default location (optional)"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <input
@@ -246,7 +246,7 @@ export function ActivityFormModal({
         <FormField
           htmlFor="uni-activity-description"
           label="Description (optional)"
-          labelAs="span"
+          rootAs="label"
           className="field-group"
         >
           <textarea
@@ -271,7 +271,7 @@ export function ActivityFormModal({
               <FormField
                 htmlFor="uni-activity-min-count"
                 label="Min count"
-                labelAs="span"
+                rootAs="label"
                 className="field-group"
               >
                 <input
@@ -289,7 +289,7 @@ export function ActivityFormModal({
               <FormField
                 htmlFor="uni-activity-min-percent"
                 label="Min rate (%)"
-                labelAs="span"
+                rootAs="label"
                 className="field-group"
               >
                 <input
@@ -308,7 +308,7 @@ export function ActivityFormModal({
               <FormField
                 htmlFor="uni-activity-planned-total"
                 label="Planned total"
-                labelAs="span"
+                rootAs="label"
                 className="field-group"
               >
                 <input
@@ -339,7 +339,7 @@ export function ActivityFormModal({
           <FormField
             htmlFor="uni-activity-default-passing"
             label="Default passing grade % (optional, defaults to 40%)"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <input

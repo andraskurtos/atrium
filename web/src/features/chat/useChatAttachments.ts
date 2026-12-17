@@ -31,6 +31,7 @@ export interface UseChatAttachmentsResult {
   appendAttachment: (attachment: ChatAttachment) => void;
   clearAttachments: () => void;
   clearUploadError: () => void;
+  openFilePicker: () => void;
 }
 
 export function useChatAttachments(): UseChatAttachmentsResult {
@@ -124,6 +125,10 @@ export function useChatAttachments(): UseChatAttachmentsResult {
     setUploadError(null);
   }, []);
 
+  const openFilePicker = useCallback(() => {
+    fileInputRef.current?.click();
+  }, []);
+
   return {
     pendingAttachments,
     uploadingFiles,
@@ -140,5 +145,6 @@ export function useChatAttachments(): UseChatAttachmentsResult {
     appendAttachment,
     clearAttachments,
     clearUploadError,
+    openFilePicker,
   };
 }

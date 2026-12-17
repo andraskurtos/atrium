@@ -35,6 +35,15 @@ test('shared form primitives exist with canonical class names and className pass
   assert.match(readWebFile('src/shared/components/SecretField.tsx'), /EyeOffIcon/);
 });
 
+test('FormField preserves wrapping-label modal fields and bare field-group roots', () => {
+  const source = readWebFile('src/shared/components/FormField.tsx');
+  assert.match(source, /rootAs\?: 'div' \| 'label'/);
+  assert.match(source, /bare\?: boolean/);
+  assert.match(source, /rootAs === 'label'/);
+  assert.match(source, /<label className=\{rootClassName\} htmlFor=\{htmlFor\}>/);
+  assert.match(source, /joinClasses\('form-field', className\)/);
+});
+
 test('standalone account, auth and voice forms use the shared form primitives', () => {
   const consumers = [
     'src/features/account/AccountPage.tsx',

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { joinClasses } from '../lib/joinClasses';
 
 export interface FormFooterProps {
   className?: string;
@@ -11,11 +12,6 @@ export interface FormFooterProps {
   submitId?: string;
   submitClassName?: string;
   submitDisabled?: boolean;
-  submitType?: 'submit' | 'button';
-}
-
-function joinClasses(...parts: Array<string | undefined | null | false>): string {
-  return parts.filter(Boolean).join(' ');
 }
 
 /**
@@ -34,7 +30,6 @@ export function FormFooter({
   submitId,
   submitClassName,
   submitDisabled = false,
-  submitType = 'submit',
 }: FormFooterProps) {
   const label = saving && savingLabel != null ? savingLabel : submitLabel;
   return (
@@ -45,7 +40,7 @@ export function FormFooter({
         ) : null)}
       <button
         id={submitId}
-        type={submitType}
+        type="submit"
         className={submitClassName ?? 'btn btn-primary'}
         disabled={submitDisabled || saving}
       >

@@ -6,7 +6,6 @@ export interface InlineConfirmProps {
   busyLabel?: ReactNode;
   onConfirm: () => void;
   onCancel?: () => void;
-  cancelLabel?: ReactNode;
   className?: string;
   confirmClassName?: string;
   cancelClassName?: string;
@@ -30,7 +29,6 @@ export function InlineConfirm({
   busyLabel,
   onConfirm,
   onCancel,
-  cancelLabel = 'Cancel',
   className,
   confirmClassName = 'btn btn-danger btn-xs',
   cancelClassName = 'btn btn-ghost btn-xs',
@@ -60,7 +58,7 @@ export function InlineConfirm({
         disabled={cancelDisabled}
         onClick={onCancel}
       >
-        {cancelLabel}
+        Cancel
       </button>
     ) : null;
 

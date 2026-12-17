@@ -178,7 +178,7 @@ export function TopicFormModal({
         <FormField
           htmlFor="learn-topic-title"
           label="Topic Title *"
-          labelAs="span"
+          rootAs="label"
           className="field-group"
         >
           <input
@@ -196,7 +196,7 @@ export function TopicFormModal({
           <FormField
             htmlFor="learn-topic-status"
             label="Status"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <select
@@ -216,7 +216,7 @@ export function TopicFormModal({
           <FormField
             htmlFor="learn-topic-target-mastery"
             label="Target Mastery %"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <input
@@ -235,7 +235,7 @@ export function TopicFormModal({
           <FormField
             htmlFor="learn-topic-sort-order"
             label="Sort Order"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <input
@@ -253,7 +253,7 @@ export function TopicFormModal({
             <FormField
               htmlFor="learn-topic-module"
               label="Module"
-              labelAs="span"
+              rootAs="label"
               className="field-group"
             >
               <select
@@ -275,7 +275,7 @@ export function TopicFormModal({
         <FormField
           htmlFor="learn-topic-description"
           label="Description (optional)"
-          labelAs="span"
+          rootAs="label"
           className="field-group"
         >
           <textarea
@@ -292,6 +292,7 @@ export function TopicFormModal({
           <FormField
             label="Prerequisites"
             labelAs="span"
+            bare
             className="field-group"
           >
             <div className="learn-prereq-checklist">
@@ -317,6 +318,7 @@ export function TopicFormModal({
         <FormField
           label="External Links"
           labelAs="span"
+          bare
           className="field-group"
           labelRowClassName="learn-links-modal-head"
           action={

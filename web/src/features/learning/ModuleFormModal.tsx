@@ -107,7 +107,7 @@ export function ModuleFormModal({
           <FormField
             htmlFor="learn-module-title"
             label="Module Title *"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <input
@@ -123,7 +123,7 @@ export function ModuleFormModal({
           <FormField
             htmlFor="learn-module-sort-order"
             label="Sort Order"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <input
@@ -141,7 +141,7 @@ export function ModuleFormModal({
         <FormField
           htmlFor="learn-module-description"
           label="Description (optional)"
-          labelAs="span"
+          rootAs="label"
           className="field-group"
         >
           <textarea

@@ -688,7 +688,7 @@ export function ChatSidebar({
                 type="button"
                 className="btn btn-ghost btn-icon-sm chat-attach-btn"
                 disabled={!isConfigured || streaming || uploadingFiles}
-                onClick={() => chatAttachments.fileInputRef.current?.click()}
+                onClick={() => chatAttachments.openFilePicker()}
                 title="Attach .ics, PDF, DOCX, PPTX, text, or image"
                 aria-label="Attach file"
               >
