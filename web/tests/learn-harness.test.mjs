@@ -1126,4 +1126,32 @@ test('Learn workspace Tutor Q&A and textbook hide scrollbars and sidecar chat op
   assert.ok(css.includes('@keyframes chat-spotlight-in'));
   assert.ok(css.includes('translate(-50%, -47%) scale(0.96)'));
   assert.ok(css.includes('translate(-50%, -50%) scale(1)'));
+  assert.ok(
+    css.includes(
+      '.learn-ws-body[data-chat-mode=\'sidecar\'] .learn-chat-pane.is-closing {\n    animation: chat-sidecar-out 220ms var(--ease-spring) forwards;',
+    ),
+  );
+  assert.ok(
+    css.includes(
+      '.learn-chat-pane.is-spotlight-open.is-closing {\n    animation: chat-spotlight-out 200ms var(--ease-spring) forwards;',
+    ),
+  );
+  assert.ok(
+    css.includes(
+      '.learn-ws-body[data-chat-open=\'false\'] .learn-chat-pane:not(.is-closing) {',
+    ),
+  );
+  assert.ok(css.includes('@keyframes chat-sidecar-out'));
+  assert.ok(css.includes('@keyframes chat-spotlight-out'));
+  const closingSource = readFileSync(
+    resolve(__dirname, '..', 'src', 'features', 'learning', 'LearnWorkspace.tsx'),
+    'utf8',
+  );
+  const paneSource = readFileSync(
+    resolve(__dirname, '..', 'src', 'features', 'learning', 'LearnTutorQaPane.tsx'),
+    'utf8',
+  );
+  assert.ok(closingSource.includes('beginClosingChat'));
+  assert.ok(closingSource.includes('isClosingSidecar'));
+  assert.ok(paneSource.includes("isClosing ? 'is-closing' : ''"));
 });

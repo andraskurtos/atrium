@@ -61,6 +61,7 @@ export interface LearnTutorQaPaneProps {
   composerRef: RefObject<HTMLTextAreaElement | null>;
   onComposerSubmit: () => void;
   onStopStreaming: () => void;
+  isClosing?: boolean;
 }
 
 /**
@@ -108,10 +109,11 @@ export function LearnTutorQaPane({
   composerRef,
   onComposerSubmit,
   onStopStreaming,
+  isClosing = false,
 }: LearnTutorQaPaneProps) {
   return (
     <section
-      className={`learn-chat-pane ${chatLayout.isSpotlightMode && chatLayout.isChatVisible ? 'is-spotlight-open' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
+      className={`learn-chat-pane ${chatLayout.isSpotlightMode && chatLayout.isChatVisible ? 'is-spotlight-open' : ''} ${isClosing ? 'is-closing' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
       aria-label="Tutor Q&A"
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}

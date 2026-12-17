@@ -514,7 +514,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-.learn-ws-body[data-chat-open='false'] .learn-chat-pane {
+.learn-ws-body[data-chat-open='false'] .learn-chat-pane:not(.is-closing) {
   display: none;
 }
 
@@ -555,8 +555,21 @@
     animation: chat-sidecar-in 260ms var(--ease-spring) both;
   }
 
+  .learn-ws-body[data-chat-mode='sidecar'] .learn-chat-pane.is-closing {
+    animation: chat-sidecar-out 220ms var(--ease-spring) forwards;
+  }
+
   .learn-chat-pane.is-spotlight-open {
     animation: chat-spotlight-in 240ms var(--ease-spring) both;
+  }
+
+  .learn-chat-pane.is-spotlight-open.is-closing {
+    animation: chat-spotlight-out 200ms var(--ease-spring) forwards;
+  }
+
+  .learn-chat-spotlight-backdrop.is-closing {
+    pointer-events: none;
+    animation: chat-fade-out 200ms ease forwards;
   }
 }
 

@@ -215,6 +215,9 @@ export function LearnWorkspace({
   const [spotlightChatOpen, setSpotlightChatOpen] = useState(
     chatEntryState.isSpotlightOpen,
   );
+  const [closingChatMode, setClosingChatMode] = useState<
+    'sidecar' | 'spotlight' | null
+  >(null);
   const isMobileViewport = useIsMobileViewport();
   const [unreadTextbookUpdate, setUnreadTextbookUpdate] = useState(false);
 
@@ -298,6 +301,63 @@ export function LearnWorkspace({
     isSpotlightOpen: spotlightChatOpen,
     isScratchpadOpen: scratchpadOpen && !isMobileViewport,
   });
+
+  const closingChatTimerRef = useRef<number | null>(null);
+
+  const beginClosingChat = useCallback(
+    (mode: 'sidecar' | 'spotlight') => {
+      if (isMobileViewport) return;
+      if (closingChatTimerRef.current !== null) {
+        window.clearTimeout(closingChatTimerRef.current);
+      }
+      setClosingChatMode(mode);
+      closingChatTimerRef.current = window.setTimeout(() => {
+        closingChatTimerRef.current = null;
+        setClosingChatMode(null);
+      }, 220);
+    },
+    [isMobileViewport],
+  );
+
+  const cancelClosingChat = useCallback(() => {
+    if (closingChatTimerRef.current !== null) {
+      window.clearTimeout(closingChatTimerRef.current);
+      closingChatTimerRef.current = null;
+    }
+    setClosingChatMode(null);
+  }, []);
+
+  const isClosingSidecar =
+    !isMobileViewport &&
+    closingChatMode === 'sidecar' &&
+    chatLayout.isSidecarMode;
+  const isClosingSpotlight =
+    !isMobileViewport &&
+    closingChatMode === 'spotlight' &&
+    chatLayout.isSpotlightMode;
+  const paneChatLayout: typeof chatLayout = isClosingSpotlight
+    ? { ...chatLayout, isChatVisible: true, isSpotlightOpen: true }
+    : isClosingSidecar
+      ? {
+          ...chatLayout,
+          isSidecarOpen: true,
+          isChatVisible: true,
+          rightPaneOccupant: 'chat',
+        }
+      : chatLayout;
+
+  useEffect(() => {
+    if (chatLayout.isChatVisible) cancelClosingChat();
+  }, [chatLayout.isChatVisible, cancelClosingChat]);
+
+  useEffect(
+    () => () => {
+      if (closingChatTimerRef.current !== null) {
+        window.clearTimeout(closingChatTimerRef.current);
+      }
+    },
+    [],
+  );
 
   const abortRef = useRef<AbortController | null>(null);
   const pageGenAbortRef = useRef<AbortController | null>(null);
@@ -502,6 +562,21 @@ export function LearnWorkspace({
         },
         shortcutMode,
       );
+      const wasVisible =
+        learnChatMode === 'spotlight'
+          ? spotlightChatOpen
+          : sidecarOpen && !scratchpadOpen;
+      const nextVisible =
+        transition.desktopChatMode === 'spotlight'
+          ? transition.isSpotlightOpen
+          : transition.isSidecarOpen && !scratchpadOpen;
+      if (wasVisible && !nextVisible) {
+        beginClosingChat(
+          learnChatMode === 'spotlight' ? 'spotlight' : 'sidecar',
+        );
+      } else {
+        cancelClosingChat();
+      }
       setLearnChatMode(transition.desktopChatMode);
       setSidecarOpen(transition.isSidecarOpen);
       setSpotlightChatOpen(transition.isSpotlightOpen);
@@ -513,10 +588,13 @@ export function LearnWorkspace({
     return () =>
       window.removeEventListener('keydown', handleLearnChatShortcut);
   }, [
+    beginClosingChat,
+    cancelClosingChat,
     isMobileViewport,
     isOpen,
     learnChatMode,
     onSelectDesktopChatMode,
+    scratchpadOpen,
     sidecarOpen,
     spotlightChatOpen,
   ]);
@@ -1278,6 +1356,15 @@ export function LearnWorkspace({
       isSpotlightOpen: spotlightChatOpen,
       isScratchpadOpen: scratchpadOpen && !isMobileViewport,
     });
+    const nextVisible =
+      next.desktopChatMode === 'spotlight'
+        ? next.isSpotlightOpen
+        : next.isSidecarOpen && !next.isScratchpadOpen;
+    if (chatLayout.isChatVisible && !nextVisible) {
+      beginClosingChat(learnChatMode === 'spotlight' ? 'spotlight' : 'sidecar');
+    } else {
+      cancelClosingChat();
+    }
     setSidecarOpen(next.isSidecarOpen);
     setSpotlightChatOpen(next.isSpotlightOpen);
     setScratchpadOpen(next.isScratchpadOpen);
@@ -1670,7 +1757,7 @@ export function LearnWorkspace({
       session={session}
       activePage={activePage}
       hasPages={hasPages}
-      chatLayout={chatLayout}
+      chatLayout={paneChatLayout}
       streaming={streaming}
       streamingHiddenTurn={streamingHiddenTurn}
       streamingReplyText={streamingReplyText}
@@ -1712,6 +1799,7 @@ export function LearnWorkspace({
       composerRef={composerRef}
       onComposerSubmit={handleComposerSubmit}
       onStopStreaming={abortCurrentStream}
+      isClosing={isClosingSidecar || isClosingSpotlight}
     />
   ) : null;
 
@@ -1721,10 +1809,13 @@ export function LearnWorkspace({
       ? scratchpadPane
       : chatLayout.rightPaneOccupant === 'chat'
         ? tutorQaPane
-        : null;
+        : isClosingSidecar
+          ? tutorQaPane
+          : null;
 
   const showSpotlightOverlay =
-    chatLayout.isSpotlightMode && chatLayout.isChatVisible;
+    (chatLayout.isSpotlightMode && chatLayout.isChatVisible) ||
+    isClosingSpotlight;
 
   const learnMobileSheetActions = buildLearnMobileSheetActions({
     layout: chatLayout,
@@ -1932,7 +2023,7 @@ export function LearnWorkspace({
           data-chat-open={chatLayout.isChatVisible ? 'true' : 'false'}
         >
           <SplitView
-            className={`learn-ws-split ${chatLayout.isTextbookFullWidth ? 'is-textbook-full-width' : ''}`}
+            className={`learn-ws-split ${chatLayout.isTextbookFullWidth && !isClosingSidecar ? 'is-textbook-full-width' : ''}`}
             side="right"
             pane={rightPaneNode}
           >
@@ -2502,9 +2593,14 @@ export function LearnWorkspace({
           {showSpotlightOverlay && (
             <>
               <div
-                className="learn-chat-spotlight-backdrop"
+                className={`learn-chat-spotlight-backdrop ${isClosingSpotlight ? 'is-closing' : ''}`}
                 aria-hidden="true"
-                onClick={() => setSpotlightChatOpen(false)}
+                onClick={() => {
+                  if (spotlightChatOpen) {
+                    setSpotlightChatOpen(false);
+                    beginClosingChat('spotlight');
+                  }
+                }}
               />
               {tutorQaPane}
             </>
