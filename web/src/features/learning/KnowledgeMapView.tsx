@@ -669,7 +669,7 @@ export function KnowledgeMapView({
       </div>
 
       <div className="kg-body">
-        <div className="kg-canvas-wrap" ref={containerRef}>
+        <div className="kg-canvas-wrap" ref={containerRef} data-no-swipe="true">
           {viewMode === 'map' ? (
             <>
               <canvas ref={canvasRef} className="kg-canvas" />

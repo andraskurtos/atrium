@@ -19,4 +19,5 @@
 @import './styles/knowledge-graph.css';
 @import './styles/ink.css';
 @import './styles/voice.css';
+@import './styles/mobile-pager.css';
 @import './styles/mobile-guard.css';

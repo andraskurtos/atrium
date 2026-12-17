@@ -949,6 +949,7 @@ export function InkCanvas({
       <div
         ref={viewportRef}
         className="ink-viewport"
+        data-no-swipe="true"
         onPointerDown={handleViewportPointerDown}
         onPointerMove={handleViewportPointerMove}
         onPointerUp={handleViewportPointerUp}

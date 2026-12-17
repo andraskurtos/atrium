@@ -27,7 +27,14 @@ import { LearnSourcePickerModal } from './features/learning/LearnSourcePickerMod
 import { LearnWorkspace } from './features/learning/LearnWorkspace';
 import { LearningPage, type LearningSubTab } from './features/learning/LearningPage';
 import { LocalStatusCard } from './features/dashboard/LocalStatusCard';
-import { MobileTabBar } from './shared/components/MobileTabBar';
+import { MobileDepthPager } from './shared/components/MobileDepthPager';
+import {
+  DEFAULT_MOBILE_PAGE_INDEX,
+  clampMobilePageIndex,
+  createInitialVisitedIndices,
+  getMobilePageIndexById,
+  markPageVisited,
+} from './shared/lib/mobileDepthPager';
 import { QuickCapture } from './features/dashboard/QuickCapture';
 import { TodayProgressRing } from './features/dashboard/TodayProgressRing';
 import { TodayTimelineCard } from './features/dashboard/TodayTimelineCard';
@@ -43,6 +50,7 @@ import {
   toDateKey,
 } from './data/mockData';
 import { useApiHealth } from './shared/hooks/useApiHealth';
+import { useIsMobileViewport } from './shared/hooks/useIsMobileViewport';
 import { useTheme } from './shared/hooks/useTheme';
 import { useVisualViewport } from './shared/hooks/useVisualViewport';
 import { getAiConfig } from './features/chat/aiConfigClient';
@@ -161,7 +169,6 @@ import type {
   LearningCurriculumDetail,
   LearningCurriculumSummary,
   LearningTopic,
-  MobileTab,
   PendingNoteTarget,
   QuizGenerateOptions,
   RecurrenceScope,
@@ -320,7 +327,12 @@ export function App() {
     return () => window.clearInterval(id);
   }, []);
 
-  const [mobileTab, setMobileTab] = useState<MobileTab>('stream');
+  const isMobileViewport = useIsMobileViewport();
+  const [mobilePageIndex, setMobilePageIndex] = useState<number>(DEFAULT_MOBILE_PAGE_INDEX);
+  const [mobileVisitedIndices, setMobileVisitedIndices] = useState<Record<number, boolean>>(
+    () => createInitialVisitedIndices(),
+  );
+  const [isMobileAccountOpen, setIsMobileAccountOpen] = useState(false);
   const [isCommandOpen, setIsCommandOpen] = useState(false);
   const [isCalendarExpanded, setIsCalendarExpanded] = useState(false);
   const [announcement, setAnnouncement] = useState<string>('');
@@ -764,6 +776,23 @@ export function App() {
     } else if (view === 'learning' && profile) {
       void loadLearningCurriculums();
     }
+    if (isMobileViewport) {
+      if (view === 'account') {
+        setIsMobileAccountOpen(true);
+      } else {
+        setIsMobileAccountOpen(false);
+        const targetIndex =
+          view === 'notes'
+            ? getMobilePageIndexById('notes')
+            : view === 'university'
+              ? getMobilePageIndexById('uni')
+              : view === 'learning'
+                ? getMobilePageIndexById('learning')
+                : getMobilePageIndexById('today');
+        setMobilePageIndex(targetIndex);
+        setMobileVisitedIndices((prev) => markPageVisited(prev, targetIndex));
+      }
+    }
     if (typeof window !== 'undefined') {
       const nextHash =
         view === 'account'
@@ -807,24 +836,24 @@ export function App() {
     navigateTo('learning', 'graph');
   };
 
-  const handleSelectMobileTab = (tab: MobileTab) => {
-    if (isChatOpen) {
-      setIsChatOpen(false);
-    }
-    if (tab === 'university') {
-      openUniversityView();
-      return;
-    }
-    if (tab === 'notes') {
-      navigateTo('notes');
-      return;
-    }
-    setMobileTab(tab);
-    viewPaneRef.current?.scrollTo({ top: 0, behavior: 'auto' });
-    if (activeView !== 'dashboard') {
-      navigateTo('dashboard');
-    }
-  };
+  const handleSelectMobilePage = useCallback(
+    (nextIndex: number) => {
+      const clamped = clampMobilePageIndex(nextIndex);
+      setMobilePageIndex(clamped);
+      setMobileVisitedIndices((prev) => {
+        if (clamped === 3 && !prev[3] && !pendingNoteTarget) {
+          setPendingNoteTarget({ kind: 'daily', dailyDate: todayKey });
+        }
+        return markPageVisited(prev, clamped);
+      });
+      if (clamped === 4 && profile) {
+        void loadUniversityData();
+      } else if (clamped === 5 && profile) {
+        void loadLearningCurriculums();
+      }
+    },
+    [pendingNoteTarget, profile, todayKey],
+  );
 
   const handleUpdateProfile = async (next: {
     displayName: string;
@@ -3272,7 +3301,6 @@ export function App() {
       group: 'Navigation',
       onSelect: () => {
         navigateTo('dashboard');
-        setMobileTab('stream');
         requestAnimationFrame(() => quickCaptureRef.current?.focus());
       },
     },
@@ -3332,37 +3360,471 @@ export function App() {
     : formatShortDate(selectedDate);
 
   const greetingText = `${getGreeting(today)}, ${profile.displayName || profile.username}`;
-  const mobileTopBarTitle =
-    activeView === 'account'
-      ? 'Account'
-      : activeView === 'university'
-        ? 'University'
-        : activeView === 'learning'
-          ? 'Learning'
-          : activeView === 'notes'
-            ? 'Notes'
-            : mobileTab === 'calendar'
-              ? 'Calendar'
-              : 'Today';
-  const resolvedMobileTab: MobileTab | null =
-    activeView === 'account'
-      ? null
-      : activeView === 'university' || activeView === 'learning'
-        ? 'university'
-        : activeView === 'notes'
-          ? 'notes'
-          : mobileTab;
+  const userDisplayName = profile.displayName || profile.username;
+  const userInitials = userDisplayName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('') || 'A';
+
+  const accountPageNode = (
+    <AccountPage
+      profile={profile}
+      preferences={preferences}
+      aiConfig={aiConfig}
+      voiceConfig={voiceConfig}
+      theme={theme}
+      agentTokens={agentTokens}
+      sessions={sessions}
+      invites={invites}
+      members={members}
+      apiState={apiState}
+      apiLabel={apiLabel}
+      lastChecked={lastChecked}
+      onBackToDashboard={() => {
+        setIsMobileAccountOpen(false);
+        navigateTo('dashboard');
+      }}
+      onUpdateProfile={handleUpdateProfile}
+      onUpdatePreferences={handleUpdatePreferences}
+      onAiConfigChange={handleAiConfigChange}
+      onVoiceConfigChange={setVoiceConfig}
+      onSetTheme={setTheme}
+      onChangePassword={handleChangePassword}
+      onCreateToken={handleCreateToken}
+      onRevokeToken={handleRevokeToken}
+      onRevokeSession={handleRevokeSession}
+      onSignOutOtherSessions={handleSignOutOtherSessions}
+      onCreateInvite={handleCreateInvite}
+      onRevokeInvite={handleRevokeInvite}
+      onToggleMemberActive={handleToggleMemberActive}
+      onDeleteMember={handleDeleteMember}
+      onExportData={handleExportData}
+      onSignOut={() => void handleSignOut()}
+      onRefreshHealth={refreshHealth}
+      onAnnounce={announce}
+    />
+  );
+
+  const notesPageNode = (
+    <Suspense
+      fallback={
+        <main className="notes-page-shell" role="status" aria-live="polite">
+          <div className="notes-canvas">
+            <p className="meta-text">Loading Markdown editor…</p>
+          </div>
+        </main>
+      }
+    >
+      <NotesPage
+        key={profile.id}
+        userId={profile.id}
+        initialTarget={pendingNoteTarget}
+        onConsumeInitialTarget={() => setPendingNoteTarget(null)}
+        onJumpToUniversityCourse={(courseId) => {
+          setFocusedUniversityCourseId(courseId);
+          navigateTo('university');
+        }}
+        onJumpToLearningCurriculum={(curriculumId) =>
+          openLearningView(curriculumId, 'curriculums')
+        }
+        theme={theme}
+        voiceConfig={voiceConfig}
+        explainerRefreshKey={explainerRefreshKey}
+        onIterateExplainerInChat={(explainer, errorContext) =>
+          void handleIterateExplainerInChat(explainer, errorContext)
+        }
+        onAnnounce={announce}
+      />
+    </Suspense>
+  );
 
   return (
     <div
-      className={`app-shell ${isChatOpen && desktopChatMode === 'sidecar' ? 'is-chat-sidecar-open' : ''}`}
+      className={`app-shell ${!isMobileViewport && isChatOpen && desktopChatMode === 'sidecar' ? 'is-chat-sidecar-open' : ''}`}
       data-keyboard-open={isKeyboardOpen ? 'true' : undefined}
     >
+      {isMobileViewport ? (
+        <MobileDepthPager
+          activeIndex={mobilePageIndex}
+          visitedIndices={mobileVisitedIndices}
+          userInitials={userInitials}
+          userDisplayName={userDisplayName}
+          isAccountOpen={isMobileAccountOpen}
+          onSelectIndex={handleSelectMobilePage}
+          onOpenAccount={() => {
+            setIsMobileAccountOpen(true);
+            void loadAccountSecurityData(profile.role);
+          }}
+          onCloseAccount={() => setIsMobileAccountOpen(false)}
+          accountOverlay={accountPageNode}
+          slides={{
+            calendar: (
+              <>
+                <CalendarCard
+                  todayKey={todayKey}
+                  selectedDateKey={selectedDateKey}
+                  calendars={calendars}
+                  events={events}
+                  loading={calendarLoading}
+                  isExpandedOpen={isCalendarExpanded}
+                  weekStartsOn={preferences.weekStartsOn}
+                  timeFormat={preferences.timeFormat}
+                  onSelectDate={(nextDate) => selectDay(nextDate, true)}
+                  onViewYearChange={handleViewYearChange}
+                  onCreateCalendar={handleCreateCalendar}
+                  onToggleCalendarVisibility={handleToggleCalendarVisibility}
+                  onDeleteCalendar={handleDeleteCalendar}
+                  onCreateEvent={handleCreateEvent}
+                  onUpdateEvent={handleUpdateEvent}
+                  onDeleteEvent={handleDeleteEvent}
+                  onImportIcs={handleImportIcs}
+                  onExportIcs={handleExportIcs}
+                  onToggleExpanded={setIsCalendarExpanded}
+                  onOpenLinkedNote={(target) => {
+                    setPendingNoteTarget(target);
+                    handleSelectMobilePage(getMobilePageIndexById('notes'));
+                  }}
+                />
+                <TodayTimelineCard
+                  selectedDateKey={selectedDateKey}
+                  selectedDateLabel={selectedDateLabel}
+                  isToday={isViewingToday}
+                  nowMs={nowMs}
+                  calendars={calendars}
+                  events={events}
+                  timeFormat={preferences.timeFormat}
+                  onOpenCalendarExpanded={() => setIsCalendarExpanded(true)}
+                  onOpenLinkedNote={(target) => {
+                    setPendingNoteTarget(target);
+                    handleSelectMobilePage(getMobilePageIndexById('notes'));
+                  }}
+                />
+              </>
+            ),
+            today: (
+              <>
+                <header className="stream-header bento-header">
+                  <div className="bento-header-top">
+                    <div className="stream-header-titles">
+                      <h1 className="stream-greeting">{greetingText}</h1>
+                      <p className="stream-date">
+                        {selectedDateFormatted}
+                        {relativeDayLabel ? ` · ${relativeDayLabel}` : ''}
+                      </p>
+                    </div>
+                    <TodayProgressRing
+                      completed={
+                        dayLoadedDateKey === selectedDateKey
+                          ? dayItems.filter((item) => item.isCompleted).length
+                          : 0
+                      }
+                      total={
+                        dayLoadedDateKey === selectedDateKey ? dayItems.length : 0
+                      }
+                    />
+                  </div>
+                </header>
+                <QuickCapture
+                  inputRef={quickCaptureRef}
+                  selectedDateLabel={selectedDateLabel}
+                  timeFormat={preferences.timeFormat}
+                  onCapture={handleCapture}
+                />
+                <ChecklistCard
+                  dateLabel={selectedDateLabel}
+                  isToday={isViewingToday}
+                  items={dayLoadedDateKey === selectedDateKey ? dayItems : []}
+                  loading={dayLoading || dayLoadedDateKey !== selectedDateKey}
+                  onToggleItem={handleToggleDailyItem}
+                  onEditItemTitle={handleEditDailyItemTitle}
+                  onMoveItemToNextDay={handleMoveDailyItemToNextDay}
+                  onDeleteItem={handleDeleteDailyItem}
+                />
+                <DailyNoteCard
+                  dateKey={selectedDateKey}
+                  dateLabel={selectedDateLabel}
+                  initialContent={
+                    dayNote?.date === selectedDateKey ? dayNote.content : ''
+                  }
+                  loading={dayLoading || dayLoadedDateKey !== selectedDateKey}
+                  loadError={dayLoadError}
+                  onRetryLoad={() => void loadDayData(selectedDateKey)}
+                  onOpenInNotes={(dateKey) => {
+                    setPendingNoteTarget({ kind: 'daily', dailyDate: dateKey });
+                    handleSelectMobilePage(getMobilePageIndexById('notes'));
+                  }}
+                  onOpenWikilink={(target, section) => {
+                    setPendingNoteTarget({ kind: 'wikilink', target, section });
+                    handleSelectMobilePage(getMobilePageIndexById('notes'));
+                  }}
+                  onSaveNote={handleSaveDailyNote}
+                />
+              </>
+            ),
+            study: (
+              <StudyNextCard
+                refreshKey={learningRefreshKey + quizRefreshKey + flashcardRefreshKey}
+                onOpenUniversityItem={(courseId, itemId) =>
+                  openUniversityView(courseId, itemId)
+                }
+                onOpenLearningTopic={(curriculumId) =>
+                  openLearningView(curriculumId, 'curriculums')
+                }
+                onOpenReviewQueue={() => openLearningView(undefined, 'review')}
+                onStartLearn={(scope, title, autoPrompt) =>
+                  void handleStartLearnDirect(scope, title, autoPrompt)
+                }
+                onLaunchQuiz={(quizId) =>
+                  void studyLauncher.launchQuiz(quizId)
+                }
+                onLaunchFlashcardDeck={(deckId) =>
+                  void studyLauncher.launchFlashcardDeck(deckId)
+                }
+                onAnnounce={announce}
+              />
+            ),
+            notes: (
+              <div className="mobile-notes-slide-wrap">
+                <div className="mobile-notes-daily-bar">
+                  <button
+                    type="button"
+                    className="mobile-notes-daily-pill"
+                    onClick={() =>
+                      setPendingNoteTarget({ kind: 'daily', dailyDate: todayKey })
+                    }
+                  >
+                    Go to Daily
+                  </button>
+                </div>
+                <div className="mobile-notes-slide-body">{notesPageNode}</div>
+              </div>
+            ),
+            uni: (
+              <UniversityPage
+                todayKey={todayKey}
+                selectedDateKey={selectedDateKey}
+                calendar={universityCalendar}
+                semesters={universitySemesters}
+                courses={universityCourses}
+                loading={universityLoading}
+                initialCourseId={focusedUniversityCourseId}
+                initialFocusItemId={focusedUniversityItemId}
+                weekStartsOn={preferences.weekStartsOn}
+                timeFormat={preferences.timeFormat}
+                onBackToDashboard={() => handleSelectMobilePage(DEFAULT_MOBILE_PAGE_INDEX)}
+                onSelectDate={(nextDate) => selectDay(nextDate, false)}
+                onCreateCourse={handleCreateUniversityCourse}
+                onUpdateCourse={handleUpdateUniversityCourse}
+                onUpdateCourseGrading={handleUpdateUniversityCourseGrading}
+                onDeleteCourse={handleDeleteUniversityCourse}
+                onCreateActivity={handleCreateUniversityActivity}
+                onUpdateActivity={handleUpdateUniversityActivity}
+                onDeleteActivity={handleDeleteUniversityActivity}
+                onCreateItem={handleCreateUniversityItem}
+                onUpdateItem={handleUpdateUniversityItem}
+                onUpdateItemGrade={handleUpdateUniversityItemGrade}
+                onUpdateItemAttendance={handleUpdateUniversityItemAttendance}
+                onUpdateItemCompletion={handleUpdateUniversityItemCompletion}
+                onDeleteItem={handleDeleteUniversityItem}
+                onGenerateSeries={handleGenerateUniversitySeries}
+                onToggleCalendarVisibility={handleToggleCalendarVisibility}
+                onExportIcs={handleExportIcs}
+                onOpenLinkedNote={(target) => {
+                  setPendingNoteTarget(target);
+                  handleSelectMobilePage(getMobilePageIndexById('notes'));
+                }}
+                onAskAboutCourse={handleOpenCourseChat}
+                notesRefreshKey={notesRefreshKey}
+                isAiConfigured={isAiConfigured}
+                studyGuideJobs={studyGuideJobs}
+                onGenerateStudyGuide={(course, activity, item) =>
+                  void handleGenerateStudyGuide(course, activity, item)
+                }
+                onOpenStudyGuideThread={(itemId) =>
+                  void handleOpenStudyGuideThread(itemId)
+                }
+                quizRefreshKey={quizRefreshKey}
+                quizJobs={quizJobs}
+                onGenerateQuiz={(course, activity, item, opts) =>
+                  void handleGenerateQuiz(course, activity, item, opts)
+                }
+                onOpenQuizThread={(jobKey) => void handleOpenQuizThread(jobKey)}
+                onLaunchQuiz={(quizId) => void studyLauncher.launchQuiz(quizId)}
+                flashcardRefreshKey={flashcardRefreshKey}
+                flashcardJobs={flashcardJobs}
+                onGenerateFlashcards={(course, activity, item, opts) =>
+                  void handleGenerateFlashcards(course, activity, item, opts)
+                }
+                onOpenFlashcardThread={(jobKey) =>
+                  void handleOpenFlashcardThread(jobKey)
+                }
+                onLaunchFlashcardDeck={(deckId) =>
+                  void studyLauncher.launchFlashcardDeck(deckId)
+                }
+                theme={theme}
+                explainerRefreshKey={explainerRefreshKey}
+                explainerJobs={explainerJobs}
+                onGenerateExplainer={(course, activity, item, opts) =>
+                  void handleGenerateExplainer(course, activity, item, opts)
+                }
+                onOpenExplainerThread={(jobKey) =>
+                  void handleOpenExplainerThread(jobKey)
+                }
+                onIterateExplainerInChat={(explainer, errorContext) =>
+                  void handleIterateExplainerInChat(explainer, errorContext)
+                }
+                learnSessionsRefreshKey={learnSessionsRefreshKey}
+                onStartLearn={(scope, title, autoPrompt) =>
+                  void handleStartLearnDirect(scope, title, autoPrompt)
+                }
+                onOpenLearnSession={(sessionId) => handleOpenLearnSession(sessionId)}
+                onAnnounce={announce}
+              />
+            ),
+            learning: (
+              <LearningPage
+                curriculums={learningCurriculums}
+                loading={learningLoading}
+                initialCurriculumId={focusedLearningCurriculumId}
+                initialConceptId={focusedGraphConceptId}
+                initialTab={learningSubTab}
+                refreshKey={learningRefreshKey}
+                learnSessionsRefreshKey={learnSessionsRefreshKey}
+                notesRefreshKey={notesRefreshKey}
+                quizRefreshKey={quizRefreshKey}
+                flashcardRefreshKey={flashcardRefreshKey}
+                explainerRefreshKey={explainerRefreshKey}
+                isAiConfigured={isAiConfigured}
+                theme={theme}
+                quizJobs={quizJobs}
+                flashcardJobs={flashcardJobs}
+                explainerJobs={explainerJobs}
+                onRefreshCurriculums={loadLearningCurriculums}
+                onConsumeInitialCurriculumId={handleConsumeInitialLearningCurriculumId}
+                onConsumeInitialConceptId={handleConsumeInitialGraphConceptId}
+                onTabChange={(nextTab) => setLearningSubTab(nextTab)}
+                onBackToDashboard={() => handleSelectMobilePage(DEFAULT_MOBILE_PAGE_INDEX)}
+                onGenerateWithAi={(topicHint) =>
+                  handleOpenLearningChat(buildCurriculumBuilderPrompt(topicHint))
+                }
+                onAskAboutCurriculum={(curriculum) =>
+                  handleOpenLearningChat(
+                    [
+                      `Let's study the curriculum "${curriculum.title}" (learningCurriculumId: ${curriculum.id}).`,
+                      'Use `get_curriculum` and `search_knowledge` to inspect the roadmap, prerequisites, and notes, and help me review or update the curriculum.',
+                    ].join('\n'),
+                  )
+                }
+                onGenerateExplainer={(curriculum, topic, opts) =>
+                  void handleGenerateLearningExplainer(curriculum, topic, opts)
+                }
+                onOpenExplainerThread={(jobKey) =>
+                  void handleOpenExplainerThread(jobKey)
+                }
+                onIterateExplainerInChat={(explainer, errorContext) =>
+                  void handleIterateExplainerInChat(explainer, errorContext)
+                }
+                onGenerateQuiz={(curriculum, topic, opts) =>
+                  void handleGenerateLearningQuiz(curriculum, topic, opts)
+                }
+                onGenerateFlashcards={(curriculum, topic, opts) =>
+                  void handleGenerateLearningFlashcards(curriculum, topic, opts)
+                }
+                onOpenQuizThread={(jobKey) => void handleOpenQuizThread(jobKey)}
+                onOpenFlashcardThread={(jobKey) =>
+                  void handleOpenFlashcardThread(jobKey)
+                }
+                onOpenLinkedNote={(target) => {
+                  setPendingNoteTarget(target);
+                  handleSelectMobilePage(getMobilePageIndexById('notes'));
+                }}
+                onOpenUniversityCourse={(courseId) => openUniversityView(courseId)}
+                onOpenNote={(noteId) => {
+                  setPendingNoteTarget({ kind: 'note_id', noteId });
+                  handleSelectMobilePage(getMobilePageIndexById('notes'));
+                }}
+                onOpenCurriculum={(curriculumId) =>
+                  openLearningView(curriculumId, 'curriculums')
+                }
+                onAddToTodayChecklist={handleAddReviewToChecklist}
+                onScheduleReview={handleScheduleReview}
+                onStartLearn={(scope, title, autoPrompt) =>
+                  void handleStartLearnDirect(scope, title, autoPrompt)
+                }
+                onOpenLearnSession={(sessionId) => handleOpenLearnSession(sessionId)}
+                onOpenLearnPicker={(initialScope) =>
+                  handleOpenLearnPicker(initialScope)
+                }
+                onLaunchQuiz={(quizId) => void studyLauncher.launchQuiz(quizId)}
+                onLaunchFlashcardDeck={(deckId) =>
+                  void studyLauncher.launchFlashcardDeck(deckId)
+                }
+                onAnnounce={announce}
+              />
+            ),
+            ai: (
+              <ChatSidebar
+                isOpen={true}
+                mode="sidecar"
+                isFullscreen={false}
+                scope={chatScope}
+                isConfigured={isAiConfigured}
+                modelLabel={
+                  aiConfig?.models.find((m) => m.id === selectedChatModelId)?.displayName ??
+                  preferences.aiModel
+                }
+                models={aiConfig?.models ?? []}
+                selectedModelId={selectedChatModelId}
+                defaultVisionModelId={aiConfig?.defaultVisionModelId ?? null}
+                enableWebSearch={chatEnableWebSearch}
+                allowWriteTools={chatAllowWriteTools}
+                messages={chatMessages}
+                threads={chatThreads}
+                activeThreadId={activeChatThreadId}
+                loadingThread={loadingChatThread}
+                streaming={chatStreaming}
+                statusText={chatStatusText}
+                onClose={() => handleSelectMobilePage(DEFAULT_MOBILE_PAGE_INDEX)}
+                onSelectMode={handleSelectDesktopChatMode}
+                onToggleFullscreen={handleToggleChatStudio}
+                onClearScope={() => {
+                  setChatScope({ courseId: null });
+                  setActiveChatThreadId(null);
+                  setChatMessages([]);
+                }}
+                onNewChat={handleNewChat}
+                onSelectThread={(id) => void handleSelectChatThread(id)}
+                onDeleteThread={(id) => void handleDeleteChatThread(id)}
+                onSelectModel={(id) => setSelectedChatModelId(id)}
+                onToggleWebSearch={() => setChatEnableWebSearch((prev) => !prev)}
+                onToggleWriteTools={() => setChatAllowWriteTools((prev) => !prev)}
+                onSend={(prompt, attachments) => void handleSendChat(prompt, attachments)}
+                onStop={handleStopChat}
+                onOpenSettings={() => {
+                  setIsMobileAccountOpen(true);
+                  void loadAccountSecurityData(profile.role);
+                }}
+                onOpenNote={(noteId) => {
+                  setPendingNoteTarget({ kind: 'note_id', noteId });
+                  handleSelectMobilePage(getMobilePageIndexById('notes'));
+                }}
+                theme={theme}
+                voiceConfig={voiceConfig}
+                prefillDraft={chatPrefillDraft}
+                onOpenLearnPicker={(initialScope) => handleOpenLearnPicker(initialScope)}
+              />
+            ),
+          }}
+        />
+      ) : (
+      <>
       <TopBar
         activeView={activeView}
         profile={profile}
         theme={theme}
-        mobileTitle={mobileTopBarTitle}
+        mobileTitle="Today"
         showMobileBack={activeView === 'account'}
         onMobileBack={() => navigateTo('dashboard')}
         isChatOpen={isChatOpen}
@@ -3625,7 +4087,7 @@ export function App() {
             />
           </Suspense>
         ) : (
-          <div className="dashboard-container bento-dashboard" data-mobile-tab={mobileTab}>
+          <div className="dashboard-container bento-dashboard">
             <aside className="bento-left-rail context-rail" aria-label="Calendar and today timeline">
               <div className="rail-group" data-mobile-section="calendar">
                 <CalendarCard
@@ -3970,13 +4432,6 @@ export function App() {
         )}
       </div>
 
-      <MobileTabBar
-        activeTab={resolvedMobileTab}
-        isChatOpen={isChatOpen}
-        onSelectTab={handleSelectMobileTab}
-        onToggleChat={() => setIsChatOpen((prev) => !prev)}
-      />
-
       <ChatSidebar
         isOpen={isChatOpen}
         mode={desktopChatMode}
@@ -4035,6 +4490,8 @@ export function App() {
         prefillDraft={chatPrefillDraft}
         onOpenLearnPicker={(initialScope) => handleOpenLearnPicker(initialScope)}
       />
+      </>
+      )}
 
       <LearnSourcePickerModal
         isOpen={learnPickerOpen}
