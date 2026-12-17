@@ -6,7 +6,7 @@
   position: fixed;
   inset: 0;
   z-index: 55;
-  background-color: rgba(12, 11, 10, 0.22);
+  background-color: var(--scrim);
 }
 
 .chat-sidebar-drawer {
@@ -148,7 +148,7 @@
 
 .chat-bubble-row.is-user .chat-message-meta,
 .chat-bubble-row.is-user .chat-message-role {
-  color: rgba(255, 255, 255, 0.85);
+  color: color-mix(in srgb, var(--accent-fg) 85%, transparent);
 }
 
 .chat-message-time {
@@ -169,7 +169,7 @@
 
 .chat-bubble-row.is-user .chat-bubble {
   background-color: var(--accent);
-  color: #fff;
+  color: var(--accent-fg);
 }
 
 .chat-bubble-row.is-assistant .chat-bubble {

@@ -263,7 +263,7 @@
 .btn-danger {
   background-color: var(--danger);
   border-color: var(--danger);
-  color: #ffffff;
+  color: var(--accent-fg);
 }
 
 .btn-danger:hover {

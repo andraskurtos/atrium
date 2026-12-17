@@ -82,19 +82,19 @@
 }
 
 .voice-dictate-btn.is-recording {
-  color: #dc2626;
-  background: rgba(220, 38, 38, 0.12);
+  color: var(--danger);
+  background: var(--danger-soft);
 }
 
 @keyframes voice-pulse-ring {
   0% {
-    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 45%, transparent);
   }
   70% {
-    box-shadow: 0 0 0 8px rgba(220, 38, 38, 0);
+    box-shadow: 0 0 0 8px transparent;
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0);
+    box-shadow: 0 0 0 0 transparent;
   }
 }
 
@@ -121,8 +121,8 @@
 }
 
 .notes-voice-banner.is-error {
-  color: #dc2626;
-  border-color: rgba(220, 38, 38, 0.35);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
 }
 
 .voice-live-dot {
@@ -130,7 +130,7 @@
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  background: #dc2626;
+  background: var(--danger);
   vertical-align: middle;
 }
 
