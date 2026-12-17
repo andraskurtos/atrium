@@ -212,8 +212,10 @@ test('Task 5: NotesPage and SplitPanes provide non-overflowing mobile toolbar, a
   assert.match(notesSrc, /confirmLabel:/);
 
   const splitSrc = readWebFile('src/features/notes/SplitPanes.tsx');
-  assert.match(splitSrc, /notes-split-mobile-back/);
-  assert.match(splitSrc, /Back/);
+  assert.match(splitSrc, /SplitPane/);
+  const sharedSplitSrc = readWebFile('src/shared/components/SplitView.ts');
+  assert.match(sharedSplitSrc, /split-pane-mobile-back/);
+  assert.match(sharedSplitSrc, /Back/);
 
   const css = readWebFile('src/styles.css');
   assert.doesNotMatch(css, /100dvh\s*-\s*53px\s*-\s*58px/);
@@ -224,7 +226,7 @@ test('Task 5: NotesPage and SplitPanes provide non-overflowing mobile toolbar, a
   );
   assert.match(
     css,
-    /@media\s*\(max-width:\s*767px\)[\s\S]*?\.notes-split-pane\s*\{[^}]*position:\s*absolute[^}]*inset:\s*0/s,
+    /@media\s*\(max-width:\s*767px\)[\s\S]*?\.split-pane\s*\{[^}]*position:\s*absolute[^}]*inset:\s*0/s,
   );
 });
 
