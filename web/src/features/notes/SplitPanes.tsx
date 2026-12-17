@@ -19,6 +19,7 @@ import { getNote } from './notesClient';
 import type { AttachmentSummary, NoteDetail } from '../../types/atrium';
 import { ArrowLeftIcon } from '../../shared/components/Icons';
 import { NoteSourcesFooter } from './NoteSourcesFooter';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 interface PaneChromeProps {
   title: string;
@@ -229,7 +230,7 @@ export function NoteReadPane({
         if (!cancelled) {
           loadedNoteIdRef.current = null;
           setNote(null);
-          setError(err instanceof Error ? err.message : 'Could not load note.');
+          setError(errorMessage(err, 'Could not load note.'));
         }
       });
     return () => {

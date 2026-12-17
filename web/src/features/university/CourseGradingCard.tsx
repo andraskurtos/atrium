@@ -9,6 +9,7 @@ import type {
   SignatureStatus,
   UniversityCourse,
 } from '../../types/atrium';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 interface CourseGradingCardProps {
   course: UniversityCourse;
@@ -77,7 +78,7 @@ export function CourseGradingCard({
       );
     } catch (err) {
       setTargetError(
-        err instanceof Error ? err.message : 'Could not update target grade.',
+        errorMessage(err, 'Could not update target grade.'),
       );
     } finally {
       setUpdatingTarget(false);

@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react';
 import {
-  ApiError,
   login,
   registerWithInvite,
   setupOwner,
@@ -13,6 +12,7 @@ import { FormFooter } from '../../shared/components/FormFooter';
 import { FormGrid } from '../../shared/components/FormGrid';
 import { SecretField } from '../../shared/components/SecretField';
 import { PasswordRules } from '../../shared/components/PasswordRules';
+import { errorMessage } from '../../shared/lib/errorMessage';
 import { evaluatePasswordRules } from '../../shared/lib/passwordRules';
 import {
   ArrowRightIcon,
@@ -115,11 +115,12 @@ export function AuthScreen({
         onAuthenticated(session);
       }
     } catch (err: unknown) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError('Could not reach the Atrium API. Check that the server is running.');
-      }
+      setError(
+        errorMessage(
+          err,
+          'Could not reach the Atrium API. Check that the server is running.',
+        ),
+      );
     } finally {
       setSubmitting(false);
     }

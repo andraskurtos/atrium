@@ -9,6 +9,7 @@ import {
 } from 'react';
 import type { ChatAttachment } from '../../types/atrium';
 import { uploadChatAttachment } from './chatClient';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 export const MAX_CHAT_ATTACHMENTS = 5;
 export const MAX_CHAT_ATTACHMENTS_ERROR =
@@ -60,7 +61,7 @@ export function useChatAttachments(): UseChatAttachmentsResult {
       }
       setPendingAttachments((prev) => [...prev, ...uploaded]);
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'File upload failed.');
+      setUploadError(errorMessage(err, 'File upload failed.'));
     } finally {
       setUploadingFiles(false);
     }

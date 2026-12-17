@@ -113,6 +113,9 @@ import {
   QuizIcon,
   SparklesIcon,
 } from '../../shared/components/Icons';
+import { errorMessage } from '../../shared/lib/errorMessage';
+import { useBusyIds } from '../../shared/hooks/useBusyIds';
+import { useSubmitAction } from '../../shared/hooks/useSubmitAction';
 
 interface UniversityPageProps {
   todayKey: string;
@@ -611,7 +614,7 @@ export function UniversityPage({
       onAnnounce?.(`Uploaded "${file.name}"`);
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not upload course file',
+        errorMessage(err, 'Could not upload course file'),
       );
     } finally {
       setUploadingTargetId(null);
@@ -625,7 +628,7 @@ export function UniversityPage({
       onAnnounce?.(`Removed "${art.fileName}"`);
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not delete artifact',
+        errorMessage(err, 'Could not delete artifact'),
       );
     }
   };
@@ -649,7 +652,7 @@ export function UniversityPage({
       onAnnounce?.(`Uploaded "${file.name}"`);
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not upload file',
+        errorMessage(err, 'Could not upload file'),
       );
     } finally {
       setUploadingTargetId(null);
@@ -669,7 +672,7 @@ export function UniversityPage({
       onAnnounce?.(`Removed "${art.fileName}"`);
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not delete artifact',
+        errorMessage(err, 'Could not delete artifact'),
       );
     }
   };
@@ -724,9 +727,10 @@ export function UniversityPage({
   const explainerRequestIdRef = useRef(0);
   const activeExplainerIdRef = useRef<string | null>(null);
   activeExplainerIdRef.current = activeExplainer?.id ?? null;
-  const [busyActionIds, setBusyActionIds] = useState<Record<string, boolean>>(
-    {},
-  );
+  const {
+    isBusy: isActionBusy,
+    run: runBusyAction,
+  } = useBusyIds();
 
   // Course modal state
   const [courseModalOpen, setCourseModalOpen] = useState(false);
@@ -745,8 +749,12 @@ export function UniversityPage({
   const [courseStatus, setCourseStatus] =
     useState<UniversityCourseStatus>('active');
   const [courseDescription, setCourseDescription] = useState('');
-  const [courseError, setCourseError] = useState<string | null>(null);
-  const [courseSaving, setCourseSaving] = useState(false);
+  const {
+    saving: courseSaving,
+    error: courseError,
+    setError: setCourseError,
+    run: runCourseSubmit,
+  } = useSubmitAction();
 
   // Pre-exam readiness state
   const [examReadiness, setExamReadiness] = useState<CourseExamReadiness | null>(
@@ -777,8 +785,12 @@ export function UniversityPage({
   const [actPlannedTotal, setActPlannedTotal] = useState('');
   const [actRequiredForSignature, setActRequiredForSignature] = useState(true);
   const [actDefaultPassingGrade, setActDefaultPassingGrade] = useState('');
-  const [actError, setActError] = useState<string | null>(null);
-  const [actSaving, setActSaving] = useState(false);
+  const {
+    saving: actSaving,
+    error: actError,
+    setError: setActError,
+    run: runActSubmit,
+  } = useSubmitAction();
 
   // Item modal state
   const [itemModalOpen, setItemModalOpen] = useState(false);
@@ -806,8 +818,12 @@ export function UniversityPage({
   const [itemEndDate, setItemEndDate] = useState(selectedDateKey);
   const [itemEndTime, setItemEndTime] = useState('11:30');
   const [itemLocation, setItemLocation] = useState('');
-  const [itemError, setItemError] = useState<string | null>(null);
-  const [itemSaving, setItemSaving] = useState(false);
+  const {
+    saving: itemSaving,
+    error: itemError,
+    setError: setItemError,
+    run: runItemSubmit,
+  } = useSubmitAction();
 
   // Series modal state
   const [seriesModalOpen, setSeriesModalOpen] = useState(false);
@@ -823,8 +839,12 @@ export function UniversityPage({
   const [seriesEndTime, setSeriesEndTime] = useState('11:30');
   const [seriesLocation, setSeriesLocation] = useState('');
   const [seriesDefaultTheme, setSeriesDefaultTheme] = useState('');
-  const [seriesError, setSeriesError] = useState<string | null>(null);
-  const [seriesSaving, setSeriesSaving] = useState(false);
+  const {
+    saving: seriesSaving,
+    error: seriesError,
+    setError: setSeriesError,
+    run: runSeriesSubmit,
+  } = useSubmitAction();
 
   const { dialogRef: courseDialogRef, dialogProps: courseDialogProps } =
     useNativeDialog({
@@ -1010,7 +1030,7 @@ export function UniversityPage({
     } catch (err) {
       if (explainerRequestIdRef.current !== reqId) return;
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not load explainer',
+        errorMessage(err, 'Could not load explainer'),
       );
     } finally {
       if (explainerRequestIdRef.current === reqId) {
@@ -1047,7 +1067,7 @@ export function UniversityPage({
       onAnnounce?.(`Restored v${version} as v${updated.version}`);
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not restore revision',
+        errorMessage(err, 'Could not restore revision'),
       );
     }
   };
@@ -1060,7 +1080,7 @@ export function UniversityPage({
       onAnnounce?.('Explainer deleted');
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not delete explainer',
+        errorMessage(err, 'Could not delete explainer'),
       );
     }
   };
@@ -1235,8 +1255,7 @@ export function UniversityPage({
       targetMasteryPercent: parsedTargetMastery,
     };
 
-    setCourseSaving(true);
-    try {
+    await runCourseSubmit(async () => {
       if (editingCourse) {
         await onUpdateCourse(editingCourse.id, {
           ...basePayload,
@@ -1250,13 +1269,7 @@ export function UniversityPage({
         setSelectedCourseId(created.id);
       }
       setCourseModalOpen(false);
-    } catch (err) {
-      setCourseError(
-        err instanceof Error ? err.message : 'Could not save course.',
-      );
-    } finally {
-      setCourseSaving(false);
-    }
+    }, 'Could not save course.');
   };
 
   // Open Activity Modal
@@ -1357,8 +1370,7 @@ export function UniversityPage({
       defaultPassing = parsed;
     }
 
-    setActSaving(true);
-    try {
+    await runActSubmit(async () => {
       if (editingActivity) {
         await onUpdateActivity(editingActivity.id, {
           title: actTitle.trim() || null,
@@ -1384,13 +1396,7 @@ export function UniversityPage({
         });
       }
       setActivityModalOpen(false);
-    } catch (err) {
-      setActError(
-        err instanceof Error ? err.message : 'Could not save activity.',
-      );
-    } finally {
-      setActSaving(false);
-    }
+    }, 'Could not save activity.');
   };
 
   // Open Item Modal
@@ -1582,8 +1588,7 @@ export function UniversityPage({
       }
     }
 
-    setItemSaving(true);
-    try {
+    await runItemSubmit(async () => {
       if (editingItem) {
         await onUpdateItem(editingItem.id, {
           title: trimmedTitle,
@@ -1615,11 +1620,7 @@ export function UniversityPage({
         });
       }
       setItemModalOpen(false);
-    } catch (err) {
-      setItemError(err instanceof Error ? err.message : 'Could not save item.');
-    } finally {
-      setItemSaving(false);
-    }
+    }, 'Could not save item.');
   };
 
   // Open Series Modal
@@ -1683,8 +1684,7 @@ export function UniversityPage({
       }
     }
 
-    setSeriesSaving(true);
-    try {
+    await runSeriesSubmit(async () => {
       await onGenerateSeries(seriesTargetActivity.id, {
         startAt,
         endAt,
@@ -1697,13 +1697,7 @@ export function UniversityPage({
         defaultTheme: seriesDefaultTheme.trim() || null,
       });
       setSeriesModalOpen(false);
-    } catch (err) {
-      setSeriesError(
-        err instanceof Error ? err.message : 'Could not generate series.',
-      );
-    } finally {
-      setSeriesSaving(false);
-    }
+    }, 'Could not generate series.');
   };
 
   const actSupportsAttendance =
@@ -1871,20 +1865,12 @@ export function UniversityPage({
           label: 'Delete course',
           tone: 'danger',
           confirmLabel: 'Confirm delete course',
-          disabled: Boolean(busyActionIds[course.id]),
+          disabled: isActionBusy(course.id),
           onSelect: () => {
-            if (busyActionIds[course.id]) return;
-            setBusyActionIds((prev) => ({ ...prev, [course.id]: true }));
-            void onDeleteCourse(course.id)
-              .then(() => setSelectedCourseId(null))
-              .catch(() => undefined)
-              .finally(() => {
-                setBusyActionIds((prev) => {
-                  const next = { ...prev };
-                  delete next[course.id];
-                  return next;
-                });
-              });
+            void runBusyAction(course.id, async () => {
+              await onDeleteCourse(course.id);
+              setSelectedCourseId(null);
+            }).catch(() => undefined);
           },
         },
       );
@@ -1923,19 +1909,11 @@ export function UniversityPage({
           label: 'Remove activity',
           tone: 'danger',
           confirmLabel: 'Confirm remove activity',
-          disabled: Boolean(busyActionIds[activity.id]),
+          disabled: isActionBusy(activity.id),
           onSelect: () => {
-            if (busyActionIds[activity.id]) return;
-            setBusyActionIds((prev) => ({ ...prev, [activity.id]: true }));
-            void onDeleteActivity(activity.id)
-              .catch(() => undefined)
-              .finally(() => {
-                setBusyActionIds((prev) => {
-                  const next = { ...prev };
-                  delete next[activity.id];
-                  return next;
-                });
-              });
+            void runBusyAction(activity.id, async () => {
+              await onDeleteActivity(activity.id);
+            }).catch(() => undefined);
           },
         },
       );
@@ -2108,7 +2086,7 @@ export function UniversityPage({
       {
         id: 'item-edit',
         label: 'Edit session',
-        disabled: Boolean(busyActionIds[item.id]),
+        disabled: isActionBusy(item.id),
         onSelect: () => openEditItem(activity, item),
       },
       {
@@ -2116,19 +2094,11 @@ export function UniversityPage({
         label: 'Delete session',
         tone: 'danger',
         confirmLabel: 'Confirm delete session',
-        disabled: Boolean(busyActionIds[item.id]),
+        disabled: isActionBusy(item.id),
         onSelect: () => {
-          if (busyActionIds[item.id]) return;
-          setBusyActionIds((prev) => ({ ...prev, [item.id]: true }));
-          void onDeleteItem(item.id)
-            .catch(() => undefined)
-            .finally(() => {
-              setBusyActionIds((prev) => {
-                const next = { ...prev };
-                delete next[item.id];
-                return next;
-              });
-            });
+          void runBusyAction(item.id, async () => {
+            await onDeleteItem(item.id);
+          }).catch(() => undefined);
         },
       },
     );
@@ -2532,36 +2502,23 @@ export function UniversityPage({
                       <button
                         type="button"
                         className="btn btn-danger btn-compact"
-                        disabled={Boolean(busyActionIds[selectedCourse.id])}
+                        disabled={isActionBusy(selectedCourse.id)}
                         onClick={async () => {
-                          if (busyActionIds[selectedCourse.id]) return;
-                          setBusyActionIds((prev) => ({
-                            ...prev,
-                            [selectedCourse.id]: true,
-                          }));
-                          try {
+                          await runBusyAction(selectedCourse.id, async () => {
                             await onDeleteCourse(selectedCourse.id);
                             setPendingDeleteCourseId(null);
                             setSelectedCourseId(null);
-                          } catch {
-                            // Error announced by App handler
-                          } finally {
-                            setBusyActionIds((prev) => {
-                              const next = { ...prev };
-                              delete next[selectedCourse.id];
-                              return next;
-                            });
-                          }
+                          }).catch(() => undefined);
                         }}
                       >
-                        {busyActionIds[selectedCourse.id]
+                        {isActionBusy(selectedCourse.id)
                           ? 'Deleting…'
                           : 'Confirm delete'}
                       </button>
                       <button
                         type="button"
                         className="btn btn-ghost btn-compact"
-                        disabled={Boolean(busyActionIds[selectedCourse.id])}
+                        disabled={isActionBusy(selectedCourse.id)}
                         onClick={() => setPendingDeleteCourseId(null)}
                       >
                         Cancel
@@ -3254,35 +3211,22 @@ export function UniversityPage({
                                 <button
                                   type="button"
                                   className="btn btn-danger btn-compact"
-                                  disabled={Boolean(busyActionIds[activity.id])}
+                                  disabled={isActionBusy(activity.id)}
                                   onClick={async () => {
-                                    if (busyActionIds[activity.id]) return;
-                                    setBusyActionIds((prev) => ({
-                                      ...prev,
-                                      [activity.id]: true,
-                                    }));
-                                    try {
+                                    await runBusyAction(activity.id, async () => {
                                       await onDeleteActivity(activity.id);
                                       setPendingDeleteActivityId(null);
-                                    } catch {
-                                      // Error announced by App handler
-                                    } finally {
-                                      setBusyActionIds((prev) => {
-                                        const next = { ...prev };
-                                        delete next[activity.id];
-                                        return next;
-                                      });
-                                    }
+                                    }).catch(() => undefined);
                                   }}
                                 >
-                                  {busyActionIds[activity.id]
+                                  {isActionBusy(activity.id)
                                     ? 'Deleting…'
                                     : 'Delete'}
                                 </button>
                                 <button
                                   type="button"
                                   className="btn btn-ghost btn-compact"
-                                  disabled={Boolean(busyActionIds[activity.id])}
+                                  disabled={isActionBusy(activity.id)}
                                   onClick={() =>
                                     setPendingDeleteActivityId(null)
                                   }
@@ -3613,34 +3557,20 @@ export function UniversityPage({
                                               type="checkbox"
                                               checked={isDone}
                                               disabled={
-                                                isGraded ||
-                                                Boolean(busyActionIds[item.id])
+                                                isGraded || isActionBusy(item.id)
                                               }
                                               onChange={(e) => {
-                                                if (
-                                                  isGraded ||
-                                                  busyActionIds[item.id]
-                                                ) {
+                                                if (isGraded || isActionBusy(item.id)) {
                                                   return;
                                                 }
                                                 const nextCompleted =
                                                   e.target.checked;
-                                                setBusyActionIds((prev) => ({
-                                                  ...prev,
-                                                  [item.id]: true,
-                                                }));
-                                                void onUpdateItemCompletion(
-                                                  item.id,
-                                                  nextCompleted,
-                                                )
-                                                  .catch(() => undefined)
-                                                  .finally(() => {
-                                                    setBusyActionIds((prev) => {
-                                                      const next = { ...prev };
-                                                      delete next[item.id];
-                                                      return next;
-                                                    });
-                                                  });
+                                                void runBusyAction(item.id, async () => {
+                                                  await onUpdateItemCompletion(
+                                                    item.id,
+                                                    nextCompleted,
+                                                  );
+                                                }).catch(() => undefined);
                                               }}
                                             />
                                             <span>
@@ -3657,20 +3587,9 @@ export function UniversityPage({
                                       ariaLabel={`Attendance for ${item.title}`}
                                       className="uni-attendance-toggle"
                                       onChange={(st) => {
-                                        if (busyActionIds[item.id]) return;
-                                        setBusyActionIds((prev) => ({
-                                          ...prev,
-                                          [item.id]: true,
-                                        }));
-                                        void onUpdateItemAttendance(item.id, st)
-                                          .catch(() => undefined)
-                                          .finally(() => {
-                                            setBusyActionIds((prev) => {
-                                              const next = { ...prev };
-                                              delete next[item.id];
-                                              return next;
-                                            });
-                                          });
+                                        void runBusyAction(item.id, async () => {
+                                          await onUpdateItemAttendance(item.id, st);
+                                        }).catch(() => undefined);
                                       }}
                                       options={ATTENDANCE_STATUSES.map((st) => ({
                                         id: st,
@@ -3679,7 +3598,7 @@ export function UniversityPage({
                                           activity.activityType,
                                         ),
                                         tone: st === 'pending' ? undefined : st,
-                                        disabled: Boolean(busyActionIds[item.id]),
+                                        disabled: isActionBusy(item.id),
                                       }))}
                                     />
 
@@ -4081,7 +4000,7 @@ export function UniversityPage({
                                       <button
                                         type="button"
                                         className="btn btn-ghost btn-compact"
-                                        disabled={Boolean(busyActionIds[item.id])}
+                                        disabled={isActionBusy(item.id)}
                                         onClick={() =>
                                           openEditItem(activity, item)
                                         }
@@ -4093,35 +4012,22 @@ export function UniversityPage({
                                           <button
                                             type="button"
                                             className="btn btn-danger btn-compact"
-                                            disabled={Boolean(busyActionIds[item.id])}
+                                            disabled={isActionBusy(item.id)}
                                             onClick={async () => {
-                                              if (busyActionIds[item.id]) return;
-                                              setBusyActionIds((prev) => ({
-                                                ...prev,
-                                                [item.id]: true,
-                                              }));
-                                              try {
+                                              await runBusyAction(item.id, async () => {
                                                 await onDeleteItem(item.id);
                                                 setPendingDeleteItemId(null);
-                                              } catch {
-                                                // Error announced by App handler
-                                              } finally {
-                                                setBusyActionIds((prev) => {
-                                                  const next = { ...prev };
-                                                  delete next[item.id];
-                                                  return next;
-                                                });
-                                              }
+                                              }).catch(() => undefined);
                                             }}
                                           >
-                                            {busyActionIds[item.id]
+                                            {isActionBusy(item.id)
                                               ? 'Deleting…'
                                               : 'Confirm'}
                                           </button>
                                           <button
                                             type="button"
                                             className="btn btn-ghost btn-compact"
-                                            disabled={Boolean(busyActionIds[item.id])}
+                                            disabled={isActionBusy(item.id)}
                                             onClick={() =>
                                               setPendingDeleteItemId(null)
                                             }
@@ -4133,7 +4039,7 @@ export function UniversityPage({
                                         <button
                                           type="button"
                                           className="btn btn-ghost btn-compact uni-danger-text"
-                                          disabled={Boolean(busyActionIds[item.id])}
+                                          disabled={isActionBusy(item.id)}
                                           onClick={() =>
                                             setPendingDeleteItemId(item.id)
                                           }

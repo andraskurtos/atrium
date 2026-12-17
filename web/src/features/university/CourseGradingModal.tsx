@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useSubmitAction } from '../../shared/hooks/useSubmitAction';
 import { DialogHeader } from '../../shared/components/DialogHeader';
 import {
   DEFAULT_HUNGARIAN_GRADE_SCALE,
@@ -49,8 +50,7 @@ export function CourseGradingModal({
     toEditableBands(DEFAULT_HUNGARIAN_GRADE_SCALE),
   );
   const [targetGradeLabel, setTargetGradeLabel] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { saving, error, setError, run } = useSubmitAction();
 
   useEffect(() => {
     if (!open || !course) return;
@@ -65,7 +65,7 @@ export function CourseGradingModal({
     setBands(toEditableBands(currentScale));
     setTargetGradeLabel(course.targetGradeLabel ?? '');
     setError(null);
-  }, [open, course]);
+  }, [open, course, setError]);
 
   if (!course) return null;
 
@@ -167,8 +167,7 @@ export function CourseGradingModal({
         )?.label ?? ''
       : '';
 
-    setSaving(true);
-    try {
+    await run(async () => {
       await onSave(course.id, {
         finalGradeEquation: trimmedEq || null,
         clearEquation: !trimmedEq,
@@ -177,13 +176,7 @@ export function CourseGradingModal({
         clearTargetGrade: !matchedTarget,
       });
       onClose();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Failed to save grading settings.',
-      );
-    } finally {
-      setSaving(false);
-    }
+    }, 'Failed to save grading settings.');
   };
 
   const sortedPreview = [...bands]

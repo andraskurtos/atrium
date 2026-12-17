@@ -62,6 +62,7 @@ import {
 } from '../../shared/components/Icons';
 import { TimeInput } from '../../shared/components/TimeInput';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 interface CalendarCardProps {
   todayKey: string;
@@ -408,7 +409,7 @@ export function CalendarCard({
       setEditingEventArtifacts((prev) => [...prev, created]);
     } catch (err) {
       setEventError(
-        err instanceof Error ? err.message : 'Could not upload artifact.',
+        errorMessage(err, 'Could not upload artifact.'),
       );
     } finally {
       setUploadingEventArtifact(false);
@@ -421,7 +422,7 @@ export function CalendarCard({
       setEditingEventArtifacts((prev) => prev.filter((a) => a.id !== art.id));
     } catch (err) {
       setEventError(
-        err instanceof Error ? err.message : 'Could not delete artifact.',
+        errorMessage(err, 'Could not delete artifact.'),
       );
     }
   };
@@ -508,7 +509,7 @@ export function CalendarCard({
       }
       closeEventForm();
     } catch (err) {
-      setEventError(err instanceof Error ? err.message : 'Could not save event.');
+      setEventError(errorMessage(err, 'Could not save event.'));
     } finally {
       setEventSaving(false);
     }
@@ -533,7 +534,7 @@ export function CalendarCard({
       setCalDescription('');
       setShowNewCalendarForm(false);
     } catch (err) {
-      setCalError(err instanceof Error ? err.message : 'Could not create calendar.');
+      setCalError(errorMessage(err, 'Could not create calendar.'));
     } finally {
       setCalSaving(false);
     }
@@ -548,7 +549,7 @@ export function CalendarCard({
       await onImportIcs(file, importTarget === 'new' ? 'new' : importTarget);
       setShowImportPanel(false);
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : 'Could not import .ics file.');
+      setImportError(errorMessage(err, 'Could not import .ics file.'));
     } finally {
       setImportBusy(false);
       if (icsInputRef.current) {
