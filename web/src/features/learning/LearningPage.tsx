@@ -14,7 +14,8 @@ import {
   uploadAttachment,
 } from '../notes/attachmentsClient';
 import { CALENDAR_COLOR_PALETTE } from '../calendar/calendarClient';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { DialogHeader } from '../../shared/components/DialogHeader';
 import {
   MobileActionSheet,
   type ActionSheetItem,
@@ -84,7 +85,6 @@ import {
   ArrowLeftIcon,
   CalendarIcon,
   CardsIcon,
-  CloseIcon,
   GraduationCapIcon,
   LearningIcon,
   NoteIcon,
@@ -410,10 +410,6 @@ export function LearningPage({
   const [topicError, setTopicError] = useState<string | null>(null);
   const [topicSaving, setTopicSaving] = useState(false);
 
-  const curriculumDialogRef = useRef<HTMLDialogElement | null>(null);
-  const moduleDialogRef = useRef<HTMLDialogElement | null>(null);
-  const topicDialogRef = useRef<HTMLDialogElement | null>(null);
-
   useEffect(() => {
     if (initialCurriculumId) {
       setSelectedCurriculumId(initialCurriculumId);
@@ -426,35 +422,23 @@ export function LearningPage({
     setActiveTab(initialTab);
   }, [initialTab]);
 
-  // Keep native dialogs synced & light-dismissible
-  useEffect(() => {
-    const sync = (dialog: HTMLDialogElement | null, open: boolean) => {
-      if (!dialog) return;
-      if (open && !dialog.open) dialog.showModal();
-      else if (!open && dialog.open) dialog.close();
-    };
-    sync(curriculumDialogRef.current, curriculumModalOpen);
-    sync(moduleDialogRef.current, moduleModalOpen);
-    sync(topicDialogRef.current, topicModalOpen);
-  }, [curriculumModalOpen, moduleModalOpen, topicModalOpen]);
-
-  useEffect(() => {
-    const dialog = curriculumDialogRef.current;
-    if (!dialog || !curriculumModalOpen) return;
-    return attachClosedByFallback(dialog, () => setCurriculumModalOpen(false));
-  }, [curriculumModalOpen]);
-
-  useEffect(() => {
-    const dialog = moduleDialogRef.current;
-    if (!dialog || !moduleModalOpen) return;
-    return attachClosedByFallback(dialog, () => setModuleModalOpen(false));
-  }, [moduleModalOpen]);
-
-  useEffect(() => {
-    const dialog = topicDialogRef.current;
-    if (!dialog || !topicModalOpen) return;
-    return attachClosedByFallback(dialog, () => setTopicModalOpen(false));
-  }, [topicModalOpen]);
+  const {
+    dialogRef: curriculumDialogRef,
+    dialogProps: curriculumDialogProps,
+  } = useNativeDialog({
+    isOpen: curriculumModalOpen,
+    onClose: () => setCurriculumModalOpen(false),
+  });
+  const { dialogRef: moduleDialogRef, dialogProps: moduleDialogProps } =
+    useNativeDialog({
+      isOpen: moduleModalOpen,
+      onClose: () => setModuleModalOpen(false),
+    });
+  const { dialogRef: topicDialogRef, dialogProps: topicDialogProps } =
+    useNativeDialog({
+      isOpen: topicModalOpen,
+      onClose: () => setTopicModalOpen(false),
+    });
 
   const loadCurriculumDetail = useCallback(async (curriculumId: string) => {
     setDetailLoading(true);
@@ -3061,29 +3045,15 @@ export function LearningPage({
         ref={curriculumDialogRef}
         className="atrium-dialog"
         aria-labelledby="learn-curriculum-dialog-title"
-        {...({ closedby: 'any' } as Record<string, string>)}
-        onCancel={(e) => {
-          e.preventDefault();
-          setCurriculumModalOpen(false);
-        }}
-        onClose={() => setCurriculumModalOpen(false)}
+        {...curriculumDialogProps}
       >
-        <div className="dialog-header">
-          <div>
-            <p className="kicker">Curriculum</p>
-            <h2 id="learn-curriculum-dialog-title" className="dialog-title">
-              {editingCurriculum ? 'Edit curriculum' : 'New curriculum'}
-            </h2>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-icon-sm"
-            onClick={() => setCurriculumModalOpen(false)}
-            aria-label="Close dialog"
-          >
-            <CloseIcon />
-          </button>
-        </div>
+        <DialogHeader
+          titleId="learn-curriculum-dialog-title"
+          kicker="Curriculum"
+          title={editingCurriculum ? 'Edit curriculum' : 'New curriculum'}
+          onClose={() => setCurriculumModalOpen(false)}
+          closeLabel="Close dialog"
+        />
 
         <form className="uni-form" onSubmit={(e) => void handleSubmitCurriculum(e)}>
           <label className="field-group">
@@ -3190,29 +3160,15 @@ export function LearningPage({
         ref={moduleDialogRef}
         className="atrium-dialog"
         aria-labelledby="learn-module-dialog-title"
-        {...({ closedby: 'any' } as Record<string, string>)}
-        onCancel={(e) => {
-          e.preventDefault();
-          setModuleModalOpen(false);
-        }}
-        onClose={() => setModuleModalOpen(false)}
+        {...moduleDialogProps}
       >
-        <div className="dialog-header">
-          <div>
-            <p className="kicker">Module</p>
-            <h2 id="learn-module-dialog-title" className="dialog-title">
-              {editingModule ? 'Edit module' : 'Add module'}
-            </h2>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-icon-sm"
-            onClick={() => setModuleModalOpen(false)}
-            aria-label="Close dialog"
-          >
-            <CloseIcon />
-          </button>
-        </div>
+        <DialogHeader
+          titleId="learn-module-dialog-title"
+          kicker="Module"
+          title={editingModule ? 'Edit module' : 'Add module'}
+          onClose={() => setModuleModalOpen(false)}
+          closeLabel="Close dialog"
+        />
 
         <form className="uni-form" onSubmit={(e) => void handleSubmitModule(e)}>
           <div className="form-grid-2">
@@ -3285,29 +3241,15 @@ export function LearningPage({
         ref={topicDialogRef}
         className="atrium-dialog"
         aria-labelledby="learn-topic-dialog-title"
-        {...({ closedby: 'any' } as Record<string, string>)}
-        onCancel={(e) => {
-          e.preventDefault();
-          setTopicModalOpen(false);
-        }}
-        onClose={() => setTopicModalOpen(false)}
+        {...topicDialogProps}
       >
-        <div className="dialog-header">
-          <div>
-            <p className="kicker">Learning Topic</p>
-            <h2 id="learn-topic-dialog-title" className="dialog-title">
-              {editingTopic ? 'Edit topic' : 'Add topic'}
-            </h2>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-icon-sm"
-            onClick={() => setTopicModalOpen(false)}
-            aria-label="Close dialog"
-          >
-            <CloseIcon />
-          </button>
-        </div>
+        <DialogHeader
+          titleId="learn-topic-dialog-title"
+          kicker="Learning Topic"
+          title={editingTopic ? 'Edit topic' : 'Add topic'}
+          onClose={() => setTopicModalOpen(false)}
+          closeLabel="Close dialog"
+        />
 
         <form className="uni-form" onSubmit={(e) => void handleSubmitTopic(e)}>
           <label className="field-group">

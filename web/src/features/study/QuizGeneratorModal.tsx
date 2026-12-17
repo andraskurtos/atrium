@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { DialogHeader } from '../../shared/components/DialogHeader';
 import type { QuizGenerateOptions } from '../../types/atrium';
-import { CloseIcon } from '../../shared/components/Icons';
 
 interface QuizGeneratorModalProps {
   isOpen: boolean;
@@ -60,9 +60,7 @@ export function QuizGeneratorModal({
   onClose,
   onSubmit,
 }: QuizGeneratorModalProps) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const { dialogRef, dialogProps } = useNativeDialog({ isOpen, onClose });
   const [questionCount, setQuestionCount] = useState<number>(
     isAggregateScope(scopeKind) ? 15 : 8,
   );
@@ -79,22 +77,6 @@ export function QuizGeneratorModal({
     setCustomInstructions(getDefaultQuizInstructions(scopeKind));
   }, [isOpen, scopeKind, targetLabel]);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isOpen && !dialog.open) {
-      dialog.showModal();
-    } else if (!isOpen && dialog.open) {
-      dialog.close();
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || !isOpen) return;
-    return attachClosedByFallback(dialog, () => onCloseRef.current());
-  }, [isOpen]);
-
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     onSubmit({
@@ -110,31 +92,15 @@ export function QuizGeneratorModal({
       ref={dialogRef}
       className="atrium-dialog quiz-gen-modal"
       aria-labelledby="quiz-gen-title"
-      {...({ closedby: 'any' } as Record<string, string>)}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onClose={() => {
-        if (isOpen) onClose();
-      }}
+      {...dialogProps}
     >
-      <div className="dialog-header">
-        <div>
-          <h2 id="quiz-gen-title" className="dialog-title">
-            Generate {getQuizScopeTitle(scopeKind)} Quiz
-          </h2>
-          <p className="meta-text">{targetLabel}</p>
-        </div>
-        <button
-          type="button"
-          className="btn btn-ghost btn-icon-sm"
-          onClick={onClose}
-          aria-label="Close quiz generator"
-        >
-          <CloseIcon />
-        </button>
-      </div>
+      <DialogHeader
+        titleId="quiz-gen-title"
+        title={`Generate ${getQuizScopeTitle(scopeKind)} Quiz`}
+        subtitle={targetLabel}
+        onClose={onClose}
+        closeLabel="Close quiz generator"
+      />
 
       <form className="settings-form" onSubmit={handleSubmit}>
         <div className="form-grid-2">

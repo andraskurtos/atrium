@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
 import { buildExplainerSrcDoc } from './explainerShell';
 import type {
   ThemePreference,
@@ -29,10 +29,7 @@ export function ExplainerViewerModal({
   onRestoreRevision,
   onDelete,
 }: ExplainerViewerModalProps) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
 
   const [resetNonce, setResetNonce] = useState(0);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
@@ -41,22 +38,7 @@ export function ExplainerViewerModal({
   const [deleting, setDeleting] = useState(false);
 
   const isOpen = Boolean(explainer || loading);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isOpen && !dialog.open) {
-      dialog.showModal();
-    } else if (!isOpen && dialog.open) {
-      dialog.close();
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || !isOpen) return;
-    return attachClosedByFallback(dialog, () => onCloseRef.current());
-  }, [isOpen]);
+  const { dialogRef, dialogProps } = useNativeDialog({ isOpen, onClose });
 
   // Reset runtime error & delete confirm when explainer or version changes
   useEffect(() => {
@@ -133,14 +115,7 @@ export function ExplainerViewerModal({
       ref={dialogRef}
       className="atrium-dialog explainer-viewer-modal"
       aria-labelledby="explainer-viewer-title"
-      {...({ closedby: 'any' } as Record<string, string>)}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onClose={() => {
-        if (isOpen) onClose();
-      }}
+      {...dialogProps}
     >
       {!isOpen ? null : loading || !explainer ? (
         <div className="quiz-player-loading">

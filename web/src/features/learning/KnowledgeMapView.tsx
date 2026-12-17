@@ -6,7 +6,8 @@ import {
   forceManyBody,
   forceSimulation,
 } from 'd3-force';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { DialogHeader } from '../../shared/components/DialogHeader';
 import {
   buildLearnScopeFromConcept,
   computeConceptNodeRadius,
@@ -1148,28 +1149,12 @@ function AddConceptModal({
   onClose: () => void;
   onCreate: (input: { canonicalName: string; domain?: string | null; summary?: string | null }) => Promise<void>;
 }) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const { dialogRef, dialogProps } = useNativeDialog({ isOpen: open, onClose });
   const [name, setName] = useState('');
   const [domain, setDomain] = useState('');
   const [summary, setSummary] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open) {
-      if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    return attachClosedByFallback(dialog, onClose);
-  }, [onClose]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -1194,13 +1179,19 @@ function AddConceptModal({
   };
 
   return (
-    <dialog ref={dialogRef} className="atrium-dialog kg-dialog" aria-labelledby="kg-add-title" {...({ closedby: 'any' } as Record<string, string>)}>
-      <div className="dialog-header">
-        <h2 id="kg-add-title" className="dialog-title">Add Concept</h2>
-        <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={onClose}>
-          <CloseIcon />
-        </button>
-      </div>
+    <dialog
+      ref={dialogRef}
+      className="atrium-dialog kg-dialog"
+      aria-labelledby="kg-add-title"
+      {...dialogProps}
+    >
+      <DialogHeader
+        titleId="kg-add-title"
+        title="Add Concept"
+        onClose={onClose}
+        closeLabel="Close"
+        closeButtonClassName="btn btn-ghost btn-icon"
+      />
       <form className="uni-form" onSubmit={submit}>
         <label className="field-group">
           <span className="field-label">Name</span>
@@ -1245,7 +1236,7 @@ function SyncSettingsModal({
   onSyncNotes: (input: { allOptedIn?: boolean }) => Promise<void>;
   onRestoreTombstone: (id: string) => Promise<void>;
 }) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const { dialogRef, dialogProps } = useNativeDialog({ isOpen: open, onClose });
   const [autoExtract, setAutoExtract] = useState(settings?.autoExtractNotesToGraph ?? false);
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -1253,22 +1244,6 @@ function SyncSettingsModal({
   useEffect(() => {
     if (settings) setAutoExtract(settings.autoExtractNotesToGraph);
   }, [settings]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open) {
-      if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    return attachClosedByFallback(dialog, onClose);
-  }, [onClose]);
 
   const toggle = async () => {
     const next = !autoExtract;
@@ -1290,13 +1265,19 @@ function SyncSettingsModal({
   };
 
   return (
-    <dialog ref={dialogRef} className="atrium-dialog kg-dialog" aria-labelledby="kg-settings-title" {...({ closedby: 'any' } as Record<string, string>)}>
-      <div className="dialog-header">
-        <h2 id="kg-settings-title" className="dialog-title">Sync &amp; Settings</h2>
-        <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={onClose}>
-          <CloseIcon />
-        </button>
-      </div>
+    <dialog
+      ref={dialogRef}
+      className="atrium-dialog kg-dialog"
+      aria-labelledby="kg-settings-title"
+      {...dialogProps}
+    >
+      <DialogHeader
+        titleId="kg-settings-title"
+        title="Sync & Settings"
+        onClose={onClose}
+        closeLabel="Close"
+        closeButtonClassName="btn btn-ghost btn-icon"
+      />
       <div className="kg-settings-body">
         <label className="kg-toggle-label">
           <input type="checkbox" checked={autoExtract} onChange={() => void toggle()} />

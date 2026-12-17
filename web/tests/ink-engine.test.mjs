@@ -315,8 +315,22 @@ test('InkCanvas, NotesPage, LearnWorkspace, and CSS enforce Milestone 4A review 
     /getNoteSketch\(sketchId\)[\s\S]*?\}, \[activeNote,/,
   );
   // Important: Dialog onClose syncs React state on native closedby="any" dismissal
-  assert.match(notesPageSrc, /ref=\{sketchModalDialogRef\}[\s\S]*?onClose=\{/);
-  assert.match(learnWsSrc, /ref=\{scratchpadDialogRef\}[\s\S]*?onClose=\{/);
+  assert.match(
+    notesPageSrc,
+    /useNativeDialog\(\{[\s\S]*?isOpen:\s*sketchModalOpen,[\s\S]*?onClose:\s*closeSketchModal/,
+  );
+  assert.match(
+    notesPageSrc,
+    /ref=\{sketchModalDialogRef\}[\s\S]*?\{\.\.\.sketchModalDialogProps\}/,
+  );
+  assert.match(
+    learnWsSrc,
+    /useNativeDialog\(\{[\s\S]*?isOpen:\s*scratchpadOpen && isMobileScratchpad/,
+  );
+  assert.match(
+    learnWsSrc,
+    /ref=\{scratchpadDialogRef\}[\s\S]*?\{\.\.\.scratchpadDialogProps\}/,
+  );
 
   // Important #8: Mobile scratchpad dialog gates InkCanvas on scratchpadOpen && isMobileScratchpad
   assert.match(

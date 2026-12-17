@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { DialogHeader } from '../../shared/components/DialogHeader';
 import type { FlashcardGenerateOptions } from '../../types/atrium';
-import { CloseIcon } from '../../shared/components/Icons';
 
 interface FlashcardGeneratorModalProps {
   isOpen: boolean;
@@ -62,10 +62,7 @@ export function FlashcardGeneratorModal({
   onClose,
   onSubmit,
 }: FlashcardGeneratorModalProps) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
+  const { dialogRef, dialogProps } = useNativeDialog({ isOpen, onClose });
   const [cardCount, setCardCount] = useState<number>(
     isAggregateScope(scopeKind) ? 25 : 15,
   );
@@ -82,22 +79,6 @@ export function FlashcardGeneratorModal({
     setCustomInstructions(getDefaultFlashcardInstructions(scopeKind));
   }, [isOpen, scopeKind, targetLabel]);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isOpen && !dialog.open) {
-      dialog.showModal();
-    } else if (!isOpen && dialog.open) {
-      dialog.close();
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || !isOpen) return;
-    return attachClosedByFallback(dialog, () => onCloseRef.current());
-  }, [isOpen]);
-
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     onSubmit({
@@ -113,31 +94,15 @@ export function FlashcardGeneratorModal({
       ref={dialogRef}
       className="atrium-dialog quiz-gen-modal"
       aria-labelledby="flashcard-gen-title"
-      {...({ closedby: 'any' } as Record<string, string>)}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onClose={() => {
-        if (isOpen) onClose();
-      }}
+      {...dialogProps}
     >
-      <div className="dialog-header">
-        <div>
-          <h2 id="flashcard-gen-title" className="dialog-title">
-            Generate {getFlashcardScopeTitle(scopeKind)} Flashcards
-          </h2>
-          <p className="meta-text">{targetLabel}</p>
-        </div>
-        <button
-          type="button"
-          className="btn btn-ghost btn-icon-sm"
-          onClick={onClose}
-          aria-label="Close flashcard generator"
-        >
-          <CloseIcon />
-        </button>
-      </div>
+      <DialogHeader
+        titleId="flashcard-gen-title"
+        title={`Generate ${getFlashcardScopeTitle(scopeKind)} Flashcards`}
+        subtitle={targetLabel}
+        onClose={onClose}
+        closeLabel="Close flashcard generator"
+      />
 
       <form className="settings-form" onSubmit={handleSubmit}>
         <div className="form-grid-2">
