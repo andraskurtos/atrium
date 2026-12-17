@@ -1160,6 +1160,54 @@ public sealed class LearnHarnessServiceTests
         Assert.Equal("Fourier reference note spoken summary.", savedNote.ReadAloudScript);
     }
 
+    [Fact]
+    public async Task LearnStream_PageGenerationEventKind_PersistsOnUserAndAssistant_AndRejectsUnknownKinds()
+    {
+        using var handler = new FakeOpenAiHandler((_, _, _) => SseText("Published page text."));
+        using var factory = new TestAppFactory();
+        using var client = CreateAiClient(factory, handler);
+        await SetupOwnerAndAiAsync(client);
+
+        var createRes = await client.PostAsJsonAsync(
+            "/api/learn/sessions",
+            new CreateLearnSessionRequest(new LearnScopeDto([], [], [], [], "Page Generation", AllowWebSearch: false)));
+        Assert.Equal(HttpStatusCode.Created, createRes.StatusCode);
+        var session = await createRes.Content.ReadFromJsonAsync<LearnSessionDetailDto>();
+        Assert.NotNull(session);
+
+        var unknownRes = await client.PostAsJsonAsync(
+            $"/api/learn/sessions/{session.Id}/stream",
+            new StreamLearnTurnRequest("Rejected turn.", EventKind: "not_a_kind"));
+        Assert.Equal(HttpStatusCode.BadRequest, unknownRes.StatusCode);
+
+        var pageGenRes = await client.PostAsJsonAsync(
+            $"/api/learn/sessions/{session.Id}/stream",
+            new StreamLearnTurnRequest("Generate Page 1.", EventKind: LearnConstants.EventPageGeneration));
+        Assert.Equal(HttpStatusCode.OK, pageGenRes.StatusCode);
+        _ = await pageGenRes.Content.ReadAsStringAsync();
+
+        var sideQuestionRes = await client.PostAsJsonAsync(
+            $"/api/learn/sessions/{session.Id}/stream",
+            new StreamLearnTurnRequest("Why does this work?", EventKind: LearnConstants.EventSideQuestion));
+        Assert.Equal(HttpStatusCode.OK, sideQuestionRes.StatusCode);
+        _ = await sideQuestionRes.Content.ReadAsStringAsync();
+
+        var detail = await client.GetFromJsonAsync<LearnSessionDetailDto>($"/api/learn/sessions/{session.Id}");
+        Assert.NotNull(detail);
+        Assert.Equal(4, detail.Messages.Count);
+        Assert.DoesNotContain(detail.Messages, m => m.Content == "Rejected turn.");
+
+        var pageGenUser = detail.Messages.Single(m => m.Role == "user" && m.Content == "Generate Page 1.");
+        Assert.Equal(LearnConstants.EventPageGeneration, pageGenUser.LearnEventKind);
+        var sideQuestionUser = detail.Messages.Single(m => m.Role == "user" && m.Content == "Why does this work?");
+        Assert.Equal(LearnConstants.EventSideQuestion, sideQuestionUser.LearnEventKind);
+
+        var assistantMessages = detail.Messages.Where(m => m.Role == "assistant").ToList();
+        Assert.Equal(2, assistantMessages.Count);
+        Assert.Single(assistantMessages, m => m.LearnEventKind == LearnConstants.EventPageGeneration);
+        Assert.Single(assistantMessages, m => m.LearnEventKind == LearnConstants.EventSideQuestion);
+    }
+
     private static List<string> ExtractToolNames(string openAiRequestBody)
     {
         using var doc = JsonDocument.Parse(openAiRequestBody);

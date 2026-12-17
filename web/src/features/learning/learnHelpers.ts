@@ -108,17 +108,24 @@ export function buildLearnScopeSummary(
   return chips;
 }
 
+export function isHiddenLearnMessage(
+  message: Pick<ChatMessage, 'learnEventKind'>,
+): boolean {
+  return message.learnEventKind === 'page_generation';
+}
+
 export function filterMessagesForLearnPage<
-  T extends Pick<ChatMessage, 'learnPageIndex'>,
+  T extends Pick<ChatMessage, 'learnPageIndex' | 'learnEventKind'>,
 >(
   messages: readonly T[],
   activePageIndex: number | null,
   showAll: boolean,
 ): T[] {
+  const visible = messages.filter((m) => !isHiddenLearnMessage(m));
   if (showAll || activePageIndex === null) {
-    return [...messages];
+    return visible;
   }
-  return messages.filter((m) => m.learnPageIndex === activePageIndex);
+  return visible.filter((m) => m.learnPageIndex === activePageIndex);
 }
 
 export function formatQuotedSelection(rawSelection: string): string {
@@ -253,7 +260,10 @@ export interface LearnQuizCardState {
 export function buildNextPageAdvancePrompt(
   currentPage: Pick<LearnPage, 'pageIndex' | 'title'> | null | undefined,
   nextPage: Pick<LearnPage, 'pageIndex' | 'title' | 'objective'>,
-  pageMessages: readonly Pick<ChatMessage, 'role' | 'content' | 'learnPageIndex'>[] = [],
+  pageMessages: readonly Pick<
+    ChatMessage,
+    'role' | 'content' | 'learnPageIndex' | 'learnEventKind'
+  >[] = [],
 ): string {
   const nextPageNumber = nextPage.pageIndex + 1;
   const header = `Please teach Page ${nextPageNumber}: "${nextPage.title}" (objective: ${nextPage.objective}).`;
@@ -262,6 +272,7 @@ export function buildNextPageAdvancePrompt(
     .filter(
       (m) =>
         m.role === 'user' &&
+        !isHiddenLearnMessage(m) &&
         (currentPage == null ||
           m.learnPageIndex === undefined ||
           m.learnPageIndex === null ||
