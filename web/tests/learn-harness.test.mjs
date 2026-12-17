@@ -1118,4 +1118,12 @@ test('Learn workspace Tutor Q&A and textbook hide scrollbars and sidecar chat op
   assert.ok(css.includes('@keyframes chat-sidecar-in'));
   assert.ok(css.includes('translateX(36px) scale(0.985)'));
   assert.ok(css.includes('translateX(0) scale(1)'));
+  assert.ok(
+    css.includes(
+      '.learn-chat-pane.is-spotlight-open {\n    animation: chat-spotlight-in 240ms var(--ease-spring) both;',
+    ),
+  );
+  assert.ok(css.includes('@keyframes chat-spotlight-in'));
+  assert.ok(css.includes('translate(-50%, -47%) scale(0.96)'));
+  assert.ok(css.includes('translate(-50%, -50%) scale(1)'));
 });

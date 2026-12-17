@@ -554,6 +554,10 @@
   .learn-ws-body[data-chat-mode='sidecar'] .learn-chat-pane {
     animation: chat-sidecar-in 260ms var(--ease-spring) both;
   }
+
+  .learn-chat-pane.is-spotlight-open {
+    animation: chat-spotlight-in 240ms var(--ease-spring) both;
+  }
 }
 
 .learn-textbook-header h1,
