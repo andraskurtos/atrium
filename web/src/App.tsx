@@ -338,6 +338,7 @@ export function App() {
 
   const quickCaptureRef = useRef<HTMLInputElement | null>(null);
   const viewPaneRef = useRef<HTMLDivElement | null>(null);
+  const [viewSwipeDir, setViewSwipeDir] = useState<'forward' | 'backward' | null>(null);
   const activeViewRef = useRef<AppView>(activeView);
   const selectedDateKeyRef = useRef<string>(selectedDateKey);
   const calendarViewYearRef = useRef<number>(parseDateKey(selectedDateKey).getFullYear());
@@ -755,6 +756,18 @@ export function App() {
   };
 
   const navigateTo = (view: AppView, nextLearningTab?: LearningSubTab) => {
+    const viewOrder: AppView[] = [
+      'dashboard',
+      'university',
+      'learning',
+      'notes',
+      'account',
+    ];
+    const prevIdx = viewOrder.indexOf(activeViewRef.current);
+    const nextIdx = viewOrder.indexOf(view);
+    if (view !== activeViewRef.current && prevIdx !== -1 && nextIdx !== -1) {
+      setViewSwipeDir(nextIdx > prevIdx ? 'forward' : 'backward');
+    }
     setActiveLearnSessionId(null);
     setActiveLearnSessionSeed(null);
     setActiveLearnAutoPrompt(null);
@@ -3837,6 +3850,10 @@ export function App() {
         ref={viewPaneRef}
         className={`app-view-pane ${activeView === 'notes' ? 'is-fixed-pane' : ''}`}
       >
+        <div
+          key={activeView}
+          className={`app-view-stage ${viewSwipeDir ? `is-swipe-${viewSwipeDir}` : ''}`}
+        >
         {activeView === 'account' ? (
           <AccountPage
             profile={profile}
@@ -4423,6 +4440,7 @@ export function App() {
             </main>
           </div>
         )}
+        </div>
       </div>
 
       <ChatSidebar

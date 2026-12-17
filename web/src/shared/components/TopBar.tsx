@@ -1,9 +1,9 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getInitials } from '../../data/mockData';
 import { shouldShowUniLearnSwitcher } from '../../features/learning/learningHelpers';
 import type { AppView, ThemePreference, UserProfile } from '../../types/atrium';
 import {
   ArrowLeftIcon,
-  ChatIcon,
   GraduationCapIcon,
   LearningIcon,
   MoonIcon,
@@ -61,6 +61,45 @@ export function TopBar({
   const resolvedMobileTitle = mobileTitle ?? breadcrumbLabel;
   const showUniLearnSwitcher = shouldShowUniLearnSwitcher(activeView);
 
+  const navRailRef = useRef<HTMLElement | null>(null);
+  const tabRefs = useRef<Partial<Record<AppView, HTMLButtonElement | null>>>({});
+  const prevNavViewRef = useRef<AppView>(activeView);
+  const [thumbRect, setThumbRect] = useState<{ left: number; width: number } | null>(null);
+  const [thumbSquashing, setThumbSquashing] = useState(false);
+
+  const measureThumb = () => {
+    const activeBtn = tabRefs.current[activeView];
+    if (!activeBtn) {
+      setThumbRect(null);
+      return;
+    }
+    setThumbRect({ left: activeBtn.offsetLeft, width: activeBtn.offsetWidth });
+  };
+
+  useLayoutEffect(() => {
+    measureThumb();
+    if (
+      prevNavViewRef.current !== activeView &&
+      tabRefs.current[activeView] &&
+      tabRefs.current[prevNavViewRef.current]
+    ) {
+      setThumbSquashing(true);
+      const timer = window.setTimeout(() => setThumbSquashing(false), 300);
+      prevNavViewRef.current = activeView;
+      return () => window.clearTimeout(timer);
+    }
+    prevNavViewRef.current = activeView;
+    return undefined;
+  }, [activeView]);
+
+  useEffect(() => {
+    const rail = navRailRef.current;
+    if (!rail || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => measureThumb());
+    ro.observe(rail);
+    return () => ro.disconnect();
+  }, [activeView]);
+
   return (
     <header className="topbar">
       <div className="topbar-inner">
@@ -86,16 +125,12 @@ export function TopBar({
             <img
               src="/icon.svg"
               alt=""
-              width={24}
-              height={24}
+              width={22}
+              height={22}
               className="brand-mark"
             />
             <span className="brand-name">Atrium</span>
           </button>
-          <span className="breadcrumb-sep" aria-hidden="true">
-            /
-          </span>
-          <span className="breadcrumb-current">{breadcrumbLabel}</span>
           <span
             className={`topbar-mobile-title ${
               showUniLearnSwitcher ? 'is-hidden-for-switcher' : ''
@@ -135,16 +170,47 @@ export function TopBar({
           )}
         </div>
 
-        <nav className="topbar-actions" aria-label="Global actions">
+        <nav
+          ref={navRailRef}
+          className="topbar-nav-rail"
+          aria-label="Primary navigation"
+        >
+          {thumbRect && (
+            <span
+              className={`topbar-rail-thumb ${thumbSquashing ? 'is-squashing' : ''}`}
+              style={{
+                transform: `translateX(${thumbRect.left}px)`,
+                width: `${thumbRect.width}px`,
+              }}
+              aria-hidden="true"
+            />
+          )}
           <button
+            ref={(el) => {
+              tabRefs.current.dashboard = el;
+            }}
+            id="topbar-today-btn"
+            type="button"
+            className={`topbar-rail-pill ${
+              activeView === 'dashboard' ? 'is-active' : ''
+            }`}
+            onClick={() => onNavigate('dashboard')}
+            aria-current={activeView === 'dashboard' ? 'page' : undefined}
+            title="Today's Dashboard"
+          >
+            <span className="topbar-nav-pill-label">Today</span>
+          </button>
+
+          <button
+            ref={(el) => {
+              tabRefs.current.university = el;
+            }}
             id="topbar-university-btn"
             type="button"
-            className={`btn btn-compact topbar-nav-pill ${
-              activeView === 'university' ? 'is-active' : 'btn-ghost'
+            className={`topbar-rail-pill ${
+              activeView === 'university' ? 'is-active' : ''
             }`}
-            onClick={() =>
-              onNavigate(activeView === 'university' ? 'dashboard' : 'university')
-            }
+            onClick={() => onNavigate('university')}
             aria-current={activeView === 'university' ? 'page' : undefined}
             title="University Courses & Calendar"
           >
@@ -153,14 +219,15 @@ export function TopBar({
           </button>
 
           <button
+            ref={(el) => {
+              tabRefs.current.learning = el;
+            }}
             id="topbar-learning-btn"
             type="button"
-            className={`btn btn-compact topbar-nav-pill ${
-              activeView === 'learning' ? 'is-active' : 'btn-ghost'
+            className={`topbar-rail-pill ${
+              activeView === 'learning' ? 'is-active' : ''
             }`}
-            onClick={() =>
-              onNavigate(activeView === 'learning' ? 'dashboard' : 'learning')
-            }
+            onClick={() => onNavigate('learning')}
             aria-current={activeView === 'learning' ? 'page' : undefined}
             title="Structured Learning & Review Queue"
           >
@@ -169,35 +236,38 @@ export function TopBar({
           </button>
 
           <button
+            ref={(el) => {
+              tabRefs.current.notes = el;
+            }}
             id="topbar-notes-btn"
             type="button"
-            className={`btn btn-compact topbar-nav-pill ${
-              activeView === 'notes' ? 'is-active' : 'btn-ghost'
+            className={`topbar-rail-pill ${
+              activeView === 'notes' ? 'is-active' : ''
             }`}
-            onClick={() =>
-              onNavigate(activeView === 'notes' ? 'dashboard' : 'notes')
-            }
+            onClick={() => onNavigate('notes')}
             aria-current={activeView === 'notes' ? 'page' : undefined}
             title="Markdown Notes Editor"
           >
             <NoteIcon />
             <span className="topbar-nav-pill-label">Notes</span>
           </button>
+        </nav>
 
+        <nav className="topbar-actions" aria-label="Global actions">
           {onToggleChat && (
             <button
               id="topbar-chat-btn"
               type="button"
               className={`btn btn-compact topbar-chat-btn ${
-                isChatOpen ? 'is-active' : 'btn-ghost'
+                isChatOpen ? 'is-active' : 'btn-secondary'
               }`}
               onClick={onToggleChat}
               aria-pressed={isChatOpen}
               aria-label="Toggle AI Assistant"
-              title="Toggle AI Assistant sidebar"
+              title="Toggle AI Assistant (⌘J / ⌘⇧J)"
             >
-              <ChatIcon />
-              <span className="topbar-chat-label">Assistant</span>
+              <span className="topbar-ai-spark" aria-hidden="true">✦</span>
+              <span className="topbar-chat-label">AI</span>
             </button>
           )}
 
@@ -207,9 +277,9 @@ export function TopBar({
             className="btn btn-secondary btn-compact command-trigger"
             onClick={onOpenCommandPalette}
             aria-label="Open command palette"
+            title="Command palette (⌘K)"
           >
             <SearchIcon />
-            <span className="command-trigger-label">Command</span>
             <kbd className="kbd mono-num">⌘K</kbd>
           </button>
 

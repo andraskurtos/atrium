@@ -5,7 +5,7 @@
 .notes-page-shell {
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - 53px - env(safe-area-inset-top));
+  height: calc(100dvh - 64px - env(safe-area-inset-top));
   min-height: 0;
   background-color: var(--bg);
 }
@@ -14,20 +14,237 @@
   display: none;
 }
 
+/* Floating Botanical Paper toolbar card (mirrors the top navbar) */
 .notes-toolbar-bar {
   flex-shrink: 0;
-  border-bottom: 1px solid var(--border);
+  margin: 10px var(--space-4) 0;
   background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: var(--shadow-card);
 }
 
 .notes-toolbar-inner {
   max-width: 1360px;
   margin: 0 auto;
-  padding: var(--space-2) var(--space-4);
+  padding: 6px 10px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+
+/* Mode switcher as a rail pill with a squashing active thumb */
+.notes-toolbar-bar .notes-mode-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-rail);
+  border: 1px solid var(--border);
+}
+
+.notes-toolbar-bar .notes-mode-switcher .mode-chip {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  font-weight: 550;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-spring);
+}
+
+.notes-toolbar-bar .notes-mode-switcher .mode-chip:hover {
+  color: var(--text);
+}
+
+.notes-toolbar-bar .notes-mode-switcher .mode-chip.is-active {
+  background-color: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: var(--shadow-soft);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .notes-toolbar-bar .notes-mode-switcher .mode-chip.is-active {
+    animation: notes-chip-squash 280ms var(--ease-spring);
+  }
+}
+
+@keyframes notes-chip-squash {
+  0% {
+    scale: 1 1;
+  }
+  42% {
+    scale: 1.12 0.88;
+  }
+  100% {
+    scale: 1 1;
+  }
+}
+
+.notes-toolbar-collapse-btn {
+  flex-shrink: 0;
+  margin-left: var(--space-1);
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background-color: var(--surface-rail);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    color var(--dur-fast) var(--ease-spring),
+    border-color var(--dur-fast) var(--ease-spring);
+}
+
+.notes-toolbar-collapse-btn:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.notes-toolbar-collapse-btn svg {
+  transition: transform var(--dur-enter) var(--ease-spring);
+}
+
+.notes-toolbar-bar.is-collapsed .notes-toolbar-collapse-btn {
+  margin-left: auto;
+}
+
+.notes-toolbar-bar.is-collapsed .notes-toolbar-collapse-btn svg {
+  transform: rotate(180deg);
+}
+
+/* Collapsible sections animate width/opacity so the bar shrinks to a slim pill */
+.notes-toolbar-bar .notes-format-toolbar,
+.notes-toolbar-bar .notes-toolbar-right,
+.notes-toolbar-bar .notes-handwritten-toolbar-group {
+  max-width: 1400px;
+  opacity: 1;
+}
+
+@media (min-width: 768px) {
+  .notes-toolbar-bar {
+    position: relative;
+    width: fit-content;
+    max-width: calc(100% - 2 * var(--space-4));
+    min-width: 0;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .notes-toolbar-bar:not(.is-collapsed) {
+    width: calc(100% - 2 * var(--space-4));
+  }
+
+  /* Two centered rows: [modes + formatting] / [note actions] */
+  .notes-toolbar-bar .notes-toolbar-inner {
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    row-gap: 6px;
+    column-gap: var(--space-3);
+    padding: 8px 48px;
+  }
+
+  .notes-toolbar-bar .notes-format-toolbar {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: center;
+    overflow: visible;
+  }
+
+  .notes-toolbar-bar .notes-toolbar-right {
+    flex: 1 0 100%;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-left: 0;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+  }
+
+  /* Sidebar icon pinned top-left, collapse chevron pinned top-right */
+  .notes-toolbar-bar .notes-sidebar-toggle-btn {
+    position: absolute;
+    top: 8px;
+    left: 10px;
+    width: 30px;
+    height: 30px;
+    min-height: 0;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border);
+    background-color: var(--surface-rail);
+    color: var(--text-muted);
+  }
+
+  .notes-toolbar-bar .notes-sidebar-toggle-btn:hover {
+    color: var(--text);
+    border-color: var(--border-strong);
+  }
+
+  .notes-toolbar-bar .notes-toolbar-collapse-btn {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    width: 30px;
+    height: 30px;
+    margin: 0;
+  }
+
+  .notes-toolbar-bar.is-collapsed .notes-toolbar-collapse-btn {
+    margin: 0;
+  }
+
+  .notes-toolbar-bar.is-collapsed .notes-format-toolbar,
+  .notes-toolbar-bar.is-collapsed .notes-toolbar-right,
+  .notes-toolbar-bar.is-collapsed .notes-handwritten-toolbar-group,
+  .notes-toolbar-bar.is-collapsed .notes-toolbar-sep {
+    display: none;
+  }
+}
+
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .notes-toolbar-bar {
+    transition: width var(--dur-enter) var(--ease-spring);
+  }
+
+  .notes-toolbar-bar:not(.is-collapsed) .notes-format-toolbar,
+  .notes-toolbar-bar:not(.is-collapsed) .notes-toolbar-right,
+  .notes-toolbar-bar:not(.is-collapsed) .notes-handwritten-toolbar-group {
+    animation: notes-toolbar-reveal var(--dur-enter) var(--ease-spring) both;
+  }
+}
+
+@keyframes notes-toolbar-reveal {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@media (max-width: 767px) {
+  .notes-toolbar-bar {
+    margin: 0;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    box-shadow: none;
+  }
 }
 
 .notes-mode-switcher {

@@ -158,6 +158,7 @@ export type NotesViewMode = 'live' | 'reading' | 'source';
 type SaveState = 'idle' | 'saving' | 'saved' | 'error' | 'conflict';
 
 const SIDEBAR_STORAGE_KEY = 'atrium.notes.sidebar.open';
+const TOOLBAR_COLLAPSED_STORAGE_KEY = 'atrium.notes.toolbar.collapsed';
 const AUTOSAVE_DELAY_MS = 700;
 
 interface NotesPageProps {
@@ -250,6 +251,15 @@ function readInitialSidebarOpen(): boolean {
   }
 }
 
+function readInitialToolbarCollapsed(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(TOOLBAR_COLLAPSED_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 export function NotesPage({
   userId,
   initialTarget = null,
@@ -263,6 +273,20 @@ export function NotesPage({
   onAnnounce,
 }: NotesPageProps) {
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(readInitialSidebarOpen);
+  const [toolbarCollapsed, setToolbarCollapsed] = useState<boolean>(
+    readInitialToolbarCollapsed,
+  );
+  const toggleToolbarCollapsed = () => {
+    setToolbarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(TOOLBAR_COLLAPSED_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage errors in restricted contexts
+      }
+      return next;
+    });
+  };
   const [folders, setFolders] = useState<NoteFolder[]>([]);
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [generalExplainers, setGeneralExplainers] = useState<
@@ -3048,7 +3072,9 @@ export function NotesPage({
 
   return (
     <main className="notes-page-shell" aria-label="Markdown Notes">
-      <div className="notes-toolbar-bar">
+      <div
+        className={`notes-toolbar-bar ${toolbarCollapsed ? 'is-collapsed' : ''}`}
+      >
         {(voice.isListening || voice.sttBusy || voice.sttError) && (
           <div
             className={`notes-voice-banner ${voice.sttError ? 'is-error' : ''}`}
@@ -3074,12 +3100,26 @@ export function NotesPage({
             className="btn btn-ghost btn-xs notes-sidebar-toggle-btn"
             onClick={toggleSidebar}
             title="Toggle sidebar (Cmd/Ctrl+\)"
+            aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
             aria-expanded={sidebarOpen}
           >
             <MenuIcon className="notes-mobile-only" />
-            <span className="notes-label-desktop">
-              {sidebarOpen ? 'Hide sidebar' : 'Sidebar'}
-            </span>
+            <svg
+              className="notes-desktop-only notes-sidebar-icon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="4" width="18" height="16" rx="3" />
+              <path d="M9 4v16" />
+              {sidebarOpen && <path d="M5.5 9h1.5M5.5 12h1.5M5.5 15h1.5" />}
+            </svg>
             <span className="notes-label-mobile">Files</span>
           </button>
 
@@ -3330,6 +3370,30 @@ export function NotesPage({
               </div>
             </>
           )}
+
+          <button
+            id="notes-toolbar-collapse"
+            type="button"
+            className="notes-toolbar-collapse-btn notes-desktop-only"
+            onClick={toggleToolbarCollapsed}
+            aria-expanded={!toolbarCollapsed}
+            aria-label={toolbarCollapsed ? 'Expand toolbar' : 'Collapse toolbar'}
+            title={toolbarCollapsed ? 'Expand toolbar' : 'Collapse toolbar'}
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m6 15 6-6 6 6" />
+            </svg>
+          </button>
         </div>
 
         {activeNote &&
