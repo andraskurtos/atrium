@@ -116,7 +116,7 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 - **Guided Split-View Learn Workspace (`LearnHarnessService` + `LearnWorkspace.tsx`):**
   - 6-stage state machine: `intake` → `diagnostic` → `planning` → `teaching` → `verifying` → `completed`.
   - Multi-source scope filtering (`LearnScopeFilter`: courses, activity items, curriculums, topics, freeform topic, optional web search) — isolates chat threads from regular `ChatSidebar`.
-  - Split-view interactive textbook pages (`learn_pages`) with highlight-to-ask side Q&A, hydrated Personal Knowledge Graph analogy pills, verified citations (`LearnCitationSanitizer` repairs broken Markdown links, strips hallucinated/empty note citations, and tracks web page citations), optional `readAloudScript` narration, inline diagnostic/verification quizzes, save-to-reference-note, and stylus scratchpad drawer with Vision Tutor snapshot upload.
+  - Split-view interactive textbook pages (`learn_pages`) with highlight-to-ask side Q&A, hydrated Personal Knowledge Graph analogy pills, verified citations (`LearnCitationSanitizer` repairs broken Markdown links, strips hallucinated/empty note citations, and tracks web page citations), optional `readAloudScript` narration, inline diagnostic/verification quizzes, save-to-reference-note, and stylus scratchpad drawer with Vision Tutor snapshot upload. Its tutor composer reuses `chat/useChatAttachments` and `chat/ChatComposer` (learn variant) without adopting the chat model picker or context toggles.
 
 ---
 
@@ -139,7 +139,7 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 - **Backend:** `api/Atrium.Api/Chat/` (`ChatEndpoints.cs`, `AiConfigEndpoints.cs`, `VoiceEndpoints.cs`, `OpenAiChatService.cs`, `AiConfigService.cs`, `ChatAttachmentService.cs`, `WebToolsService.cs`, `SafeHttpFetcher.cs`, `HtmlMarkdownConverter.cs`, `PlotRunnerService.cs`, `PlotRunnerOptions.cs`, `VoiceService.cs`, `*Contracts.cs`)
 - **Plot Runner Sidecar:** `plot-runner/` (`plot_runner.py`, `Dockerfile`, `requirements.txt`, `test_plot_runner.py`)
 - **Entities:** `api/Atrium.Api/Data/Entities/Chat/` (`AiProvider`, `AiModel`, `ChatThread`, `ChatMessageEntity`, `ChatAttachment`)
-- **Frontend:** `web/src/features/chat/` (`ChatSidebar.tsx`, `VoiceSettingsCard.tsx`, `aiConfigClient.ts`, `chatClient.ts`, `voiceClient.ts`, `voiceHelpers.ts`, `useVoice.ts`), `web/src/types/ai.ts`, `web/src/styles/chat.css`, `web/src/styles/voice.css`
+- **Frontend:** `web/src/features/chat/` (`ChatSidebar.tsx`, `ChatComposer.tsx`, `useChatAttachments.ts`, `VoiceSettingsCard.tsx`, `aiConfigClient.ts`, `chatClient.ts`, `voiceClient.ts`, `voiceHelpers.ts`, `useVoice.ts`), `web/src/types/ai.ts`, `web/src/styles/chat.css`, `web/src/styles/voice.css`
 
 **Key mechanics:**
 - **Multi-provider AI & Household sharing:** Users configure OpenAI-compatible providers and models with default chat, vision, and fast model slots. Owners can opt in to share AI/web-search/voice configuration with household members (`shareAiConfigWithHousehold` / `useOwnerAiConfig`).
@@ -148,6 +148,7 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 - **Safe web tools:** Configurable DuckDuckGo / Tavily / Brave / SearXNG search plus SSRF-hardened `SafeHttpFetcher` (no auto-redirects, private IP blocks) and `HtmlMarkdownConverter`.
 - **Isolated `render_plot` sidecar:** `PlotRunnerService` sends Python plotting scripts to `atrium-plot-runner` (Docker `internal_plot` network, `read_only: true`, `cap_drop: ALL`, AST import/builtin validator, 10s timeout, SVG sanitizer) and saves rendered figures as authenticated `generated_plot` attachments.
 - **Voice TTS & STT (Milestone 4B):** `/api/voice/*` supports Browser Web Speech, ElevenLabs TTS (with voice list proxy), and OpenAI-compatible TTS/STT (`multipart/form-data` up to 25 MB), paired with `useVoice.ts` and `voiceHelpers.ts` (prefers stored `readAloudScript` via `resolveReadAloudText`, with rich Markdown/callout/frontmatter/image-alt/LaTeX speech cleanup & sentence chunking).
+- **Shared chat composer (`ChatComposer.tsx` + `useChatAttachments.ts`):** Owns pending attachments, the five-file cap, paste/drop/file-input and drag state, upload/voice banners, auto-resize textarea with stop-speaking, and mic/send-stop chrome. `ChatSidebar` supplies its Web/Write/Learn/model toolbar extras as children; `LearnWorkspace` reuses the hook and `learn` chrome variant with only its attach button as a toolbar child.
 
 ---
 
