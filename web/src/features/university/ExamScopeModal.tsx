@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   getExamScopeConfig,
   updateExamScopeConfig,
 } from '../learning/learningClient';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { DialogHeader } from '../../shared/components/DialogHeader';
+import { FormField } from '../../shared/components/FormField';
+import { FormFooter } from '../../shared/components/FormFooter';
 import type { ExamScopeConfig } from '../../types/learning';
 
 interface ExamScopeModalProps {
@@ -17,7 +20,10 @@ export function ExamScopeModal({
   onClose,
   onSaved,
 }: ExamScopeModalProps) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const { dialogRef, dialogProps } = useNativeDialog({
+    isOpen: examItemId !== null,
+    onClose,
+  });
   const [config, setConfig] = useState<ExamScopeConfig | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -26,24 +32,6 @@ export function ExamScopeModal({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [useCustomScope, setUseCustomScope] = useState(false);
   const [targetInput, setTargetInput] = useState('');
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (examItemId) {
-      if (!dialog.open) {
-        dialog.showModal();
-      }
-      const detach = attachClosedByFallback(dialog, onClose);
-      return detach;
-    }
-
-    if (dialog.open) {
-      dialog.close();
-    }
-    return undefined;
-  }, [examItemId, onClose]);
 
   useEffect(() => {
     if (!examItemId) {
@@ -151,36 +139,37 @@ export function ExamScopeModal({
   return (
     <dialog
       ref={dialogRef}
-      className="modal-dialog uni-exam-scope-dialog"
-      closedby="any"
-      onClose={onClose}
+      className="atrium-dialog uni-exam-scope-dialog"
+      aria-labelledby="exam-scope-dialog-title"
+      {...dialogProps}
     >
-      <div className="modal-header">
-        <div>
-          <h2 className="modal-title">
-            {config ? `Exam Scope · ${config.examTitle}` : 'Exam Scope'}
-          </h2>
-          {config && (
-            <p className="meta-text">
-              {config.examActivityType === 'exam'
-                ? 'Final exam defaults to all preceding course sessions.'
-                : 'Midterm defaults to sessions since the previous midterm.'}
-            </p>
-          )}
-        </div>
-        <button
-          type="button"
-          className="btn btn-ghost btn-compact"
-          onClick={onClose}
-          aria-label="Close exam scope dialog"
-        >
-          ✕
-        </button>
-      </div>
+      <DialogHeader
+        titleId="exam-scope-dialog-title"
+        title={config ? `Exam Scope · ${config.examTitle}` : 'Exam Scope'}
+        subtitle={
+          config
+            ? config.examActivityType === 'exam'
+              ? 'Final exam defaults to all preceding course sessions.'
+              : 'Midterm defaults to sessions since the previous midterm.'
+            : undefined
+        }
+        onClose={onClose}
+        closeLabel="Close exam scope dialog"
+      />
 
-      <div className="modal-body uni-exam-scope-body">
+      <form
+        className="uni-exam-scope-body"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!saving) void handleSave();
+        }}
+      >
         {loading && <p className="meta-text">Loading exam scope…</p>}
-        {error && <p className="form-error">{error}</p>}
+        {!config && error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
 
         {config && !loading && (
           <>
@@ -209,10 +198,13 @@ export function ExamScopeModal({
               </div>
             </div>
 
-            <div className="form-field">
-              <label htmlFor="exam-scope-target-input" className="field-label">
-                Exam Target Mastery % (optional override)
-              </label>
+            <FormField
+              htmlFor="exam-scope-target-input"
+              label="Exam Target Mastery % (optional override)"
+              className="field-group"
+              error={error}
+              errorClassName="form-error"
+            >
               <div className="uni-exam-scope-target-row">
                 <input
                   id="exam-scope-target-input"
@@ -220,7 +212,7 @@ export function ExamScopeModal({
                   min={1}
                   max={100}
                   step={1}
-                  className="text-input"
+                  className="input-control"
                   placeholder={`Inherit course target (${config.courseTargetMasteryPercent}%)`}
                   value={targetInput}
                   onChange={(e) => setTargetInput(e.target.value)}
@@ -235,7 +227,7 @@ export function ExamScopeModal({
                   </button>
                 )}
               </div>
-            </div>
+            </FormField>
 
             <div className="uni-exam-scope-list-head">
               <span className="field-label">
@@ -282,26 +274,24 @@ export function ExamScopeModal({
             )}
           </>
         )}
-      </div>
 
-      <div className="modal-footer">
-        <button
-          type="button"
-          className="btn btn-ghost"
-          onClick={onClose}
-          disabled={saving}
+        <FormFooter
+          className="uni-dialog-footer"
+          submitLabel="Save Exam Scope"
+          savingLabel="Saving…"
+          saving={saving}
+          submitDisabled={loading || !config}
         >
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => void handleSave()}
-          disabled={saving || loading || !config}
-        >
-          {saving ? 'Saving…' : 'Save Exam Scope'}
-        </button>
-      </div>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={onClose}
+            disabled={saving}
+          >
+            Cancel
+          </button>
+        </FormFooter>
+      </form>
     </dialog>
   );
 }
