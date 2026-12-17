@@ -22,6 +22,8 @@ import { LearningPage, type LearningSubTab } from './features/learning/LearningP
 import { LocalStatusCard } from './features/dashboard/LocalStatusCard';
 import { MobileTabBar } from './shared/components/MobileTabBar';
 import { QuickCapture } from './features/dashboard/QuickCapture';
+import { TodayProgressRing } from './features/dashboard/TodayProgressRing';
+import { TodayTimelineCard } from './features/dashboard/TodayTimelineCard';
 import { TopBar } from './shared/components/TopBar';
 import { UniversityPage } from './features/university/UniversityPage';
 import { UniversityTileCard } from './features/university/UniversityTileCard';
@@ -3575,9 +3577,68 @@ export function App() {
             />
           </Suspense>
         ) : (
-          <div className="dashboard-container" data-mobile-tab={mobileTab}>
-            <main className="focus-stream">
-              <header className="stream-header" data-mobile-section="stream">
+          <div className="dashboard-container bento-dashboard" data-mobile-tab={mobileTab}>
+            <aside className="bento-left-rail context-rail" aria-label="Calendar and today timeline">
+              <div className="rail-group" data-mobile-section="calendar">
+                <CalendarCard
+                  todayKey={todayKey}
+                  selectedDateKey={selectedDateKey}
+                  calendars={calendars}
+                  events={events}
+                  loading={calendarLoading}
+                  isExpandedOpen={isCalendarExpanded}
+                  weekStartsOn={preferences.weekStartsOn}
+                  timeFormat={preferences.timeFormat}
+                  onSelectDate={(nextDate) => selectDay(nextDate, true)}
+                  onViewYearChange={handleViewYearChange}
+                  onCreateCalendar={handleCreateCalendar}
+                  onToggleCalendarVisibility={handleToggleCalendarVisibility}
+                  onDeleteCalendar={handleDeleteCalendar}
+                  onCreateEvent={handleCreateEvent}
+                  onUpdateEvent={handleUpdateEvent}
+                  onDeleteEvent={handleDeleteEvent}
+                  onImportIcs={handleImportIcs}
+                  onExportIcs={handleExportIcs}
+                  onToggleExpanded={setIsCalendarExpanded}
+                  onOpenLinkedNote={(target) => {
+                    setPendingNoteTarget(target);
+                    navigateTo('notes');
+                  }}
+                />
+                <TodayTimelineCard
+                  selectedDateKey={selectedDateKey}
+                  selectedDateLabel={selectedDateLabel}
+                  isToday={isViewingToday}
+                  nowMs={nowMs}
+                  calendars={calendars}
+                  events={events}
+                  timeFormat={preferences.timeFormat}
+                  onOpenCalendarExpanded={() => setIsCalendarExpanded(true)}
+                  onOpenLinkedNote={(target) => {
+                    setPendingNoteTarget(target);
+                    navigateTo('notes');
+                  }}
+                />
+              </div>
+
+              <div className="rail-group rail-footer-group" data-mobile-section="stream">
+                <UniversityTileCard
+                  courses={universityCourses}
+                  loading={universityLoading}
+                  timeFormat={preferences.timeFormat}
+                  onOpenUniversity={openUniversityView}
+                />
+                <LocalStatusCard
+                  apiState={apiState}
+                  label={apiLabel}
+                  lastChecked={lastChecked}
+                  onRefresh={refreshHealth}
+                />
+              </div>
+            </aside>
+
+            <main className="bento-main focus-stream">
+              <header className="stream-header bento-header" data-mobile-section="stream">
                 <div className="welcome-badge-row">
                   <span
                     className={
@@ -3593,7 +3654,13 @@ export function App() {
                 </div>
 
                 <div className="day-header-row">
-                  <h1 className="page-title">{selectedDateFormatted}</h1>
+                  <div className="day-header-title-group">
+                    <h1 className="page-title">{selectedDateFormatted}</h1>
+                    <TodayProgressRing
+                      completed={completedTaskCount}
+                      total={openTaskCount + completedTaskCount}
+                    />
+                  </div>
                   <div className="day-nav-bar" role="group" aria-label="Day navigation">
                     <button
                       id="day-prev-btn"
@@ -3785,7 +3852,19 @@ export function App() {
                 />
               </div>
 
-              <div data-mobile-section="stream">
+              <div className="bento-grid-2col" data-mobile-section="stream">
+                <ChecklistCard
+                  dateLabel={selectedDateLabel}
+                  isToday={isViewingToday}
+                  items={
+                    dayLoadedDateKey === selectedDateKey ? dayItems : []
+                  }
+                  loading={dayLoading || dayLoadedDateKey !== selectedDateKey}
+                  onToggleItem={handleToggleDailyItem}
+                  onEditItemTitle={handleEditDailyItemTitle}
+                  onMoveItemToNextDay={handleMoveDailyItemToNextDay}
+                  onDeleteItem={handleDeleteDailyItem}
+                />
                 <StudyNextCard
                   refreshKey={learningRefreshKey + quizRefreshKey + flashcardRefreshKey}
                   onOpenUniversityItem={(courseId, itemId) =>
@@ -3805,21 +3884,6 @@ export function App() {
                     void studyLauncher.launchFlashcardDeck(deckId)
                   }
                   onAnnounce={announce}
-                />
-              </div>
-
-              <div data-mobile-section="stream">
-                <ChecklistCard
-                  dateLabel={selectedDateLabel}
-                  isToday={isViewingToday}
-                  items={
-                    dayLoadedDateKey === selectedDateKey ? dayItems : []
-                  }
-                  loading={dayLoading || dayLoadedDateKey !== selectedDateKey}
-                  onToggleItem={handleToggleDailyItem}
-                  onEditItemTitle={handleEditDailyItemTitle}
-                  onMoveItemToNextDay={handleMoveDailyItemToNextDay}
-                  onDeleteItem={handleDeleteDailyItem}
                 />
               </div>
 
@@ -3854,51 +3918,6 @@ export function App() {
                 />
               </div>
             </main>
-
-            <aside className="context-rail" aria-label="Context utility rail">
-              <div className="rail-group" data-mobile-section="calendar">
-                <CalendarCard
-                  todayKey={todayKey}
-                  selectedDateKey={selectedDateKey}
-                  calendars={calendars}
-                  events={events}
-                  loading={calendarLoading}
-                  isExpandedOpen={isCalendarExpanded}
-                  weekStartsOn={preferences.weekStartsOn}
-                  timeFormat={preferences.timeFormat}
-                  onSelectDate={(nextDate) => selectDay(nextDate, true)}
-                  onViewYearChange={handleViewYearChange}
-                  onCreateCalendar={handleCreateCalendar}
-                  onToggleCalendarVisibility={handleToggleCalendarVisibility}
-                  onDeleteCalendar={handleDeleteCalendar}
-                  onCreateEvent={handleCreateEvent}
-                  onUpdateEvent={handleUpdateEvent}
-                  onDeleteEvent={handleDeleteEvent}
-                  onImportIcs={handleImportIcs}
-                  onExportIcs={handleExportIcs}
-                  onToggleExpanded={setIsCalendarExpanded}
-                  onOpenLinkedNote={(target) => {
-                    setPendingNoteTarget(target);
-                    navigateTo('notes');
-                  }}
-                />
-              </div>
-
-              <div className="rail-group" data-mobile-section="stream">
-                <UniversityTileCard
-                  courses={universityCourses}
-                  loading={universityLoading}
-                  timeFormat={preferences.timeFormat}
-                  onOpenUniversity={openUniversityView}
-                />
-                <LocalStatusCard
-                  apiState={apiState}
-                  label={apiLabel}
-                  lastChecked={lastChecked}
-                  onRefresh={refreshHealth}
-                />
-              </div>
-            </aside>
           </div>
         )}
       </div>
