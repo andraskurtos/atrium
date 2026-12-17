@@ -126,6 +126,14 @@ import { MenuIcon, MoreHorizontalIcon } from '../../shared/components/Icons';
 import { InkCanvas } from './InkCanvas';
 import { NotesToolbarCollapse } from './NotesToolbarCollapse';
 import {
+  MicIcon,
+  PencilIcon,
+  ScriptIcon,
+  SparklesIcon,
+  SpeakerIcon,
+  StopIcon,
+} from './NotesToolbarIcons';
+import {
   MarkdownEditor,
   type MarkdownEditorHandle,
 } from './MarkdownEditor';
@@ -3013,7 +3021,8 @@ export function NotesPage({
           onMouseDown={keepFocus}
           onClick={handleOpenInsertSketch}
         >
-          ✏️ Sketch
+          <PencilIcon />
+          Sketch
         </button>
         <button
           type="button"
@@ -3053,11 +3062,19 @@ export function NotesPage({
             }
           }}
         >
-          {voice.sttBusy
-            ? 'Transcribing…'
-            : voice.isListening
-              ? '⏹ Stop'
-              : '🎤 Dictate'}
+          {voice.sttBusy ? (
+            'Transcribing…'
+          ) : voice.isListening ? (
+            <>
+              <StopIcon />
+              Stop
+            </>
+          ) : (
+            <>
+              <MicIcon />
+              Dictate
+            </>
+          )}
         </button>
         <button
           type="button"
@@ -3188,7 +3205,10 @@ export function NotesPage({
               className="notes-toolbar-collapse--handwritten"
             >
               <div className="notes-handwritten-toolbar-group">
-              <span className="pill-neutral">✏️ Handwritten</span>
+              <span className="pill-neutral">
+                <PencilIcon width={13} height={13} />
+                Handwritten
+              </span>
               <button
                 type="button"
                 className={`btn btn-xs ${handwrittenDrawerOpen ? 'btn-primary' : 'btn-secondary'}`}
@@ -3203,9 +3223,14 @@ export function NotesPage({
                 disabled={transcribingHandwrittenPage || handwrittenLoading}
                 onClick={() => void handleTranscribeHandwrittenPage()}
               >
-                {transcribingHandwrittenPage
-                  ? 'Transcribing…'
-                  : '✨ Transcribe Page'}
+                {transcribingHandwrittenPage ? (
+                  'Transcribing…'
+                ) : (
+                  <>
+                    <SparklesIcon />
+                    Transcribe Page
+                  </>
+                )}
               </button>
               <button
                 type="button"
@@ -3269,11 +3294,19 @@ export function NotesPage({
                     }
                     onClick={handleToggleNoteReadAloud}
                   >
-                    {voice.ttsLoadingId === `note:${activeNote.id}`
-                      ? 'Loading…'
-                      : voice.speakingId === `note:${activeNote.id}`
-                        ? '⏹ Stop Reading'
-                        : '🔊 Read Aloud'}
+                    {voice.ttsLoadingId === `note:${activeNote.id}` ? (
+                      'Loading…'
+                    ) : voice.speakingId === `note:${activeNote.id}` ? (
+                      <>
+                        <StopIcon />
+                        Stop Reading
+                      </>
+                    ) : (
+                      <>
+                        <SpeakerIcon />
+                        Read Aloud
+                      </>
+                    )}
                   </button>
                   <button
                     type="button"
@@ -3288,11 +3321,16 @@ export function NotesPage({
                     }
                     onClick={() => setShowReadAloudScript((prev) => !prev)}
                   >
-                    {showReadAloudScript
-                      ? 'Hide Script'
-                      : activeNote.readAloudScript?.trim()
-                        ? '📝 Script'
-                        : 'Script'}
+                    {showReadAloudScript ? (
+                      'Hide Script'
+                    ) : activeNote.readAloudScript?.trim() ? (
+                      <>
+                        <ScriptIcon />
+                        Script
+                      </>
+                    ) : (
+                      'Script'
+                    )}
                   </button>
                 </div>
                 <div className="notes-split-controls notes-desktop-only">
@@ -3571,7 +3609,8 @@ export function NotesPage({
                     className="btn btn-secondary"
                     onClick={() => void handleCreateHandwrittenNote(null)}
                   >
-                    ✏️ New Handwritten Note
+                    <PencilIcon />
+                    New Handwritten Note
                   </button>
                   {localPr1Draft && (
                     <button
@@ -3723,9 +3762,14 @@ export function NotesPage({
                           }
                           onClick={() => void handleTranscribeHandwrittenPage()}
                         >
-                          {transcribingHandwrittenPage
-                            ? 'Transcribing…'
-                            : '✨ Transcribe Page with Vision AI'}
+                          {transcribingHandwrittenPage ? (
+                            'Transcribing…'
+                          ) : (
+                            <>
+                              <SparklesIcon />
+                              Transcribe Page with Vision AI
+                            </>
+                          )}
                         </button>
                         {handwrittenTranscriptNotice && (
                           <span className="meta-text">

@@ -34,6 +34,7 @@ import {
   SearchIcon,
   UploadIcon,
 } from '../../shared/components/Icons';
+import { PaperclipIcon, PencilIcon, SparklesIcon } from './NotesToolbarIcons';
 
 const SHOW_UNI_KEY = 'atrium.notes.sidebar.showUni';
 const SHOW_LEARNING_KEY = 'atrium.notes.sidebar.showLearning';
@@ -566,7 +567,7 @@ export function NotesSidebar({
           }
         >
           <span className="notes-tree-artifact-glyph" aria-hidden="true">
-            📎
+            <PaperclipIcon width={13} height={13} />
           </span>
           <span className="notes-tree-note-title">{artifact.fileName}</span>
         </button>
@@ -627,7 +628,7 @@ export function NotesSidebar({
           title="Handwritten note"
           aria-label="Handwritten note"
         >
-          ✏️
+          <PencilIcon width={12} height={12} />
         </span>
       )}
       {!note.effectiveAllowAgentRead && (
@@ -900,7 +901,10 @@ export function NotesSidebar({
                 }}
                 title="New handwritten note"
               >
-                <span>✏️ Handwritten</span>
+                <span>
+                  <PencilIcon width={13} height={13} />
+                  Handwritten
+                </span>
               </button>
             )}
             <button
@@ -1142,7 +1146,13 @@ export function NotesSidebar({
                     }}
                   >
                     <span className="notes-tree-note-title">
-                      {note.noteKind === 'handwritten' ? '✏️ ' : ''}
+                      {note.noteKind === 'handwritten' && (
+                        <PencilIcon
+                          width={12}
+                          height={12}
+                          className="notes-inline-icon"
+                        />
+                      )}
                       {note.title}
                     </span>
                     {note.linkLabel && (
@@ -1256,7 +1266,12 @@ export function NotesSidebar({
                           }
                         >
                           <span className="notes-tree-note-title">
-                            ✨ {explainer.title}
+                            <SparklesIcon
+                              width={13}
+                              height={13}
+                              className="notes-inline-icon"
+                            />
+                            {explainer.title}
                           </span>
                           <span className="meta-text mono-num">
                             v{explainer.version}

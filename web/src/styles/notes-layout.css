@@ -302,7 +302,20 @@
 
 .notes-tree-artifact-glyph {
   flex-shrink: 0;
-  font-size: 0.76rem;
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-muted);
+}
+
+.notes-inline-icon {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+
+.notes-tree-handwritten-badge {
+  display: inline-flex;
+  align-items: center;
 }
 
 .notes-tree-occ-label {

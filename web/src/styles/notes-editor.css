@@ -300,13 +300,80 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
 }
 
-.notes-fmt-btn {
-  min-width: 26px;
-  padding: 4px 6px;
-  font-size: 0.8125rem;
+/* Notes toolbar text controls: soft Botanical Paper pill chips */
+.notes-toolbar-bar .notes-fmt-btn {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background-color: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+  font-weight: 550;
+  letter-spacing: 0.005em;
+  transition:
+    background-color var(--dur-fast) var(--ease-spring),
+    border-color var(--dur-fast) var(--ease-spring),
+    color var(--dur-fast) var(--ease-spring);
+}
+
+.notes-toolbar-bar .notes-fmt-btn:hover:not(:disabled) {
+  background-color: var(--surface-rail);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.notes-toolbar-bar .btn svg {
+  flex-shrink: 0;
+}
+
+.notes-toolbar-bar .notes-handwritten-toolbar-group .pill-neutral {
+  gap: 5px;
+}
+
+.notes-toolbar-bar .notes-toolbar-right .btn-ghost,
+.notes-toolbar-bar .notes-toolbar-right .btn-secondary,
+.notes-toolbar-bar .notes-handwritten-toolbar-group .btn-ghost,
+.notes-toolbar-bar .notes-handwritten-toolbar-group .btn-secondary {
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-subtle);
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+  font-weight: 550;
+  transition:
+    background-color var(--dur-fast) var(--ease-spring),
+    border-color var(--dur-fast) var(--ease-spring),
+    color var(--dur-fast) var(--ease-spring);
+}
+
+.notes-toolbar-bar .notes-toolbar-right .btn-ghost:hover:not(:disabled),
+.notes-toolbar-bar .notes-toolbar-right .btn-secondary:hover:not(:disabled),
+.notes-toolbar-bar .notes-handwritten-toolbar-group .btn-ghost:hover:not(:disabled),
+.notes-toolbar-bar .notes-handwritten-toolbar-group .btn-secondary:hover:not(:disabled) {
+  background-color: var(--surface-rail);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.notes-toolbar-bar .notes-toolbar-right .btn-ghost.uni-danger-text,
+.notes-toolbar-bar .notes-toolbar-right .btn-ghost.uni-danger-text:hover:not(:disabled) {
+  color: var(--danger);
+}
+
+.notes-toolbar-bar .notes-toolbar-right .btn-ghost.is-active,
+.notes-toolbar-bar .notes-handwritten-toolbar-group .btn-ghost.is-active {
+  background-color: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+  color: var(--accent-soft-text);
 }
 
 .notes-toolbar-sep {
