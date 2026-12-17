@@ -102,6 +102,23 @@ const COMMON_TIMEZONES = [
   'Australia/Sydney',
 ];
 
+type AccountSettingsPage =
+  | 'profile'
+  | 'preferences'
+  | 'security'
+  | 'household'
+  | 'ai'
+  | 'developer';
+
+const ACCOUNT_PAGE_DESCRIPTIONS: Record<AccountSettingsPage, string> = {
+  profile: 'Identity, contact details, timezone, and profile photo shown across Atrium.',
+  preferences: 'Appearance, calendar and time formats, notifications, and daily brief behavior.',
+  security: 'Password, passkeys, and account security controls.',
+  household: 'Invite people, manage household members, and control shared access.',
+  ai: 'AI providers, shared models, web search, and voice settings for the assistant.',
+  developer: 'Scoped MCP agent tokens and personal data export.',
+};
+
 const AVAILABLE_SCOPES = [
   'calendar:read',
   'calendar:write',
@@ -152,6 +169,7 @@ export function AccountPage({
   const isOwner = profile.role === 'Owner';
 
   // Profile draft state
+  const [activePage, setActivePage] = useState<AccountSettingsPage>('profile');
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [username, setUsername] = useState(profile.username);
   const [email, setEmail] = useState(profile.email);
@@ -682,6 +700,14 @@ export function AccountPage({
   };
 
   const otherSessionCount = sessions.filter((s) => !s.isCurrent).length;
+  const settingsPageOptions: { id: AccountSettingsPage; label: string }[] = [
+    { id: 'profile', label: 'Profile' },
+    { id: 'preferences', label: 'Preferences' },
+    { id: 'security', label: 'Security' },
+    ...(isOwner ? [{ id: 'household' as const, label: 'Household' }] : []),
+    { id: 'ai', label: 'AI & Voice' },
+    { id: 'developer', label: 'Developer' },
+  ];
 
   return (
     <div className="dashboard-container account-container">
@@ -700,13 +726,23 @@ export function AccountPage({
           </div>
           <p className="kicker">ATRIUM · ACCOUNT &amp; SECURITY</p>
           <h1 className="page-title">Account &amp; Settings</h1>
-          <p className="stream-summary">
-            Manage your profile identity, password, workspace preferences, active
-            sessions, and scoped MCP agent credentials.
-          </p>
+          <p className="stream-summary">{ACCOUNT_PAGE_DESCRIPTIONS[activePage]}</p>
         </header>
 
+        <div className="account-settings-nav">
+          <SegmentedToggle
+            value={activePage}
+            onChange={setActivePage}
+            ariaLabel="Settings pages"
+            className="account-settings-pages"
+            groupRole="tablist"
+            optionRole="tab"
+            options={settingsPageOptions}
+          />
+        </div>
+
         {/* 1. Profile & Identity */}
+        {activePage === 'profile' && (
         <section className="card" aria-labelledby="profile-heading">
           <div className="card-header">
             <h2 id="profile-heading" className="card-title">
@@ -875,8 +911,10 @@ export function AccountPage({
             </div>
           </form>
         </section>
+        )}
 
         {/* 2. Password & Passkeys */}
+        {activePage === 'security' && (
         <section className="card" aria-labelledby="security-heading">
           <div className="card-header">
             <div className="card-header-group">
@@ -1010,9 +1048,10 @@ export function AccountPage({
             </p>
           </div>
         </section>
+        )}
 
         {/* 3. Household Invites & Members (Owner-only) */}
-        {isOwner && (
+        {isOwner && activePage === 'household' && (
           <section className="card" aria-labelledby="household-heading">
             <div className="card-header">
               <div className="card-header-group">
@@ -1197,6 +1236,7 @@ export function AccountPage({
         )}
 
         {/* 4. Preferences & Notifications */}
+        {activePage === 'preferences' && (
         <section className="card" aria-labelledby="preferences-heading">
           <div className="card-header">
             <h2 id="preferences-heading" className="card-title">
@@ -1389,8 +1429,11 @@ export function AccountPage({
             </ul>
           </div>
         </section>
+        )}
 
         {/* 5. AI Assistant (Multi-Provider Models & Web Search) */}
+        {activePage === 'ai' && (
+        <>
         <section className="card" aria-labelledby="ai-assistant-heading">
           <div className="card-header">
             <div className="card-header-group">
@@ -2008,8 +2051,12 @@ export function AccountPage({
           onVoiceConfigChange={onVoiceConfigChange}
           onAnnounce={onAnnounce}
         />
+        </>
+        )}
 
         {/* 6. Scoped MCP Agent Tokens */}
+        {activePage === 'developer' && (
+        <>
         <section className="card" aria-labelledby="tokens-heading">
           <div className="card-header">
             <div className="card-header-group">
@@ -2244,6 +2291,8 @@ export function AccountPage({
             </button>
           </div>
         </section>
+        </>
+        )}
       </main>
 
       <aside className="context-rail" aria-label="Account summary and sessions">
