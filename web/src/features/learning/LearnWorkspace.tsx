@@ -17,6 +17,7 @@ import { getAttachmentMeta } from '../notes/attachmentsClient';
 import { formatRelativeTime } from '../account/authClient';
 import { uploadChatAttachment } from '../chat/chatClient';
 import { ChatMessageBubble } from '../chat/ChatMessageBubble';
+import type { DesktopChatMode } from '../../types/atrium';
 import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
 import {
   createEmptyInkDocument,
@@ -43,6 +44,7 @@ import {
   buildNextPageAdvancePrompt,
   filterMessagesForLearnPage,
   finishQuizResultSubmission,
+  resolveLearnWorkspaceChatLayout,
   formatLearnStageLabel,
   formatQuotedSelection,
   getLearnStageIndex,
@@ -99,6 +101,7 @@ export interface LearnWorkspaceProps {
   selectedModelId: string | null;
   defaultVisionModelId: string | null;
   theme: ThemePreference;
+  desktopChatMode?: DesktopChatMode;
   voiceConfig?: VoiceConfig | null;
   autoPrompt?: string | null;
   onConsumeAutoPrompt?: () => void;
@@ -139,6 +142,7 @@ export function LearnWorkspace({
   selectedModelId,
   defaultVisionModelId,
   theme,
+  desktopChatMode = 'sidecar',
   voiceConfig = null,
   autoPrompt,
   onConsumeAutoPrompt,
@@ -161,7 +165,33 @@ export function LearnWorkspace({
   const [showReadAloudScript, setShowReadAloudScript] = useState(false);
   const [planDrawerOpen, setPlanDrawerOpen] = useState(false);
   const [mobilePane, setMobilePane] = useState<'textbook' | 'chat'>('textbook');
+  const [spotlightChatOpen, setSpotlightChatOpen] = useState(false);
   const [unreadTextbookUpdate, setUnreadTextbookUpdate] = useState(false);
+
+  const chatLayout = resolveLearnWorkspaceChatLayout(
+    desktopChatMode,
+    spotlightChatOpen,
+  );
+
+  useEffect(() => {
+    if (!isOpen || desktopChatMode !== 'spotlight') {
+      return;
+    }
+    const handleSpotlightShortcut = (event: globalThis.KeyboardEvent) => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === 'j'
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        setSpotlightChatOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleSpotlightShortcut);
+    return () => window.removeEventListener('keydown', handleSpotlightShortcut);
+  }, [isOpen, desktopChatMode]);
 
   const [enableWebSearch, setEnableWebSearch] = useState(true);
   const [showAllMessages, setShowAllMessages] = useState(false);
@@ -1535,6 +1565,18 @@ export function LearnWorkspace({
             </select>
           )}
 
+          {chatLayout.isSpotlightMode && (
+            <button
+              type="button"
+              className={`chat-tool-chip ${chatLayout.isChatVisible ? 'is-active' : ''}`}
+              onClick={() => setSpotlightChatOpen((prev) => !prev)}
+              aria-pressed={chatLayout.isChatVisible}
+              title="Toggle Tutor Q&A panel (⌘J)"
+            >
+              💬 Tutor Q&amp;A <kbd className="mono-num">⌘J</kbd>
+            </button>
+          )}
+
           {session?.scope.allowWebSearch && (
             <button
               type="button"
@@ -1700,7 +1742,12 @@ export function LearnWorkspace({
           </button>
         </div>
       ) : session ? (
-        <div className="learn-ws-split" data-mobile-pane={mobilePane}>
+        <div
+          className={`learn-ws-split ${chatLayout.isTextbookFullWidth ? 'is-textbook-full-width' : ''}`}
+          data-mobile-pane={mobilePane}
+          data-chat-mode={desktopChatMode}
+          data-chat-open={chatLayout.isChatVisible ? 'true' : 'false'}
+        >
           {/* LEFT PANE: Textbook */}
           <section
             className="learn-textbook-pane"

@@ -884,6 +884,7 @@ export function App() {
   }, []);
   useEffect(() => {
     const handleChatShortcut = (event: KeyboardEvent) => {
+      if (activeLearnSessionId) return;
       const chatShortcutMode = resolveDesktopChatShortcut(event);
       if (!chatShortcutMode) return;
       event.preventDefault();
@@ -901,7 +902,7 @@ export function App() {
     };
     window.addEventListener('keydown', handleChatShortcut);
     return () => window.removeEventListener('keydown', handleChatShortcut);
-  }, [desktopChatMode, isChatOpen, profile]);
+  }, [activeLearnSessionId, desktopChatMode, isChatOpen, profile]);
   const [chatScope, setChatScope] = useState<ChatScope>({ courseId: null });
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatThreads, setChatThreads] = useState<ChatThreadSummary[]>([]);
@@ -4062,6 +4063,7 @@ export function App() {
         selectedModelId={selectedChatModelId}
         defaultVisionModelId={aiConfig?.defaultVisionModelId ?? null}
         theme={theme}
+        desktopChatMode={desktopChatMode}
         voiceConfig={voiceConfig}
         autoPrompt={activeLearnAutoPrompt}
         onConsumeAutoPrompt={() => setActiveLearnAutoPrompt(null)}

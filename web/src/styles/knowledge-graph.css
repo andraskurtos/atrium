@@ -517,3 +517,13 @@
     font-size: 16px;
   }
 }
+
+/* Botanical Paper Knowledge Graph refinements */
+.kg-canvas-shell,
+.kg-inspector-card {
+  border-radius: var(--radius-lg);
+}
+
+.kg-inspector-title {
+  font-family: var(--font-display);
+}
