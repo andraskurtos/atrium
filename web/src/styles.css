@@ -4,6 +4,7 @@
  * overrides always win after component rules on mobile viewports.
  */
 @import './styles/base.css';
+@import './styles/split-view.css';
 @import './styles/shell.css';
 @import './styles/account.css';
 @import './styles/calendar.css';
