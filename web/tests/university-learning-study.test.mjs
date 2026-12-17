@@ -34,7 +34,7 @@ test('resolveLearnWorkspaceChatLayout respects DesktopChatMode for textbook full
   });
 });
 
-test('LearnWorkspace and App wire desktopChatMode and Cmd/Ctrl+J toggle for spotlight mode', () => {
+test('LearnWorkspace and App wire desktopChatMode and Cmd/Ctrl+Shift+J toggle for spotlight mode', () => {
   const learnWs = readFileSync(
     resolve(WEB_DIR, 'src/features/learning/LearnWorkspace.tsx'),
     'utf8',

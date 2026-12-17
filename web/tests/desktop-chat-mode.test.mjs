@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_DESKTOP_CHAT_MODE,
   DESKTOP_CHAT_MODE_STORAGE_KEY,
@@ -9,6 +12,9 @@ import {
   saveDesktopChatMode,
   toggleStudioMode,
 } from '../src/features/chat/chatModeHelpers.ts';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const WEB_DIR = resolve(__dirname, '..');
 
 function createMemoryStorage(initial = {}) {
   const map = new Map(Object.entries(initial));
@@ -54,7 +60,7 @@ test('loadDesktopChatMode and saveDesktopChatMode handle throwing or missing sto
   assert.doesNotThrow(() => saveDesktopChatMode('spotlight', throwingStorage));
 });
 
-test('resolveDesktopChatShortcut maps Cmd/Ctrl+J, +Shift+J, and +Alt+J to spotlight, sidecar, and studio', () => {
+test('resolveDesktopChatShortcut maps Cmd/Ctrl+J, +Shift+J, and +Alt+J to sidecar, spotlight, and studio', () => {
   assert.equal(
     resolveDesktopChatShortcut({
       key: 'j',
@@ -63,7 +69,7 @@ test('resolveDesktopChatShortcut maps Cmd/Ctrl+J, +Shift+J, and +Alt+J to spotli
       shiftKey: false,
       altKey: false,
     }),
-    'spotlight',
+    'sidecar',
   );
   assert.equal(
     resolveDesktopChatShortcut({
@@ -73,7 +79,7 @@ test('resolveDesktopChatShortcut maps Cmd/Ctrl+J, +Shift+J, and +Alt+J to spotli
       shiftKey: true,
       altKey: false,
     }),
-    'sidecar',
+    'spotlight',
   );
   assert.equal(
     resolveDesktopChatShortcut({
@@ -116,6 +122,27 @@ test('resolveDesktopChatShortcut maps Cmd/Ctrl+J, +Shift+J, and +Alt+J to spotli
     }),
     null,
   );
+});
+
+test('chat mode labels, tooltips, and Learn spotlight hint reflect the swapped shortcut mapping', () => {
+  const sidebar = readFileSync(
+    resolve(WEB_DIR, 'src/features/chat/ChatSidebar.tsx'),
+    'utf8',
+  );
+  assert.match(sidebar, /Spotlight · ⌘⇧J/);
+  assert.match(sidebar, /Floating Spotlight \(⌘⇧J \/ Ctrl\+Shift\+J\)/);
+  assert.match(sidebar, /Split Sidecar \(⌘J \/ Ctrl\+J\)/);
+  assert.match(sidebar, /Full-Focus Studio \(⌘⌥J \/ Ctrl\+Alt\+J\)/);
+  assert.doesNotMatch(sidebar, /Floating Spotlight \(⌘J \/ Ctrl\+J\)/);
+  assert.doesNotMatch(sidebar, /Split Sidecar \(⌘⇧J \/ Ctrl\+Shift\+J\)/);
+
+  const learnWs = readFileSync(
+    resolve(WEB_DIR, 'src/features/learning/LearnWorkspace.tsx'),
+    'utf8',
+  );
+  assert.doesNotMatch(learnWs, /Toggle Tutor Q&A panel \(⌘J\)/);
+  assert.doesNotMatch(learnWs, /<kbd className="mono-num">⌘J<\/kbd>/);
+  assert.match(learnWs, /resolveDesktopChatShortcut/);
 });
 
 test('applyDesktopChatShortcut opens target mode, switches modes when open, and closes when pressing active mode shortcut again', () => {
