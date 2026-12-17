@@ -1,5 +1,8 @@
 export const KEYBOARD_HEIGHT_THRESHOLD_PX = 120;
 
+/** Shared mobile breakpoint used by hooks and CSS (`max-width: 767px`). */
+export const MOBILE_VIEWPORT_MEDIA_QUERY = '(max-width: 767px)';
+
 export interface EditableElementLike {
   tagName?: string;
   isContentEditable?: boolean;

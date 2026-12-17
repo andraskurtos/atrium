@@ -170,6 +170,47 @@ test('Notes usage renders the PDF and note panes through the shared SplitView an
   assert.doesNotMatch(splitPanes, /notes-split-close-desktop/);
 });
 
+test('SSR: shared icon glyph data is centralized for TSX and SSR-safe components', () => {
+  const glyphsSrc = readWeb('src/shared/components/iconGlyphs.ts');
+  const splitViewSrc = readWeb('src/shared/components/SplitView.ts');
+  const mobileHeaderSrc = readWeb('src/features/learning/LearnMobileHeader.ts');
+  const iconsSrc = readWeb('src/shared/components/Icons.tsx');
+
+  assert.match(glyphsSrc, /export const ICON_GLYPHS/);
+  assert.match(glyphsSrc, /export function createIconElement/);
+  assert.match(splitViewSrc, /import \{ createIconElement \} from '\.\/iconGlyphs\.ts';/);
+  assert.match(splitViewSrc, /createIconElement\('arrowLeft'\)/);
+  assert.match(mobileHeaderSrc, /createIconElement\('chevronLeft'/);
+  assert.match(mobileHeaderSrc, /createIconElement\('pencil'/);
+  assert.match(mobileHeaderSrc, /createIconElement\('moreHorizontal'/);
+  assert.match(mobileHeaderSrc, /createIconElement\('cards'/);
+  assert.match(iconsSrc, /createIconElement\('arrowLeft'/);
+  assert.match(iconsSrc, /createIconElement\('chevronLeft'/);
+  assert.match(iconsSrc, /createIconElement\('pencil'/);
+  assert.match(iconsSrc, /createIconElement\('moreHorizontal'/);
+
+  const pathMarkers = [
+    'M12.75 8H3.25M7 4.25L3.25 8L7 11.75',
+    'M9.75 3.75L5.5 8L9.75 12.25',
+    'M12 20h9',
+    'M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z',
+  ];
+  for (const marker of pathMarkers) {
+    for (const [label, src] of [
+      ['SplitView.ts', splitViewSrc],
+      ['LearnMobileHeader.ts', mobileHeaderSrc],
+      ['Icons.tsx', iconsSrc],
+    ]) {
+      assert.ok(
+        !src.includes(marker),
+        `${label} must not duplicate glyph path data owned by iconGlyphs.ts`,
+      );
+    }
+  }
+  assert.doesNotMatch(splitViewSrc, /createElement\('path'\s*,\s*\{\s*d:/);
+  assert.doesNotMatch(mobileHeaderSrc, /createElement\('(?:path|circle|rect)'/);
+});
+
 test('shared split CSS owns layout and pane chrome, uses tokens only, and leaves no stale notes split CSS', () => {
   const stylesManifest = readWeb('src/styles.css');
   const imports = [...stylesManifest.matchAll(/^@import\s+['"]([^'"]+)['"]\s*;/gm)].map((m) => m[1]);

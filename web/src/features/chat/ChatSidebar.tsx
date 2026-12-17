@@ -19,7 +19,10 @@ import type {
 } from '../../types/atrium';
 import { CloseIcon, PlusIcon } from '../../shared/components/Icons';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
-import { resolveEffectiveDesktopChatMode } from './chatModeHelpers';
+import {
+  formatChatModeShortcut,
+  resolveEffectiveDesktopChatMode,
+} from './chatModeHelpers';
 import { ChatMessageBubble } from './ChatMessageBubble';
 
 interface ChatSidebarProps {
@@ -337,7 +340,7 @@ export function ChatSidebar({
             {resolvedMode === 'studio'
               ? 'Full-Focus Studio'
               : resolvedMode === 'spotlight'
-                ? 'Spotlight · ⌘⇧J'
+                ? `Spotlight · ${formatChatModeShortcut('spotlight')}`
                 : 'Sidecar'}
           </span>
         </div>
@@ -393,17 +396,17 @@ export function ChatSidebar({
               {
                 id: 'spotlight',
                 label: 'Spotlight',
-                title: 'Floating Spotlight (⌘⇧J / Ctrl+Shift+J)',
+                title: `Floating Spotlight (${formatChatModeShortcut('spotlight', 'full')})`,
               },
               {
                 id: 'sidecar',
                 label: 'Sidecar',
-                title: 'Split Sidecar (⌘J / Ctrl+J)',
+                title: `Split Sidecar (${formatChatModeShortcut('sidecar', 'full')})`,
               },
               {
                 id: 'studio',
                 label: 'Studio',
-                title: 'Full-Focus Studio (⌘⌥J / Ctrl+Alt+J)',
+                title: `Full-Focus Studio (${formatChatModeShortcut('studio', 'full')})`,
               },
             ]}
           />
@@ -416,8 +419,8 @@ export function ChatSidebar({
             aria-pressed={isStudio}
             title={
               isStudio
-                ? 'Exit Studio mode (⌘⌥J)'
-                : 'Expand to Full-Focus Studio (⌘⌥J)'
+                ? `Exit Studio mode (${formatChatModeShortcut('studio')})`
+                : `Expand to Full-Focus Studio (${formatChatModeShortcut('studio')})`
             }
           >
             <span>{isStudio ? 'Compact' : 'Studio'}</span>

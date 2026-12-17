@@ -1,5 +1,6 @@
 import { createElement, type ReactNode } from 'react';
 import { joinClasses } from '../lib/joinClasses.ts';
+import { createIconElement } from './iconGlyphs.ts';
 
 export type SplitSide = 'left' | 'right';
 
@@ -50,32 +51,13 @@ export interface SplitPaneProps {
   backLabel?: string;
   /** Accessible label of the mobile Back control (defaults to the Back label). */
   backAriaLabel?: string;
-  swapLabel?: string;
   closeLabel?: string;
   className?: string;
-  bodyClassName?: string;
   children?: ReactNode;
 }
 
-/** Mirror of the shared ArrowLeftIcon glyph for the mobile Back button. */
 function createBackIcon() {
-  return createElement(
-    'svg',
-    {
-      width: 15,
-      height: 15,
-      viewBox: '0 0 16 16',
-      fill: 'none',
-      'aria-hidden': 'true',
-    },
-    createElement('path', {
-      d: 'M12.75 8H3.25M7 4.25L3.25 8L7 11.75',
-      stroke: 'currentColor',
-      strokeWidth: 1.5,
-      strokeLinecap: 'round',
-      strokeLinejoin: 'round',
-    }),
-  );
+  return createIconElement('arrowLeft');
 }
 
 /**
@@ -90,10 +72,8 @@ export function SplitPane({
   onClose,
   backLabel = 'Back',
   backAriaLabel,
-  swapLabel = 'Swap sides',
   closeLabel = 'Close split view',
   className,
-  bodyClassName,
   children,
 }: SplitPaneProps) {
   return createElement(
@@ -138,8 +118,8 @@ export function SplitPane({
                 type: 'button',
                 className: 'btn btn-ghost btn-xs split-pane-swap-btn',
                 onClick: onSwap,
-                title: swapLabel,
-                'aria-label': swapLabel,
+                title: 'Swap sides',
+                'aria-label': 'Swap sides',
               },
               '⇄',
             )
@@ -161,7 +141,7 @@ export function SplitPane({
     ),
     createElement(
       'div',
-      { className: joinClasses('split-pane-body', bodyClassName) },
+      { className: joinClasses('split-pane-body') },
       children,
     ),
   );

@@ -1,4 +1,5 @@
 import { createElement } from 'react';
+import { createIconElement } from '../../shared/components/iconGlyphs.ts';
 
 export interface LearnMobileHeaderProps {
   title: string;
@@ -37,71 +38,10 @@ export function LearnMobileHeader({
   onTogglePlan,
   onOpenOverflow,
 }: LearnMobileHeaderProps) {
-  const backIcon = createElement(
-    'svg',
-    {
-      width: 15,
-      height: 15,
-      viewBox: '0 0 16 16',
-      fill: 'none',
-      'aria-hidden': 'true',
-    },
-    createElement('path', {
-      d: 'M9.75 3.75L5.5 8L9.75 12.25',
-      stroke: 'currentColor',
-      strokeWidth: 1.5,
-      strokeLinecap: 'round',
-      strokeLinejoin: 'round',
-    }),
-  );
-
-  const scratchpadIcon = createElement(
-    'svg',
-    {
-      width: 14,
-      height: 14,
-      viewBox: '0 0 24 24',
-      fill: 'none',
-      stroke: 'currentColor',
-      strokeWidth: 1.9,
-      strokeLinecap: 'round',
-      strokeLinejoin: 'round',
-      'aria-hidden': 'true',
-    },
-    createElement('path', { d: 'M12 20h9' }),
-    createElement('path', { d: 'M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z' }),
-  );
-
-  const planIcon = createElement(
-    'svg',
-    {
-      width: 14,
-      height: 14,
-      viewBox: '0 0 24 24',
-      fill: 'none',
-      stroke: 'currentColor',
-      strokeWidth: 1.9,
-      strokeLinecap: 'round',
-      strokeLinejoin: 'round',
-      'aria-hidden': 'true',
-    },
-    createElement('rect', { x: 3, y: 6, width: 13, height: 15, rx: 2 }),
-    createElement('path', { d: 'M8 3h11a2 2 0 0 1 2 2v12' }),
-  );
-
-  const moreIcon = createElement(
-    'svg',
-    {
-      width: 16,
-      height: 16,
-      viewBox: '0 0 16 16',
-      fill: 'none',
-      'aria-hidden': 'true',
-    },
-    createElement('circle', { cx: 3.5, cy: 8, r: 1.25, fill: 'currentColor' }),
-    createElement('circle', { cx: 8, cy: 8, r: 1.25, fill: 'currentColor' }),
-    createElement('circle', { cx: 12.5, cy: 8, r: 1.25, fill: 'currentColor' }),
-  );
+  const backIcon = createIconElement('chevronLeft', { width: 15, height: 15 });
+  const scratchpadIcon = createIconElement('pencil', { width: 14, height: 14 });
+  const planIcon = createIconElement('cards', { width: 14, height: 14 });
+  const moreIcon = createIconElement('moreHorizontal', { width: 16, height: 16 });
 
   return createElement(
     'div',
@@ -120,7 +60,7 @@ export function LearnMobileHeader({
     createElement(
       'div',
       { className: 'learn-ws-mobile-title-group' },
-      createElement('h1', { className: 'learn-ws-title learn-ws-mobile-title' }, title),
+      createElement('span', { className: 'learn-ws-title learn-ws-mobile-title' }, title),
       stageLabel
         ? createElement(
             'span',

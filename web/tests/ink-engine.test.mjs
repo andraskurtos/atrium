@@ -298,6 +298,10 @@ test('InkCanvas, NotesPage, LearnWorkspace, and CSS enforce Milestone 4A review 
     path.join(webRoot, 'src/features/learning/LearnWorkspace.tsx'),
     'utf8',
   );
+  const scratchpadDialogSrc = fs.readFileSync(
+    path.join(webRoot, 'src/features/learning/LearnScratchpadMobileDialog.tsx'),
+    'utf8',
+  );
   const stylesSrc = readCombinedStyles(path.join(webRoot, 'src/styles.css'));
 
   // Critical #1: InkCanvas draws live stroke directly with drawInkStroke (never wipes offscreen blit)
@@ -324,18 +328,22 @@ test('InkCanvas, NotesPage, LearnWorkspace, and CSS enforce Milestone 4A review 
     /ref=\{sketchModalDialogRef\}[\s\S]*?\{\.\.\.sketchModalDialogProps\}/,
   );
   assert.match(
-    learnWsSrc,
-    /useNativeDialog\(\{[\s\S]*?isOpen:\s*scratchpadOpen && isMobileScratchpad/,
+    scratchpadDialogSrc,
+    /useNativeDialog\(\{\s*isOpen,\s*onClose\s*\}\)/,
+  );
+  assert.match(
+    scratchpadDialogSrc,
+    /ref=\{dialogRef\}[\s\S]*?\{\.\.\.dialogProps\}/,
   );
   assert.match(
     learnWsSrc,
-    /ref=\{scratchpadDialogRef\}[\s\S]*?\{\.\.\.scratchpadDialogProps\}/,
+    /<LearnScratchpadMobileDialog[\s\S]*?isOpen=\{scratchpadOpen && isMobileViewport\}/,
   );
 
-  // Important #8: Mobile scratchpad dialog gates InkCanvas on scratchpadOpen && isMobileScratchpad
+  // Important #8: Mobile scratchpad dialog gates InkCanvas on isOpen && sessionId && !loading
   assert.match(
-    learnWsSrc,
-    /scratchpadOpen && isMobileScratchpad && session && !scratchpadLoading/,
+    scratchpadDialogSrc,
+    /isOpen && sessionId && !loading/,
   );
   // Important #8: .learn-scratchpad-drawer clips overflow cleanly
   assert.match(

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getInitials } from '../../data/mockData';
 import { shouldShowUniLearnSwitcher } from '../../features/learning/learningHelpers';
+import { formatChatModeShortcut } from '../../features/chat/chatModeHelpers';
 import type { AppView, ThemePreference, UserProfile } from '../../types/atrium';
 import {
   ArrowLeftIcon,
@@ -265,7 +266,7 @@ export function TopBar({
               onClick={onToggleChat}
               aria-pressed={isChatOpen}
               aria-label="Toggle AI Assistant"
-              title="Toggle AI Assistant (⌘J Sidecar / ⌘⇧J Spotlight)"
+              title={`Toggle AI Assistant (${formatChatModeShortcut('sidecar')} Sidecar / ${formatChatModeShortcut('spotlight')} Spotlight)`}
             >
               <span className="topbar-ai-spark" aria-hidden="true">✦</span>
               <span className="topbar-chat-label">AI</span>

@@ -10,7 +10,7 @@ During a **Learn Session**'s teaching stage, the learner reads one textbook **Pa
 
 ## Consequences
 
-- Page generation is learner-triggered and serialized (one in-flight generation at a time); there is no automatic prefetch, Defaults toggle, user preference, background job queue, or EF Core migration.
+- Page generation is learner-triggered and serialized (one in-flight generation at a time); there is no automatic prefetch, Defaults toggle, user preference, background job queue, or EF Core migration. On the backend, a `page_generation` turn's `publish_textbook_page` preserves the session's `CurrentPageIndex` and the active Page's status while storing the newly published Page; normal teaching/advance turns still advance and complete Pages.
 - `page_generation` turns remain persisted on the **Learn Session**'s chat thread and are filtered from both page-scoped and all-messages **Tutor Q&A** views, including after reload; quick-reply chips remain visible because learner-chosen turns never use `page_generation`.
 - The footer state machine, unpublished-Page placeholder, and generation state model are pure helpers tested directly (`learnHelpers.ts`), with static-render coverage for the footer control and placeholder (`LearnPageGenerationControls.ts`).
 - Closing the **Learn** workspace or switching sessions aborts the in-flight generation request and clears its state; failures leave the **Page** unpublished and re-enable retry near the footer control.

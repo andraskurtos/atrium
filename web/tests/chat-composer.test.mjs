@@ -87,15 +87,16 @@ test('ChatSidebar migrates onto the shared attachment hook and composer chrome',
 
 test('LearnWorkspace adopts shared hook and chrome without gaining chat model/context controls', () => {
   const src = readSrc('features/learning/LearnWorkspace.tsx');
-  assert.match(src, /import \{ ChatComposer \} from '\.\.\/chat\/ChatComposer';/);
+  const tutorPaneSrc = readSrc('features/learning/LearnTutorQaPane.tsx');
   assert.match(
     src,
     /import \{\s*MAX_CHAT_ATTACHMENTS,\s*MAX_CHAT_ATTACHMENTS_ERROR,\s*useChatAttachments,\s*\} from '\.\.\/chat\/useChatAttachments';/,
   );
   assert.match(src, /useChatAttachments\(\)/);
-  assert.match(src, /<ChatComposer/);
-  assert.match(src, /variant="learn"/);
-  assert.match(src, /attachments=\{chatAttachments\}/);
+  assert.match(tutorPaneSrc, /import \{ ChatComposer \} from '\.\.\/chat\/ChatComposer';/);
+  assert.match(tutorPaneSrc, /<ChatComposer/);
+  assert.match(tutorPaneSrc, /variant="learn"/);
+  assert.match(src, /chatAttachments=\{chatAttachments\}/);
   assert.doesNotMatch(src, /function handleUploadFiles\(/);
   assert.doesNotMatch(src, /function handleFileInputChange\(/);
   assert.doesNotMatch(src, /function handlePaste\(/);
@@ -103,6 +104,6 @@ test('LearnWorkspace adopts shared hook and chrome without gaining chat model/co
   assert.doesNotMatch(src, /Maximum 5 attachments per message\./);
   assert.doesNotMatch(src, /chat-model-picker/);
   assert.doesNotMatch(src, /chat-mode-toggle/);
-  assert.match(src, /learn-quick-replies/);
-  assert.match(src, /learn-attach-btn/);
+  assert.match(tutorPaneSrc, /learn-quick-replies/);
+  assert.match(tutorPaneSrc, /learn-attach-btn/);
 });

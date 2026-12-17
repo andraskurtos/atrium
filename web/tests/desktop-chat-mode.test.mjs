@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_DESKTOP_CHAT_MODE,
   DESKTOP_CHAT_MODE_STORAGE_KEY,
+  CHAT_MODE_SHORTCUT_LABELS,
   applyDesktopChatShortcut,
+  formatChatModeShortcut,
   loadDesktopChatMode,
   resolveChatShortcutForViewport,
   resolveDesktopChatShortcut,
@@ -126,17 +128,23 @@ test('resolveDesktopChatShortcut maps Cmd/Ctrl+J, +Shift+J, and +Alt+J to sideca
   );
 });
 
-test('chat mode labels, tooltips, and Learn spotlight hint reflect the swapped shortcut mapping', () => {
+test('chat mode labels, tooltips, and Learn spotlight hint reflect the swapped shortcut mapping through one shared source', () => {
+  assert.equal(CHAT_MODE_SHORTCUT_LABELS.sidecar.compact, '⌘J');
+  assert.equal(CHAT_MODE_SHORTCUT_LABELS.spotlight.compact, '⌘⇧J');
+  assert.equal(CHAT_MODE_SHORTCUT_LABELS.studio.compact, '⌘⌥J');
+  assert.equal(formatChatModeShortcut('sidecar', 'full'), '⌘J / Ctrl+J');
+  assert.equal(formatChatModeShortcut('spotlight', 'full'), '⌘⇧J / Ctrl+Shift+J');
+  assert.equal(formatChatModeShortcut('studio', 'full'), '⌘⌥J / Ctrl+Alt+J');
+
   const sidebar = readFileSync(
     resolve(WEB_DIR, 'src/features/chat/ChatSidebar.tsx'),
     'utf8',
   );
-  assert.match(sidebar, /Spotlight · ⌘⇧J/);
-  assert.match(sidebar, /Floating Spotlight \(⌘⇧J \/ Ctrl\+Shift\+J\)/);
-  assert.match(sidebar, /Split Sidecar \(⌘J \/ Ctrl\+J\)/);
-  assert.match(sidebar, /Full-Focus Studio \(⌘⌥J \/ Ctrl\+Alt\+J\)/);
-  assert.doesNotMatch(sidebar, /Floating Spotlight \(⌘J \/ Ctrl\+J\)/);
-  assert.doesNotMatch(sidebar, /Split Sidecar \(⌘⇧J \/ Ctrl\+Shift\+J\)/);
+  assert.match(sidebar, /formatChatModeShortcut\('spotlight'\)/);
+  assert.match(sidebar, /formatChatModeShortcut\('spotlight', 'full'\)/);
+  assert.match(sidebar, /formatChatModeShortcut\('sidecar', 'full'\)/);
+  assert.match(sidebar, /formatChatModeShortcut\('studio', 'full'\)/);
+  assert.doesNotMatch(sidebar, /⌘J|⌘⇧J|⌘⌥J|Ctrl\+J|Ctrl\+Shift\+J|Ctrl\+Alt\+J/);
 
   const learnWs = readFileSync(
     resolve(WEB_DIR, 'src/features/learning/LearnWorkspace.tsx'),
@@ -144,7 +152,18 @@ test('chat mode labels, tooltips, and Learn spotlight hint reflect the swapped s
   );
   assert.doesNotMatch(learnWs, /Toggle Tutor Q&A panel \(⌘J\)/);
   assert.doesNotMatch(learnWs, /<kbd className="mono-num">⌘J<\/kbd>/);
+  assert.doesNotMatch(learnWs, /⌘J|⌘⇧J|⌘⌥J|Ctrl\+J|Ctrl\+Shift\+J|Ctrl\+Alt\+J/);
+  assert.match(learnWs, /formatChatModeShortcut\('spotlight'\)/);
+  assert.match(learnWs, /formatChatModeShortcut\('sidecar'\)/);
   assert.match(learnWs, /resolveDesktopChatShortcut/);
+
+  const topBar = readFileSync(
+    resolve(WEB_DIR, 'src/shared/components/TopBar.tsx'),
+    'utf8',
+  );
+  assert.match(topBar, /formatChatModeShortcut\('sidecar'\)/);
+  assert.match(topBar, /formatChatModeShortcut\('spotlight'\)/);
+  assert.doesNotMatch(topBar, /⌘J|⌘⇧J|⌘⌥J|Ctrl\+Shift\+J/);
 });
 
 test('resolveEffectiveDesktopChatMode coerces mobile presentation to sidecar while keeping desktop modes', () => {
@@ -183,6 +202,30 @@ test('resolveChatShortcutForViewport never resolves to spotlight or studio on mo
     resolveChatShortcutForViewport({ ...sidecarEvent, metaKey: false }, true),
     null,
   );
+});
+
+test('chat shortcut display labels have a single source outside chatModeHelpers', () => {
+  const files = [
+    'features/chat/ChatSidebar.tsx',
+    'features/learning/LearnWorkspace.tsx',
+    'features/learning/LearnTutorQaPane.tsx',
+    'shared/components/TopBar.tsx',
+  ];
+  const shortcutPattern = /⌘⇧J|⌘⌥J|Ctrl\+Shift\+J|Ctrl\+Alt\+J/;
+  for (const rel of files) {
+    const src = readFileSync(resolve(WEB_DIR, 'src', rel), 'utf8');
+    assert.doesNotMatch(
+      src,
+      shortcutPattern,
+      `${rel} must derive chat shortcut labels from chatModeHelpers`,
+    );
+  }
+  const helperSrc = readFileSync(
+    resolve(WEB_DIR, 'src/features/chat/chatModeHelpers.ts'),
+    'utf8',
+  );
+  assert.match(helperSrc, /CHAT_MODE_SHORTCUT_LABELS/);
+  assert.match(helperSrc, /formatChatModeShortcut/);
 });
 
 test('applyDesktopChatShortcut opens target mode, switches modes when open, and closes when pressing active mode shortcut again', () => {

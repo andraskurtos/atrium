@@ -540,7 +540,7 @@
   overflow: hidden;
 }
 
-@media (min-width: 901px) {
+@media (min-width: 768px) {
   .learn-ws-body[data-chat-mode='sidecar'] .learn-chat-pane {
     margin: 12px 12px 12px 0;
     border: 1px solid var(--border);
@@ -981,7 +981,7 @@
   flex-shrink: 0;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 767px) {
   .learn-picker-inputs-grid,
   .learn-picker-sections {
     grid-template-columns: minmax(0, 1fr);
