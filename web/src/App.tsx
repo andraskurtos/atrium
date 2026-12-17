@@ -155,6 +155,7 @@ import type {
   CaptureKind,
   ChatAttachment,
   ChatMessage,
+  ChatMutationEvent,
   ChatScope,
   ChatThreadSummary,
   DailyCheckItem,
@@ -1371,6 +1372,197 @@ export function App() {
     ],
   );
 
+  const runBackgroundStudyJob = useCallback(
+    async ({
+      jobKey,
+      setJobs,
+      courseId,
+      prompt,
+      startStatusText,
+      enableWebSearch = false,
+      assistantIdPrefix = 'bg_lrn',
+      clearJobOnDone = false,
+      onMutation,
+      onDoneRefresh,
+      successAnnouncement,
+      failurePrefix,
+      fallbackErrorMessage,
+      errorContentPrefix = '',
+      deleteStreamOnError = false,
+      syncStreamOnCatch = false,
+    }: {
+      jobKey: string;
+      setJobs: React.Dispatch<React.SetStateAction<Record<string, StudyGuideJob>>>;
+      courseId: string | null;
+      prompt: string;
+      startStatusText: string;
+      enableWebSearch?: boolean;
+      assistantIdPrefix?: string;
+      clearJobOnDone?: boolean;
+      onMutation: (mutation: ChatMutationEvent) => void;
+      onDoneRefresh: () => void;
+      successAnnouncement: string;
+      failurePrefix: string;
+      fallbackErrorMessage?: string;
+      errorContentPrefix?: string;
+      deleteStreamOnError?: boolean;
+      syncStreamOnCatch?: boolean;
+    }) => {
+      setJobs((prev) => ({
+        ...prev,
+        [jobKey]: {
+          threadId: null,
+          status: 'generating',
+          statusText: startStatusText,
+        },
+      }));
+      let liveThreadId: string | null = null;
+      const bgAssistantId = `${assistantIdPrefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+      try {
+        await streamChat({
+          messages: [{ role: 'user', content: prompt }],
+          courseId,
+          modelId: selectedChatModelId,
+          allowWriteTools: true,
+          enableWebSearch,
+          onThread: (thread) => {
+            liveThreadId = thread.id;
+            bgStreamsRef.current[thread.id] = {
+              assistantId: bgAssistantId,
+              content: '',
+              reasoning: '',
+              statusText: startStatusText,
+              streaming: true,
+            };
+            setJobs((prev) => ({
+              ...prev,
+              [jobKey]: {
+                ...(prev[jobKey] ?? { status: 'generating' }),
+                threadId: thread.id,
+              },
+            }));
+            setChatThreads((prev) => [
+              thread,
+              ...prev.filter((t) => t.id !== thread.id),
+            ]);
+            syncBgStreamToChat(thread.id);
+          },
+          onStatus: (status) => {
+            setJobs((prev) => ({
+              ...prev,
+              [jobKey]: {
+                ...(prev[jobKey] ?? { threadId: null, status: 'generating' }),
+                statusText: status,
+              },
+            }));
+            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+              bgStreamsRef.current[liveThreadId].statusText = status;
+              syncBgStreamToChat(liveThreadId);
+            }
+          },
+          onReasoning: (delta) => {
+            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+              bgStreamsRef.current[liveThreadId].reasoning += delta;
+              syncBgStreamToChat(liveThreadId);
+            }
+          },
+          onDelta: (delta) => {
+            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+              bgStreamsRef.current[liveThreadId].statusText = null;
+              bgStreamsRef.current[liveThreadId].content += delta;
+              syncBgStreamToChat(liveThreadId);
+            }
+          },
+          onMutation,
+          onError: (message) => {
+            setJobs((prev) => ({
+              ...prev,
+              [jobKey]: {
+                ...(prev[jobKey] ?? { threadId: null }),
+                status: 'error',
+                error: message,
+              },
+            }));
+            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+              bgStreamsRef.current[liveThreadId].streaming = false;
+              bgStreamsRef.current[liveThreadId].statusText = null;
+              bgStreamsRef.current[liveThreadId].error = true;
+              if (!bgStreamsRef.current[liveThreadId].content) {
+                bgStreamsRef.current[liveThreadId].content = errorContentPrefix
+                  ? `${errorContentPrefix}${message}`
+                  : message;
+              }
+              syncBgStreamToChat(liveThreadId);
+              if (deleteStreamOnError) {
+                delete bgStreamsRef.current[liveThreadId];
+              }
+            }
+            announce(`${failurePrefix}: ${message}`);
+          },
+          onDone: () => {
+            if (clearJobOnDone) {
+              setJobs((prev) => {
+                const next = { ...prev };
+                delete next[jobKey];
+                return next;
+              });
+            } else {
+              setJobs((prev) => {
+                const current = prev[jobKey];
+                if (current?.status === 'error') return prev;
+                return {
+                  ...prev,
+                  [jobKey]: {
+                    ...(current ?? { threadId: null }),
+                    status: 'done',
+                    statusText: null,
+                  },
+                };
+              });
+            }
+            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+              bgStreamsRef.current[liveThreadId].streaming = false;
+              bgStreamsRef.current[liveThreadId].statusText = null;
+              syncBgStreamToChat(liveThreadId);
+              delete bgStreamsRef.current[liveThreadId];
+            }
+            onDoneRefresh();
+            void refreshChatThreads();
+            announce(successAnnouncement);
+          },
+        });
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : (fallbackErrorMessage ?? `${failurePrefix} failed.`);
+        if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
+          if (syncStreamOnCatch) {
+            bgStreamsRef.current[liveThreadId].streaming = false;
+            bgStreamsRef.current[liveThreadId].statusText = null;
+            bgStreamsRef.current[liveThreadId].error = true;
+            if (!bgStreamsRef.current[liveThreadId].content) {
+              bgStreamsRef.current[liveThreadId].content = message;
+            }
+            syncBgStreamToChat(liveThreadId);
+          }
+          delete bgStreamsRef.current[liveThreadId];
+        }
+        setJobs((prev) => ({
+          ...prev,
+          [jobKey]: {
+            ...(prev[jobKey] ?? { threadId: null }),
+            status: 'error',
+            error: message,
+          },
+        }));
+        announce(`${failurePrefix}: ${message}`);
+      }
+    },
+    [announce, refreshChatThreads, selectedChatModelId, syncBgStreamToChat],
+  );
+
   const handleGenerateStudyGuide = useCallback(
     async (
       course: UniversityCourse,
@@ -1397,146 +1589,30 @@ export function App() {
         '6. Finish with a brief summary of what you created.',
       ].join('\n');
 
-      setStudyGuideJobs((prev) => ({
-        ...prev,
-        [item.id]: {
-          threadId: null,
-          status: 'generating',
-          statusText: 'Starting study guide…',
-        },
-      }));
       announce(`Generating study guide for ${item.title} in background`);
-      let liveThreadId: string | null = null;
-      const bgAssistantId = `bg_sg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-
-      try {
-        await streamChat({
-          messages: [{ role: 'user', content: prompt }],
-          courseId: course.id,
-          modelId: selectedChatModelId,
-          allowWriteTools: true,
-          onThread: (thread) => {
-            liveThreadId = thread.id;
-            bgStreamsRef.current[thread.id] = {
-              assistantId: bgAssistantId,
-              content: '',
-              reasoning: '',
-              statusText: 'Starting study guide…',
-              streaming: true,
-            };
-            setStudyGuideJobs((prev) => ({
-              ...prev,
-              [item.id]: {
-                ...(prev[item.id] ?? { status: 'generating' }),
-                threadId: thread.id,
-              },
-            }));
-            setChatThreads((prev) => {
-              const without = prev.filter((t) => t.id !== thread.id);
-              return [thread, ...without];
-            });
-            syncBgStreamToChat(thread.id);
-          },
-          onStatus: (status) => {
-            setStudyGuideJobs((prev) => ({
-              ...prev,
-              [item.id]: {
-                ...(prev[item.id] ?? { threadId: null, status: 'generating' }),
-                statusText: status,
-              },
-            }));
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].statusText = status;
-              syncBgStreamToChat(liveThreadId);
-            }
-          },
-          onReasoning: (reasoningDelta) => {
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].reasoning += reasoningDelta;
-              syncBgStreamToChat(liveThreadId);
-            }
-          },
-          onDelta: (delta) => {
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].statusText = null;
-              bgStreamsRef.current[liveThreadId].content += delta;
-              syncBgStreamToChat(liveThreadId);
-            }
-          },
-          onMutation: (mutation) => {
-            if (mutation.domain === 'notes') {
-              setNotesRefreshKey((k) => k + 1);
-            }
-          },
-          onError: (message) => {
-            setStudyGuideJobs((prev) => ({
-              ...prev,
-              [item.id]: {
-                ...(prev[item.id] ?? { threadId: null }),
-                status: 'error',
-                error: message,
-              },
-            }));
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].streaming = false;
-              bgStreamsRef.current[liveThreadId].statusText = null;
-              bgStreamsRef.current[liveThreadId].error = true;
-              if (!bgStreamsRef.current[liveThreadId].content) {
-                bgStreamsRef.current[liveThreadId].content = message;
-              }
-              syncBgStreamToChat(liveThreadId);
-            }
-            announce(`Study guide failed: ${message}`);
-          },
-          onDone: () => {
-            setStudyGuideJobs((prev) => {
-              const current = prev[item.id];
-              if (current?.status === 'error') return prev;
-              return {
-                ...prev,
-                [item.id]: {
-                  ...(current ?? { threadId: null }),
-                  status: 'done',
-                  statusText: null,
-                },
-              };
-            });
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].streaming = false;
-              bgStreamsRef.current[liveThreadId].statusText = null;
-              syncBgStreamToChat(liveThreadId);
-              delete bgStreamsRef.current[liveThreadId];
-            }
+      await runBackgroundStudyJob({
+        jobKey: item.id,
+        setJobs: setStudyGuideJobs,
+        courseId: course.id,
+        prompt,
+        startStatusText: 'Starting study guide…',
+        enableWebSearch: true,
+        assistantIdPrefix: 'bg_sg',
+        onMutation: (mutation) => {
+          if (mutation.domain === 'notes') {
             setNotesRefreshKey((k) => k + 1);
-            void refreshChatThreads();
-            announce(`Study guide ready for ${item.title}`);
-          },
-        });
-      } catch (err) {
-        const message =
-          err instanceof Error ? err.message : 'Study guide generation failed.';
-        if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-          bgStreamsRef.current[liveThreadId].streaming = false;
-          bgStreamsRef.current[liveThreadId].statusText = null;
-          bgStreamsRef.current[liveThreadId].error = true;
-          if (!bgStreamsRef.current[liveThreadId].content) {
-            bgStreamsRef.current[liveThreadId].content = message;
           }
-          syncBgStreamToChat(liveThreadId);
-          delete bgStreamsRef.current[liveThreadId];
-        }
-        setStudyGuideJobs((prev) => ({
-          ...prev,
-          [item.id]: {
-            ...(prev[item.id] ?? { threadId: null }),
-            status: 'error',
-            error: message,
-          },
-        }));
-        announce(`Study guide failed: ${message}`);
-      }
+        },
+        onDoneRefresh: () => {
+          setNotesRefreshKey((k) => k + 1);
+        },
+        successAnnouncement: `Study guide ready for ${item.title}`,
+        failurePrefix: 'Study guide failed',
+        fallbackErrorMessage: 'Study guide generation failed.',
+        syncStreamOnCatch: true,
+      });
     },
-    [announce, isAiConfigured, refreshChatThreads, selectedChatModelId, syncBgStreamToChat],
+    [announce, isAiConfigured, runBackgroundStudyJob],
   );
 
   const handleOpenStudyGuideThread = useCallback(
@@ -1590,145 +1666,27 @@ export function App() {
         .filter(Boolean)
         .join('\n');
 
-      setQuizJobs((prev) => ({
-        ...prev,
-        [jobKey]: {
-          threadId: null,
-          status: 'generating',
-          statusText: 'Starting quiz generation…',
-        },
-      }));
       announce(`Generating quiz for ${item ? item.title : course.name} in background`);
-      let liveThreadId: string | null = null;
-      const bgAssistantId = `bg_qz_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-
-      try {
-        await streamChat({
-          messages: [{ role: 'user', content: prompt }],
-          courseId: course.id,
-          modelId: selectedChatModelId,
-          allowWriteTools: true,
-          enableWebSearch: false,
-          onThread: (thread) => {
-            liveThreadId = thread.id;
-            bgStreamsRef.current[thread.id] = {
-              assistantId: bgAssistantId,
-              content: '',
-              reasoning: '',
-              statusText: 'Starting quiz generation…',
-              streaming: true,
-            };
-            setQuizJobs((prev) => ({
-              ...prev,
-              [jobKey]: {
-                ...(prev[jobKey] ?? { status: 'generating' }),
-                threadId: thread.id,
-              },
-            }));
-            setChatThreads((prev) => {
-              const without = prev.filter((t) => t.id !== thread.id);
-              return [thread, ...without];
-            });
-            syncBgStreamToChat(thread.id);
-          },
-          onStatus: (status) => {
-            setQuizJobs((prev) => ({
-              ...prev,
-              [jobKey]: {
-                ...(prev[jobKey] ?? { threadId: null, status: 'generating' }),
-                statusText: status,
-              },
-            }));
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].statusText = status;
-              syncBgStreamToChat(liveThreadId);
-            }
-          },
-          onReasoning: (reasoningDelta) => {
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].reasoning += reasoningDelta;
-              syncBgStreamToChat(liveThreadId);
-            }
-          },
-          onDelta: (delta) => {
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].statusText = null;
-              bgStreamsRef.current[liveThreadId].content += delta;
-              syncBgStreamToChat(liveThreadId);
-            }
-          },
-          onMutation: () => {
-            bumpQuizRefresh();
-          },
-          onError: (message) => {
-            setQuizJobs((prev) => ({
-              ...prev,
-              [jobKey]: {
-                ...(prev[jobKey] ?? { threadId: null }),
-                status: 'error',
-                error: message,
-              },
-            }));
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].streaming = false;
-              bgStreamsRef.current[liveThreadId].statusText = null;
-              bgStreamsRef.current[liveThreadId].error = true;
-              if (!bgStreamsRef.current[liveThreadId].content) {
-                bgStreamsRef.current[liveThreadId].content = message;
-              }
-              syncBgStreamToChat(liveThreadId);
-            }
-            announce(`Quiz generation failed: ${message}`);
-          },
-          onDone: () => {
-            setQuizJobs((prev) => {
-              const current = prev[jobKey];
-              if (current?.status === 'error') return prev;
-              return {
-                ...prev,
-                [jobKey]: {
-                  ...(current ?? { threadId: null }),
-                  status: 'done',
-                  statusText: null,
-                },
-              };
-            });
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].streaming = false;
-              bgStreamsRef.current[liveThreadId].statusText = null;
-              syncBgStreamToChat(liveThreadId);
-              delete bgStreamsRef.current[liveThreadId];
-            }
-            bumpQuizRefresh();
-            void refreshChatThreads();
-            announce(`Quiz ready for ${item ? item.title : course.name}`);
-          },
-        });
-      } catch (err) {
-        const message =
-          err instanceof Error ? err.message : 'Quiz generation failed.';
-        if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-          bgStreamsRef.current[liveThreadId].streaming = false;
-          bgStreamsRef.current[liveThreadId].statusText = null;
-          bgStreamsRef.current[liveThreadId].error = true;
-          if (!bgStreamsRef.current[liveThreadId].content) {
-            bgStreamsRef.current[liveThreadId].content = message;
-          }
-          syncBgStreamToChat(liveThreadId);
-          delete bgStreamsRef.current[liveThreadId];
-        }
-        setQuizJobs((prev) => ({
-          ...prev,
-          [jobKey]: {
-            ...(prev[jobKey] ?? { threadId: null }),
-            status: 'error',
-            error: message,
-          },
-        }));
-        announce(`Quiz generation failed: ${message}`);
-      }
+      await runBackgroundStudyJob({
+        jobKey,
+        setJobs: setQuizJobs,
+        courseId: course.id,
+        prompt,
+        startStatusText: 'Starting quiz generation…',
+        assistantIdPrefix: 'bg_qz',
+        onMutation: () => {
+          bumpQuizRefresh();
+        },
+        onDoneRefresh: () => {
+          bumpQuizRefresh();
+        },
+        successAnnouncement: `Quiz ready for ${item ? item.title : course.name}`,
+        failurePrefix: 'Quiz generation failed',
+        fallbackErrorMessage: 'Quiz generation failed.',
+        syncStreamOnCatch: true,
+      });
     },
-    [announce, isAiConfigured, refreshChatThreads, selectedChatModelId, syncBgStreamToChat],
+    [announce, bumpQuizRefresh, isAiConfigured, runBackgroundStudyJob],
   );
 
   const handleOpenQuizThread = useCallback(
@@ -1793,140 +1751,31 @@ export function App() {
         .filter(Boolean)
         .join('\n');
 
-      setFlashcardJobs((prev) => ({
-        ...prev,
-        [jobKey]: {
-          threadId: null,
-          status: 'generating',
-          statusText: 'Starting flashcard generation…',
-        },
-      }));
       announce(
         `Generating flashcards for ${item ? item.title : course.name} in background`,
       );
-      let liveThreadId: string | null = null;
-      const bgAssistantId = `bg_fc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-
-      try {
-        await streamChat({
-          messages: [{ role: 'user', content: prompt }],
-          courseId: course.id,
-          modelId: selectedChatModelId,
-          allowWriteTools: true,
-          enableWebSearch: false,
-          onThread: (thread) => {
-            liveThreadId = thread.id;
-            bgStreamsRef.current[thread.id] = {
-              assistantId: bgAssistantId,
-              content: '',
-              reasoning: '',
-              statusText: 'Starting flashcard generation…',
-              streaming: true,
-            };
-            setFlashcardJobs((prev) => ({
-              ...prev,
-              [jobKey]: {
-                ...(prev[jobKey] ?? { status: 'generating' }),
-                threadId: thread.id,
-              },
-            }));
-            setChatThreads((prev) => {
-              const without = prev.filter((t) => t.id !== thread.id);
-              return [thread, ...without];
-            });
-            syncBgStreamToChat(thread.id);
-          },
-          onStatus: (status) => {
-            setFlashcardJobs((prev) => ({
-              ...prev,
-              [jobKey]: {
-                ...(prev[jobKey] ?? { threadId: null, status: 'generating' }),
-                statusText: status,
-              },
-            }));
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].statusText = status;
-              syncBgStreamToChat(liveThreadId);
-            }
-          },
-          onReasoning: (reasoningDelta) => {
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].reasoning += reasoningDelta;
-              syncBgStreamToChat(liveThreadId);
-            }
-          },
-          onDelta: (delta) => {
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].statusText = null;
-              bgStreamsRef.current[liveThreadId].content += delta;
-              syncBgStreamToChat(liveThreadId);
-            }
-          },
-          onMutation: () => {
-            bumpFlashcardRefresh();
-          },
-          onDone: () => {
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].statusText = null;
-              bgStreamsRef.current[liveThreadId].streaming = false;
-              syncBgStreamToChat(liveThreadId);
-              delete bgStreamsRef.current[liveThreadId];
-            }
-            setFlashcardJobs((prev) => {
-              const next = { ...prev };
-              delete next[jobKey];
-              return next;
-            });
-            bumpFlashcardRefresh();
-            void refreshChatThreads();
-            announce(`Flashcards ready for ${item ? item.title : course.name}`);
-          },
-          onError: (message) => {
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].statusText = null;
-              bgStreamsRef.current[liveThreadId].streaming = false;
-              bgStreamsRef.current[liveThreadId].error = true;
-              bgStreamsRef.current[liveThreadId].content =
-                bgStreamsRef.current[liveThreadId].content ||
-                `Flashcard generation error: ${message}`;
-              syncBgStreamToChat(liveThreadId);
-              delete bgStreamsRef.current[liveThreadId];
-            }
-            setFlashcardJobs((prev) => ({
-              ...prev,
-              [jobKey]: {
-                ...(prev[jobKey] ?? { threadId: null }),
-                status: 'error',
-                error: message,
-              },
-            }));
-            announce(`Flashcard generation failed: ${message}`);
-          },
-        });
-      } catch (err) {
-        const message =
-          err instanceof Error ? err.message : 'Flashcard generation failed';
-        if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-          delete bgStreamsRef.current[liveThreadId];
-        }
-        setFlashcardJobs((prev) => ({
-          ...prev,
-          [jobKey]: {
-            ...(prev[jobKey] ?? { threadId: null }),
-            status: 'error',
-            error: message,
-          },
-        }));
-        announce(`Flashcard generation failed: ${message}`);
-      }
+      await runBackgroundStudyJob({
+        jobKey,
+        setJobs: setFlashcardJobs,
+        courseId: course.id,
+        prompt,
+        startStatusText: 'Starting flashcard generation…',
+        assistantIdPrefix: 'bg_fc',
+        clearJobOnDone: true,
+        onMutation: () => {
+          bumpFlashcardRefresh();
+        },
+        onDoneRefresh: () => {
+          bumpFlashcardRefresh();
+        },
+        successAnnouncement: `Flashcards ready for ${item ? item.title : course.name}`,
+        failurePrefix: 'Flashcard generation failed',
+        fallbackErrorMessage: 'Flashcard generation failed',
+        errorContentPrefix: 'Flashcard generation error: ',
+        deleteStreamOnError: true,
+      });
     },
-    [
-      announce,
-      isAiConfigured,
-      refreshChatThreads,
-      selectedChatModelId,
-      syncBgStreamToChat,
-    ],
+    [announce, bumpFlashcardRefresh, isAiConfigured, runBackgroundStudyJob],
   );
 
   const handleOpenFlashcardThread = useCallback(
@@ -1938,159 +1787,6 @@ export function App() {
       }
     },
     [handleSelectChatThread, flashcardJobs],
-  );
-
-  const runBackgroundStudyJob = useCallback(
-    async ({
-      jobKey,
-      setJobs,
-      courseId,
-      prompt,
-      startStatusText,
-      onMutation,
-      onDoneRefresh,
-      successAnnouncement,
-      failurePrefix,
-    }: {
-      jobKey: string;
-      setJobs: React.Dispatch<React.SetStateAction<Record<string, StudyGuideJob>>>;
-      courseId: string | null;
-      prompt: string;
-      startStatusText: string;
-      onMutation: () => void;
-      onDoneRefresh: () => void;
-      successAnnouncement: string;
-      failurePrefix: string;
-    }) => {
-      setJobs((prev) => ({
-        ...prev,
-        [jobKey]: {
-          threadId: null,
-          status: 'generating',
-          statusText: startStatusText,
-        },
-      }));
-      let liveThreadId: string | null = null;
-      const bgAssistantId = `bg_lrn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-
-      try {
-        await streamChat({
-          messages: [{ role: 'user', content: prompt }],
-          courseId,
-          modelId: selectedChatModelId,
-          allowWriteTools: true,
-          enableWebSearch: false,
-          onThread: (thread) => {
-            liveThreadId = thread.id;
-            bgStreamsRef.current[thread.id] = {
-              assistantId: bgAssistantId,
-              content: '',
-              reasoning: '',
-              statusText: startStatusText,
-              streaming: true,
-            };
-            setJobs((prev) => ({
-              ...prev,
-              [jobKey]: {
-                ...(prev[jobKey] ?? { status: 'generating' }),
-                threadId: thread.id,
-              },
-            }));
-            setChatThreads((prev) => [
-              thread,
-              ...prev.filter((t) => t.id !== thread.id),
-            ]);
-            syncBgStreamToChat(thread.id);
-          },
-          onStatus: (status) => {
-            setJobs((prev) => ({
-              ...prev,
-              [jobKey]: {
-                ...(prev[jobKey] ?? { threadId: null, status: 'generating' }),
-                statusText: status,
-              },
-            }));
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].statusText = status;
-              syncBgStreamToChat(liveThreadId);
-            }
-          },
-          onReasoning: (delta) => {
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].reasoning += delta;
-              syncBgStreamToChat(liveThreadId);
-            }
-          },
-          onDelta: (delta) => {
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].statusText = null;
-              bgStreamsRef.current[liveThreadId].content += delta;
-              syncBgStreamToChat(liveThreadId);
-            }
-          },
-          onMutation,
-          onError: (message) => {
-            setJobs((prev) => ({
-              ...prev,
-              [jobKey]: {
-                ...(prev[jobKey] ?? { threadId: null }),
-                status: 'error',
-                error: message,
-              },
-            }));
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].streaming = false;
-              bgStreamsRef.current[liveThreadId].statusText = null;
-              bgStreamsRef.current[liveThreadId].error = true;
-              if (!bgStreamsRef.current[liveThreadId].content) {
-                bgStreamsRef.current[liveThreadId].content = message;
-              }
-              syncBgStreamToChat(liveThreadId);
-            }
-            announce(`${failurePrefix}: ${message}`);
-          },
-          onDone: () => {
-            setJobs((prev) => {
-              const current = prev[jobKey];
-              if (current?.status === 'error') return prev;
-              return {
-                ...prev,
-                [jobKey]: {
-                  ...(current ?? { threadId: null }),
-                  status: 'done',
-                  statusText: null,
-                },
-              };
-            });
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].streaming = false;
-              bgStreamsRef.current[liveThreadId].statusText = null;
-              syncBgStreamToChat(liveThreadId);
-              delete bgStreamsRef.current[liveThreadId];
-            }
-            onDoneRefresh();
-            void refreshChatThreads();
-            announce(successAnnouncement);
-          },
-        });
-      } catch (err) {
-        const message =
-          err instanceof Error ? err.message : `${failurePrefix} failed.`;
-        if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-          delete bgStreamsRef.current[liveThreadId];
-        }
-        setJobs((prev) => ({
-          ...prev,
-          [jobKey]: {
-            ...(prev[jobKey] ?? { threadId: null }),
-            status: 'error',
-            error: message,
-          },
-        }));
-        announce(`${failurePrefix}: ${message}`);
-      }
-    },
-    [announce, refreshChatThreads, selectedChatModelId, syncBgStreamToChat],
   );
 
   const handleGenerateLearningQuiz = useCallback(
@@ -2409,153 +2105,29 @@ export function App() {
         .filter(Boolean)
         .join('\n');
 
-      setExplainerJobs((prev) => ({
-        ...prev,
-        [jobKey]: {
-          threadId: null,
-          status: 'generating',
-          statusText: 'Starting explainer generation…',
-        },
-      }));
       announce(
         `Generating interactive explainer for ${item ? item.title : course.name} in background`,
       );
-      let liveThreadId: string | null = null;
-      const bgAssistantId = `bg_ex_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-
-      try {
-        await streamChat({
-          messages: [{ role: 'user', content: prompt }],
-          courseId: course.id,
-          modelId: selectedChatModelId,
-          allowWriteTools: true,
-          enableWebSearch: false,
-          onThread: (thread) => {
-            liveThreadId = thread.id;
-            bgStreamsRef.current[thread.id] = {
-              assistantId: bgAssistantId,
-              content: '',
-              reasoning: '',
-              statusText: 'Starting explainer generation…',
-              streaming: true,
-            };
-            setExplainerJobs((prev) => ({
-              ...prev,
-              [jobKey]: {
-                ...(prev[jobKey] ?? { status: 'generating' }),
-                threadId: thread.id,
-              },
-            }));
-            setChatThreads((prev) => {
-              const without = prev.filter((t) => t.id !== thread.id);
-              return [thread, ...without];
-            });
-            syncBgStreamToChat(thread.id);
-          },
-          onStatus: (status) => {
-            setExplainerJobs((prev) => ({
-              ...prev,
-              [jobKey]: {
-                ...(prev[jobKey] ?? { threadId: null, status: 'generating' }),
-                statusText: status,
-              },
-            }));
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].statusText = status;
-              syncBgStreamToChat(liveThreadId);
-            }
-          },
-          onReasoning: (reasoningDelta) => {
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].reasoning += reasoningDelta;
-              syncBgStreamToChat(liveThreadId);
-            }
-          },
-          onDelta: (delta) => {
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].statusText = null;
-              bgStreamsRef.current[liveThreadId].content += delta;
-              syncBgStreamToChat(liveThreadId);
-            }
-          },
-          onMutation: () => {
-            setExplainerRefreshKey((k) => k + 1);
-          },
-          onError: (message) => {
-            setExplainerJobs((prev) => ({
-              ...prev,
-              [jobKey]: {
-                ...(prev[jobKey] ?? { threadId: null }),
-                status: 'error',
-                error: message,
-              },
-            }));
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].streaming = false;
-              bgStreamsRef.current[liveThreadId].statusText = null;
-              bgStreamsRef.current[liveThreadId].error = true;
-              if (!bgStreamsRef.current[liveThreadId].content) {
-                bgStreamsRef.current[liveThreadId].content = message;
-              }
-              syncBgStreamToChat(liveThreadId);
-            }
-            announce(`Explainer generation failed: ${message}`);
-          },
-          onDone: () => {
-            setExplainerJobs((prev) => {
-              const current = prev[jobKey];
-              if (current?.status === 'error') return prev;
-              return {
-                ...prev,
-                [jobKey]: {
-                  ...(current ?? { threadId: null }),
-                  status: 'done',
-                  statusText: null,
-                },
-              };
-            });
-            if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-              bgStreamsRef.current[liveThreadId].streaming = false;
-              bgStreamsRef.current[liveThreadId].statusText = null;
-              syncBgStreamToChat(liveThreadId);
-              delete bgStreamsRef.current[liveThreadId];
-            }
-            setExplainerRefreshKey((k) => k + 1);
-            void refreshChatThreads();
-            announce(`Interactive explainer ready for ${item ? item.title : course.name}`);
-          },
-        });
-      } catch (err) {
-        const message =
-          err instanceof Error ? err.message : 'Explainer generation failed.';
-        if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
-          bgStreamsRef.current[liveThreadId].streaming = false;
-          bgStreamsRef.current[liveThreadId].statusText = null;
-          bgStreamsRef.current[liveThreadId].error = true;
-          if (!bgStreamsRef.current[liveThreadId].content) {
-            bgStreamsRef.current[liveThreadId].content = message;
-          }
-          syncBgStreamToChat(liveThreadId);
-          delete bgStreamsRef.current[liveThreadId];
-        }
-        setExplainerJobs((prev) => ({
-          ...prev,
-          [jobKey]: {
-            ...(prev[jobKey] ?? { threadId: null }),
-            status: 'error',
-            error: message,
-          },
-        }));
-        announce(`Explainer generation failed: ${message}`);
-      }
+      await runBackgroundStudyJob({
+        jobKey,
+        setJobs: setExplainerJobs,
+        courseId: course.id,
+        prompt,
+        startStatusText: 'Starting explainer generation…',
+        assistantIdPrefix: 'bg_ex',
+        onMutation: () => {
+          setExplainerRefreshKey((k) => k + 1);
+        },
+        onDoneRefresh: () => {
+          setExplainerRefreshKey((k) => k + 1);
+        },
+        successAnnouncement: `Interactive explainer ready for ${item ? item.title : course.name}`,
+        failurePrefix: 'Explainer generation failed',
+        fallbackErrorMessage: 'Explainer generation failed.',
+        syncStreamOnCatch: true,
+      });
     },
-    [
-      announce,
-      isAiConfigured,
-      refreshChatThreads,
-      selectedChatModelId,
-      syncBgStreamToChat,
-    ],
+    [announce, isAiConfigured, runBackgroundStudyJob],
   );
 
   const handleOpenExplainerThread = useCallback(

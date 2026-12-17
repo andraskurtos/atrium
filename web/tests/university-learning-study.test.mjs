@@ -47,6 +47,45 @@ test('LearnWorkspace and App wire desktopChatMode and Cmd/Ctrl+J toggle for spot
   assert.match(appTsx, /<LearnWorkspace[\s\S]*?desktopChatMode=\{desktopChatMode\}/);
 });
 
+test('University background study jobs route through runBackgroundStudyJob instead of duplicating streamChat', () => {
+  const appTsx = readFileSync(resolve(WEB_DIR, 'src/App.tsx'), 'utf8');
+  const streamChatCalls = [...appTsx.matchAll(/await\s+streamChat\s*\(/g)];
+  assert.equal(
+    streamChatCalls.length,
+    2,
+    'only the chat sender and runBackgroundStudyJob should call streamChat directly',
+  );
+
+  const runnerIdx = appTsx.indexOf('const runBackgroundStudyJob = useCallback(');
+  assert.ok(runnerIdx >= 0, 'runBackgroundStudyJob must exist');
+
+  for (const handler of [
+    'handleGenerateStudyGuide',
+    'handleGenerateQuiz',
+    'handleGenerateFlashcards',
+    'handleGenerateExplainer',
+  ]) {
+    const idx = appTsx.indexOf(`const ${handler} = useCallback(`);
+    assert.ok(idx >= 0, `${handler} must exist`);
+    assert.ok(
+      idx > runnerIdx,
+      `${handler} must be declared after runBackgroundStudyJob so the dependency is initialized`,
+    );
+    const end = appTsx.indexOf('\n  const ', idx + 20);
+    const body = appTsx.slice(idx, end > idx ? end : undefined);
+    assert.match(
+      body,
+      /await runBackgroundStudyJob\(\{/,
+      `${handler} must dispatch through runBackgroundStudyJob`,
+    );
+    assert.doesNotMatch(
+      body,
+      /streamChat\(/,
+      `${handler} must not keep a duplicate streaming implementation`,
+    );
+  }
+});
+
 test('university.css, learning.css, and study.css are split by sub-surface in styles.css before mobile-guard.css', () => {
   const stylesDir = resolve(WEB_DIR, 'src/styles');
   const manifest = readFileSync(resolve(WEB_DIR, 'src/styles.css'), 'utf8');
