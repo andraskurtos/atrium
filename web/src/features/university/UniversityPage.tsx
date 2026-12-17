@@ -20,7 +20,9 @@ import {
   localDateTimeToIso,
 } from '../calendar/calendarClient';
 import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
 import { DialogHeader } from '../../shared/components/DialogHeader';
+import { InlineConfirm } from '../../shared/components/InlineConfirm';
 import { listLearnSessions } from '../learning/learnClient';
 import {
   buildLearnScopeFromPreExamReadiness,
@@ -689,15 +691,9 @@ export function UniversityPage({
       }
     | null
   >(null);
-  const [pendingDeleteCourseId, setPendingDeleteCourseId] = useState<
-    string | null
-  >(null);
-  const [pendingDeleteActivityId, setPendingDeleteActivityId] = useState<
-    string | null
-  >(null);
-  const [pendingDeleteItemId, setPendingDeleteItemId] = useState<string | null>(
-    null,
-  );
+  const courseDeleteConfirm = useConfirmTarget<string>();
+  const activityDeleteConfirm = useConfirmTarget<string>();
+  const itemDeleteConfirm = useConfirmTarget<string>();
   const [courseQuizzes, setCourseQuizzes] = useState<UniversityQuizSummary[]>(
     [],
   );
@@ -2527,53 +2523,42 @@ export function UniversityPage({
                   >
                     Edit course
                   </button>
-                  {pendingDeleteCourseId === selectedCourse.id ? (
-                    <div className="uni-inline-confirm uni-desktop-only">
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-compact"
-                        disabled={Boolean(busyActionIds[selectedCourse.id])}
-                        onClick={async () => {
-                          if (busyActionIds[selectedCourse.id]) return;
-                          setBusyActionIds((prev) => ({
-                            ...prev,
-                            [selectedCourse.id]: true,
-                          }));
-                          try {
-                            await onDeleteCourse(selectedCourse.id);
-                            setPendingDeleteCourseId(null);
-                            setSelectedCourseId(null);
-                          } catch {
-                            // Error announced by App handler
-                          } finally {
-                            setBusyActionIds((prev) => {
-                              const next = { ...prev };
-                              delete next[selectedCourse.id];
-                              return next;
-                            });
-                          }
-                        }}
-                      >
-                        {busyActionIds[selectedCourse.id]
-                          ? 'Deleting…'
-                          : 'Confirm delete'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-compact"
-                        disabled={Boolean(busyActionIds[selectedCourse.id])}
-                        onClick={() => setPendingDeleteCourseId(null)}
-                      >
-                        Cancel
-                      </button>
-                    </div>
+                  {courseDeleteConfirm.isConfirming(selectedCourse.id) ? (
+                    <InlineConfirm
+                      className="uni-inline-confirm uni-desktop-only"
+                      confirmClassName="btn btn-danger btn-compact"
+                      cancelClassName="btn btn-ghost btn-compact"
+                      confirmLabel="Confirm delete"
+                      busyLabel="Deleting…"
+                      busy={Boolean(busyActionIds[selectedCourse.id])}
+                      cancelDisabled={Boolean(busyActionIds[selectedCourse.id])}
+                      onCancel={courseDeleteConfirm.cancel}
+                      onConfirm={async () => {
+                        if (busyActionIds[selectedCourse.id]) return;
+                        setBusyActionIds((prev) => ({
+                          ...prev,
+                          [selectedCourse.id]: true,
+                        }));
+                        try {
+                          await onDeleteCourse(selectedCourse.id);
+                          courseDeleteConfirm.cancel();
+                          setSelectedCourseId(null);
+                        } catch {
+                          // Error announced by App handler
+                        } finally {
+                          setBusyActionIds((prev) => {
+                            const next = { ...prev };
+                            delete next[selectedCourse.id];
+                            return next;
+                          });
+                        }
+                      }}
+                    />
                   ) : (
                     <button
                       type="button"
                       className="btn btn-ghost btn-compact uni-danger-text uni-desktop-only"
-                      onClick={() =>
-                        setPendingDeleteCourseId(selectedCourse.id)
-                      }
+                      onClick={() => courseDeleteConfirm.request(selectedCourse.id)}
                     >
                       Delete
                     </button>
@@ -3249,53 +3234,42 @@ export function UniversityPage({
                             >
                               Edit
                             </button>
-                            {pendingDeleteActivityId === activity.id ? (
-                              <div className="uni-inline-confirm uni-desktop-only">
-                                <button
-                                  type="button"
-                                  className="btn btn-danger btn-compact"
-                                  disabled={Boolean(busyActionIds[activity.id])}
-                                  onClick={async () => {
-                                    if (busyActionIds[activity.id]) return;
-                                    setBusyActionIds((prev) => ({
-                                      ...prev,
-                                      [activity.id]: true,
-                                    }));
-                                    try {
-                                      await onDeleteActivity(activity.id);
-                                      setPendingDeleteActivityId(null);
-                                    } catch {
-                                      // Error announced by App handler
-                                    } finally {
-                                      setBusyActionIds((prev) => {
-                                        const next = { ...prev };
-                                        delete next[activity.id];
-                                        return next;
-                                      });
-                                    }
-                                  }}
-                                >
-                                  {busyActionIds[activity.id]
-                                    ? 'Deleting…'
-                                    : 'Delete'}
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-ghost btn-compact"
-                                  disabled={Boolean(busyActionIds[activity.id])}
-                                  onClick={() =>
-                                    setPendingDeleteActivityId(null)
+                            {activityDeleteConfirm.isConfirming(activity.id) ? (
+                              <InlineConfirm
+                                className="uni-inline-confirm uni-desktop-only"
+                                confirmClassName="btn btn-danger btn-compact"
+                                cancelClassName="btn btn-ghost btn-compact"
+                                confirmLabel="Delete"
+                                busyLabel="Deleting…"
+                                busy={Boolean(busyActionIds[activity.id])}
+                                cancelDisabled={Boolean(busyActionIds[activity.id])}
+                                onCancel={activityDeleteConfirm.cancel}
+                                onConfirm={async () => {
+                                  if (busyActionIds[activity.id]) return;
+                                  setBusyActionIds((prev) => ({
+                                    ...prev,
+                                    [activity.id]: true,
+                                  }));
+                                  try {
+                                    await onDeleteActivity(activity.id);
+                                    activityDeleteConfirm.cancel();
+                                  } catch {
+                                    // Error announced by App handler
+                                  } finally {
+                                    setBusyActionIds((prev) => {
+                                      const next = { ...prev };
+                                      delete next[activity.id];
+                                      return next;
+                                    });
                                   }
-                                >
-                                  Cancel
-                                </button>
-                              </div>
+                                }}
+                              />
                             ) : (
                               <button
                                 type="button"
                                 className="btn btn-ghost btn-compact uni-danger-text uni-desktop-only"
                                 onClick={() =>
-                                  setPendingDeleteActivityId(activity.id)
+                                  activityDeleteConfirm.request(activity.id)
                                 }
                               >
                                 Remove
@@ -4088,54 +4062,43 @@ export function UniversityPage({
                                       >
                                         Edit
                                       </button>
-                                      {pendingDeleteItemId === item.id ? (
-                                        <div className="uni-inline-confirm">
-                                          <button
-                                            type="button"
-                                            className="btn btn-danger btn-compact"
-                                            disabled={Boolean(busyActionIds[item.id])}
-                                            onClick={async () => {
-                                              if (busyActionIds[item.id]) return;
-                                              setBusyActionIds((prev) => ({
-                                                ...prev,
-                                                [item.id]: true,
-                                              }));
-                                              try {
-                                                await onDeleteItem(item.id);
-                                                setPendingDeleteItemId(null);
-                                              } catch {
-                                                // Error announced by App handler
-                                              } finally {
-                                                setBusyActionIds((prev) => {
-                                                  const next = { ...prev };
-                                                  delete next[item.id];
-                                                  return next;
-                                                });
-                                              }
-                                            }}
-                                          >
-                                            {busyActionIds[item.id]
-                                              ? 'Deleting…'
-                                              : 'Confirm'}
-                                          </button>
-                                          <button
-                                            type="button"
-                                            className="btn btn-ghost btn-compact"
-                                            disabled={Boolean(busyActionIds[item.id])}
-                                            onClick={() =>
-                                              setPendingDeleteItemId(null)
+                                      {itemDeleteConfirm.isConfirming(item.id) ? (
+                                        <InlineConfirm
+                                          className="uni-inline-confirm"
+                                          confirmClassName="btn btn-danger btn-compact"
+                                          cancelClassName="btn btn-ghost btn-compact"
+                                          confirmLabel="Confirm"
+                                          busyLabel="Deleting…"
+                                          busy={Boolean(busyActionIds[item.id])}
+                                          cancelDisabled={Boolean(busyActionIds[item.id])}
+                                          onCancel={itemDeleteConfirm.cancel}
+                                          onConfirm={async () => {
+                                            if (busyActionIds[item.id]) return;
+                                            setBusyActionIds((prev) => ({
+                                              ...prev,
+                                              [item.id]: true,
+                                            }));
+                                            try {
+                                              await onDeleteItem(item.id);
+                                              itemDeleteConfirm.cancel();
+                                            } catch {
+                                              // Error announced by App handler
+                                            } finally {
+                                              setBusyActionIds((prev) => {
+                                                const next = { ...prev };
+                                                delete next[item.id];
+                                                return next;
+                                              });
                                             }
-                                          >
-                                            Cancel
-                                          </button>
-                                        </div>
+                                          }}
+                                        />
                                       ) : (
                                         <button
                                           type="button"
                                           className="btn btn-ghost btn-compact uni-danger-text"
                                           disabled={Boolean(busyActionIds[item.id])}
                                           onClick={() =>
-                                            setPendingDeleteItemId(item.id)
+                                            itemDeleteConfirm.request(item.id)
                                           }
                                         >
                                           Delete

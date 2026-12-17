@@ -41,6 +41,8 @@ import {
   uploadAttachment,
 } from '../notes/attachmentsClient';
 import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
+import { InlineConfirm } from '../../shared/components/InlineConfirm';
 import { eventOccursOnDateKey } from '../../shared/lib/dateTime';
 import type {
   AttachmentSummary,
@@ -131,7 +133,7 @@ export function CalendarCard({
   const [editingIsRecurring, setEditingIsRecurring] = useState(false);
   const [editingOccurrenceStartAt, setEditingOccurrenceStartAt] = useState<string | null>(null);
   const [editScope, setEditScope] = useState<RecurrenceScope>('single');
-  const [pendingDeleteKey, setPendingDeleteKey] = useState<string | null>(null);
+  const eventDeleteConfirm = useConfirmTarget<string>();
   const [eventTitle, setEventTitle] = useState('');
   const [eventCalendarId, setEventCalendarId] = useState('');
   const [eventIsAllDay, setEventIsAllDay] = useState(false);
@@ -151,7 +153,7 @@ export function CalendarCard({
   const [showNewCalendarForm, setShowNewCalendarForm] = useState(false);
   const [mobileChipsOpen, setMobileChipsOpen] = useState(false);
   const [mobileManagerOpen, setMobileManagerOpen] = useState(false);
-  const [pendingDeleteCalendarId, setPendingDeleteCalendarId] = useState<string | null>(null);
+  const calendarDeleteConfirm = useConfirmTarget<string>();
   const [calName, setCalName] = useState('');
   const [calDescription, setCalDescription] = useState('');
   const [calColor, setCalColor] = useState<string>(CALENDAR_COLOR_PALETTE[1]);
@@ -274,7 +276,7 @@ export function CalendarCard({
     setEditingIsRecurring(false);
     setEditingOccurrenceStartAt(null);
     setEditScope('series');
-    setPendingDeleteKey(null);
+    eventDeleteConfirm.cancel();
     setEventTitle('');
     setEventCalendarId(defaultCalendarId);
     setEventIsAllDay(false);
@@ -296,7 +298,7 @@ export function CalendarCard({
     setEditingIsRecurring(evt.isRecurring);
     setEditingOccurrenceStartAt(evt.occurrenceStartAt ?? evt.startAt);
     setEditScope(evt.isRecurring ? 'single' : 'series');
-    setPendingDeleteKey(null);
+    eventDeleteConfirm.cancel();
     setEventTitle(evt.title);
     setEventCalendarId(evt.calendarId);
     setEventIsAllDay(evt.isAllDay);
@@ -954,7 +956,7 @@ export function CalendarCard({
     const instanceKey = eventInstanceKey(evt);
     const timeLabels = formatEventTimeLabels(evt, timeFormat);
     const hasOverlap = overlappingEventKeys.has(instanceKey);
-    const isConfirmingDelete = pendingDeleteKey === instanceKey;
+    const isConfirmingDelete = eventDeleteConfirm.isConfirming(instanceKey);
     const Heading = headingLevel;
 
     return (
@@ -1017,9 +1019,7 @@ export function CalendarCard({
               className="btn btn-ghost btn-icon-sm row-remove-btn"
               onClick={() => {
                 if (evt.isRecurring) {
-                  setPendingDeleteKey((prev) =>
-                    prev === instanceKey ? null : instanceKey,
-                  );
+                  eventDeleteConfirm.toggle(instanceKey);
                 } else {
                   void onDeleteEvent(evt, 'series');
                 }
@@ -1033,36 +1033,29 @@ export function CalendarCard({
         </div>
 
         {isConfirmingDelete && evt.isRecurring && (
-          <div className="recurrence-delete-bar" role="group" aria-label="Delete recurring event options">
+          <InlineConfirm
+            className="recurrence-delete-bar"
+            role="group"
+            ariaLabel="Delete recurring event options"
+            confirmLabel="Entire series"
+            onCancel={eventDeleteConfirm.cancel}
+            onConfirm={() => {
+              eventDeleteConfirm.cancel();
+              void onDeleteEvent(evt, 'series');
+            }}
+          >
             <span className="meta-text">Delete:</span>
             <button
               type="button"
               className="btn btn-secondary btn-xs"
               onClick={() => {
-                setPendingDeleteKey(null);
+                eventDeleteConfirm.cancel();
                 void onDeleteEvent(evt, 'single');
               }}
             >
               This event
             </button>
-            <button
-              type="button"
-              className="btn btn-danger btn-xs"
-              onClick={() => {
-                setPendingDeleteKey(null);
-                void onDeleteEvent(evt, 'series');
-              }}
-            >
-              Entire series
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-xs"
-              onClick={() => setPendingDeleteKey(null)}
-            >
-              Cancel
-            </button>
-          </div>
+          </InlineConfirm>
         )}
       </article>
     );
@@ -1348,7 +1341,7 @@ export function CalendarCard({
 
           <div className="calendar-manager-list">
             {calendars.map((cal) => {
-              const isConfirmingCalDelete = pendingDeleteCalendarId === cal.id;
+              const isConfirmingCalDelete = calendarDeleteConfirm.isConfirming(cal.id);
               return (
                 <div key={cal.id}>
                   <div className="calendar-manager-item">
@@ -1382,9 +1375,7 @@ export function CalendarCard({
                           type="button"
                           className="btn btn-ghost btn-icon-sm"
                           onClick={() =>
-                            setPendingDeleteCalendarId((prev) =>
-                              prev === cal.id ? null : cal.id,
-                            )
+                            calendarDeleteConfirm.toggle(cal.id)
                           }
                           title={`Delete "${cal.name}" calendar`}
                           aria-label={`Delete ${cal.name} calendar`}
@@ -1396,30 +1387,19 @@ export function CalendarCard({
                     </div>
                   </div>
                   {isConfirmingCalDelete && (
-                    <div
+                    <InlineConfirm
                       className="recurrence-delete-bar"
                       role="group"
-                      aria-label={`Confirm delete ${cal.name}`}
+                      ariaLabel={`Confirm delete ${cal.name}`}
+                      confirmLabel="Delete"
+                      onCancel={calendarDeleteConfirm.cancel}
+                      onConfirm={() => {
+                        calendarDeleteConfirm.cancel();
+                        void onDeleteCalendar(cal.id);
+                      }}
                     >
                       <span className="meta-text">Delete calendar &amp; its events?</span>
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-xs"
-                        onClick={() => {
-                          setPendingDeleteCalendarId(null);
-                          void onDeleteCalendar(cal.id);
-                        }}
-                      >
-                        Delete
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-xs"
-                        onClick={() => setPendingDeleteCalendarId(null)}
-                      >
-                        Cancel
-                      </button>
-                    </div>
+                    </InlineConfirm>
                   )}
                 </div>
               );
