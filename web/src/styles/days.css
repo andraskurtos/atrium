@@ -175,6 +175,8 @@
 .study-next-card {
   display: flex;
   flex-direction: column;
+  container-type: inline-size;
+  container-name: study-next;
 }
 
 .study-next-header {
@@ -332,4 +334,580 @@
 
 .study-next-action-btn {
   flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* Compact Study Next capsules whenever the card narrows (e.g. Sidecar open) */
+@container study-next (max-width: 420px) {
+  .study-next-header .meta-text {
+    display: none;
+  }
+
+  .study-next-rec-row {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .study-next-rec-title-line {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .study-next-rec-title-line > :first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .study-next-rec-meta {
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+
+  .study-next-rec-meta > :first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .study-next-rec-meta > :nth-child(n + 2) {
+    display: none;
+  }
+
+  .study-next-action-btn {
+    padding: 5px 10px;
+    font-size: 0.75rem;
+  }
+}
+
+/* ============================================================================
+ * Botanical Paper: 2-Column Bento Split Dashboard
+ * ============================================================================ */
+
+.bento-dashboard {
+  max-width: 1220px;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+
+.bento-left-rail {
+  width: 320px;
+  position: sticky;
+  top: 76px;
+  background-color: var(--surface-rail);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-rail);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.bento-left-rail .card {
+  background-color: var(--surface);
+  box-shadow: var(--shadow-card);
+  border-radius: 16px;
+}
+
+.rail-footer-compact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.rail-status-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  cursor: pointer;
+}
+
+.bento-main {
+  max-width: none;
+  width: 100%;
+  min-width: 0;
+  gap: 18px;
+  container-type: inline-size;
+  container-name: bento-main;
+}
+
+@container bento-main (max-width: 680px) {
+  .bento-grid-2col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.bento-header-card {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.bento-header-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bento-header-titles .page-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+.bento-grid-2col {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.bento-main .card {
+  border-radius: var(--radius-lg);
+  padding: 20px 22px;
+}
+
+.bento-main .hairline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.bento-main .checklist-row {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  transition:
+    background-color var(--dur-fast) var(--ease-spring),
+    border-color var(--dur-fast) var(--ease-spring),
+    transform var(--dur-fast) var(--ease-spring);
+}
+
+.bento-main .checklist-row:hover {
+  background-color: var(--surface);
+  border-color: var(--border-strong);
+  transform: translateX(2px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bento-left-rail,
+  .bento-header-card,
+  .bento-main .composer-pill,
+  .bento-grid-2col,
+  .bento-main .daily-note-card {
+    animation: bento-rise-in var(--dur-enter) var(--ease-spring) both;
+  }
+
+  .bento-header-card { animation-delay: 0.04s; }
+  .bento-main .composer-pill { animation-delay: 0.08s; }
+  .bento-grid-2col { animation-delay: 0.12s; }
+  .bento-main .daily-note-card { animation-delay: 0.16s; }
+
+  .bento-grid-2col > .card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-card-hover);
+    border-color: var(--border-strong);
+  }
+}
+
+.day-header-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* ── Animated SVG Progress Ring ── */
+.today-progress-ring {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+}
+
+.today-progress-ring-svg {
+  width: 42px;
+  height: 42px;
+  display: block;
+}
+
+.today-progress-ring-track {
+  stroke: var(--border-strong);
+}
+
+.today-progress-ring-fill {
+  stroke: var(--accent);
+  transition: stroke-dashoffset var(--dur-enter) var(--ease-spring);
+}
+
+.today-progress-ring-label {
+  position: absolute;
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  line-height: 1;
+}
+
+/* ── Today's Timeline (Sticky Left Rail) ── */
+.today-timeline-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.today-timeline-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.today-timeline-empty {
+  margin: 0;
+  padding: var(--space-2) 0;
+  font-size: 0.8125rem;
+}
+
+.today-timeline-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.today-timeline-item {
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  transition:
+    border-color var(--dur-fast) var(--ease-spring),
+    transform var(--dur-fast) var(--ease-spring);
+}
+
+.today-timeline-item:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+.today-timeline-item.is-live {
+  border-color: color-mix(in srgb, var(--live) 45%, var(--border));
+  background-color: color-mix(in srgb, var(--live) 6%, var(--surface));
+}
+
+.today-timeline-row-btn {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 8px 10px;
+  display: grid;
+  grid-template-columns: 52px 8px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.today-timeline-time {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.today-timeline-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent);
+}
+
+.today-timeline-dot.is-live {
+  background-color: var(--live);
+  box-shadow: 0 0 0 3px var(--live-soft);
+}
+
+.today-timeline-content {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.today-timeline-title {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.today-timeline-meta {
+  font-size: 0.72rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Sana-Style Pill Quick Capture ── */
+.composer-pill {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  padding: 6px 8px 6px 8px;
+  box-shadow: var(--shadow-card);
+  transition:
+    border-color var(--dur-fast) var(--ease-spring),
+    box-shadow var(--dur-fast) var(--ease-spring);
+}
+
+.composer-pill:focus-within {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.composer-pill-form {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.composer-segmented {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-rail);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.composer-seg-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface);
+  box-shadow: var(--shadow-card);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.composer-seg-thumb.is-task {
+  transform: translateX(0);
+}
+
+.composer-seg-thumb.is-event {
+  transform: translateX(100%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .composer-seg-thumb.is-event.is-animating {
+    animation: composer-squash-right 300ms var(--ease-spring) both;
+  }
+
+  .composer-seg-thumb.is-task.is-animating {
+    animation: composer-squash-left 300ms var(--ease-spring) both;
+  }
+}
+
+@keyframes composer-squash-right {
+  0% {
+    transform: translateX(0) scaleX(1) scaleY(1);
+  }
+  42% {
+    transform: translateX(52%) scaleX(1.2) scaleY(0.86);
+  }
+  100% {
+    transform: translateX(100%) scaleX(1) scaleY(1);
+  }
+}
+
+@keyframes composer-squash-left {
+  0% {
+    transform: translateX(100%) scaleX(1) scaleY(1);
+  }
+  42% {
+    transform: translateX(48%) scaleX(1.2) scaleY(0.86);
+  }
+  100% {
+    transform: translateX(0) scaleX(1) scaleY(1);
+  }
+}
+
+.composer-seg-btn {
+  position: relative;
+  z-index: 1;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: var(--radius-pill);
+  padding: 5px 12px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  transition: color var(--dur-fast) var(--ease-spring);
+}
+
+.composer-seg-btn:hover {
+  color: var(--text);
+}
+
+.composer-seg-btn.is-active {
+  color: var(--text);
+}
+
+.composer-pill-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+}
+
+.composer-pill-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.9rem;
+  padding: 6px 4px;
+  outline: none;
+}
+
+.composer-pill-input::placeholder {
+  color: var(--text-faint);
+}
+
+.composer-time {
+  height: 30px;
+  width: 74px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background-color: var(--surface-rail);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8rem;
+  font-weight: 550;
+  text-align: center;
+  line-height: 1;
+  outline: none;
+  flex-shrink: 0;
+  transition:
+    border-color var(--dur-fast) var(--ease-spring),
+    background-color var(--dur-fast) var(--ease-spring);
+}
+
+.composer-time:focus {
+  border-color: var(--accent);
+  background-color: var(--surface);
+}
+
+.composer-send-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background-color: var(--accent);
+  color: var(--accent-fg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    transform var(--dur-fast) var(--ease-spring),
+    opacity var(--dur-fast) var(--ease-spring);
+}
+
+.composer-send-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.composer-send-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.composer-send-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+@media (max-width: 960px) {
+  .bento-dashboard {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+
+  .bento-left-rail {
+    width: 100%;
+    position: static;
+    order: 2;
+  }
+
+  .bento-main {
+    order: 1;
+  }
+
+  .bento-grid-2col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .composer-pill {
+    border-radius: var(--radius-lg);
+    padding: 8px 10px;
+  }
+
+  .composer-pill-form {
+    flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .today-progress-ring-fill,
+  .today-timeline-item,
+  .composer-send-btn {
+    transition: none;
+  }
+
+  .today-timeline-item:hover,
+  .composer-send-btn:hover:not(:disabled),
+  .composer-send-btn:active:not(:disabled) {
+    transform: none;
+  }
 }

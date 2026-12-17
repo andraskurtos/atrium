@@ -17,6 +17,7 @@ import { getAttachmentMeta } from '../notes/attachmentsClient';
 import { formatRelativeTime } from '../account/authClient';
 import { uploadChatAttachment } from '../chat/chatClient';
 import { ChatMessageBubble } from '../chat/ChatMessageBubble';
+import type { DesktopChatMode } from '../../types/atrium';
 import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
 import {
   createEmptyInkDocument,
@@ -43,6 +44,7 @@ import {
   buildNextPageAdvancePrompt,
   filterMessagesForLearnPage,
   finishQuizResultSubmission,
+  resolveLearnWorkspaceChatLayout,
   formatLearnStageLabel,
   formatQuotedSelection,
   getLearnStageIndex,
@@ -83,7 +85,25 @@ import type {
   LaunchFlashcardDeckOptions,
   LaunchQuizOptions,
 } from '../study/useStudyActivityLauncher';
-import { ChevronLeftIcon, CloseIcon, PlusIcon } from '../../shared/components/Icons';
+import {
+  CardsIcon,
+  ChatIcon,
+  CheckIcon,
+  ChevronLeftIcon,
+  CloseIcon,
+  FileTextIcon,
+  ImageIcon,
+  LinkIcon,
+  MicIcon,
+  PaperclipIcon,
+  PencilIcon,
+  PlusIcon,
+  QuizIcon,
+  SparklesIcon,
+  SpeakerIcon,
+  StopIcon,
+} from '../../shared/components/Icons';
+import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import { InlineExplainerFrame } from '../study/InlineExplainerFrame';
 import { InkCanvas } from '../notes/InkCanvas';
 import { MarkdownAttachmentImage } from '../notes/MarkdownAttachmentImage';
@@ -99,6 +119,7 @@ export interface LearnWorkspaceProps {
   selectedModelId: string | null;
   defaultVisionModelId: string | null;
   theme: ThemePreference;
+  desktopChatMode?: DesktopChatMode;
   voiceConfig?: VoiceConfig | null;
   autoPrompt?: string | null;
   onConsumeAutoPrompt?: () => void;
@@ -139,6 +160,7 @@ export function LearnWorkspace({
   selectedModelId,
   defaultVisionModelId,
   theme,
+  desktopChatMode = 'sidecar',
   voiceConfig = null,
   autoPrompt,
   onConsumeAutoPrompt,
@@ -161,7 +183,33 @@ export function LearnWorkspace({
   const [showReadAloudScript, setShowReadAloudScript] = useState(false);
   const [planDrawerOpen, setPlanDrawerOpen] = useState(false);
   const [mobilePane, setMobilePane] = useState<'textbook' | 'chat'>('textbook');
+  const [spotlightChatOpen, setSpotlightChatOpen] = useState(false);
   const [unreadTextbookUpdate, setUnreadTextbookUpdate] = useState(false);
+
+  const chatLayout = resolveLearnWorkspaceChatLayout(
+    desktopChatMode,
+    spotlightChatOpen,
+  );
+
+  useEffect(() => {
+    if (!isOpen || desktopChatMode !== 'spotlight') {
+      return;
+    }
+    const handleSpotlightShortcut = (event: globalThis.KeyboardEvent) => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === 'j'
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        setSpotlightChatOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleSpotlightShortcut);
+    return () => window.removeEventListener('keydown', handleSpotlightShortcut);
+  }, [isOpen, desktopChatMode]);
 
   const [enableWebSearch, setEnableWebSearch] = useState(true);
   const [showAllMessages, setShowAllMessages] = useState(false);
@@ -1498,7 +1546,8 @@ export function LearnWorkspace({
               onClick={() => setScratchpadOpen((prev) => !prev)}
               aria-expanded={scratchpadOpen}
             >
-              ✏️ Scratchpad
+              <PencilIcon width={13} height={13} />
+              Scratchpad
             </button>
           )}
 
@@ -1529,10 +1578,23 @@ export function LearnWorkspace({
               {models.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.displayName}
-                  {m.supportsVision ? ' 👁' : ''}
+                  {m.supportsVision ? ' (vision)' : ''}
                 </option>
               ))}
             </select>
+          )}
+
+          {chatLayout.isSpotlightMode && (
+            <button
+              type="button"
+              className={`chat-tool-chip ${chatLayout.isChatVisible ? 'is-active' : ''}`}
+              onClick={() => setSpotlightChatOpen((prev) => !prev)}
+              aria-pressed={chatLayout.isChatVisible}
+              title="Toggle Tutor Q&A panel (⌘J)"
+            >
+              <ChatIcon width={13} height={13} />
+              Tutor Q&amp;A <kbd className="mono-num">⌘J</kbd>
+            </button>
           )}
 
           {session?.scope.allowWebSearch && (
@@ -1543,7 +1605,8 @@ export function LearnWorkspace({
               disabled={streaming}
               title="Toggle web search for this turn"
             >
-              🌐 Web
+              <LinkIcon width={13} height={13} />
+              Web
             </button>
           )}
         </div>
@@ -1662,32 +1725,32 @@ export function LearnWorkspace({
       )}
 
       {/* Mobile Pane Toggle */}
-      <div className="learn-mobile-switcher" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mobilePane === 'textbook'}
-          className={`learn-mobile-tab ${mobilePane === 'textbook' ? 'is-active' : ''}`}
-          onClick={() => {
-            setMobilePane('textbook');
-            setUnreadTextbookUpdate(false);
-          }}
-        >
-          <span>📖 Textbook</span>
-          {unreadTextbookUpdate && mobilePane !== 'textbook' && (
-            <span className="learn-unread-dot" aria-label="Updated" />
-          )}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mobilePane === 'chat'}
-          className={`learn-mobile-tab ${mobilePane === 'chat' ? 'is-active' : ''}`}
-          onClick={() => setMobilePane('chat')}
-        >
-          <span>💬 Tutor Q&amp;A</span>
-        </button>
-      </div>
+      <SegmentedToggle
+        value={mobilePane}
+        ariaLabel="Textbook or tutor pane"
+        columns={2}
+        groupRole="tablist"
+        optionRole="tab"
+        className="learn-mobile-switcher"
+        onChange={(next) => {
+          setMobilePane(next);
+          if (next === 'textbook') setUnreadTextbookUpdate(false);
+        }}
+        options={[
+          {
+            id: 'textbook',
+            label: (
+              <>
+                <span>Textbook</span>
+                {unreadTextbookUpdate && mobilePane !== 'textbook' && (
+                  <span className="learn-unread-dot" aria-label="Updated" />
+                )}
+              </>
+            ),
+          },
+          { id: 'chat', label: 'Tutor Q&A' },
+        ]}
+      />
 
       {/* Main Split Body */}
       {loadingSession && !session ? (
@@ -1700,7 +1763,12 @@ export function LearnWorkspace({
           </button>
         </div>
       ) : session ? (
-        <div className="learn-ws-split" data-mobile-pane={mobilePane}>
+        <div
+          className={`learn-ws-split ${chatLayout.isTextbookFullWidth ? 'is-textbook-full-width' : ''}`}
+          data-mobile-pane={mobilePane}
+          data-chat-mode={desktopChatMode}
+          data-chat-open={chatLayout.isChatVisible ? 'true' : 'false'}
+        >
           {/* LEFT PANE: Textbook */}
           <section
             className="learn-textbook-pane"
@@ -1739,7 +1807,8 @@ export function LearnWorkspace({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={handleClickAskFloating}
                 >
-                  💬 Ask tutor
+                  <ChatIcon width={13} height={13} />
+                  Ask tutor
                 </button>
               )}
 
@@ -1959,7 +2028,8 @@ export function LearnWorkspace({
                       </span>
                       {activePage.status === 'completed' && (
                         <span className="learn-page-done-pill">
-                          ✓ Completed
+                          <CheckIcon width={12} height={12} />
+                          Completed
                         </span>
                       )}
                       <div className="learn-page-voice-actions">
@@ -1974,7 +2044,14 @@ export function LearnWorkspace({
                               setShowReadAloudScript((prev) => !prev)
                             }
                           >
-                            {showReadAloudScript ? 'Hide Script' : '📝 Script'}
+                            {showReadAloudScript ? (
+                              'Hide Script'
+                            ) : (
+                              <>
+                                <FileTextIcon width={13} height={13} />
+                                Script
+                              </>
+                            )}
                           </button>
                         )}
                         <button
@@ -2006,11 +2083,19 @@ export function LearnWorkspace({
                             }
                           }}
                         >
-                          {voice.ttsLoadingId === `page:${activePage.id}`
-                            ? 'Loading…'
-                            : voice.speakingId === `page:${activePage.id}`
-                              ? '⏹ Stop Reading'
-                              : '🔊 Read Page'}
+                          {voice.ttsLoadingId === `page:${activePage.id}` ? (
+                            'Loading…'
+                          ) : voice.speakingId === `page:${activePage.id}` ? (
+                            <>
+                              <StopIcon width={13} height={13} />
+                              Stop Reading
+                            </>
+                          ) : (
+                            <>
+                              <SpeakerIcon width={13} height={13} />
+                              Read Page
+                            </>
+                          )}
                         </button>
                       </div>
                     </div>
@@ -2069,7 +2154,8 @@ export function LearnWorkspace({
                                   )
                                 }
                               >
-                                🔗 {formatAnalogyPillLabel(analogy)}
+                                <LinkIcon width={13} height={13} />
+                                {formatAnalogyPillLabel(analogy)}
                               </button>
                               {expandedAnalogyId === analogy.id && (
                                 <div className="learn-analogy-popover" role="note">
@@ -2172,7 +2258,8 @@ export function LearnWorkspace({
                           className="btn btn-outline btn-sm"
                           onClick={() => handleOpenQuiz(q.id)}
                         >
-                          📝 {q.title}
+                          <QuizIcon width={13} height={13} />
+                          {q.title}
                           {q.lastScore !== null
                             ? ` (${q.lastScore}/${q.questionCount})`
                             : ''}
@@ -2185,7 +2272,8 @@ export function LearnWorkspace({
                           className="btn btn-outline btn-sm"
                           onClick={() => handleOpenFlashcardDeck(d.id)}
                         >
-                          🃏 {d.title} ({d.cardCount} cards)
+                          <CardsIcon width={13} height={13} />
+                          {d.title} ({d.cardCount} cards)
                         </button>
                       ))}
                     </div>
@@ -2261,8 +2349,15 @@ export function LearnWorkspace({
           </section>
 
           {/* RIGHT PANE: Page-Anchored Tutor Q&A */}
+          {chatLayout.isSpotlightMode && chatLayout.isChatVisible && (
+            <div
+              className="learn-chat-spotlight-backdrop"
+              aria-hidden="true"
+              onClick={() => setSpotlightChatOpen(false)}
+            />
+          )}
           <section
-            className={`learn-chat-pane ${isDragOver ? 'is-drag-over' : ''}`}
+            className={`learn-chat-pane ${chatLayout.isSpotlightMode && chatLayout.isChatVisible ? 'is-spotlight-open' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
             aria-label="Tutor Q&A"
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
@@ -2299,25 +2394,19 @@ export function LearnWorkspace({
                       : 'Enable Voice Mode (auto-read tutor replies and listen)'
                   }
                 >
-                  🎙️ Voice{voiceMode ? ' On' : ''}
+                  <MicIcon width={13} height={13} />
+                  Voice{voiceMode ? ' On' : ''}
                 </button>
                 {hasPages && session.stage === 'teaching' && (
-                  <div className="learn-chat-filter" role="group">
-                    <button
-                      type="button"
-                      className={`learn-filter-pill ${!showAllMessages ? 'is-active' : ''}`}
-                      onClick={() => setShowAllMessages(false)}
-                    >
-                      This page
-                    </button>
-                    <button
-                      type="button"
-                      className={`learn-filter-pill ${showAllMessages ? 'is-active' : ''}`}
-                      onClick={() => setShowAllMessages(true)}
-                    >
-                      All
-                    </button>
-                  </div>
+                  <SegmentedToggle
+                    value={showAllMessages ? 'all' : 'page'}
+                    ariaLabel="Message scope"
+                    onChange={(next) => setShowAllMessages(next === 'all')}
+                    options={[
+                      { id: 'page', label: 'This page' },
+                      { id: 'all', label: 'All' },
+                    ]}
+                  />
                 )}
               </div>
             </div>
@@ -2429,7 +2518,8 @@ export function LearnWorkspace({
                         disabled={streaming}
                         onClick={() => handleComposerVisionChip(chip)}
                       >
-                        ✨ {chip}
+                        <SparklesIcon width={12} height={12} />
+                        {chip}
                       </button>
                     ))}
                   </div>
@@ -2484,7 +2574,13 @@ export function LearnWorkspace({
                 <div className="chat-pending-attachments">
                   {pendingAttachments.map((att) => (
                     <span key={att.id} className="chat-pending-chip">
-                      <span>{att.kind === 'image' ? '🖼️' : '📎'}</span>
+                      <span>
+                        {att.kind === 'image' ? (
+                          <ImageIcon width={13} height={13} />
+                        ) : (
+                          <PaperclipIcon width={13} height={13} />
+                        )}
+                      </span>
                       <span className="chat-pending-name">{att.fileName}</span>
                       <button
                         type="button"
@@ -2503,7 +2599,7 @@ export function LearnWorkspace({
                 </div>
               )}
 
-              <form className="learn-chat-composer" onSubmit={handleComposerSubmit}>
+              <form className="learn-chat-composer chat-composer-pill" onSubmit={handleComposerSubmit}>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -2512,74 +2608,88 @@ export function LearnWorkspace({
                   accept="image/*,.pdf,.docx,.pptx,.txt,.md,.csv,.json,.ics"
                   onChange={handleFileInputChange}
                 />
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-icon learn-attach-btn"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={streaming || uploadingFiles}
-                  title="Attach image or document"
-                  aria-label="Attach image or document"
-                >
-                  <PlusIcon />
-                </button>
-                <button
-                  type="button"
-                  className={`btn btn-ghost btn-icon voice-dictate-btn ${
-                    voice.isListening ? 'is-recording voice-recording-pulse' : ''
-                  }`}
-                  disabled={streaming || voice.sttBusy}
-                  aria-pressed={voice.isListening}
-                  aria-label={voice.isListening ? 'Stop dictation' : 'Dictate question'}
-                  title={voice.isListening ? 'Stop dictation' : 'Dictate with microphone'}
-                  onClick={() => {
-                    if (voice.isListening) {
-                      voice.stopListening();
-                    } else {
-                      voice.stopSpeaking();
-                      voice.startListening((t) =>
-                        handleVoiceTurnTranscriptRef.current(t),
-                      );
-                    }
-                  }}
-                >
-                  {voice.sttBusy ? '…' : voice.isListening ? '⏹' : '🎤'}
-                </button>
                 <textarea
                   ref={composerRef}
                   className="chat-composer-input learn-chat-input"
-                  rows={2}
+                  rows={1}
                   value={draft}
                   onChange={(e) => {
                     if (voice.speakingId || voice.ttsLoadingId) {
                       voice.stopSpeaking();
                     }
                     setDraft(e.target.value);
+                    const el = e.currentTarget;
+                    el.style.height = 'auto';
+                    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
                   }}
                   onKeyDown={handleComposerKeyDown}
                   onPaste={handlePaste}
                   placeholder="Ask a question about this page…"
                   disabled={streaming}
                 />
-                {streaming ? (
-                  <button
-                    type="button"
-                    className="btn btn-danger btn-sm"
-                    onClick={abortCurrentStream}
-                  >
-                    Stop
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    className="btn btn-primary btn-sm"
-                    disabled={
-                      uploadingFiles ||
-                      (!draft.trim() && pendingAttachments.length === 0)
-                    }
-                  >
-                    Send
-                  </button>
-                )}
+                <div className="chat-composer-footer">
+                  <div className="chat-composer-tools">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-xs learn-attach-btn"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={streaming || uploadingFiles}
+                      title="Attach image or document"
+                      aria-label="Attach image or document"
+                    >
+                      <PlusIcon />
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-ghost btn-xs voice-dictate-btn ${
+                        voice.isListening ? 'is-recording voice-recording-pulse' : ''
+                      }`}
+                      disabled={streaming || voice.sttBusy}
+                      aria-pressed={voice.isListening}
+                      aria-label={voice.isListening ? 'Stop dictation' : 'Dictate question'}
+                      title={voice.isListening ? 'Stop dictation' : 'Dictate with microphone'}
+                      onClick={() => {
+                        if (voice.isListening) {
+                          voice.stopListening();
+                        } else {
+                          voice.stopSpeaking();
+                          voice.startListening((t) =>
+                            handleVoiceTurnTranscriptRef.current(t),
+                          );
+                        }
+                      }}
+                    >
+                      {voice.sttBusy ? (
+                        '…'
+                      ) : voice.isListening ? (
+                        <StopIcon width={13} height={13} />
+                      ) : (
+                        <MicIcon width={13} height={13} />
+                      )}
+                    </button>
+                  </div>
+                  {streaming ? (
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-xs"
+                      onClick={abortCurrentStream}
+                    >
+                      Stop
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      className="chat-composer-send-btn"
+                      aria-label="Send message"
+                      disabled={
+                        uploadingFiles ||
+                        (!draft.trim() && pendingAttachments.length === 0)
+                      }
+                    >
+                      ↑
+                    </button>
+                  )}
+                </div>
               </form>
             </div>
           </section>

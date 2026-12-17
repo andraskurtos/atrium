@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type RefObject } from 'react';
 import type { CaptureKind } from '../../types/atrium';
+import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import { TimeInput } from '../../shared/components/TimeInput';
 
 interface QuickCaptureProps {
@@ -41,28 +42,21 @@ export function QuickCapture({
       : `Schedule an event for ${selectedDateLabel}…`;
 
   return (
-    <section className="card composer-card" aria-label="Quick capture">
-      <form className="composer-form" onSubmit={handleSubmit}>
-        <div className="composer-modes" role="radiogroup" aria-label="Capture type">
-          {(['task', 'event'] as const).map((option) => (
-            <button
-              key={option}
-              id={`capture-mode-${option}`}
-              type="button"
-              role="radio"
-              aria-checked={kind === option}
-              className={`mode-chip ${kind === option ? 'is-active' : ''}`}
-              onClick={() => setKind(option)}
-            >
-              {option === 'task' ? 'Task' : 'Event'}
-            </button>
-          ))}
-          <span className="composer-date-hint meta-text">
-            for {selectedDateLabel}
-          </span>
-        </div>
+    <section className="composer-pill" aria-label="Quick capture">
+      <form className="composer-pill-form" onSubmit={handleSubmit}>
+        <SegmentedToggle
+          value={kind}
+          onChange={setKind}
+          ariaLabel="Capture type"
+          groupRole="radiogroup"
+          optionRole="radio"
+          options={[
+            { id: 'task', label: 'Task', domId: 'capture-mode-task' },
+            { id: 'event', label: 'Event', domId: 'capture-mode-event' },
+          ]}
+        />
 
-        <div className="composer-input-row">
+        <div className="composer-pill-input-wrap">
           <label className="sr-only" htmlFor="quick-capture-input">
             Quick capture
           </label>
@@ -70,7 +64,7 @@ export function QuickCapture({
             ref={inputRef}
             id="quick-capture-input"
             type="text"
-            className="input composer-input"
+            className="composer-pill-input"
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder={placeholder}
@@ -80,7 +74,7 @@ export function QuickCapture({
               <span className="sr-only">Event start time</span>
               <TimeInput
                 id="quick-capture-time"
-                className="input composer-time mono-num"
+                className="composer-time"
                 timeFormat={timeFormat}
                 value={eventTime}
                 onChange={setEventTime}
@@ -91,10 +85,26 @@ export function QuickCapture({
           <button
             id="quick-capture-submit"
             type="submit"
-            className="btn btn-primary"
+            className="composer-send-btn"
             disabled={!text.trim()}
+            aria-label={kind === 'task' ? 'Add task' : 'Schedule event'}
+            title={kind === 'task' ? 'Add task' : 'Schedule event'}
           >
-            Capture
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M8 12.5V3.5M8 3.5L4 7.5M8 3.5L12 7.5"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
           </button>
         </div>
       </form>

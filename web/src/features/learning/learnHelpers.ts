@@ -1,5 +1,6 @@
 import type {
   ChatMessage,
+  DesktopChatMode,
   LearnEventKind,
   LearnPage,
   LearnScope,
@@ -445,4 +446,28 @@ export function buildLearnScopeFromTarget(target: {
         allowWebSearch: true,
       };
   }
+}
+
+export interface LearnWorkspaceChatLayout {
+  isSpotlightMode: boolean;
+  isChatVisible: boolean;
+  isTextbookFullWidth: boolean;
+}
+
+export function resolveLearnWorkspaceChatLayout(
+  desktopChatMode: DesktopChatMode,
+  isSpotlightChatOpen: boolean,
+): LearnWorkspaceChatLayout {
+  if (desktopChatMode === 'spotlight') {
+    return {
+      isSpotlightMode: true,
+      isChatVisible: isSpotlightChatOpen,
+      isTextbookFullWidth: !isSpotlightChatOpen,
+    };
+  }
+  return {
+    isSpotlightMode: false,
+    isChatVisible: true,
+    isTextbookFullWidth: false,
+  };
 }

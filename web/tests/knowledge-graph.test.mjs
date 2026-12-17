@@ -1,14 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   buildLearnScopeFromConcept,
   computeConceptNodeRadius,
+  computeFitCamera,
   filterGraphSnapshot,
   findNodeAtCanvasPoint,
   formatAnalogyPillLabel,
   formatNoteSyncStateLabel,
   getConceptMasteryBand,
 } from '../src/features/learning/knowledgeGraphHelpers.ts';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 function concept(overrides = {}) {
   return {
@@ -47,6 +53,58 @@ test('computeConceptNodeRadius: clamps to 7..22', () => {
   assert.equal(computeConceptNodeRadius(2, 2), 11);
   assert.equal(computeConceptNodeRadius(100, 100), 22);
   assert.equal(computeConceptNodeRadius(-5, -100), 7);
+});
+
+test('computeFitCamera: null for empty graph or unmeasured viewport', () => {
+  assert.equal(computeFitCamera([], { width: 1116, height: 320 }), null);
+  assert.equal(computeFitCamera([{ x: 0, y: 0, radius: 10 }], { width: 0, height: 320 }), null);
+  assert.equal(computeFitCamera([{ x: 0, y: 0, radius: 10 }], { width: 1116, height: 0 }), null);
+});
+
+test('computeFitCamera: centers a single node and clamps zoom', () => {
+  const fit = computeFitCamera([{ x: 100, y: 50, radius: 20 }], { width: 1000, height: 600 });
+  assert.deepEqual(fit, { x: 350, y: 225, k: 1.5 });
+});
+
+test('computeFitCamera: frames spread nodes and enforces min zoom', () => {
+  const spread = computeFitCamera(
+    [
+      { x: -1000, y: 0, radius: 10 },
+      { x: 1000, y: 0, radius: 10 },
+    ],
+    { width: 400, height: 300 },
+  );
+  assert.ok(spread);
+  assert.equal(spread.k, 400 / 2084);
+  assert.ok(Math.abs(spread.x - 200) < 1e-9);
+  assert.ok(Math.abs(spread.y - 150) < 1e-9);
+
+  const huge = computeFitCamera(
+    [
+      { x: -100000, y: 0, radius: 10 },
+      { x: 100000, y: 0, radius: 10 },
+    ],
+    { width: 400, height: 300 },
+  );
+  assert.ok(huge);
+  assert.equal(huge.k, 0.08);
+});
+
+test('KnowledgeMapView reattaches ResizeObserver after placeholder and guards zero-sized canvas', () => {
+  const src = readFileSync(
+    resolve(__dirname, '..', 'src/features/learning/KnowledgeMapView.tsx'),
+    'utf8',
+  );
+  assert.match(
+    src,
+    /useEffect\(\(\) => \{\s*const container = containerRef\.current;[\s\S]*?\}, \[loading, snapshot\]\);/,
+    'ResizeObserver effect must re-run when loading/snapshot changes so the canvas ref attaches',
+  );
+  assert.match(
+    src,
+    /if \(canvasSize\.width <= 0 \|\| canvasSize\.height <= 0\) return;/,
+    'Simulation must skip rendering until the canvas has a measurable size',
+  );
 });
 
 test('filterGraphSnapshot: domain + query + masteryBand drop dangling edges', () => {

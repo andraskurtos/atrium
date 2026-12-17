@@ -25,6 +25,7 @@ import {
   type InkToolKind,
 } from './inkEngine';
 import type { ThemePreference } from '../../types/atrium';
+import { createPortal } from 'react-dom';
 
 const MAX_UNDO_STEPS = 80;
 const PEN_WIDTHS = [2, 4, 7] as const;
@@ -56,6 +57,8 @@ export interface InkCanvasProps {
   compact?: boolean;
   extraActions?: ReactNode;
   onExportPngRef?: MutableRefObject<(() => Promise<Blob>) | null>;
+  toolbarPortal?: boolean;
+  toolbarPortalTarget?: HTMLElement | null;
 }
 
 function resolveThemeMode(theme: ThemePreference): 'light' | 'dark' {
@@ -96,6 +99,8 @@ export function InkCanvas({
   compact = false,
   extraActions,
   onExportPngRef,
+  toolbarPortal = false,
+  toolbarPortalTarget = null,
 }: InkCanvasProps) {
   const [tool, setTool] = useState<InkToolKind>('pen');
   const [color, setColor] = useState<string>('ink');
@@ -776,9 +781,8 @@ export function InkCanvas({
   const cssWidth = Math.round(activePage.width * zoom);
   const cssHeight = Math.round(activePage.height * zoom);
 
-  return (
-    <div className={`ink-canvas-shell${compact ? ' is-compact' : ''}`}>
-      <div className="ink-toolbar" role="toolbar" aria-label="Drawing tools">
+  const toolbarNode = (
+    <div className="ink-toolbar" role="toolbar" aria-label="Drawing tools">
         <div className="ink-tool-group" role="group" aria-label="Tool">
           <button
             type="button"
@@ -806,8 +810,11 @@ export function InkCanvas({
           </button>
         </div>
 
-        {tool === 'pen' && (
-          <div className="ink-tool-group" role="group" aria-label="Stroke size">
+        <div
+          className={`ink-tool-group ink-tool-group-collapsible${tool === 'pen' ? '' : ' is-hidden'}`}
+          role="group"
+          aria-label="Stroke size"
+        >
             {PEN_WIDTHS.map((w) => (
               <button
                 key={w}
@@ -823,11 +830,13 @@ export function InkCanvas({
                 />
               </button>
             ))}
-          </div>
-        )}
+        </div>
 
-        {tool !== 'eraser' && (
-          <div className="ink-tool-group" role="group" aria-label="Ink color">
+        <div
+          className={`ink-tool-group ink-tool-group-collapsible${tool !== 'eraser' ? '' : ' is-hidden'}`}
+          role="group"
+          aria-label="Ink color"
+        >
             {INK_COLOR_SWATCHES.map((swatch) => (
               <button
                 key={swatch.value}
@@ -847,8 +856,7 @@ export function InkCanvas({
                 />
               </button>
             ))}
-          </div>
-        )}
+        </div>
 
         <div className="ink-tool-group">
           <select
@@ -944,11 +952,21 @@ export function InkCanvas({
         </div>
 
         {extraActions && <div className="ink-extra-actions">{extraActions}</div>}
-      </div>
+    </div>
+  );
+
+  return (
+    <div className={`ink-canvas-shell${compact ? ' is-compact' : ''}`}>
+      {toolbarPortal
+        ? toolbarPortalTarget
+          ? createPortal(toolbarNode, toolbarPortalTarget)
+          : null
+        : toolbarNode}
 
       <div
         ref={viewportRef}
         className="ink-viewport"
+        data-no-swipe="true"
         onPointerDown={handleViewportPointerDown}
         onPointerMove={handleViewportPointerMove}
         onPointerUp={handleViewportPointerUp}

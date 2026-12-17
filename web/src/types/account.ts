@@ -18,6 +18,7 @@ export interface AccountPreferences {
   weekStartsOn: 'monday' | 'sunday';
   timeFormat: '24h' | '12h';
   requireAgentApproval: boolean;
+  defaultAllowAgentRead: boolean;
   morningBrief: boolean;
   eventReminders: boolean;
   aiInferenceUrl?: string | null;

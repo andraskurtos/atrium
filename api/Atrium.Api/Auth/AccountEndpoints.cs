@@ -163,6 +163,10 @@ public static class AccountEndpoints
             prefs.WeekStartsOn = request.WeekStartsOn;
             prefs.TimeFormat = request.TimeFormat;
             prefs.RequireAgentApproval = request.RequireAgentApproval;
+            if (request.DefaultAllowAgentRead.HasValue)
+            {
+                prefs.DefaultAllowAgentRead = request.DefaultAllowAgentRead.Value;
+            }
             prefs.MorningBrief = request.MorningBrief;
             prefs.EventReminders = request.EventReminders;
 

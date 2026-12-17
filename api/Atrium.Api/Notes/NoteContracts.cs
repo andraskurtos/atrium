@@ -187,7 +187,7 @@ public sealed record CreateNoteRequest(
     string? Title = null,
     Guid? FolderId = null,
     string? Content = null,
-    bool AllowAgentRead = true,
+    bool? AllowAgentRead = null,
     Guid? UniversityCourseId = null,
     Guid? UniversityActivityItemId = null,
     Guid? LearningCurriculumId = null,

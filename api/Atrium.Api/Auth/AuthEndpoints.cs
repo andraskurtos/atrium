@@ -432,6 +432,7 @@ public static class AuthEndpoints
             WeekStartsOn = "monday",
             TimeFormat = "24h",
             RequireAgentApproval = true,
+            DefaultAllowAgentRead = true,
             MorningBrief = true,
             EventReminders = true,
         };

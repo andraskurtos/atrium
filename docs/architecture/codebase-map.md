@@ -257,7 +257,7 @@
 | `Data/Entities/Recipes/` | `Ingredient`, `Recipe`, `RecipeIngredient` |
 | `Data/Entities/University/` | `UniversityActivityItem`, `UniversityCourse`, `UniversityCourseActivity`, `UniversityExplainer`, `UniversityFlashcardDeck`, `UniversityQuiz` |
 
-## 4. EF Core Migrations (28 total)
+## 4. EF Core Migrations (29 total)
 
 - `20261125222000_InitialAuthAndAccounts`
 - `20261126120000_AddCalendarsAndEvents`
@@ -287,6 +287,7 @@
 - `20261217120000_AddUniversityActivityItemCompletion`
 - `20261217120100_AddFsrsMasteryAndReviewLog`
 - `20261217120200_AddExamScopeAndTargetMastery`
+- `20261217120300_AddDefaultNoteAgentVisibility`
 
 ## 5. MCP Server Tools (32 tools on `/mcp`)
 
@@ -335,39 +336,44 @@
 | :--- | :--- |
 | `web/src/features/account/` | `AccountPage.tsx`, `authClient.ts`, `AuthScreen.tsx` |
 | `web/src/features/calendar/` | `CalendarCard.tsx`, `calendarClient.ts` |
-| `web/src/features/chat/` | `aiConfigClient.ts`, `chatClient.ts`, `ChatMessageBubble.tsx`, `ChatSidebar.tsx`, `useVoice.ts`, `voiceClient.ts`, `voiceHelpers.ts`, `VoiceSettingsCard.tsx` |
-| `web/src/features/dashboard/` | `AgentProposalsCard.tsx`, `ChecklistCard.tsx`, `DailyNoteCard.tsx`, `dayClient.ts`, `LocalStatusCard.tsx`, `NotesCard.tsx`, `QuickCapture.tsx`, `StudyNextCard.tsx`, `studyNextHelpers.ts`, `VaultCard.tsx` |
+| `web/src/features/chat/` | `aiConfigClient.ts`, `chatClient.ts`, `ChatMessageBubble.tsx`, `chatModeHelpers.ts`, `ChatSidebar.tsx`, `useVoice.ts`, `voiceClient.ts`, `voiceHelpers.ts`, `VoiceSettingsCard.tsx` |
+| `web/src/features/dashboard/` | `AgentProposalsCard.tsx`, `bentoDashboardHelpers.ts`, `ChecklistCard.tsx`, `DailyNoteCard.tsx`, `dayClient.ts`, `LocalStatusCard.tsx`, `NotesCard.tsx`, `QuickCapture.tsx`, `StudyNextCard.tsx`, `studyNextHelpers.ts`, `TodayProgressRing.tsx`, `TodayTimelineCard.tsx`, `VaultCard.tsx` |
 | `web/src/features/learning/` | `knowledgeGraphClient.ts`, `knowledgeGraphHelpers.ts`, `KnowledgeMapView.tsx`, `learnClient.ts`, `learnHelpers.ts`, `learningClient.ts`, `learningHelpers.ts`, `LearningPage.tsx`, `LearnSourcePickerModal.tsx`, `LearnWorkspace.tsx` |
-| `web/src/features/notes/` | `attachmentsClient.ts`, `frontmatter.ts`, `InkCanvas.tsx`, `inkEngine.ts`, `MarkdownAttachmentImage.tsx`, `markdownCommands.ts`, `MarkdownEditor.tsx`, `markdownLinks.ts`, `markdownLivePreview.ts`, `markdownReading.ts`, `markdownUtils.ts`, `noteCitations.ts`, `NotePropertiesBar.tsx`, `notesClient.ts`, `NoteSourcesFooter.tsx`, `NotesPage.tsx`, `NotesSidebar.tsx`, `noteWikilinks.ts`, `ReadAloudScriptPanel.tsx`, `RecipeIngredientsPanel.tsx`, `recipesClient.ts`, `sketchClient.ts`, `SplitPanes.tsx` |
+| `web/src/features/notes/` | `attachmentsClient.ts`, `frontmatter.ts`, `InkCanvas.tsx`, `inkEngine.ts`, `MarkdownAttachmentImage.tsx`, `markdownCommands.ts`, `MarkdownEditor.tsx`, `markdownLinks.ts`, `markdownLivePreview.ts`, `markdownReading.ts`, `markdownUtils.ts`, `noteCitations.ts`, `NotePropertiesBar.tsx`, `notesClient.ts`, `NoteSourcesFooter.tsx`, `NotesPage.tsx`, `notesPayload.ts`, `NotesSidebar.tsx`, `NotesToolbarCollapse.tsx`, `noteWikilinks.ts`, `ReadAloudScriptPanel.tsx`, `RecipeIngredientsPanel.tsx`, `recipesClient.ts`, `sketchClient.ts`, `SplitPanes.tsx` |
 | `web/src/features/study/` | `explainerClient.ts`, `ExplainerGeneratorModal.tsx`, `explainerHtml.ts`, `explainerShell.ts`, `ExplainerViewerModal.tsx`, `flashcardClient.ts`, `FlashcardGeneratorModal.tsx`, `FlashcardPlayerModal.tsx`, `InlineExplainerFrame.tsx`, `quizClient.ts`, `QuizGeneratorModal.tsx`, `QuizPlayerModal.tsx`, `staticSvgFigure.ts`, `StaticSvgFigure.tsx`, `svgSanitizer.ts`, `useStudyActivityLauncher.tsx` |
 | `web/src/features/university/` | `CourseGradingCard.tsx`, `CourseGradingModal.tsx`, `ExamScopeModal.tsx`, `ItemGradeModal.tsx`, `UniversityCalendarCard.tsx`, `universityClient.ts`, `UniversityPage.tsx`, `UniversityTileCard.tsx` |
 
 ## 8. Frontend Shared Primitives, Types & CSS Cascade
 
-- **Shared (`web/src/shared/`):** `components/CommandPalette.tsx`, `components/Icons.tsx`, `components/MobileActionSheet.tsx`, `components/MobileTabBar.tsx`, `components/TimeInput.tsx`, `components/TopBar.tsx`, `hooks/useApiHealth.ts`, `hooks/useTheme.ts`, `hooks/useVisualViewport.ts`, `lib/dialogDismiss.ts`, `lib/mobileViewport.ts`
+- **Shared (`web/src/shared/`):** `components/CommandPalette.tsx`, `components/Icons.tsx`, `components/MobileActionSheet.tsx`, `components/MobileDepthPager.tsx`, `components/MobileTabBar.tsx`, `components/SegmentedToggle.tsx`, `components/TimeInput.tsx`, `components/TopBar.tsx`, `hooks/useApiHealth.ts`, `hooks/useIsMobileViewport.ts`, `hooks/useTheme.ts`, `hooks/useVisualViewport.ts`, `lib/dialogDismiss.ts`, `lib/mobileDepthPager.ts`, `lib/mobileViewport.ts`
 - **Domain Types (`web/src/types/`):** `account.ts`, `ai.ts`, `atrium.ts`, `calendar.ts`, `core.ts`, `knowledgeGraph.ts`, `learning.ts`, `notes.ts`, `recipes.ts`, `study.ts`, `university.ts`
 - **CSS Cascade Order (`web/src/styles.css` — keep `mobile-guard.css` LAST):**
   1. `web/src/styles/base.css`
   1. `web/src/styles/shell.css`
   1. `web/src/styles/account.css`
   1. `web/src/styles/calendar.css`
-  1. `web/src/styles/university.css`
+  1. `web/src/styles/university-courses.css`
+  1. `web/src/styles/university-modals.css`
   1. `web/src/styles/days.css`
-  1. `web/src/styles/notes.css`
+  1. `web/src/styles/notes-layout.css`
+  1. `web/src/styles/notes-editor.css`
   1. `web/src/styles/chat.css`
-  1. `web/src/styles/study.css`
+  1. `web/src/styles/study-quizzes.css`
+  1. `web/src/styles/study-explainers.css`
   1. `web/src/styles/notes-citations-wikilinks.css`
-  1. `web/src/styles/learning.css`
+  1. `web/src/styles/learning-hub.css`
+  1. `web/src/styles/learning-workspace.css`
   1. `web/src/styles/recipes.css`
   1. `web/src/styles/knowledge-graph.css`
   1. `web/src/styles/ink.css`
   1. `web/src/styles/voice.css`
+  1. `web/src/styles/mobile-pager.css`
   1. `web/src/styles/mobile-guard.css`
 
 ## 9. Test Suites
 
 - **Backend (`api/Atrium.Api.Tests/`, 42 suites):** `AccountAndTokensTests.cs`, `AiConfigAndAttachmentsTests.cs`, `ArtifactTextExtractionTests.cs`, `AttachmentEndpointsTests.cs`, `AuthFlowTests.cs`, `CalendarEndpointsTests.cs`, `ChatEndpointsTests.cs`, `DayEndpointsTests.cs`, `ExamScopeAndReadinessTests.cs`, `ExplainerEndpointsTests.cs`, `FlashcardTests.cs`, `FsrsSchedulerTests.cs`, `HealthEndpointTests.cs`, `HouseholdInvitesAndMembersTests.cs`, `IcsParserTests.cs`, `KnowledgeAndMcpTests.cs`, `KnowledgeGraphExtractionTests.cs`, `KnowledgeGraphServiceTests.cs`, `KnowledgeGraphToolsAndMcpTests.cs`, `LearnHarnessServiceTests.cs`, `LearningAiAndMcpTests.cs`, `LearningEndpointsTests.cs`, `LearnSessionEndpointsTests.cs`, `LinkedNoteEndpointsTests.cs`, `MasteryAndQuizAttemptsTests.cs`, `MigrationModelTests.cs`, `NoteEndpointsTests.cs`, `NoteSketchTests.cs`, `PlotRunnerTests.cs`, `QuizTests.cs`, `RecipeEndpointsTests.cs`, `RecurringEventsTests.cs`, `ReviewQueueAndWholeExamTests.cs`, `RRuleExpanderTests.cs`, `StartupSecurityTests.cs`, `StaticSpaServingTests.cs`, `StudyNextEndpointsTests.cs`, `UniversityAttendanceCalculatorTests.cs`, `UniversityEndpointsTests.cs`, `UniversityGradeCalculatorTests.cs`, `VoiceEndpointsTests.cs`, `WebToolsTests.cs`
-- **Frontend (`web/tests/`, 11 suites):** `explainer-and-svg.test.mjs`, `ink-engine.test.mjs`, `knowledge-graph.test.mjs`, `learn-harness.test.mjs`, `learning-core.test.mjs`, `markdown-notes.test.mjs`, `mobile-ui.test.mjs`, `note-citations.test.mjs`, `note-wikilinks.test.mjs`, `study-next.test.mjs`, `voice-helpers.test.mjs`
+- **Frontend (`web/tests/`, 19 suites):** `account-auth-botanical.test.mjs`, `bento-dashboard.test.mjs`, `botanical-tokens.test.mjs`, `calendar-notes-botanical.test.mjs`, `desktop-chat-mode.test.mjs`, `explainer-and-svg.test.mjs`, `ink-engine.test.mjs`, `knowledge-graph.test.mjs`, `learn-harness.test.mjs`, `learning-core.test.mjs`, `markdown-notes.test.mjs`, `mobile-depth-pager.test.mjs`, `mobile-ui.test.mjs`, `note-citations.test.mjs`, `note-wikilinks.test.mjs`, `notes-client.test.mjs`, `study-next.test.mjs`, `university-learning-study.test.mjs`, `voice-helpers.test.mjs`
 - **Plot Runner (`plot-runner/`):** `test_plot_runner.py`
 - **Repo Scripts (`scripts/`):** `check-docs.test.mjs`, `check-suppressions.test.mjs`
 
@@ -392,6 +398,3 @@
 - `web/src/features/notes/NotesPage.tsx`
 - `web/src/features/notes/NotesSidebar.tsx`
 - `web/src/features/university/UniversityPage.tsx`
-- `web/src/styles/learning.css`
-- `web/src/styles/notes.css`
-- `web/src/styles/university.css`

@@ -124,6 +124,16 @@ import type {
 import { ExplainerViewerModal } from '../study/ExplainerViewerModal';
 import { MenuIcon, MoreHorizontalIcon } from '../../shared/components/Icons';
 import { InkCanvas } from './InkCanvas';
+import { NotesToolbarCollapse } from './NotesToolbarCollapse';
+import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
+import {
+  FileTextIcon,
+  MicIcon,
+  PencilIcon,
+  SparklesIcon,
+  SpeakerIcon,
+  StopIcon,
+} from '../../shared/components/Icons';
 import {
   MarkdownEditor,
   type MarkdownEditorHandle,
@@ -158,6 +168,7 @@ export type NotesViewMode = 'live' | 'reading' | 'source';
 type SaveState = 'idle' | 'saving' | 'saved' | 'error' | 'conflict';
 
 const SIDEBAR_STORAGE_KEY = 'atrium.notes.sidebar.open';
+const TOOLBAR_COLLAPSED_STORAGE_KEY = 'atrium.notes.toolbar.collapsed';
 const AUTOSAVE_DELAY_MS = 700;
 
 interface NotesPageProps {
@@ -250,6 +261,15 @@ function readInitialSidebarOpen(): boolean {
   }
 }
 
+function readInitialToolbarCollapsed(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(TOOLBAR_COLLAPSED_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 export function NotesPage({
   userId,
   initialTarget = null,
@@ -263,6 +283,20 @@ export function NotesPage({
   onAnnounce,
 }: NotesPageProps) {
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(readInitialSidebarOpen);
+  const [toolbarCollapsed, setToolbarCollapsed] = useState<boolean>(
+    readInitialToolbarCollapsed,
+  );
+  const toggleToolbarCollapsed = () => {
+    setToolbarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(TOOLBAR_COLLAPSED_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage errors in restricted contexts
+      }
+      return next;
+    });
+  };
   const [folders, setFolders] = useState<NoteFolder[]>([]);
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [generalExplainers, setGeneralExplainers] = useState<
@@ -425,6 +459,7 @@ export function NotesPage({
   const [handwrittenFullscreen, setHandwrittenFullscreen] = useState(false);
   const [transcribingHandwrittenPage, setTranscribingHandwrittenPage] =
     useState(false);
+  const [inkToolbarSlot, setInkToolbarSlot] = useState<HTMLElement | null>(null);
   const [handwrittenTranscriptNotice, setHandwrittenTranscriptNotice] =
     useState<string | null>(null);
   const handwrittenSaveTimerRef = useRef<number | null>(null);
@@ -2987,7 +3022,8 @@ export function NotesPage({
           onMouseDown={keepFocus}
           onClick={handleOpenInsertSketch}
         >
-          ✏️ Sketch
+          <PencilIcon />
+          Sketch
         </button>
         <button
           type="button"
@@ -3027,11 +3063,19 @@ export function NotesPage({
             }
           }}
         >
-          {voice.sttBusy
-            ? 'Transcribing…'
-            : voice.isListening
-              ? '⏹ Stop'
-              : '🎤 Dictate'}
+          {voice.sttBusy ? (
+            'Transcribing…'
+          ) : voice.isListening ? (
+            <>
+              <StopIcon />
+              Stop
+            </>
+          ) : (
+            <>
+              <MicIcon />
+              Dictate
+            </>
+          )}
         </button>
         <button
           type="button"
@@ -3048,7 +3092,15 @@ export function NotesPage({
 
   return (
     <main className="notes-page-shell" aria-label="Markdown Notes">
-      <div className="notes-toolbar-bar">
+      <div
+        className={`notes-toolbar-bar ${toolbarCollapsed ? 'is-collapsed' : ''} ${
+          activeNote &&
+          activeNote.noteKind !== 'handwritten' &&
+          mode === 'reading'
+            ? 'is-reading'
+            : ''
+        }`}
+      >
         {(voice.isListening || voice.sttBusy || voice.sttError) && (
           <div
             className={`notes-voice-banner ${voice.sttError ? 'is-error' : ''}`}
@@ -3074,42 +3126,69 @@ export function NotesPage({
             className="btn btn-ghost btn-xs notes-sidebar-toggle-btn"
             onClick={toggleSidebar}
             title="Toggle sidebar (Cmd/Ctrl+\)"
+            aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
             aria-expanded={sidebarOpen}
           >
             <MenuIcon className="notes-mobile-only" />
-            <span className="notes-label-desktop">
-              {sidebarOpen ? 'Hide sidebar' : 'Sidebar'}
-            </span>
+            <svg
+              className="notes-desktop-only notes-sidebar-icon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="4" width="18" height="16" rx="3" />
+              <path d="M9 4v16" />
+              {sidebarOpen && <path d="M5.5 9h1.5M5.5 12h1.5M5.5 15h1.5" />}
+            </svg>
             <span className="notes-label-mobile">Files</span>
           </button>
 
           {activeNote && activeNote.noteKind !== 'handwritten' && (
             <>
-              <div
+              <SegmentedToggle
+                value={mode}
+                onChange={switchMode}
+                ariaLabel="Editor view mode"
                 className="notes-mode-switcher"
-                role="group"
-                aria-label="Editor view mode"
-              >
-                {(
-                  [
-                    { id: 'live', label: 'Live Preview', shortLabel: 'Live' },
-                    { id: 'reading', label: 'Reading', shortLabel: 'Read' },
-                    { id: 'source', label: 'Source', shortLabel: 'Src' },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    id={`notes-mode-${opt.id}`}
-                    type="button"
-                    aria-pressed={mode === opt.id}
-                    className={`mode-chip ${mode === opt.id ? 'is-active' : ''}`}
-                    onClick={() => switchMode(opt.id)}
-                  >
-                    <span className="notes-label-desktop">{opt.label}</span>
-                    <span className="notes-label-mobile">{opt.shortLabel}</span>
-                  </button>
-                ))}
-              </div>
+                options={[
+                  {
+                    id: 'live',
+                    domId: 'notes-mode-live',
+                    label: (
+                      <>
+                        <span className="notes-label-desktop">Live Preview</span>
+                        <span className="notes-label-mobile">Live</span>
+                      </>
+                    ),
+                  },
+                  {
+                    id: 'reading',
+                    domId: 'notes-mode-reading',
+                    label: (
+                      <>
+                        <span className="notes-label-desktop">Reading</span>
+                        <span className="notes-label-mobile">Read</span>
+                      </>
+                    ),
+                  },
+                  {
+                    id: 'source',
+                    domId: 'notes-mode-source',
+                    label: (
+                      <>
+                        <span className="notes-label-desktop">Source</span>
+                        <span className="notes-label-mobile">Src</span>
+                      </>
+                    ),
+                  },
+                ]}
+              />
 
               <input
                 ref={inlineImageInputRef}
@@ -3119,7 +3198,10 @@ export function NotesPage({
                 onChange={(e) => void handleToolbarImagePicked(e)}
               />
 
-              {mode !== 'reading' && (
+              <NotesToolbarCollapse
+                collapsed={toolbarCollapsed || mode === 'reading'}
+                className="notes-toolbar-collapse--fmt"
+              >
                 <div
                   className="notes-format-toolbar notes-desktop-only"
                   role="toolbar"
@@ -3127,13 +3209,20 @@ export function NotesPage({
                 >
                   {renderFormatButtons()}
                 </div>
-              )}
+              </NotesToolbarCollapse>
             </>
           )}
 
           {activeNote && activeNote.noteKind === 'handwritten' && (
-            <div className="notes-handwritten-toolbar-group">
-              <span className="pill-neutral">✏️ Handwritten</span>
+            <NotesToolbarCollapse
+              collapsed={toolbarCollapsed}
+              className="notes-toolbar-collapse--handwritten"
+            >
+              <div className="notes-handwritten-toolbar-group">
+              <span className="pill-neutral">
+                <PencilIcon width={13} height={13} />
+                Handwritten
+              </span>
               <button
                 type="button"
                 className={`btn btn-xs ${handwrittenDrawerOpen ? 'btn-primary' : 'btn-secondary'}`}
@@ -3148,9 +3237,14 @@ export function NotesPage({
                 disabled={transcribingHandwrittenPage || handwrittenLoading}
                 onClick={() => void handleTranscribeHandwrittenPage()}
               >
-                {transcribingHandwrittenPage
-                  ? 'Transcribing…'
-                  : '✨ Transcribe Page'}
+                {transcribingHandwrittenPage ? (
+                  'Transcribing…'
+                ) : (
+                  <>
+                    <SparklesIcon />
+                    Transcribe Page
+                  </>
+                )}
               </button>
               <button
                 type="button"
@@ -3173,12 +3267,31 @@ export function NotesPage({
               >
                 Save
               </button>
-            </div>
+              </div>
+            </NotesToolbarCollapse>
           )}
+
+          {activeNote &&
+            activeNote.noteKind === 'handwritten' &&
+            !handwrittenFullscreen && (
+              <NotesToolbarCollapse
+                collapsed={toolbarCollapsed}
+                className="notes-toolbar-collapse--ink"
+              >
+                <div
+                  ref={setInkToolbarSlot}
+                  className="notes-ink-toolbar-slot"
+                />
+              </NotesToolbarCollapse>
+            )}
 
           {activeNote && (
             <>
-              <div className="notes-toolbar-right">
+              <NotesToolbarCollapse
+                collapsed={toolbarCollapsed}
+                className="notes-toolbar-collapse--right"
+              >
+                <div className="notes-toolbar-right">
                 <div className="notes-desktop-only learn-page-voice-actions">
                   <button
                     type="button"
@@ -3195,11 +3308,19 @@ export function NotesPage({
                     }
                     onClick={handleToggleNoteReadAloud}
                   >
-                    {voice.ttsLoadingId === `note:${activeNote.id}`
-                      ? 'Loading…'
-                      : voice.speakingId === `note:${activeNote.id}`
-                        ? '⏹ Stop Reading'
-                        : '🔊 Read Aloud'}
+                    {voice.ttsLoadingId === `note:${activeNote.id}` ? (
+                      'Loading…'
+                    ) : voice.speakingId === `note:${activeNote.id}` ? (
+                      <>
+                        <StopIcon />
+                        Stop Reading
+                      </>
+                    ) : (
+                      <>
+                        <SpeakerIcon />
+                        Read Aloud
+                      </>
+                    )}
                   </button>
                   <button
                     type="button"
@@ -3214,11 +3335,16 @@ export function NotesPage({
                     }
                     onClick={() => setShowReadAloudScript((prev) => !prev)}
                   >
-                    {showReadAloudScript
-                      ? 'Hide Script'
-                      : activeNote.readAloudScript?.trim()
-                        ? '📝 Script'
-                        : 'Script'}
+                    {showReadAloudScript ? (
+                      'Hide Script'
+                    ) : activeNote.readAloudScript?.trim() ? (
+                      <>
+                        <FileTextIcon />
+                        Script
+                      </>
+                    ) : (
+                      'Script'
+                    )}
                   </button>
                 </div>
                 <div className="notes-split-controls notes-desktop-only">
@@ -3328,8 +3454,33 @@ export function NotesPage({
                   )}
                 </div>
               </div>
+              </NotesToolbarCollapse>
             </>
           )}
+
+          <button
+            id="notes-toolbar-collapse"
+            type="button"
+            className="notes-toolbar-collapse-btn notes-desktop-only"
+            onClick={toggleToolbarCollapsed}
+            aria-expanded={!toolbarCollapsed}
+            aria-label={toolbarCollapsed ? 'Expand toolbar' : 'Collapse toolbar'}
+            title={toolbarCollapsed ? 'Expand toolbar' : 'Collapse toolbar'}
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m6 15 6-6 6 6" />
+            </svg>
+          </button>
         </div>
 
         {activeNote &&
@@ -3472,7 +3623,8 @@ export function NotesPage({
                     className="btn btn-secondary"
                     onClick={() => void handleCreateHandwrittenNote(null)}
                   >
-                    ✏️ New Handwritten Note
+                    <PencilIcon />
+                    New Handwritten Note
                   </button>
                   {localPr1Draft && (
                     <button
@@ -3524,6 +3676,8 @@ export function NotesPage({
                         theme={theme}
                         multiPage
                         onExportPngRef={handwrittenExportPngRef}
+                        toolbarPortal={!handwrittenFullscreen}
+                        toolbarPortalTarget={inkToolbarSlot}
                         extraActions={
                           <span className="ink-fullscreen-actions">
                             {handwrittenFullscreen &&
@@ -3622,9 +3776,14 @@ export function NotesPage({
                           }
                           onClick={() => void handleTranscribeHandwrittenPage()}
                         >
-                          {transcribingHandwrittenPage
-                            ? 'Transcribing…'
-                            : '✨ Transcribe Page with Vision AI'}
+                          {transcribingHandwrittenPage ? (
+                            'Transcribing…'
+                          ) : (
+                            <>
+                              <SparklesIcon />
+                              Transcribe Page with Vision AI
+                            </>
+                          )}
                         </button>
                         {handwrittenTranscriptNotice && (
                           <span className="meta-text">

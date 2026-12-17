@@ -88,15 +88,6 @@ import type {
   UniversityQuizSummary,
   UserCalendar,
 } from '../../types/atrium';
-import {
-  ArrowLeftIcon,
-  ChatIcon,
-  ChevronRightIcon,
-  CloseIcon,
-  GraduationCapIcon,
-  MoreHorizontalIcon,
-  PlusIcon,
-} from '../../shared/components/Icons';
 import { CourseGradingCard } from './CourseGradingCard';
 import { CourseGradingModal } from './CourseGradingModal';
 import { ExplainerGeneratorModal } from '../study/ExplainerGeneratorModal';
@@ -107,6 +98,21 @@ import { MobileActionSheet, type ActionSheetItem } from '../../shared/components
 import { QuizGeneratorModal } from '../study/QuizGeneratorModal';
 import { TimeInput } from '../../shared/components/TimeInput';
 import { UniversityCalendarCard } from './UniversityCalendarCard';
+import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
+import {
+  ArrowLeftIcon,
+  CardsIcon,
+  ChatIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  FileTextIcon,
+  GraduationCapIcon,
+  MoreHorizontalIcon,
+  PaperclipIcon,
+  PlusIcon,
+  QuizIcon,
+  SparklesIcon,
+} from '../../shared/components/Icons';
 
 interface UniversityPageProps {
   todayKey: string;
@@ -1724,7 +1730,7 @@ export function UniversityPage({
       if (onStartLearn) {
         actions.push({
           id: 'course-learn',
-          label: '🎓 Study in Learn Mode',
+          label: 'Study in Learn Mode',
           description: isAiConfigured
             ? 'Split-view textbook & diagnostic check for this course'
             : 'Configure AI Assistant in Account first',
@@ -1955,7 +1961,7 @@ export function UniversityPage({
     if (onStartLearn) {
       actions.push({
         id: 'item-learn',
-        label: '🎓 Study in Learn Mode',
+        label: 'Study in Learn Mode',
         description: isAiConfigured
           ? 'Split-view textbook & diagnostic check for this lecture'
           : 'Configure AI Assistant in Account first',
@@ -2144,33 +2150,22 @@ export function UniversityPage({
       className="dashboard-container university-page-container"
       data-uni-mobile-tab={mobileSubTab}
     >
-      <div
-        className="segmented-group uni-mobile-subtabs uni-mobile-only"
-        role="tablist"
-        aria-label="University sections"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mobileSubTab === 'courses'}
-          className={`segmented-btn ${mobileSubTab === 'courses' ? 'is-active' : ''}`}
-          onClick={() => setMobileSubTab('courses')}
-        >
-          Courses
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mobileSubTab === 'schedule'}
-          className={`segmented-btn ${mobileSubTab === 'schedule' ? 'is-active' : ''}`}
-          onClick={() => setMobileSubTab('schedule')}
-        >
-          Schedule
-        </button>
-      </div>
+      <SegmentedToggle
+        value={mobileSubTab}
+        onChange={setMobileSubTab}
+        ariaLabel="University sections"
+        columns={2}
+        groupRole="tablist"
+        optionRole="tab"
+        className="uni-mobile-subtabs uni-mobile-only"
+        options={[
+          { id: 'courses', label: 'Courses' },
+          { id: 'schedule', label: 'Schedule' },
+        ]}
+      />
 
       <main className="focus-stream university-main">
-        <header className="stream-header uni-page-header">
+        <header className="stream-header uni-page-header bento-page-header">
           <div className="uni-header-top">
             <button
               type="button"
@@ -2224,34 +2219,19 @@ export function UniversityPage({
               </p>
 
               <div className="uni-filter-bar" aria-label="Course filters">
-                <div className="uni-semester-pills" role="group" aria-label="Semester filter">
-                  <button
-                    type="button"
-                    className={`uni-filter-pill ${semesterFilter === 'all' ? 'is-active' : ''}`}
-                    onClick={() => setSemesterFilter('all')}
-                  >
-                    All semesters
-                  </button>
-                  {semesters.map((sem) => (
-                    <button
-                      key={sem}
-                      type="button"
-                      className={`uni-filter-pill ${semesterFilter === sem ? 'is-active' : ''}`}
-                      onClick={() => setSemesterFilter(sem)}
-                    >
-                      {sem}
-                    </button>
-                  ))}
-                  {hasUnassignedSemester && (
-                    <button
-                      type="button"
-                      className={`uni-filter-pill ${semesterFilter === '__unassigned__' ? 'is-active' : ''}`}
-                      onClick={() => setSemesterFilter('__unassigned__')}
-                    >
-                      Unassigned
-                    </button>
-                  )}
-                </div>
+                <SegmentedToggle
+                  value={semesterFilter}
+                  onChange={setSemesterFilter}
+                  ariaLabel="Semester filter"
+                  className="uni-semester-pills"
+                  options={[
+                    { id: 'all', label: 'All semesters' },
+                    ...semesters.map((sem) => ({ id: sem, label: sem })),
+                    ...(hasUnassignedSemester
+                      ? [{ id: '__unassigned__', label: 'Unassigned' }]
+                      : []),
+                  ]}
+                />
 
                 <select
                   aria-label="Filter courses by status"
@@ -2517,7 +2497,10 @@ export function UniversityPage({
                           : 'Configure AI Assistant in Account settings first'
                       }
                     >
-                      <span>🎓 Learn</span>
+                      <span>
+                        <GraduationCapIcon width={13} height={13} className="uni-chip-icon" />
+                        Learn
+                      </span>
                     </button>
                   )}
                   {onAskAboutCourse && (
@@ -2686,7 +2669,8 @@ export function UniversityPage({
                               : 'Configure AI Assistant in Account settings first'
                           }
                         >
-                          ✦ Course quiz
+                          <QuizIcon />
+                          Course quiz
                         </button>
                       );
                     })()}
@@ -2731,7 +2715,8 @@ export function UniversityPage({
                               : 'Configure AI Assistant in Account settings first'
                           }
                         >
-                          🃏 Course flashcards
+                          <CardsIcon />
+                          Course flashcards
                         </button>
                       );
                     })()}
@@ -2780,7 +2765,8 @@ export function UniversityPage({
                               : 'Configure AI Assistant in Account settings first'
                           }
                         >
-                          ✨ Course explainer
+                          <SparklesIcon />
+                          Course explainer
                         </button>
                       );
                     })()}
@@ -2826,7 +2812,10 @@ export function UniversityPage({
                         onClick={() => onOpenLearnSession?.(s.id)}
                         title={`Open Learn session (${formatLearnStageLabel(s.stage)})`}
                       >
-                        <span>🎓 {s.title}</span>
+                        <span>
+                          <GraduationCapIcon width={13} height={13} className="uni-chip-icon" />
+                          {s.title}
+                        </span>
                         <span className="meta-text">
                           {formatLearnStageLabel(s.stage)}
                         </span>
@@ -2843,7 +2832,10 @@ export function UniversityPage({
                           `Open interactive explainer (v${explainer.version})`
                         }
                       >
-                        <span>✨ {explainer.title}</span>
+                        <span>
+                          <SparklesIcon width={13} height={13} className="uni-chip-icon" />
+                          {explainer.title}
+                        </span>
                         <span className="meta-text mono-num">
                           v{explainer.version}
                         </span>
@@ -2860,7 +2852,10 @@ export function UniversityPage({
                           `Study flashcards (${deck.cardCount} cards)`
                         }
                       >
-                        <span>🃏 {deck.title}</span>
+                        <span>
+                          <CardsIcon width={13} height={13} className="uni-chip-icon" />
+                          {deck.title}
+                        </span>
                         <span className="meta-text mono-num">
                           {deck.bestMasteredCount !== null
                             ? `${deck.bestMasteredCount}/${deck.cardCount}`
@@ -2879,7 +2874,10 @@ export function UniversityPage({
                           `Play quiz (${quiz.questionCount} questions)`
                         }
                       >
-                        <span>📝 {quiz.title}</span>
+                        <span>
+                          <QuizIcon width={13} height={13} className="uni-chip-icon" />
+                          {quiz.title}
+                        </span>
                         <span className="meta-text mono-num">
                           {quiz.bestScore !== null
                             ? `${quiz.bestScore}/${quiz.questionCount}`
@@ -2899,7 +2897,8 @@ export function UniversityPage({
                           })
                         }
                       >
-                        📝 {note.title}
+                        <FileTextIcon width={13} height={13} className="uni-chip-icon" />
+                        {note.title}
                       </button>
                     ))}
                     {courseArtifacts.map((art) => (
@@ -2912,7 +2911,9 @@ export function UniversityPage({
                           }
                           title={`Download ${art.fileName} (${formatFileSize(art.sizeBytes)})`}
                         >
-                          <span>📎</span>
+                          <span>
+                            <PaperclipIcon width={13} height={13} />
+                          </span>
                           <span className="notes-artifact-name">
                             {art.fileName}
                           </span>
@@ -3049,7 +3050,10 @@ export function UniversityPage({
                                   : 'Configure AI Assistant in Account settings first'
                               }
                             >
-                              <span>🎓 Study Weak Lectures in Learn Mode</span>
+                              <span>
+                                <GraduationCapIcon width={13} height={13} className="uni-chip-icon" />
+                                Study Weak Lectures in Learn Mode
+                              </span>
                             </button>
                             {onAskAboutCourse && (
                               <button
@@ -3432,7 +3436,10 @@ export function UniversityPage({
                                               }
                                               title={`Open Learn session (${formatLearnStageLabel(s.stage)})`}
                                             >
-                                              <span>🎓 {s.title}</span>
+                                              <span>
+                                                <GraduationCapIcon width={13} height={13} className="uni-chip-icon" />
+                                                {s.title}
+                                              </span>
                                               <span className="meta-text">
                                                 {formatLearnStageLabel(s.stage)}
                                               </span>
@@ -3454,7 +3461,10 @@ export function UniversityPage({
                                                 `Open interactive explainer (v${explainer.version})`
                                               }
                                             >
-                                              <span>✨ {explainer.title}</span>
+                                              <span>
+                                                <SparklesIcon width={13} height={13} className="uni-chip-icon" />
+                                                {explainer.title}
+                                              </span>
                                               <span className="meta-text mono-num">
                                                 v{explainer.version}
                                               </span>
@@ -3477,7 +3487,10 @@ export function UniversityPage({
                                                 `Study flashcards (${deck.cardCount} cards)`
                                               }
                                             >
-                                              <span>🃏 {deck.title}</span>
+                                              <span>
+                                                <CardsIcon width={13} height={13} className="uni-chip-icon" />
+                                                {deck.title}
+                                              </span>
                                               <span className="meta-text mono-num">
                                                 {deck.bestMasteredCount !== null
                                                   ? `${deck.bestMasteredCount}/${deck.cardCount}`
@@ -3500,7 +3513,10 @@ export function UniversityPage({
                                                 `Play quiz (${quiz.questionCount} questions)`
                                               }
                                             >
-                                              <span>📝 {quiz.title}</span>
+                                              <span>
+                                                <QuizIcon width={13} height={13} className="uni-chip-icon" />
+                                                {quiz.title}
+                                              </span>
                                               <span className="meta-text mono-num">
                                                 {quiz.bestScore !== null
                                                   ? `${quiz.bestScore}/${quiz.questionCount}`
@@ -3523,7 +3539,8 @@ export function UniversityPage({
                                               }
                                               title={`Open note: ${note.title}`}
                                             >
-                                              📄 {note.title}
+                                              <FileTextIcon width={13} height={13} className="uni-chip-icon" />
+                                              {note.title}
                                             </button>
                                           ),
                                         )}
@@ -3543,7 +3560,9 @@ export function UniversityPage({
                                               }
                                               title={`Download ${art.fileName} (${formatFileSize(art.sizeBytes)})`}
                                             >
-                                              <span>📎</span>
+                                              <span>
+                                                <PaperclipIcon width={13} height={13} />
+                                              </span>
                                               <span className="notes-artifact-name">
                                                 {art.fileName}
                                               </span>
@@ -3638,51 +3657,36 @@ export function UniversityPage({
                                         );
                                       })()}
 
-                                    <div
-                                      className="uni-attendance-segment"
-                                      role="group"
-                                      aria-label={`Attendance for ${item.title}`}
-                                    >
-                                      {ATTENDANCE_STATUSES.map((st) => (
-                                        <button
-                                          key={st}
-                                          type="button"
-                                          className={`uni-seg-btn is-${st} ${
-                                            item.attendanceStatus === st
-                                              ? 'is-active'
-                                              : ''
-                                          }`}
-                                          aria-pressed={
-                                            item.attendanceStatus === st
-                                          }
-                                          disabled={Boolean(busyActionIds[item.id])}
-                                          onClick={() => {
-                                            if (busyActionIds[item.id]) return;
-                                            setBusyActionIds((prev) => ({
-                                              ...prev,
-                                              [item.id]: true,
-                                            }));
-                                            void onUpdateItemAttendance(
-                                              item.id,
-                                              st,
-                                            )
-                                              .catch(() => undefined)
-                                              .finally(() => {
-                                                setBusyActionIds((prev) => {
-                                                  const next = { ...prev };
-                                                  delete next[item.id];
-                                                  return next;
-                                                });
-                                              });
-                                          }}
-                                        >
-                                          {getAttendanceStatusLabel(
-                                            st,
-                                            activity.activityType,
-                                          )}
-                                        </button>
-                                      ))}
-                                    </div>
+                                    <SegmentedToggle
+                                      value={item.attendanceStatus}
+                                      ariaLabel={`Attendance for ${item.title}`}
+                                      className="uni-attendance-toggle"
+                                      onChange={(st) => {
+                                        if (busyActionIds[item.id]) return;
+                                        setBusyActionIds((prev) => ({
+                                          ...prev,
+                                          [item.id]: true,
+                                        }));
+                                        void onUpdateItemAttendance(item.id, st)
+                                          .catch(() => undefined)
+                                          .finally(() => {
+                                            setBusyActionIds((prev) => {
+                                              const next = { ...prev };
+                                              delete next[item.id];
+                                              return next;
+                                            });
+                                          });
+                                      }}
+                                      options={ATTENDANCE_STATUSES.map((st) => ({
+                                        id: st,
+                                        label: getAttendanceStatusLabel(
+                                          st,
+                                          activity.activityType,
+                                        ),
+                                        tone: st === 'pending' ? undefined : st,
+                                        disabled: Boolean(busyActionIds[item.id]),
+                                      }))}
+                                    />
 
                                     <div className="uni-item-mobile-bar uni-mobile-only">
                                       <div className="uni-item-mobile-primary">
@@ -3812,7 +3816,8 @@ export function UniversityPage({
                                               : 'Configure AI Assistant in Account settings first'
                                           }
                                         >
-                                          🎓 Learn
+                                          <GraduationCapIcon width={13} height={13} />
+                                          Learn
                                         </button>
                                       )}
                                       <button
@@ -3879,7 +3884,8 @@ export function UniversityPage({
                                                 : 'Configure AI Assistant in Account settings first'
                                             }
                                           >
-                                            📝 Quiz
+                                            <QuizIcon width={13} height={13} />
+                                            Quiz
                                           </button>
                                         );
                                       })()}
@@ -3927,7 +3933,8 @@ export function UniversityPage({
                                                 : 'Configure AI Assistant in Account settings first'
                                             }
                                           >
-                                            🃏 Flashcards
+                                            <CardsIcon width={13} height={13} />
+                                            Flashcards
                                           </button>
                                         );
                                       })()}
@@ -3975,7 +3982,8 @@ export function UniversityPage({
                                                 : 'Configure AI Assistant in Account settings first'
                                             }
                                           >
-                                            ✨ Explainer
+                                            <SparklesIcon width={13} height={13} />
+                                            Explainer
                                           </button>
                                         );
                                       })()}
@@ -4664,28 +4672,15 @@ export function UniversityPage({
 
           <fieldset className="uni-fieldset">
             <legend className="kicker">Grade &amp; Signature (Optional)</legend>
-            <div
-              className="uni-grade-mode-toggle"
-              role="group"
-              aria-label="Item grade input mode"
-            >
-              <button
-                type="button"
-                className={`uni-seg-btn ${itemGradeMode === 'percent' ? 'is-active' : ''}`}
-                aria-pressed={itemGradeMode === 'percent'}
-                onClick={() => setItemGradeMode('percent')}
-              >
-                Percentage (%)
-              </button>
-              <button
-                type="button"
-                className={`uni-seg-btn ${itemGradeMode === 'score' ? 'is-active' : ''}`}
-                aria-pressed={itemGradeMode === 'score'}
-                onClick={() => setItemGradeMode('score')}
-              >
-                Score / Max
-              </button>
-            </div>
+            <SegmentedToggle
+              value={itemGradeMode}
+              onChange={setItemGradeMode}
+              ariaLabel="Item grade input mode"
+              options={[
+                { id: 'percent', label: 'Percentage (%)' },
+                { id: 'score', label: 'Score / Max' },
+              ]}
+            />
 
             {itemGradeMode === 'percent' ? (
               <label className="field-group">

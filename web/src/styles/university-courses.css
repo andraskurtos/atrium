@@ -811,747 +811,367 @@
   font-size: 0.75rem;
 }
 
-/* Grading Modals */
-.uni-grading-dialog {
-  max-width: 620px;
+
+/* Botanical Paper typography & card refinements */
+.uni-course-card,
+.uni-activity-card,
+.uni-grading-card {
+  border-radius: var(--radius-lg);
 }
 
-.uni-grade-mode-toggle {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  align-self: flex-start;
+.uni-page-header h1,
+.uni-course-card-title,
+.uni-detail-title {
+  font-family: var(--font-display);
 }
 
-.uni-equation-chips {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+/* ============================================================================
+ * Botanical Paper: University Bento Rework
+ * ============================================================================ */
+
+.uni-chip-icon {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-right: 6px;
+  flex-shrink: 0;
 }
 
-.uni-scale-legend-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  flex-wrap: wrap;
+/* Typography: enforce the configured Botanical Paper font stack everywhere */
+.university-page-container,
+.university-page-container button,
+.university-page-container input,
+.university-page-container select,
+.university-page-container textarea,
+.university-page-container option {
+  font-family: var(--font-body);
 }
 
-.uni-scale-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+.university-page-container h1,
+.university-page-container h2,
+.university-page-container h3,
+.university-page-container h4,
+.university-page-container .page-title,
+.university-page-container .card-title,
+.university-page-container .dialog-title,
+.university-page-container .uni-course-name,
+.university-page-container .uni-detail-title {
+  font-family: var(--font-display);
 }
 
-.uni-scale-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+.university-page-container .mono-num,
+.university-page-container code,
+.university-page-container pre,
+.university-page-container .uni-grade-badge,
+.university-page-container .uni-equation-preview code {
+  font-family: var(--font-mono);
 }
 
-.uni-scale-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.uni-scale-min-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.uni-scale-min-input {
-  width: 78px;
-}
-
-.uni-scale-pass-toggle {
-  white-space: nowrap;
-}
-
-@media (max-width: 767px) {
-  .uni-grading-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .uni-scale-row {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-  }
-
-  .uni-scale-pass-toggle {
-    grid-column: 1 / 3;
-    grid-row: 2;
-  }
-
-  .uni-scale-row > button {
-    grid-column: 3;
-    grid-row: 1;
-  }
-}
-
-/* Activity Items List */
-.uni-no-items {
-  padding-top: var(--space-1);
-}
-
-.uni-items-list {
-  display: flex;
-  flex-direction: column;
-  border-top: 1px solid var(--border);
-}
-
-.uni-item-row {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
+/* Floating header card (mirrors the dashboard's bento header card) */
+.stream-header.uni-page-header {
   gap: 10px;
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--border);
+  padding: 20px 24px;
 }
 
-.uni-item-row:last-child {
-  border-bottom: none;
-  padding-bottom: 0;
+.uni-page-header .page-title {
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
 }
 
-.uni-item-main {
-  width: 100%;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.uni-page-header .uni-title-row {
+  gap: 10px;
 }
 
-.uni-item-top {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
+.uni-page-header .uni-filter-bar {
+  margin-top: var(--space-2);
 }
 
-.uni-item-theme {
-  margin: 0;
-  font-size: 0.8125rem;
-  color: var(--text);
-  line-height: 1.45;
-}
-
-.uni-theme-label {
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
-.uni-item-controls {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  width: 100%;
-}
-
-.uni-attendance-segment {
+/* Rail-style segmented semester filter */
+.uni-semester-pills {
   display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-rail);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+}
+
+.uni-filter-pill {
+  padding: 5px 12px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background-color: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+  font-weight: 550;
+  transition:
+    background-color var(--dur-fast) var(--ease-spring),
+    color var(--dur-fast) var(--ease-spring),
+    box-shadow var(--dur-fast) var(--ease-spring);
+}
+
+.uni-filter-pill:hover {
+  border-color: transparent;
+  color: var(--text);
+}
+
+.uni-filter-pill.is-active {
+  background-color: var(--surface);
+  border-color: transparent;
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: var(--shadow-soft);
+}
+
+.uni-status-select {
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-rail);
+  padding: 6px 12px;
+}
+
+/* Bento split: sticky recessed rail on the left, stream on the right */
+@media (min-width: 1024px) {
+  .university-page-container {
+    max-width: 1220px;
+    grid-template-columns: 320px minmax(0, 1fr);
+    gap: 22px;
+    align-items: start;
+  }
+
+  .university-page-container > .university-main {
+    grid-column: 2;
+    grid-row: 1;
+    max-width: none;
+    width: 100%;
+    min-width: 0;
+    gap: 18px;
+  }
+
+  .university-page-container > .context-rail {
+    grid-column: 1;
+    grid-row: 1;
+    width: 320px;
+    max-width: none;
+    margin: 0;
+    position: sticky;
+    top: 76px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 16px;
+    background-color: var(--surface-rail);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-rail);
+  }
+
+  .university-page-container > .context-rail > .card {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: var(--shadow-card);
+  }
+
+  .university-page-container .uni-course-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
+    gap: 16px;
+    align-items: stretch;
+  }
+}
+
+/* Cards: soft hover lift + hairline strengthening */
+.uni-course-card,
+.uni-detail-header-card,
+.uni-grading-card,
+.uni-activity-card,
+.uni-exam-readiness-banner {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+  transition:
+    border-color var(--dur-fast) var(--ease-spring),
+    box-shadow var(--dur-fast) var(--ease-spring),
+    transform var(--dur-fast) var(--ease-spring);
+}
+
+.uni-course-card:hover,
+.uni-detail-header-card:hover,
+.uni-grading-card:hover,
+.uni-activity-card:hover,
+.uni-exam-readiness-banner:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-card-hover);
+  transform: translateY(-2px);
+}
+
+/* Inset rounded rows (mirror the dashboard checklist rows) */
+.university-page-container .uni-items-list {
+  border-top: none;
+  gap: 8px;
+}
+
+.university-page-container .uni-item-row,
+.university-page-container .uni-items-list > .uni-item-row:last-child {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
   background-color: var(--surface-subtle);
-  overflow: hidden;
+  transition:
+    background-color var(--dur-fast) var(--ease-spring),
+    border-color var(--dur-fast) var(--ease-spring),
+    transform var(--dur-fast) var(--ease-spring);
+}
+
+.university-page-container .uni-item-row:hover {
+  background-color: var(--surface);
+  border-color: var(--border-strong);
+  transform: translateX(2px);
+}
+
+/* Rail-style attendance segmented control */
+.uni-attendance-segment {
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-rail);
 }
 
 .uni-seg-btn {
-  border: none;
-  border-right: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-muted);
-  padding: 5px 8px;
-  font-size: 0.75rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background-color var(--duration-fast) var(--ease-tactile),
-    color var(--duration-fast) var(--ease-tactile);
-}
-
-.uni-seg-btn:last-child {
   border-right: none;
+  border-radius: var(--radius-pill);
+  padding: 5px 10px;
+  font-weight: 550;
 }
 
 .uni-seg-btn:hover {
-  background-color: var(--surface-muted);
+  background-color: var(--surface);
   color: var(--text);
 }
 
 .uni-seg-btn.is-active {
-  font-weight: 600;
-  background-color: var(--surface-muted);
-  color: var(--text);
-}
-
-.uni-seg-btn.is-attended.is-active {
-  background-color: var(--ok);
-  color: var(--accent-fg);
-}
-
-.uni-seg-btn.is-missed.is-active {
-  background-color: var(--danger);
-  color: var(--accent-fg);
-}
-
-.uni-seg-btn.is-excused.is-active {
-  background-color: var(--border-strong);
-  color: var(--text);
-}
-
-.uni-item-row-actions {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-/* Dedicated University Calendar Card */
-.uni-calendar-filters {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  margin-bottom: var(--space-3);
-}
-
-.uni-filter-select {
-  min-width: 0;
-  max-width: 100%;
-  padding: 6px 8px;
-  font-size: 0.75rem;
-}
-
-.uni-day-dots {
-  position: absolute;
-  bottom: 3px;
-  display: inline-flex;
-  gap: 2px;
-}
-
-.uni-day-dot {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-}
-
-.uni-calendar-sync-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--border);
-}
-
-.uni-checkbox-label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: 0.8125rem;
-  color: var(--text);
-  cursor: pointer;
-}
-
-.uni-calendar-agenda {
-  margin-top: var(--space-3);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.uni-calendar-agenda-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.uni-agenda-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.uni-agenda-item-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.uni-agenda-course-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: none;
-  background: transparent;
-  padding: 0;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--text-muted);
-  cursor: pointer;
-  text-align: left;
-}
-
-.uni-agenda-course-btn:hover {
-  color: var(--accent);
-}
-
-.uni-agenda-course-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 145px;
-}
-
-.uni-agenda-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.uni-agenda-theme {
-  font-style: italic;
-}
-
-.uni-modal-event-chip {
-  width: 100%;
-  font-size: 0.6875rem;
-  line-height: 1.25;
-  padding: 2px 5px;
-  border-radius: 4px;
-  border-left: 3px solid var(--accent);
   background-color: var(--surface);
   color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  box-shadow: var(--shadow-soft);
 }
 
-.uni-modal-sidebar {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+/* Pill status / chips */
+.uni-status-pill,
+.uni-target-pill,
+.uni-activity-chip {
+  border-radius: var(--radius-pill);
 }
 
-/* University Forms & Modals */
-.uni-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+.uni-activity-chip {
+  padding: 4px 10px;
+  background-color: var(--surface-rail);
+  border-color: transparent;
 }
 
-.uni-form-grid-2 {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
+.uni-activity-chip.is-ok {
+  background-color: var(--ok-soft);
+  border-color: transparent;
 }
 
-.uni-form-grid-3 {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-3);
+.uni-activity-chip.is-warn {
+  background-color: var(--warn-soft);
+  border-color: transparent;
 }
 
-.uni-form-grid-title-seq {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 92px;
-  gap: var(--space-3);
+.uni-activity-chip.is-danger {
+  background-color: var(--danger-soft);
+  border-color: transparent;
 }
 
-.uni-color-swatches {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
+/* Calendar rail agenda rows */
+.university-page-container .uni-calendar-card {
+  padding: 16px;
 }
 
-.uni-color-swatch {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  border: 2px solid transparent;
-  cursor: pointer;
-  transition: transform var(--duration-fast) var(--ease-tactile);
-}
-
-.uni-color-swatch:hover {
-  transform: scale(1.08);
-}
-
-.uni-color-swatch.is-selected {
-  border-color: var(--text);
-  box-shadow: 0 0 0 2px var(--surface) inset;
-}
-
-.uni-fieldset {
-  margin: 0;
-  padding: var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+.university-page-container .uni-agenda-item {
+  padding: 10px 12px;
+  border-radius: 12px;
   background-color: var(--surface-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+  border: 1px solid var(--border);
+  transition:
+    background-color var(--dur-fast) var(--ease-spring),
+    border-color var(--dur-fast) var(--ease-spring);
 }
 
-.uni-schedule-fields {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--border);
+.university-page-container .uni-agenda-item:hover {
+  background-color: var(--surface);
+  border-color: var(--border-strong);
 }
 
-.uni-dialog-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--border);
+/* Entrance rise-in + stagger */
+@media (prefers-reduced-motion: no-preference) {
+  .university-page-container .uni-page-header,
+  .university-page-container > .context-rail,
+  .university-page-container .uni-course-card,
+  .university-page-container .uni-detail-header-card,
+  .university-page-container .uni-grading-card,
+  .university-page-container .uni-activity-card,
+  .university-page-container .uni-exam-readiness-banner,
+  .university-page-container .uni-item-row {
+    animation: bento-rise-in var(--dur-enter) var(--ease-spring) backwards;
+  }
+
+  .university-page-container .uni-page-header { animation-delay: 0.03s; }
+  .university-page-container > .context-rail { animation-delay: 0.06s; }
+
+  .uni-course-list > .uni-course-card:nth-child(1),
+  .uni-items-list > .uni-item-row:nth-child(1) { animation-delay: 0.05s; }
+  .uni-course-list > .uni-course-card:nth-child(2),
+  .uni-items-list > .uni-item-row:nth-child(2) { animation-delay: 0.09s; }
+  .uni-course-list > .uni-course-card:nth-child(3),
+  .uni-items-list > .uni-item-row:nth-child(3) { animation-delay: 0.13s; }
+  .uni-course-list > .uni-course-card:nth-child(4),
+  .uni-items-list > .uni-item-row:nth-child(4) { animation-delay: 0.17s; }
+  .uni-course-list > .uni-course-card:nth-child(5) { animation-delay: 0.21s; }
+  .uni-course-list > .uni-course-card:nth-child(6) { animation-delay: 0.25s; }
 }
 
-.uni-mobile-only,
-.uni-label-mobile {
-  display: none;
-}
+@media (prefers-reduced-motion: reduce) {
+  .uni-course-card,
+  .uni-detail-header-card,
+  .uni-grading-card,
+  .uni-activity-card,
+  .uni-exam-readiness-banner,
+  .uni-item-row {
+    transition: none;
+  }
 
-.uni-course-notes-list .btn,
-.uni-course-notes-list .notes-artifact-chip {
-  max-width: 100%;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  .uni-course-card:hover,
+  .uni-detail-header-card:hover,
+  .uni-grading-card:hover,
+  .uni-activity-card:hover,
+  .uni-exam-readiness-banner:hover,
+  .uni-item-row:hover {
+    transform: none;
+  }
 }
 
 @media (max-width: 767px) {
-  .topbar-nav-pill {
-    display: none;
-  }
-
-  .uni-desktop-only,
-  .uni-label-desktop {
-    display: none !important;
-  }
-
-  .uni-mobile-only {
-    display: inline-flex;
-  }
-
-  .uni-label-mobile {
-    display: inline;
-  }
-
-  .uni-mobile-subtabs.uni-mobile-only {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    width: 100%;
-  }
-
-  .university-page-container {
-    padding-bottom: var(--space-6);
-    gap: var(--space-3);
-  }
-
-  .university-page-container[data-uni-mobile-tab='courses'] .context-rail {
-    display: none;
-  }
-
-  .university-page-container[data-uni-mobile-tab='schedule'] .university-main {
-    display: none;
-  }
-
-  .uni-header-top {
-    justify-content: flex-end;
-  }
-
-  .uni-header-top:has(> button:first-child:not(.uni-desktop-only)) {
-    justify-content: space-between;
-  }
-
-  .uni-filter-bar {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-2);
-  }
-
-  .uni-semester-pills {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
-    max-width: 100%;
-    padding-bottom: 2px;
-  }
-
-  .uni-semester-pills::-webkit-scrollbar {
-    display: none;
-  }
-
-  .uni-filter-pill {
-    flex-shrink: 0;
-    min-height: 36px;
-  }
-
-  .uni-status-select {
-    width: 100%;
-  }
-
-  .uni-course-card-head {
-    flex-wrap: nowrap;
-    align-items: center;
-  }
-
-  .uni-course-chevron {
-    color: var(--text-faint);
-    flex-shrink: 0;
-  }
-
-  .uni-detail-header-card .uni-course-card-head {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .uni-detail-actions {
-    width: 100%;
-    justify-content: flex-end;
-  }
-
-  .uni-course-notes-panel.is-empty-mobile {
-    display: none;
-  }
-
-  .uni-activity-header {
-    flex-wrap: nowrap;
-    align-items: flex-start;
-  }
-
-  .uni-activity-header > div:first-child {
-    min-width: 0;
-    flex: 1;
-  }
-
-  .uni-activity-actions {
-    flex-wrap: nowrap;
-    flex-shrink: 0;
-  }
-
-  .uni-form-grid-2,
-  .uni-form-grid-3,
-  .uni-form-grid-title-seq {
-    grid-template-columns: 1fr;
-  }
-
-  .uni-item-controls {
-    width: 100%;
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-3);
-    margin-top: var(--space-1);
-  }
-
-  .uni-activities-section {
-    gap: var(--space-5);
-  }
-
-  .uni-section-toolbar .meta-text {
-    margin-top: 6px;
-    line-height: 1.6;
+  .stream-header.uni-page-header {
+    padding: 16px 14px;
   }
 
   .uni-course-list {
-    gap: var(--space-4);
-  }
-
-  .uni-course-card,
-  .uni-detail-header-card,
-  .uni-activity-card {
-    padding: var(--space-5) var(--space-4);
-    gap: var(--space-4);
-  }
-
-  .uni-course-badges {
-    gap: 8px;
-    margin-bottom: 8px;
-  }
-
-  .uni-attendance-box {
     gap: 12px;
-    padding: var(--space-3) var(--space-4);
   }
 
-  .uni-attendance-top {
-    gap: var(--space-2) var(--space-3);
+  .university-page-container .uni-item-row,
+  .university-page-container .uni-items-list > .uni-item-row:last-child {
+    padding: 10px;
   }
 
-  .uni-item-row {
-    padding: var(--space-5) 0;
-    gap: var(--space-4);
-  }
-
-  .uni-item-main {
-    gap: var(--space-3);
-  }
-
-  .uni-item-top {
-    gap: 10px var(--space-2);
-  }
-
-  .uni-item-top .row-title {
-    width: 100%;
-    line-height: 1.5;
-  }
-
-  .uni-item-theme,
-  .uni-item-main .meta-text {
-    line-height: 1.65;
-  }
-
-  .uni-attendance-segment {
-    width: 100%;
+  .uni-attendance-toggle {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .uni-seg-btn {
-    min-width: 0;
-    padding: 6px 4px;
-    min-height: 40px;
-    font-size: 0.75rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .uni-item-mobile-bar.uni-mobile-only {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
     width: 100%;
   }
-
-  .uni-item-mobile-primary {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    flex-wrap: wrap;
-  }
-
-  .uni-agenda-course-name {
-    max-width: none;
-    flex: 1;
-    min-width: 0;
-  }
-}
-
-.uni-deadline-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.8125rem;
-  color: var(--ink-muted);
-  cursor: pointer;
-  user-select: none;
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface);
-}
-
-.uni-deadline-check.is-completed {
-  color: var(--ink);
-  border-color: var(--accent);
-}
-
-.uni-deadline-check input[type='checkbox'] {
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-
-.uni-deadline-check input[type='checkbox']:disabled {
-  cursor: default;
-}
-
-/* Exam Scope & Target Mastery modal */
-.uni-exam-scope-dialog {
-  max-width: 34rem;
-  width: 100%;
-}
-
-.uni-exam-scope-body {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.uni-exam-scope-summary {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.75rem;
-  padding: 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-}
-
-.uni-exam-scope-stat {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-
-.uni-exam-scope-target-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.uni-exam-scope-list-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.uni-exam-scope-checklist {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  max-height: 16rem;
-  overflow-y: auto;
-  padding: 0.5rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-
-.uni-exam-scope-check-row {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.35rem 0.5rem;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-
-.uni-exam-scope-check-row:hover {
-  background: var(--surface-2);
-}
-
-.uni-exam-scope-check-title {
-  flex: 1;
-  min-width: 0;
 }

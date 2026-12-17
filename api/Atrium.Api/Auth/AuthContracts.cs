@@ -52,7 +52,8 @@ public sealed record PreferencesDto(
     bool EventReminders,
     string? AiInferenceUrl = null,
     string? AiModel = null,
-    bool HasAiApiKey = false);
+    bool HasAiApiKey = false,
+    bool DefaultAllowAgentRead = true);
 
 public sealed record AccountMeResponse(
     UserDto User,
@@ -76,7 +77,8 @@ public sealed record UpdatePreferencesRequest(
     string? AiInferenceUrl = null,
     string? AiModel = null,
     string? AiApiKey = null,
-    bool ClearAiApiKey = false);
+    bool ClearAiApiKey = false,
+    bool? DefaultAllowAgentRead = null);
 
 public sealed record ChangePasswordRequest(
     string CurrentPassword,
@@ -175,7 +177,8 @@ public static class AuthMappings
             prefs.EventReminders,
             prefs.AiInferenceUrl,
             prefs.AiModel,
-            !string.IsNullOrWhiteSpace(prefs.AiApiKeyEncrypted));
+            !string.IsNullOrWhiteSpace(prefs.AiApiKeyEncrypted),
+            prefs.DefaultAllowAgentRead);
     }
 
     public static InviteDto ToInviteDto(Invite invite, DateTimeOffset now)

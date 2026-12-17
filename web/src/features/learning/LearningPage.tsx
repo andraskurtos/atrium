@@ -83,11 +83,17 @@ import {
   AgentIcon,
   ArrowLeftIcon,
   CalendarIcon,
+  CardsIcon,
   CloseIcon,
+  GraduationCapIcon,
   LearningIcon,
   NoteIcon,
+  PaperclipIcon,
   PlusIcon,
+  QuizIcon,
+  SparklesIcon,
 } from '../../shared/components/Icons';
+import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import { QuizGeneratorModal } from '../study/QuizGeneratorModal';
 import { KnowledgeMapView } from './KnowledgeMapView';
 
@@ -1266,7 +1272,8 @@ export function LearningPage({
                     : 'Configure AI Assistant in Account settings first'
                 }
               >
-                🎓 Learn
+                <GraduationCapIcon width={13} height={13} />
+                Learn
               </button>
             )}
             {onAskAboutCurriculum && (
@@ -1454,9 +1461,14 @@ export function LearningPage({
                       : 'Configure AI Assistant in Account first'
                 }
               >
-                {currQuizJob?.status === 'generating'
-                  ? '⏳ Generating Quiz…'
-                  : '✨ AI Quiz'}
+                {currQuizJob?.status === 'generating' ? (
+                  'Generating Quiz…'
+                ) : (
+                  <>
+                    <SparklesIcon width={13} height={13} />
+                    AI Quiz
+                  </>
+                )}
               </button>
               <button
                 type="button"
@@ -1482,9 +1494,14 @@ export function LearningPage({
                       : 'Configure AI Assistant in Account first'
                 }
               >
-                {currCardJob?.status === 'generating'
-                  ? '⏳ Generating Cards…'
-                  : '✨ AI Flashcards'}
+                {currCardJob?.status === 'generating' ? (
+                  'Generating Cards…'
+                ) : (
+                  <>
+                    <SparklesIcon width={13} height={13} />
+                    AI Flashcards
+                  </>
+                )}
               </button>
               {onGenerateExplainer && (
                 <button
@@ -1511,9 +1528,14 @@ export function LearningPage({
                         : 'Configure AI Assistant in Account first'
                   }
                 >
-                  {currExplainerJob?.status === 'generating'
-                    ? '⏳ Generating Explainer…'
-                    : '✨ AI Explainer'}
+                  {currExplainerJob?.status === 'generating' ? (
+                    'Generating Explainer…'
+                  ) : (
+                    <>
+                      <SparklesIcon width={13} height={13} />
+                      AI Explainer
+                    </>
+                  )}
                 </button>
               )}
               <button
@@ -1602,7 +1624,10 @@ export function LearningPage({
                     onClick={() => onOpenLearnSession?.(s.id)}
                     title={`Open Learn session (${formatLearnStageLabel(s.stage)})`}
                   >
-                    <span>🎓 {s.title}</span>
+                    <span>
+                      <GraduationCapIcon width={13} height={13} className="uni-chip-icon" />
+                      {s.title}
+                    </span>
                     <span className="meta-text">
                       {formatLearnStageLabel(s.stage)}
                     </span>
@@ -1615,7 +1640,10 @@ export function LearningPage({
                   className="btn btn-ghost btn-xs quiz-chip"
                   onClick={() => onLaunchQuiz(quiz.id)}
                 >
-                  <span>📝 {quiz.title}</span>
+                  <span>
+                    <QuizIcon width={13} height={13} className="uni-chip-icon" />
+                    {quiz.title}
+                  </span>
                   <span className="meta-text mono-num">
                     {quiz.bestScore !== null
                       ? `${quiz.bestScore}/${quiz.questionCount}`
@@ -1630,7 +1658,10 @@ export function LearningPage({
                   className="btn btn-ghost btn-xs flashcard-chip"
                   onClick={() => onLaunchFlashcardDeck(deck.id)}
                 >
-                  <span>🃏 {deck.title}</span>
+                  <span>
+                    <CardsIcon width={13} height={13} className="uni-chip-icon" />
+                    {deck.title}
+                  </span>
                   <span className="meta-text mono-num">
                     {deck.bestMasteredCount !== null
                       ? `${deck.bestMasteredCount}/${deck.cardCount}`
@@ -1645,7 +1676,10 @@ export function LearningPage({
                   className="btn btn-ghost btn-xs explainer-chip"
                   onClick={() => void handleOpenExplainer(exp.id)}
                 >
-                  <span>✨ {exp.title}</span>
+                  <span>
+                    <SparklesIcon width={13} height={13} className="uni-chip-icon" />
+                    {exp.title}
+                  </span>
                   <span className="meta-text mono-num">v{exp.version}</span>
                 </button>
               ))}
@@ -1672,7 +1706,9 @@ export function LearningPage({
                     }
                     title={`Download ${art.fileName} (${formatFileSize(art.sizeBytes)})`}
                   >
-                    <span>📎</span>
+                    <span>
+                      <PaperclipIcon width={13} height={13} />
+                    </span>
                     <span className="notes-artifact-name">{art.fileName}</span>
                   </button>
                   <button
@@ -1891,7 +1927,8 @@ export function LearningPage({
                                   {topic.explainerCount >
                                     topicExplainers.length && (
                                     <span className="pill-accent mono-num">
-                                      ✨ {topic.explainerCount} explainer
+                                      <SparklesIcon width={12} height={12} className="uni-chip-icon" />
+                                      {topic.explainerCount} explainer
                                       {topic.explainerCount === 1 ? '' : 's'}
                                     </span>
                                   )}
@@ -2064,7 +2101,10 @@ export function LearningPage({
                                       onClick={() => onOpenLearnSession?.(s.id)}
                                       title={`Open Learn session (${formatLearnStageLabel(s.stage)})`}
                                     >
-                                      <span>🎓 {s.title}</span>
+                                      <span>
+                                        <GraduationCapIcon width={13} height={13} className="uni-chip-icon" />
+                                        {s.title}
+                                      </span>
                                       <span className="meta-text">
                                         {formatLearnStageLabel(s.stage)}
                                       </span>
@@ -2077,7 +2117,10 @@ export function LearningPage({
                                     className="btn btn-ghost btn-xs quiz-chip"
                                     onClick={() => onLaunchQuiz(quiz.id)}
                                   >
-                                    <span>📝 {quiz.title}</span>
+                                    <span>
+                                      <QuizIcon width={13} height={13} className="uni-chip-icon" />
+                                      {quiz.title}
+                                    </span>
                                     <span className="meta-text mono-num">
                                       {quiz.bestScore !== null
                                         ? `${quiz.bestScore}/${quiz.questionCount}`
@@ -2094,7 +2137,10 @@ export function LearningPage({
                                       onLaunchFlashcardDeck(deck.id)
                                     }
                                   >
-                                    <span>🃏 {deck.title}</span>
+                                    <span>
+                                      <CardsIcon width={13} height={13} className="uni-chip-icon" />
+                                      {deck.title}
+                                    </span>
                                     <span className="meta-text mono-num">
                                       {deck.bestMasteredCount !== null
                                         ? `${deck.bestMasteredCount}/${deck.cardCount}`
@@ -2111,7 +2157,10 @@ export function LearningPage({
                                       void handleOpenExplainer(exp.id)
                                     }
                                   >
-                                    <span>✨ {exp.title}</span>
+                                    <span>
+                                      <SparklesIcon width={13} height={13} className="uni-chip-icon" />
+                                      {exp.title}
+                                    </span>
                                     <span className="meta-text mono-num">
                                       v{exp.version}
                                     </span>
@@ -2148,7 +2197,9 @@ export function LearningPage({
                                         )
                                       }
                                     >
-                                      <span>📎</span>
+                                      <span>
+                                        <PaperclipIcon width={13} height={13} />
+                                      </span>
                                       <span className="notes-artifact-name">
                                         {art.fileName}
                                       </span>
@@ -2188,7 +2239,8 @@ export function LearningPage({
                                         : 'Configure AI Assistant in Account settings first'
                                     }
                                   >
-                                    🎓 Learn
+                                    <GraduationCapIcon width={13} height={13} />
+                                    Learn
                                   </button>
                                 )}
                                 <button
@@ -2208,9 +2260,14 @@ export function LearningPage({
                                     });
                                   }}
                                 >
-                                  {topicQuizJob?.status === 'generating'
-                                    ? '⏳ Quiz…'
-                                    : '✨ AI Quiz'}
+                                  {topicQuizJob?.status === 'generating' ? (
+                                    'Quiz…'
+                                  ) : (
+                                    <>
+                                      <SparklesIcon width={13} height={13} />
+                                      AI Quiz
+                                    </>
+                                  )}
                                 </button>
                                 <button
                                   type="button"
@@ -2231,9 +2288,14 @@ export function LearningPage({
                                     });
                                   }}
                                 >
-                                  {topicCardJob?.status === 'generating'
-                                    ? '⏳ Cards…'
-                                    : '✨ AI Cards'}
+                                  {topicCardJob?.status === 'generating' ? (
+                                    'Cards…'
+                                  ) : (
+                                    <>
+                                      <SparklesIcon width={13} height={13} />
+                                      AI Cards
+                                    </>
+                                  )}
                                 </button>
                                 {onGenerateExplainer && (
                                   <button
@@ -2258,9 +2320,14 @@ export function LearningPage({
                                       });
                                     }}
                                   >
-                                    {topicExplainerJob?.status === 'generating'
-                                      ? '⏳ Explainer…'
-                                      : '✨ Explainer'}
+                                    {topicExplainerJob?.status === 'generating' ? (
+                                      'Explainer…'
+                                    ) : (
+                                      <>
+                                        <SparklesIcon width={13} height={13} />
+                                        Explainer
+                                      </>
+                                    )}
                                   </button>
                                 )}
                                 <button
@@ -2645,7 +2712,8 @@ export function LearningPage({
                           : 'Configure AI Assistant in Account settings first'
                       }
                     >
-                      🎓 Learn
+                      <GraduationCapIcon width={13} height={13} />
+                      Learn
                     </button>
                   )}
                   {rec.quizId && (
@@ -2749,24 +2817,16 @@ export function LearningPage({
         </div>
 
         <div className="learn-overview-actions">
-          <div className="learn-chat-filter" role="group" aria-label="Filter sessions">
-            {(['all', 'active', 'completed'] as const).map((filterKey) => (
-              <button
-                key={filterKey}
-                type="button"
-                className={`learn-filter-pill ${
-                  sessionStageFilter === filterKey ? 'is-active' : ''
-                }`}
-                onClick={() => setSessionStageFilter(filterKey)}
-              >
-                {filterKey === 'all'
-                  ? `All (${learnSessions.length})`
-                  : filterKey === 'active'
-                    ? 'Active'
-                    : 'Completed'}
-              </button>
-            ))}
-          </div>
+          <SegmentedToggle
+            value={sessionStageFilter}
+            onChange={setSessionStageFilter}
+            ariaLabel="Filter sessions"
+            options={[
+              { id: 'all', label: `All (${learnSessions.length})` },
+              { id: 'active', label: 'Active' },
+              { id: 'completed', label: 'Completed' },
+            ]}
+          />
           {onOpenLearnPicker && (
             <button
               type="button"
@@ -2804,7 +2864,8 @@ export function LearningPage({
               disabled={!isAiConfigured}
               onClick={() => onOpenLearnPicker()}
             >
-              🎓 Start Learn Session
+              <GraduationCapIcon width={13} height={13} />
+              Start Learn Session
             </button>
           )}
         </div>
@@ -2936,7 +2997,7 @@ export function LearningPage({
 
   return (
     <main className="page-container learn-page-container">
-      <div className="learn-page-header">
+      <div className="learn-page-header bento-page-header">
         <div className="learn-header-title-row">
           <div className="learn-header-left">
             <button
@@ -2956,56 +3017,34 @@ export function LearningPage({
             </div>
           </div>
 
-          <div
-            className="learn-subnav"
-            role="group"
-            aria-label="Structured Learning sections"
-          >
-            <button
-              id="learn-tab-curriculums"
-              type="button"
-              className={`segmented-btn ${
-                activeTab === 'curriculums' ? 'is-active' : ''
-              }`}
-              aria-pressed={activeTab === 'curriculums'}
-              onClick={() => switchSubTab('curriculums')}
-            >
-              Curriculums ({curriculums.length})
-            </button>
-            <button
-              id="learn-tab-sessions"
-              type="button"
-              className={`segmented-btn ${
-                activeTab === 'sessions' ? 'is-active' : ''
-              }`}
-              aria-pressed={activeTab === 'sessions'}
-              onClick={() => switchSubTab('sessions')}
-            >
-              Sessions ({learnSessions.length})
-            </button>
-            <button
-              id="learn-tab-review"
-              type="button"
-              className={`segmented-btn ${
-                activeTab === 'review' ? 'is-active' : ''
-              }`}
-              aria-pressed={activeTab === 'review'}
-              onClick={() => switchSubTab('review')}
-            >
-              Review Queue{dueCount > 0 ? ` (${dueCount})` : ''}
-            </button>
-            <button
-              id="learn-tab-graph"
-              type="button"
-              className={`segmented-btn ${
-                activeTab === 'graph' ? 'is-active' : ''
-              }`}
-              aria-pressed={activeTab === 'graph'}
-              onClick={() => switchSubTab('graph')}
-            >
-              Knowledge Map
-            </button>
-          </div>
+          <SegmentedToggle
+            value={activeTab}
+            onChange={switchSubTab}
+            ariaLabel="Structured Learning sections"
+            columns={2}
+            options={[
+              {
+                id: 'curriculums',
+                domId: 'learn-tab-curriculums',
+                label: `Curriculums (${curriculums.length})`,
+              },
+              {
+                id: 'sessions',
+                domId: 'learn-tab-sessions',
+                label: `Sessions (${learnSessions.length})`,
+              },
+              {
+                id: 'review',
+                domId: 'learn-tab-review',
+                label: `Review Queue${dueCount > 0 ? ` (${dueCount})` : ''}`,
+              },
+              {
+                id: 'graph',
+                domId: 'learn-tab-graph',
+                label: 'Knowledge Map',
+              },
+            ]}
+          />
         </div>
       </div>
 

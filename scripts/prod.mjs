@@ -42,11 +42,34 @@ function shutdown(exitCode = 0) {
 process.on('SIGINT', () => shutdown(0));
 process.on('SIGTERM', () => shutdown(0));
 
+function needsWebInstall() {
+  const nodeModulesDir = path.join(ROOT_DIR, 'web', 'node_modules');
+  if (!fs.existsSync(nodeModulesDir)) return true;
+
+  const lockFile = path.join(ROOT_DIR, 'web', 'package-lock.json');
+  const installedLockFile = path.join(nodeModulesDir, '.package-lock.json');
+  if (fs.existsSync(lockFile)) {
+    if (!fs.existsSync(installedLockFile)) return true;
+    if (fs.statSync(lockFile).mtimeMs > fs.statSync(installedLockFile).mtimeMs) return true;
+  }
+
+  const pkgJsonPath = path.join(ROOT_DIR, 'web', 'package.json');
+  if (fs.existsSync(pkgJsonPath)) {
+    const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
+    const allDeps = Object.keys({ ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) });
+    for (const dep of allDeps) {
+      if (!fs.existsSync(path.join(nodeModulesDir, dep))) return true;
+    }
+  }
+
+  return false;
+}
+
 async function main() {
   logLine('prod', COLORS.yellow, 'Building and starting Atrium in production mode...');
   await ensurePostgres(env);
 
-  if (!fs.existsSync(path.join(ROOT_DIR, 'web', 'node_modules'))) {
+  if (needsWebInstall()) {
     logLine('web', COLORS.magenta, 'Installing frontend dependencies...');
     await runStep('npm', ['--prefix', 'web', 'install'], 'web', COLORS.magenta);
   }

@@ -10,6 +10,7 @@ import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
 import {
   buildLearnScopeFromConcept,
   computeConceptNodeRadius,
+  computeFitCamera,
   filterGraphSnapshot,
   findNodeAtCanvasPoint,
   getConceptMasteryBand,
@@ -42,7 +43,8 @@ import type {
   LearnScope,
   ThemePreference,
 } from '../../types/atrium';
-import { CloseIcon, PlusIcon } from '../../shared/components/Icons';
+import { CloseIcon, GraduationCapIcon, PlusIcon } from '../../shared/components/Icons';
+import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 
 const MASTERY_BANDS: MasteryBand[] = ['mastered', 'learning', 'due', 'unassessed'];
 
@@ -131,6 +133,8 @@ export function KnowledgeMapView({
   selectedIdRef.current = selectedId;
   const themeColorsRef = useRef<Record<string, string>>({});
   const renderRef = useRef<(() => void) | null>(null);
+  const fitCameraRef = useRef<((updateZoomState?: boolean) => void) | null>(null);
+  const autoFitRef = useRef(true);
   const pointerStateRef = useRef<
     | { kind: 'idle' }
     | { kind: 'panning'; startX: number; startY: number; camX: number; camY: number }
@@ -192,6 +196,8 @@ export function KnowledgeMapView({
   }, [snapshot]);
 
   // ResizeObserver: HiDPI canvas sizing.
+  // Re-run when the graph surface mounts: the first render is a loading/error
+  // placeholder, so `containerRef.current` is null until the snapshot arrives.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -201,13 +207,14 @@ export function KnowledgeMapView({
     observer.observe(container);
     setCanvasSize({ width: container.clientWidth, height: container.clientHeight });
     return () => observer.disconnect();
-  }, []);
+  }, [loading, snapshot]);
 
   // d3-force simulation + canvas rendering.
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
     if (!canvas || !container || viewMode !== 'map') return;
+    if (canvasSize.width <= 0 || canvasSize.height <= 0) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -245,17 +252,33 @@ export function KnowledgeMapView({
         'link',
         forceLink<SimNode, { source: string; target: string }>(simEdges)
           .id((d) => d.id)
-          .distance(110)
+          .distance(90)
           .strength(0.5),
       )
-      .force('charge', forceManyBody<SimNode>().strength(-320))
+      .force('charge', forceManyBody<SimNode>().strength(-140))
       .force('center', forceCenter<SimNode>(centerX, centerY))
       .force(
         'collide',
         forceCollide<SimNode>().radius(
-          (d) => computeConceptNodeRadius(degree.get(d.id) ?? 0, exposure.get(d.id) ?? 0) + 8,
+          (d) => computeConceptNodeRadius(degree.get(d.id) ?? 0, exposure.get(d.id) ?? 0) + 6,
         ),
       );
+
+    const fitCamera = (updateZoomState = true) => {
+      const next = computeFitCamera(
+        simNodes.map((n) => ({
+          x: n.x,
+          y: n.y,
+          radius: computeConceptNodeRadius(degree.get(n.id) ?? 0, exposure.get(n.id) ?? 0) + 24,
+        })),
+        canvasSize,
+      );
+      if (!next) return;
+      cameraRef.current = next;
+      if (updateZoomState) setZoom(next.k);
+    };
+    fitCameraRef.current = fitCamera;
+    autoFitRef.current = true;
 
     const drawArrowhead = (
       fromX: number,
@@ -384,7 +407,19 @@ export function KnowledgeMapView({
     };
 
     renderRef.current = render;
-    sim.on('tick', render);
+    const handleTick = () => {
+      if (autoFitRef.current) fitCamera(false);
+      render();
+    };
+    sim.on('tick', handleTick);
+    sim.on('end', () => {
+      if (autoFitRef.current) {
+        fitCamera(true);
+        render();
+      }
+    });
+    fitCamera(true);
+    render();
 
     const getSimNode = (id: string) => simNodes.find((n) => n.id === id);
 
@@ -394,6 +429,7 @@ export function KnowledgeMapView({
     };
 
     const onPointerDown = (ev: PointerEvent) => {
+      autoFitRef.current = false;
       const rect = canvas.getBoundingClientRect();
       const sx = ev.clientX - rect.left;
       const sy = ev.clientY - rect.top;
@@ -474,6 +510,7 @@ export function KnowledgeMapView({
 
     const onWheel = (ev: WheelEvent) => {
       ev.preventDefault();
+      autoFitRef.current = false;
       const rect = canvas.getBoundingClientRect();
       const sx = ev.clientX - rect.left;
       const sy = ev.clientY - rect.top;
@@ -496,6 +533,7 @@ export function KnowledgeMapView({
     return () => {
       sim.stop();
       renderRef.current = null;
+      fitCameraRef.current = null;
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
@@ -524,6 +562,7 @@ export function KnowledgeMapView({
     if (exists) {
       const prev = positionsRef.current.get(initialConceptId);
       if (prev) {
+        autoFitRef.current = false;
         cameraRef.current = { x: canvasSize.width / 2 - prev.x, y: canvasSize.height / 2 - prev.y, k: 1 };
       }
       void selectConcept(initialConceptId);
@@ -542,12 +581,18 @@ export function KnowledgeMapView({
   }, [selectedId]);
 
   const resetCamera = () => {
-    cameraRef.current = { x: 0, y: 0, k: 1 };
-    setZoom(1);
+    autoFitRef.current = true;
+    if (fitCameraRef.current) {
+      fitCameraRef.current(true);
+    } else {
+      cameraRef.current = { x: 0, y: 0, k: 1 };
+      setZoom(1);
+    }
     renderRef.current?.();
   };
 
   const zoomBy = (factor: number) => {
+    autoFitRef.current = false;
     const cam = cameraRef.current;
     const newK = Math.min(4, Math.max(0.2, cam.k * factor));
     const cx = canvasSize.width / 2;
@@ -639,26 +684,17 @@ export function KnowledgeMapView({
             </option>
           ))}
         </select>
-        <div className="kg-view-toggle" role="tablist" aria-label="View mode">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'map'}
-            className={`kg-toggle-btn ${viewMode === 'map' ? 'kg-toggle-active' : ''}`}
-            onClick={() => setViewMode('map')}
-          >
-            Map
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'list'}
-            className={`kg-toggle-btn ${viewMode === 'list' ? 'kg-toggle-active' : ''}`}
-            onClick={() => setViewMode('list')}
-          >
-            List
-          </button>
-        </div>
+        <SegmentedToggle
+          value={viewMode}
+          onChange={setViewMode}
+          ariaLabel="View mode"
+          groupRole="tablist"
+          optionRole="tab"
+          options={[
+            { id: 'map', label: 'Map' },
+            { id: 'list', label: 'List' },
+          ]}
+        />
         <button type="button" className="btn btn-secondary btn-xs" onClick={() => setShowAddModal(true)}>
           <PlusIcon />
           <span>Concept</span>
@@ -669,7 +705,7 @@ export function KnowledgeMapView({
       </div>
 
       <div className="kg-body">
-        <div className="kg-canvas-wrap" ref={containerRef}>
+        <div className="kg-canvas-wrap" ref={containerRef} data-no-swipe="true">
           {viewMode === 'map' ? (
             <>
               <canvas ref={canvasRef} className="kg-canvas" />
@@ -902,7 +938,8 @@ function ConceptInspector({
           className="btn btn-primary btn-xs kg-learn-btn"
           onClick={() => onStartLearn(buildLearnScopeFromConcept(detail), concept.canonicalName)}
         >
-          🎓 Learn / Review
+          <GraduationCapIcon width={13} height={13} />
+          Learn / Review
         </button>
       )}
 

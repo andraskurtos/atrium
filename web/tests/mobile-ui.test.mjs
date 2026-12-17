@@ -229,7 +229,7 @@ test('Task 5: NotesPage and SplitPanes provide non-overflowing mobile toolbar, a
 test('Task 6: ChatSidebar, CalendarCard, AccountPage, and CSS enforce mobile viewport, collapsible strips, and zero 100vw', () => {
   const chatSrc = readWebFile('src/features/chat/ChatSidebar.tsx');
   assert.match(chatSrc, /chat-history-mobile-toggle/);
-  assert.match(chatSrc, /isFullscreen\s*\|\|\s*mobileHistoryOpen/);
+  assert.match(chatSrc, /isStudio\s*\|\|\s*mobileHistoryOpen/);
   assert.match(chatSrc, /chat-fullscreen-toggle/);
 
   const calSrc = readWebFile('src/features/calendar/CalendarCard.tsx');

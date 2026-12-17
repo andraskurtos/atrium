@@ -88,6 +88,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(p => p.WeekStartsOn).HasColumnName("week_starts_on").HasMaxLength(16).IsRequired();
             entity.Property(p => p.TimeFormat).HasColumnName("time_format").HasMaxLength(8).IsRequired();
             entity.Property(p => p.RequireAgentApproval).HasColumnName("require_agent_approval");
+            entity.Property(p => p.DefaultAllowAgentRead).HasColumnName("default_allow_agent_read").HasDefaultValue(true);
             entity.Property(p => p.MorningBrief).HasColumnName("morning_brief");
             entity.Property(p => p.EventReminders).HasColumnName("event_reminders");
             entity.Property(p => p.AiInferenceUrl).HasColumnName("ai_inference_url").HasMaxLength(500);

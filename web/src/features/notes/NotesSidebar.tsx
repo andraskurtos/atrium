@@ -30,10 +30,14 @@ import {
   EyeIcon,
   EyeOffIcon,
   NoteIcon,
+  PaperclipIcon,
+  PencilIcon,
   PlusIcon,
   SearchIcon,
+  SparklesIcon,
   UploadIcon,
 } from '../../shared/components/Icons';
+import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 
 const SHOW_UNI_KEY = 'atrium.notes.sidebar.showUni';
 const SHOW_LEARNING_KEY = 'atrium.notes.sidebar.showLearning';
@@ -566,7 +570,7 @@ export function NotesSidebar({
           }
         >
           <span className="notes-tree-artifact-glyph" aria-hidden="true">
-            📎
+            <PaperclipIcon width={13} height={13} />
           </span>
           <span className="notes-tree-note-title">{artifact.fileName}</span>
         </button>
@@ -627,7 +631,7 @@ export function NotesSidebar({
           title="Handwritten note"
           aria-label="Handwritten note"
         >
-          ✏️
+          <PencilIcon width={12} height={12} />
         </span>
       )}
       {!note.effectiveAllowAgentRead && (
@@ -844,7 +848,19 @@ export function NotesSidebar({
     );
   };
 
-  if (!isOpen) return null;
+  const [rendered, setRendered] = useState(isOpen);
+
+  useEffect(() => {
+    if (isOpen) {
+      setRendered(true);
+      return;
+    }
+    if (!rendered) return;
+    const timer = window.setTimeout(() => setRendered(false), 220);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, rendered]);
+
+  if (!rendered) return null;
 
   const rootFolders = foldersByParent.get(null) ?? [];
   const rootNotes = notesByFolder.get(null) ?? [];
@@ -852,11 +868,14 @@ export function NotesSidebar({
   return (
     <>
       <div
-        className="notes-sidebar-backdrop"
+        className={`notes-sidebar-backdrop ${isOpen ? '' : 'is-closing'}`}
         onClick={onCloseMobile}
         aria-hidden="true"
       />
-      <aside className="notes-sidebar" aria-label="Notes vault navigation">
+      <aside
+        className={`notes-sidebar ${isOpen ? '' : 'is-closing'}`}
+        aria-label="Notes vault navigation"
+      >
         <input
           ref={artifactUploadInputRef}
           type="file"
@@ -900,7 +919,10 @@ export function NotesSidebar({
                 }}
                 title="New handwritten note"
               >
-                <span>✏️ Handwritten</span>
+                <span>
+                  <PencilIcon width={13} height={13} />
+                  Handwritten
+                </span>
               </button>
             )}
             <button
@@ -977,31 +999,17 @@ export function NotesSidebar({
             />
           </div>
 
-          <div
-            className="notes-search-modes"
-            role="group"
-            aria-label="Search mode"
-          >
-            {(
-              [
-                { id: 'titles', label: 'Titles' },
-                { id: 'content', label: 'Content' },
-                { id: 'tags', label: 'Tags' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                aria-pressed={searchMode === opt.id}
-                className={`notes-search-mode-btn ${
-                  searchMode === opt.id ? 'is-active' : ''
-                }`}
-                onClick={() => onSearchModeChange(opt.id)}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedToggle
+            value={searchMode}
+            onChange={onSearchModeChange}
+            ariaLabel="Search mode"
+            columns={3}
+            options={[
+              { id: 'titles', label: 'Titles' },
+              { id: 'content', label: 'Content' },
+              { id: 'tags', label: 'Tags' },
+            ]}
+          />
 
           <div className="notes-sections-dropdown" ref={sectionsMenuRef}>
             <button
@@ -1142,7 +1150,13 @@ export function NotesSidebar({
                     }}
                   >
                     <span className="notes-tree-note-title">
-                      {note.noteKind === 'handwritten' ? '✏️ ' : ''}
+                      {note.noteKind === 'handwritten' && (
+                        <PencilIcon
+                          width={12}
+                          height={12}
+                          className="notes-inline-icon"
+                        />
+                      )}
                       {note.title}
                     </span>
                     {note.linkLabel && (
@@ -1256,7 +1270,12 @@ export function NotesSidebar({
                           }
                         >
                           <span className="notes-tree-note-title">
-                            ✨ {explainer.title}
+                            <SparklesIcon
+                              width={13}
+                              height={13}
+                              className="notes-inline-icon"
+                            />
+                            {explainer.title}
                           </span>
                           <span className="meta-text mono-num">
                             v{explainer.version}

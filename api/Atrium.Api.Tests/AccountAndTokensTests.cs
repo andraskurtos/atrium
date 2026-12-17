@@ -47,6 +47,36 @@ public sealed class AccountAndTokensTests
         Assert.Equal("dark", me.Preferences.Theme);
         Assert.Equal("12h", me.Preferences.TimeFormat);
         Assert.False(me.Preferences.RequireAgentApproval);
+        Assert.True(me.Preferences.DefaultAllowAgentRead);
+    }
+
+    [Fact]
+    public async Task DefaultAllowAgentRead_Persists_AndOmittedFieldPreservesExistingValue()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        await SetupOwnerAsync(client);
+
+        var disableRes = await client.PutAsJsonAsync(
+            "/api/account/preferences",
+            new UpdatePreferencesRequest(
+                "system", "monday", "24h", true, true, true, DefaultAllowAgentRead: false));
+        Assert.Equal(HttpStatusCode.OK, disableRes.StatusCode);
+
+        var afterDisable = await client.GetFromJsonAsync<AccountMeResponse>("/api/account/me");
+        Assert.NotNull(afterDisable);
+        Assert.False(afterDisable.Preferences.DefaultAllowAgentRead);
+
+        // Older clients / payloads that omit DefaultAllowAgentRead must not reset it.
+        var omitRes = await client.PutAsJsonAsync(
+            "/api/account/preferences",
+            new UpdatePreferencesRequest("light", "monday", "24h", true, true, true));
+        Assert.Equal(HttpStatusCode.OK, omitRes.StatusCode);
+
+        var afterOmit = await client.GetFromJsonAsync<AccountMeResponse>("/api/account/me");
+        Assert.NotNull(afterOmit);
+        Assert.Equal("light", afterOmit.Preferences.Theme);
+        Assert.False(afterOmit.Preferences.DefaultAllowAgentRead);
     }
 
     [Fact]

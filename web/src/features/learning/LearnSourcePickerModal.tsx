@@ -11,7 +11,7 @@ import type {
   LearningCurriculumSummary,
   UniversityCourse,
 } from '../../types/atrium';
-import { CloseIcon } from '../../shared/components/Icons';
+import { CloseIcon, GraduationCapIcon } from '../../shared/components/Icons';
 
 interface LearnSourcePickerModalProps {
   isOpen: boolean;
@@ -533,7 +533,14 @@ export function LearnSourcePickerModal({
                 className="btn btn-primary"
                 disabled={submitting}
               >
-                {submitting ? 'Starting…' : '🎓 Start Learn Session'}
+                {submitting ? (
+                  'Starting…'
+                ) : (
+                  <>
+                    <GraduationCapIcon width={13} height={13} />
+                    Start Learn Session
+                  </>
+                )}
               </button>
             </div>
           </div>
