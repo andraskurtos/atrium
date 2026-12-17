@@ -5,7 +5,6 @@ import {
   useRef,
   useState,
   type ChangeEvent,
-  type DragEvent,
 } from 'react';
 import {
   deleteAttachment,
@@ -19,7 +18,9 @@ import {
   uploadAttachment,
   type UploadAttachmentOptions,
 } from './attachmentsClient';
+import { useFileDropUpload } from '../../shared/hooks/useFileDropUpload';
 import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { usePersistedBoolean } from '../../shared/hooks/usePersistedBoolean';
 import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
 import { InlineConfirm } from '../../shared/components/InlineConfirm';
 import { createKeyedTaskQueue } from './keyedTaskQueue';
@@ -221,26 +222,6 @@ function insertTranscriptBelowSketchImage(
     : `${before}\n\n${cleanTranscript}\n`;
 }
 
-function readInitialSidebarOpen(): boolean {
-  if (typeof window === 'undefined') return true;
-  if (window.innerWidth < 768) return false;
-  try {
-    const raw = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
-    return raw === null ? true : raw === 'true';
-  } catch {
-    return true;
-  }
-}
-
-function readInitialToolbarCollapsed(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    return window.localStorage.getItem(TOOLBAR_COLLAPSED_STORAGE_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
 export function NotesPage({
   userId,
   initialTarget = null,
@@ -253,21 +234,17 @@ export function NotesPage({
   onIterateExplainerInChat,
   onAnnounce,
 }: NotesPageProps) {
-  const [sidebarOpen, setSidebarOpen] = useState<boolean>(readInitialSidebarOpen);
-  const [toolbarCollapsed, setToolbarCollapsed] = useState<boolean>(
-    readInitialToolbarCollapsed,
+  const mobileInitialSidebar =
+    typeof window !== 'undefined' && window.innerWidth < 768;
+  const [sidebarOpen, toggleSidebar, setSidebarOpen] = usePersistedBoolean(
+    SIDEBAR_STORAGE_KEY,
+    !mobileInitialSidebar,
+    { ignoreStoredValue: mobileInitialSidebar },
   );
-  const toggleToolbarCollapsed = () => {
-    setToolbarCollapsed((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(TOOLBAR_COLLAPSED_STORAGE_KEY, String(next));
-      } catch {
-        // Ignore storage errors in restricted contexts
-      }
-      return next;
-    });
-  };
+  const [toolbarCollapsed, toggleToolbarCollapsed] = usePersistedBoolean(
+    TOOLBAR_COLLAPSED_STORAGE_KEY,
+    false,
+  );
   const [folders, setFolders] = useState<NoteFolder[]>([]);
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [generalExplainers, setGeneralExplainers] = useState<
@@ -397,7 +374,7 @@ export function NotesPage({
   const [treeLoading, setTreeLoading] = useState(true);
   const [noteArtifacts, setNoteArtifacts] = useState<AttachmentSummary[]>([]);
   const [uploadingArtifact, setUploadingArtifact] = useState(false);
-  const [canvasFileDrag, setCanvasFileDrag] = useState(false);
+  const { activeKey: activeFileDropKey, getDropProps } = useFileDropUpload();
   const [splitPane, setSplitPane] = useState<SplitPaneState>(null);
   const [splitSide, setSplitSide] = useState<'left' | 'right'>('right');
   const inlineImageInputRef = useRef<HTMLInputElement | null>(null);
@@ -646,7 +623,7 @@ export function NotesPage({
     if (typeof window !== 'undefined' && window.innerWidth < 768) {
       setSidebarOpen(false);
     }
-  }, []);
+  }, [setSidebarOpen]);
 
   const openNote = useCallback(
     async (noteId: string) => {
@@ -1248,18 +1225,6 @@ export function NotesPage({
       window.clearTimeout(timer);
     };
   }, [selectedTags, searchMode, searchQuery, searchRefreshTick]);
-
-  const toggleSidebar = useCallback(() => {
-    setSidebarOpen((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
-  }, []);
 
   // Keyboard shortcuts: Cmd/Ctrl+E (Reading toggle), Cmd/Ctrl+\ (Sidebar), Cmd/Ctrl+F (Find), Ctrl+H / Cmd+Alt+F (Replace)
   useEffect(() => {
@@ -2418,56 +2383,45 @@ export function NotesPage({
     );
   };
 
-  const handleCanvasDragOver = (e: DragEvent<HTMLElement>) => {
-    if (!e.dataTransfer.types.includes('Files') || !activeNoteRef.current) {
-      return;
-    }
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
-    setCanvasFileDrag(true);
-  };
-
-  const handleCanvasDragLeave = (e: DragEvent<HTMLElement>) => {
-    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-      setCanvasFileDrag(false);
-    }
-  };
-
-  const handleCanvasDrop = (e: DragEvent<HTMLElement>) => {
-    setCanvasFileDrag(false);
-    const note = activeNoteRef.current;
-    if (!note || e.dataTransfer.files.length === 0) return;
-    e.preventDefault();
-    // In edit modes the editor already embeds dropped images inline.
-    const files = Array.from(e.dataTransfer.files).filter(
-      (f) =>
-        modeRef.current === 'reading' ||
-        !/^image\/(png|jpeg|webp|gif)$/i.test(f.type),
-    );
-    if (files.length === 0) return;
-    void (async () => {
-      setUploadingArtifact(true);
-      try {
-        const { upload } = resolveAttachmentOwnerForNote(note);
-        for (const file of files) {
-          await uploadAttachment(file, { kind: 'artifact', ...upload });
+  const canvasDropProps = getDropProps('canvas', {
+    canDrop: () => Boolean(activeNoteRef.current),
+    stopPropagation: false,
+    ignoreNestedDragLeave: true,
+    clearOnDrop: true,
+    dataFileDrop: false,
+    filterFiles: (files) =>
+      files.filter(
+        (f) =>
+          modeRef.current === 'reading' ||
+          !/^image\/(png|jpeg|webp|gif)$/i.test(f.type),
+      ),
+    onUpload: (files) => {
+      const note = activeNoteRef.current;
+      if (!note) return;
+      void (async () => {
+        setUploadingArtifact(true);
+        try {
+          const { upload } = resolveAttachmentOwnerForNote(note);
+          for (const file of files) {
+            await uploadAttachment(file, { kind: 'artifact', ...upload });
+          }
+          await refreshActiveArtifacts(note);
+          await refreshTree();
+          onAnnounce(
+            files.length === 1
+              ? `Attached "${files[0].name}"`
+              : `Attached ${files.length} files`,
+          );
+        } catch (err) {
+          onAnnounce(
+            errorMessage(err, 'Could not attach file'),
+          );
+        } finally {
+          setUploadingArtifact(false);
         }
-        await refreshActiveArtifacts(note);
-        await refreshTree();
-        onAnnounce(
-          files.length === 1
-            ? `Attached "${files[0].name}"`
-            : `Attached ${files.length} files`,
-        );
-      } catch (err) {
-        onAnnounce(
-          errorMessage(err, 'Could not attach file'),
-        );
-      } finally {
-        setUploadingArtifact(false);
-      }
-    })();
-  };
+      })();
+    },
+  });
 
   const splitOptions = useMemo(() => {
     const noteOpts: Array<{ id: string; label: string }> = [];
@@ -3467,10 +3421,8 @@ export function NotesPage({
 
         {splitPane && splitSide === 'left' && splitPaneNode}
 
-        <div className={`notes-canvas-scroll ${canvasFileDrag ? 'is-file-drag' : ''}`}
-          onDragOver={handleCanvasDragOver}
-          onDragLeave={handleCanvasDragLeave}
-          onDrop={handleCanvasDrop}
+        <div className={`notes-canvas-scroll ${activeFileDropKey === 'canvas' ? 'is-file-drag' : ''}`}
+          {...canvasDropProps}
         >
           <div className="notes-canvas">
             {saveState === 'conflict' && conflictNote && (

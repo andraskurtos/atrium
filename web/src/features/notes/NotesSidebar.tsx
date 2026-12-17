@@ -39,6 +39,8 @@ import {
   UploadIcon,
 } from '../../shared/components/Icons';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
+import { useFileDropUpload } from '../../shared/hooks/useFileDropUpload';
+import { usePersistedBoolean } from '../../shared/hooks/usePersistedBoolean';
 import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
 import { InlineConfirm } from '../../shared/components/InlineConfirm';
 import { SidebarSection } from './NotesSidebarSection';
@@ -62,16 +64,6 @@ const SHOW_LEARNING_KEY = 'atrium.notes.sidebar.showLearning';
 const SHOW_EVENTS_KEY = 'atrium.notes.sidebar.showEvents';
 const SHOW_DAILY_KEY = 'atrium.notes.sidebar.showDaily';
 const SHOW_RECIPES_KEY = 'atrium.notes.sidebar.showRecipes';
-
-function readBoolPref(key: string, fallback: boolean): boolean {
-  if (typeof window === 'undefined') return fallback;
-  try {
-    const raw = window.localStorage.getItem(key);
-    return raw === null ? fallback : raw === 'true';
-  } catch {
-    return fallback;
-  }
-}
 
 function formatShortOccurrenceDate(iso: string): string {
   const d = new Date(iso);
@@ -169,21 +161,21 @@ export function NotesSidebar({
   onUpdateFolderSync,
   onDeleteFolder,
 }: NotesSidebarProps) {
-  const [showUni, setShowUni] = useState<boolean>(() =>
-    readBoolPref(SHOW_UNI_KEY, true),
+  const [showUni, toggleShowUni] = usePersistedBoolean(SHOW_UNI_KEY, true);
+  const [showLearning, toggleShowLearning] = usePersistedBoolean(
+    SHOW_LEARNING_KEY,
+    true,
   );
-  const [showLearning, setShowLearning] = useState<boolean>(() =>
-    readBoolPref(SHOW_LEARNING_KEY, true),
+  const [showEvents, toggleShowEvents] = usePersistedBoolean(
+    SHOW_EVENTS_KEY,
+    false,
   );
-  const [showEvents, setShowEvents] = useState<boolean>(() =>
-    readBoolPref(SHOW_EVENTS_KEY, false),
+  const [showDaily, toggleShowDaily] = usePersistedBoolean(SHOW_DAILY_KEY, true);
+  const [showRecipes, toggleShowRecipes] = usePersistedBoolean(
+    SHOW_RECIPES_KEY,
+    true,
   );
-  const [showDaily, setShowDaily] = useState<boolean>(() =>
-    readBoolPref(SHOW_DAILY_KEY, true),
-  );
-  const [showRecipes, setShowRecipes] = useState<boolean>(() =>
-    readBoolPref(SHOW_RECIPES_KEY, true),
-  );
+  const { getDropProps } = useFileDropUpload();
   const [sectionsMenuOpen, setSectionsMenuOpen] = useState(false);
   const sectionsMenuRef = useRef<HTMLDivElement | null>(null);
   const [expandedNodes, setExpandedNodes] = useState<NotesTreeExpandedNodes>({});
@@ -199,9 +191,6 @@ export function NotesSidebar({
   const [dropTargetFolderId, setDropTargetFolderId] = useState<
     string | null
   >(null);
-  const [fileDropTargetKey, setFileDropTargetKey] = useState<string | null>(
-    null,
-  );
   const [selectedContainer, setSelectedContainer] = useState<
     | { kind: 'folder'; folderId: string; label: string }
     | { kind: 'course'; courseId: string; label: string }
@@ -258,66 +247,6 @@ export function NotesSidebar({
     UploadAttachmentOptions,
     'kind'
   > | null>(null);
-
-  const toggleShowUni = () => {
-    setShowUni((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(SHOW_UNI_KEY, String(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  };
-
-  const toggleShowLearning = () => {
-    setShowLearning((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(SHOW_LEARNING_KEY, String(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  };
-
-  const toggleShowEvents = () => {
-    setShowEvents((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(SHOW_EVENTS_KEY, String(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  };
-
-  const toggleShowDaily = () => {
-    setShowDaily((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(SHOW_DAILY_KEY, String(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  };
-
-  const toggleShowRecipes = () => {
-    setShowRecipes((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(SHOW_RECIPES_KEY, String(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  };
 
   useEffect(() => {
     if (!sectionsMenuOpen) return;
@@ -514,31 +443,14 @@ export function NotesSidebar({
   const fileDropProps = (
     key: string,
     owner: Omit<UploadAttachmentOptions, 'kind'>,
-  ) => ({
-    'data-file-drop': fileDropTargetKey === key ? 'true' : undefined,
-    onDragOver: (e: DragEvent<HTMLElement>) => {
-      if (!e.dataTransfer.types.includes('Files')) return;
-      e.preventDefault();
-      e.stopPropagation();
-      e.dataTransfer.dropEffect = 'copy';
-      if (fileDropTargetKey !== key) setFileDropTargetKey(key);
-    },
-    onDragLeave: () => {
-      if (fileDropTargetKey === key) setFileDropTargetKey(null);
-    },
-    onDrop: (e: DragEvent<HTMLElement>) => {
-      if (e.dataTransfer.files.length === 0) return;
-      e.preventDefault();
-      e.stopPropagation();
-      setFileDropTargetKey(null);
-      const files = Array.from(e.dataTransfer.files);
-      void (async () => {
+  ) =>
+    getDropProps(key, {
+      onUpload: async (files) => {
         for (const file of files) {
           await onUploadArtifact(file, owner);
         }
-      })();
-    },
-  });
+      },
+    });
 
   const renderArtifactButton = (artifact: AttachmentSummary, depth: number) => {
     const isPdf = isPdfAttachment(artifact);

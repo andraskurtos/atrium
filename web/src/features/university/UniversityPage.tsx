@@ -20,6 +20,7 @@ import {
   localDateTimeToIso,
 } from '../calendar/calendarClient';
 import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useScopedLoad } from '../../shared/hooks/useScopedLoad';
 import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
 import { DialogHeader } from '../../shared/components/DialogHeader';
 import { InlineConfirm } from '../../shared/components/InlineConfirm';
@@ -532,73 +533,58 @@ export function UniversityPage({
   const pendingItemUploadIdRef = useRef<string | null>(null);
   const itemRowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
-  useEffect(() => {
-    if (!selectedCourseId) {
+  useScopedLoad({
+    enabled: Boolean(selectedCourseId),
+    deps: [courses, selectedCourseId, notesRefreshKey],
+    onDisabled: () => {
       setCourseNotes([]);
       setCourseArtifacts([]);
       setItemNotesMap({});
       setItemArtifactsMap({});
-      return;
-    }
-    let cancelled = false;
-    void getNotesTree()
-      .then((tree) => {
-        if (cancelled) return;
-        for (const sem of tree.university ?? []) {
-          const found = sem.courses.find((c) => c.id === selectedCourseId);
-          if (found) {
-            setCourseNotes(found.notes);
-            setCourseArtifacts(found.artifacts);
-            const notesMap: Record<string, NoteSummary[]> = {};
-            const map: Record<string, AttachmentSummary[]> = {};
-            for (const act of found.activities) {
-              for (const item of act.items) {
-                notesMap[item.id] =
-                  item.notes && item.notes.length > 0
-                    ? item.notes
-                    : item.note
-                      ? [item.note]
-                      : [];
-                map[item.id] = item.artifacts;
-              }
+    },
+    load: () => getNotesTree(),
+    onSuccess: (tree) => {
+      for (const sem of tree.university ?? []) {
+        const found = sem.courses.find((c) => c.id === selectedCourseId);
+        if (found) {
+          setCourseNotes(found.notes);
+          setCourseArtifacts(found.artifacts);
+          const notesMap: Record<string, NoteSummary[]> = {};
+          const map: Record<string, AttachmentSummary[]> = {};
+          for (const act of found.activities) {
+            for (const item of act.items) {
+              notesMap[item.id] =
+                item.notes && item.notes.length > 0
+                  ? item.notes
+                  : item.note
+                    ? [item.note]
+                    : [];
+              map[item.id] = item.artifacts;
             }
-            setItemNotesMap(notesMap);
-            setItemArtifactsMap(map);
-            return;
           }
+          setItemNotesMap(notesMap);
+          setItemArtifactsMap(map);
+          return;
         }
-        setCourseNotes([]);
-        setCourseArtifacts([]);
-        setItemNotesMap({});
-        setItemArtifactsMap({});
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [courses, selectedCourseId, notesRefreshKey]);
+      }
+      setCourseNotes([]);
+      setCourseArtifacts([]);
+      setItemNotesMap({});
+      setItemArtifactsMap({});
+    },
+  });
 
-  useEffect(() => {
-    if (!selectedCourseId) {
-      setCourseLearnSessions([]);
-      return;
-    }
-    let cancelled = false;
-    void listLearnSessions({ courseId: selectedCourseId })
-      .then((list) => {
-        if (!cancelled) {
-          setCourseLearnSessions(list);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setCourseLearnSessions([]);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedCourseId, learnSessionsRefreshKey]);
+  useScopedLoad({
+    enabled: Boolean(selectedCourseId),
+    deps: [selectedCourseId, learnSessionsRefreshKey],
+    onDisabled: () => setCourseLearnSessions([]),
+    load: async () => {
+      if (!selectedCourseId) return [];
+      return listLearnSessions({ courseId: selectedCourseId });
+    },
+    onSuccess: (list) => setCourseLearnSessions(list),
+    onError: () => setCourseLearnSessions([]),
+  });
 
   const handleUploadCourseArtifact = async (
     e: ChangeEvent<HTMLInputElement>,
@@ -882,23 +868,17 @@ export function UniversityPage({
     return () => window.cancelAnimationFrame(frame);
   }, [initialFocusItemId, selectedCourseId, courses]);
 
-  useEffect(() => {
-    if (!selectedCourseId) {
-      setCourseQuizzes([]);
-      return;
-    }
-    let active = true;
-    void listCourseQuizzes(selectedCourseId)
-      .then((list) => {
-        if (active) setCourseQuizzes(list);
-      })
-      .catch(() => {
-        if (active) setCourseQuizzes([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, [selectedCourseId, quizRefreshKey]);
+  useScopedLoad({
+    enabled: Boolean(selectedCourseId),
+    deps: [selectedCourseId, quizRefreshKey],
+    onDisabled: () => setCourseQuizzes([]),
+    load: async () => {
+      if (!selectedCourseId) return [];
+      return listCourseQuizzes(selectedCourseId);
+    },
+    onSuccess: (list) => setCourseQuizzes(list),
+    onError: () => setCourseQuizzes([]),
+  });
 
   const courseWideQuizzes = useMemo(
     () => courseQuizzes.filter((q) => !q.universityActivityItemId),
@@ -927,23 +907,17 @@ export function UniversityPage({
     scopeKind: 'lecture' | 'course';
   } | null>(null);
 
-  useEffect(() => {
-    if (!selectedCourseId) {
-      setCourseFlashcards([]);
-      return;
-    }
-    let active = true;
-    void listCourseFlashcards(selectedCourseId)
-      .then((list) => {
-        if (active) setCourseFlashcards(list);
-      })
-      .catch(() => {
-        if (active) setCourseFlashcards([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, [selectedCourseId, flashcardRefreshKey]);
+  useScopedLoad({
+    enabled: Boolean(selectedCourseId),
+    deps: [selectedCourseId, flashcardRefreshKey],
+    onDisabled: () => setCourseFlashcards([]),
+    load: async () => {
+      if (!selectedCourseId) return [];
+      return listCourseFlashcards(selectedCourseId);
+    },
+    onSuccess: (list) => setCourseFlashcards(list),
+    onError: () => setCourseFlashcards([]),
+  });
 
   const courseWideFlashcards = useMemo(
     () => courseFlashcards.filter((d) => !d.universityActivityItemId),
@@ -960,40 +934,34 @@ export function UniversityPage({
     return map;
   }, [courseFlashcards]);
 
-  useEffect(() => {
-    if (!selectedCourseId) {
-      setCourseExplainers([]);
-      return;
-    }
-    let active = true;
-    void listCourseExplainers(selectedCourseId)
-      .then((list) => {
-        if (active) setCourseExplainers(list);
-      })
-      .catch(() => {
-        if (active) setCourseExplainers([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, [selectedCourseId, explainerRefreshKey]);
+  useScopedLoad({
+    enabled: Boolean(selectedCourseId),
+    deps: [selectedCourseId, explainerRefreshKey],
+    onDisabled: () => setCourseExplainers([]),
+    load: async () => {
+      if (!selectedCourseId) return [];
+      return listCourseExplainers(selectedCourseId);
+    },
+    onSuccess: (list) => setCourseExplainers(list),
+    onError: () => setCourseExplainers([]),
+  });
 
   // If the currently viewed explainer was updated in chat, reload it live
-  useEffect(() => {
-    const currentId = activeExplainerIdRef.current;
-    if (!currentId || explainerRefreshKey === 0) return;
-    let active = true;
-    void getUniversityExplainer(currentId)
-      .then((detail) => {
-        if (active && activeExplainerIdRef.current === currentId) {
-          setActiveExplainer(detail);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [explainerRefreshKey]);
+  useScopedLoad({
+    enabled:
+      explainerRefreshKey !== 0 && Boolean(activeExplainerIdRef.current),
+    deps: [explainerRefreshKey],
+    load: async () => {
+      const currentId = activeExplainerIdRef.current;
+      if (!currentId) return null;
+      return { currentId, detail: await getUniversityExplainer(currentId) };
+    },
+    onSuccess: (result) => {
+      if (result && activeExplainerIdRef.current === result.currentId) {
+        setActiveExplainer(result.detail);
+      }
+    },
+  });
 
   const courseWideExplainers = useMemo(
     () => courseExplainers.filter((e) => !e.universityActivityItemId),
@@ -1108,30 +1076,24 @@ export function UniversityPage({
     [courses, selectedCourseId],
   );
 
-  useEffect(() => {
-    if (!selectedCourseId) {
-      setExamReadiness(null);
-      return;
-    }
-    let active = true;
-    void getCourseExamReadiness(selectedCourseId)
-      .then((summary) => {
-        if (active) setExamReadiness(summary);
-      })
-      .catch(() => {
-        if (active) setExamReadiness(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [
-    selectedCourseId,
-    selectedCourse?.targetMasteryPercent,
-    selectedCourse?.activities,
-    quizRefreshKey,
-    flashcardRefreshKey,
-    readinessNonce,
-  ]);
+  useScopedLoad({
+    enabled: Boolean(selectedCourseId),
+    deps: [
+      selectedCourseId,
+      selectedCourse?.targetMasteryPercent,
+      selectedCourse?.activities,
+      quizRefreshKey,
+      flashcardRefreshKey,
+      readinessNonce,
+    ],
+    onDisabled: () => setExamReadiness(null),
+    load: async () => {
+      if (!selectedCourseId) return null;
+      return getCourseExamReadiness(selectedCourseId);
+    },
+    onSuccess: (summary) => setExamReadiness(summary),
+    onError: () => setExamReadiness(null),
+  });
 
   useEffect(() => {
     if (selectedCourseId && !selectedCourse) {
