@@ -122,12 +122,70 @@
   transform: rotate(180deg);
 }
 
-/* Collapsible sections animate width/opacity so the bar shrinks to a slim pill */
-.notes-toolbar-bar .notes-format-toolbar,
-.notes-toolbar-bar .notes-toolbar-right,
-.notes-toolbar-bar .notes-handwritten-toolbar-group {
-  max-width: 1400px;
+/* Toolbar groups collapse through NotesToolbarCollapse (measured max-size). */
+.notes-toolbar-collapse {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   opacity: 1;
+}
+
+.notes-toolbar-collapse > .notes-toolbar-collapse-inner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+}
+
+.notes-toolbar-collapse--fmt,
+.notes-toolbar-collapse--handwritten,
+.notes-toolbar-collapse--ink {
+  flex: 0 1 auto;
+}
+
+.notes-toolbar-collapse--right {
+  flex: 1 0 100%;
+}
+
+.notes-toolbar-collapse--ink > .notes-toolbar-collapse-inner {
+  display: flex;
+  justify-content: center;
+}
+
+.notes-toolbar-collapse.is-animating {
+  transition:
+    max-width var(--dur-enter) var(--ease-spring),
+    max-height var(--dur-enter) var(--ease-spring),
+    opacity var(--dur-fast) var(--ease-spring);
+}
+
+.notes-toolbar-collapse.is-measuring {
+  display: block !important;
+  max-width: none !important;
+  max-height: none !important;
+  opacity: 1 !important;
+  transition: none !important;
+}
+
+.notes-toolbar-collapse.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.notes-toolbar-collapse.is-gone {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .notes-toolbar-collapse,
+  .notes-toolbar-collapse > .notes-toolbar-collapse-inner,
+  .notes-toolbar-collapse.is-gone,
+  .notes-toolbar-collapse.is-hidden {
+    display: contents;
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 @media (min-width: 768px) {
@@ -138,10 +196,7 @@
     min-width: 0;
     margin-left: auto;
     margin-right: auto;
-  }
-
-  .notes-toolbar-bar:not(.is-collapsed) {
-    width: calc(100% - 2 * var(--space-4));
+    overflow: hidden;
   }
 
   /* Two centered rows: [modes + formatting] / [note actions] */
@@ -149,12 +204,27 @@
     flex-wrap: wrap;
     justify-content: center;
     align-items: center;
+    align-content: center;
+    min-height: 46px;
     row-gap: 6px;
     column-gap: var(--space-3);
     padding: 8px 48px;
+    transition:
+      column-gap var(--dur-enter) var(--ease-spring),
+      row-gap var(--dur-enter) var(--ease-spring);
+  }
+
+  .notes-toolbar-bar.is-collapsed .notes-toolbar-inner {
+    column-gap: 0;
+    row-gap: 0;
+  }
+
+  .notes-toolbar-bar.is-reading .notes-toolbar-inner {
+    column-gap: 0;
   }
 
   .notes-toolbar-bar .notes-format-toolbar {
+    display: flex;
     flex: 0 1 auto;
     flex-wrap: wrap;
     justify-content: center;
@@ -162,6 +232,7 @@
   }
 
   .notes-toolbar-bar .notes-toolbar-right {
+    display: flex;
     flex: 1 0 100%;
     justify-content: center;
     flex-wrap: wrap;
@@ -173,8 +244,9 @@
   /* Sidebar icon pinned top-left, collapse chevron pinned top-right */
   .notes-toolbar-bar .notes-sidebar-toggle-btn {
     position: absolute;
-    top: 8px;
+    top: 50%;
     left: 10px;
+    transform: translateY(-50%);
     width: 30px;
     height: 30px;
     min-height: 0;
@@ -195,8 +267,9 @@
 
   .notes-toolbar-bar .notes-toolbar-collapse-btn {
     position: absolute;
-    top: 8px;
+    top: 50%;
     right: 10px;
+    transform: translateY(-50%);
     width: 30px;
     height: 30px;
     margin: 0;
@@ -204,36 +277,6 @@
 
   .notes-toolbar-bar.is-collapsed .notes-toolbar-collapse-btn {
     margin: 0;
-  }
-
-  .notes-toolbar-bar.is-collapsed .notes-format-toolbar,
-  .notes-toolbar-bar.is-collapsed .notes-toolbar-right,
-  .notes-toolbar-bar.is-collapsed .notes-handwritten-toolbar-group,
-  .notes-toolbar-bar.is-collapsed .notes-toolbar-sep {
-    display: none;
-  }
-}
-
-@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
-  .notes-toolbar-bar {
-    transition: width var(--dur-enter) var(--ease-spring);
-  }
-
-  .notes-toolbar-bar:not(.is-collapsed) .notes-format-toolbar,
-  .notes-toolbar-bar:not(.is-collapsed) .notes-toolbar-right,
-  .notes-toolbar-bar:not(.is-collapsed) .notes-handwritten-toolbar-group {
-    animation: notes-toolbar-reveal var(--dur-enter) var(--ease-spring) both;
-  }
-}
-
-@keyframes notes-toolbar-reveal {
-  from {
-    opacity: 0;
-    transform: translateX(-8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
   }
 }
 

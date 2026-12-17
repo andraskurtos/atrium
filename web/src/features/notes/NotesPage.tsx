@@ -124,6 +124,7 @@ import type {
 import { ExplainerViewerModal } from '../study/ExplainerViewerModal';
 import { MenuIcon, MoreHorizontalIcon } from '../../shared/components/Icons';
 import { InkCanvas } from './InkCanvas';
+import { NotesToolbarCollapse } from './NotesToolbarCollapse';
 import {
   MarkdownEditor,
   type MarkdownEditorHandle,
@@ -449,6 +450,7 @@ export function NotesPage({
   const [handwrittenFullscreen, setHandwrittenFullscreen] = useState(false);
   const [transcribingHandwrittenPage, setTranscribingHandwrittenPage] =
     useState(false);
+  const [inkToolbarSlot, setInkToolbarSlot] = useState<HTMLElement | null>(null);
   const [handwrittenTranscriptNotice, setHandwrittenTranscriptNotice] =
     useState<string | null>(null);
   const handwrittenSaveTimerRef = useRef<number | null>(null);
@@ -3073,7 +3075,13 @@ export function NotesPage({
   return (
     <main className="notes-page-shell" aria-label="Markdown Notes">
       <div
-        className={`notes-toolbar-bar ${toolbarCollapsed ? 'is-collapsed' : ''}`}
+        className={`notes-toolbar-bar ${toolbarCollapsed ? 'is-collapsed' : ''} ${
+          activeNote &&
+          activeNote.noteKind !== 'handwritten' &&
+          mode === 'reading'
+            ? 'is-reading'
+            : ''
+        }`}
       >
         {(voice.isListening || voice.sttBusy || voice.sttError) && (
           <div
@@ -3159,7 +3167,10 @@ export function NotesPage({
                 onChange={(e) => void handleToolbarImagePicked(e)}
               />
 
-              {mode !== 'reading' && (
+              <NotesToolbarCollapse
+                collapsed={toolbarCollapsed || mode === 'reading'}
+                className="notes-toolbar-collapse--fmt"
+              >
                 <div
                   className="notes-format-toolbar notes-desktop-only"
                   role="toolbar"
@@ -3167,12 +3178,16 @@ export function NotesPage({
                 >
                   {renderFormatButtons()}
                 </div>
-              )}
+              </NotesToolbarCollapse>
             </>
           )}
 
           {activeNote && activeNote.noteKind === 'handwritten' && (
-            <div className="notes-handwritten-toolbar-group">
+            <NotesToolbarCollapse
+              collapsed={toolbarCollapsed}
+              className="notes-toolbar-collapse--handwritten"
+            >
+              <div className="notes-handwritten-toolbar-group">
               <span className="pill-neutral">✏️ Handwritten</span>
               <button
                 type="button"
@@ -3213,12 +3228,31 @@ export function NotesPage({
               >
                 Save
               </button>
-            </div>
+              </div>
+            </NotesToolbarCollapse>
           )}
+
+          {activeNote &&
+            activeNote.noteKind === 'handwritten' &&
+            !handwrittenFullscreen && (
+              <NotesToolbarCollapse
+                collapsed={toolbarCollapsed}
+                className="notes-toolbar-collapse--ink"
+              >
+                <div
+                  ref={setInkToolbarSlot}
+                  className="notes-ink-toolbar-slot"
+                />
+              </NotesToolbarCollapse>
+            )}
 
           {activeNote && (
             <>
-              <div className="notes-toolbar-right">
+              <NotesToolbarCollapse
+                collapsed={toolbarCollapsed}
+                className="notes-toolbar-collapse--right"
+              >
+                <div className="notes-toolbar-right">
                 <div className="notes-desktop-only learn-page-voice-actions">
                   <button
                     type="button"
@@ -3368,6 +3402,7 @@ export function NotesPage({
                   )}
                 </div>
               </div>
+              </NotesToolbarCollapse>
             </>
           )}
 
@@ -3588,6 +3623,8 @@ export function NotesPage({
                         theme={theme}
                         multiPage
                         onExportPngRef={handwrittenExportPngRef}
+                        toolbarPortal={!handwrittenFullscreen}
+                        toolbarPortalTarget={inkToolbarSlot}
                         extraActions={
                           <span className="ink-fullscreen-actions">
                             {handwrittenFullscreen &&

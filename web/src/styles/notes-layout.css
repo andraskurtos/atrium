@@ -16,11 +16,15 @@
 .notes-sidebar {
   width: 272px;
   flex-shrink: 0;
-  border-right: 1px solid var(--border);
-  background-color: var(--surface-rail);
+  margin: 10px 0 var(--space-4) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background-color: var(--surface);
+  box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: hidden;
 }
 
 .notes-sidebar-top {
@@ -117,7 +121,7 @@
   gap: 3px;
   padding: 2px;
   border-radius: var(--radius-pill);
-  background-color: var(--surface-subtle);
+  background-color: var(--surface-rail);
   border: 1px solid var(--border);
 }
 
@@ -252,6 +256,7 @@
   background: transparent;
   color: var(--text-muted);
   padding: 5px 10px;
+  border-radius: var(--radius-pill);
   display: flex;
   align-items: center;
   gap: 5px;
@@ -260,10 +265,14 @@
   letter-spacing: 0.05em;
   text-transform: uppercase;
   cursor: pointer;
+  transition:
+    color var(--dur-fast) var(--ease-spring),
+    background-color var(--dur-fast) var(--ease-spring);
 }
 
 .notes-sidebar-section-header:hover {
   color: var(--text);
+  background-color: var(--surface-rail);
 }
 
 .notes-course-dot {
@@ -493,6 +502,8 @@
   background: transparent;
   text-align: left;
   padding: 8px var(--space-3);
+  margin: 1px 5px;
+  border-radius: var(--radius-sm);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -517,6 +528,8 @@
   align-items: center;
   gap: 4px;
   padding: 4px 8px;
+  margin: 1px 5px;
+  border-radius: var(--radius-sm);
 }
 
 .notes-tree-folder-row:hover {
@@ -578,15 +591,19 @@
   align-items: center;
   gap: var(--space-1);
   padding: 4px var(--space-3);
+  margin: 1px 5px;
+  border-radius: var(--radius-sm);
   background-color: var(--surface-muted);
 }
 
 .notes-tree-note {
-  width: 100%;
+  width: calc(100% - 10px);
+  margin: 1px 5px;
   border: none;
   background: transparent;
   color: var(--text-muted);
   padding: 6px 10px;
+  border-radius: var(--radius-sm);
   display: flex;
   align-items: center;
   gap: 7px;
@@ -768,6 +785,10 @@
     left: 0;
     z-index: 40;
     width: min(85vw, 310px);
+    margin: 0;
+    border: none;
+    border-right: 1px solid var(--border);
+    border-radius: 0;
     overscroll-behavior: contain;
     box-shadow: var(--shadow-card);
   }

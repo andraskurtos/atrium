@@ -31,6 +31,47 @@ body.ink-pointer-active * {
   background: var(--surface-subtle);
 }
 
+/* Merged into the notes top bar (portaled via .notes-ink-toolbar-slot) */
+.notes-ink-toolbar-slot {
+  display: contents;
+}
+
+.notes-toolbar-bar .ink-toolbar {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  border: none;
+  background: transparent;
+  border-radius: 0;
+  padding: 0;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+
+.notes-toolbar-bar .ink-extra-actions {
+  margin-left: 0;
+}
+
+.ink-tool-group-collapsible {
+  max-width: 300px;
+  overflow: hidden;
+  transition:
+    max-width var(--dur-enter) var(--ease-spring),
+    opacity var(--dur-fast) var(--ease-spring),
+    padding-right var(--dur-enter) var(--ease-spring);
+}
+
+.ink-tool-group-collapsible.is-hidden {
+  max-width: 0;
+  padding-right: 0;
+  border-right: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .ink-tool-group {
   display: inline-flex;
   align-items: center;
