@@ -9,19 +9,19 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
-  border-radius: var(--radius-sm);
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--border);
-  background: var(--surface-subtle);
+  background: var(--surface);
   color: var(--text-muted);
   font-family: var(--font-body);
   font-size: 0.78rem;
   font-weight: 500;
   cursor: pointer;
   transition:
-    background-color var(--duration-fast) var(--ease-tactile),
-    border-color var(--duration-fast) var(--ease-tactile),
-    color var(--duration-fast) var(--ease-tactile);
+    background-color var(--dur-fast) var(--ease-spring),
+    border-color var(--dur-fast) var(--ease-spring),
+    color var(--dur-fast) var(--ease-spring);
 }
 
 .notes-sections-dropdown-trigger:hover,
@@ -143,7 +143,7 @@
 .recipe-panel {
   margin: 0 0 14px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--surface-subtle);
 }
 

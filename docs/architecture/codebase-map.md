@@ -353,7 +353,8 @@
   1. `web/src/styles/calendar.css`
   1. `web/src/styles/university.css`
   1. `web/src/styles/days.css`
-  1. `web/src/styles/notes.css`
+  1. `web/src/styles/notes-layout.css`
+  1. `web/src/styles/notes-editor.css`
   1. `web/src/styles/chat.css`
   1. `web/src/styles/study.css`
   1. `web/src/styles/notes-citations-wikilinks.css`
@@ -367,7 +368,7 @@
 ## 9. Test Suites
 
 - **Backend (`api/Atrium.Api.Tests/`, 42 suites):** `AccountAndTokensTests.cs`, `AiConfigAndAttachmentsTests.cs`, `ArtifactTextExtractionTests.cs`, `AttachmentEndpointsTests.cs`, `AuthFlowTests.cs`, `CalendarEndpointsTests.cs`, `ChatEndpointsTests.cs`, `DayEndpointsTests.cs`, `ExamScopeAndReadinessTests.cs`, `ExplainerEndpointsTests.cs`, `FlashcardTests.cs`, `FsrsSchedulerTests.cs`, `HealthEndpointTests.cs`, `HouseholdInvitesAndMembersTests.cs`, `IcsParserTests.cs`, `KnowledgeAndMcpTests.cs`, `KnowledgeGraphExtractionTests.cs`, `KnowledgeGraphServiceTests.cs`, `KnowledgeGraphToolsAndMcpTests.cs`, `LearnHarnessServiceTests.cs`, `LearningAiAndMcpTests.cs`, `LearningEndpointsTests.cs`, `LearnSessionEndpointsTests.cs`, `LinkedNoteEndpointsTests.cs`, `MasteryAndQuizAttemptsTests.cs`, `MigrationModelTests.cs`, `NoteEndpointsTests.cs`, `NoteSketchTests.cs`, `PlotRunnerTests.cs`, `QuizTests.cs`, `RecipeEndpointsTests.cs`, `RecurringEventsTests.cs`, `ReviewQueueAndWholeExamTests.cs`, `RRuleExpanderTests.cs`, `StartupSecurityTests.cs`, `StaticSpaServingTests.cs`, `StudyNextEndpointsTests.cs`, `UniversityAttendanceCalculatorTests.cs`, `UniversityEndpointsTests.cs`, `UniversityGradeCalculatorTests.cs`, `VoiceEndpointsTests.cs`, `WebToolsTests.cs`
-- **Frontend (`web/tests/`, 11 suites):** `explainer-and-svg.test.mjs`, `ink-engine.test.mjs`, `knowledge-graph.test.mjs`, `learn-harness.test.mjs`, `learning-core.test.mjs`, `markdown-notes.test.mjs`, `mobile-ui.test.mjs`, `note-citations.test.mjs`, `note-wikilinks.test.mjs`, `study-next.test.mjs`, `voice-helpers.test.mjs`
+- **Frontend (`web/tests/`, 13 suites):** `botanical-tokens.test.mjs`, `calendar-notes-botanical.test.mjs`, `explainer-and-svg.test.mjs`, `ink-engine.test.mjs`, `knowledge-graph.test.mjs`, `learn-harness.test.mjs`, `learning-core.test.mjs`, `markdown-notes.test.mjs`, `mobile-ui.test.mjs`, `note-citations.test.mjs`, `note-wikilinks.test.mjs`, `study-next.test.mjs`, `voice-helpers.test.mjs`
 - **Plot Runner (`plot-runner/`):** `test_plot_runner.py`
 - **Repo Scripts (`scripts/`):** `check-docs.test.mjs`, `check-suppressions.test.mjs`
 
@@ -393,5 +394,4 @@
 - `web/src/features/notes/NotesSidebar.tsx`
 - `web/src/features/university/UniversityPage.tsx`
 - `web/src/styles/learning.css`
-- `web/src/styles/notes.css`
 - `web/src/styles/university.css`

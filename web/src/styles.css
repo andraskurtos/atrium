@@ -9,7 +9,8 @@
 @import './styles/calendar.css';
 @import './styles/university.css';
 @import './styles/days.css';
-@import './styles/notes.css';
+@import './styles/notes-layout.css';
+@import './styles/notes-editor.css';
 @import './styles/chat.css';
 @import './styles/study.css';
 @import './styles/notes-citations-wikilinks.css';
