@@ -72,7 +72,6 @@ export function ChatSidebar({
   isFullscreen,
   scope,
   isConfigured,
-  modelLabel,
   models,
   selectedModelId,
   defaultVisionModelId,
@@ -105,6 +104,23 @@ export function ChatSidebar({
 }: ChatSidebarProps) {
   const [draft, setDraft] = useState('');
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
+  const [rendered, setRendered] = useState(isOpen);
+  const [closing, setClosing] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setRendered(true);
+      setClosing(false);
+      return;
+    }
+    if (!rendered) return;
+    setClosing(true);
+    const timer = window.setTimeout(() => {
+      setRendered(false);
+      setClosing(false);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, rendered]);
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -379,7 +395,7 @@ export function ChatSidebar({
     }
   }
 
-  if (!isOpen) return null;
+  if (!rendered) return null;
 
   const isCourseScoped = Boolean(scope.courseId);
 
@@ -387,17 +403,144 @@ export function ChatSidebar({
   const isStudio = resolvedMode === 'studio';
   const isSpotlight = resolvedMode === 'spotlight';
 
+  const renderSidebarHeader = () => (
+    <header className="chat-sidebar-header">
+      <div className="chat-sidebar-title-group">
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs chat-history-mobile-toggle"
+          onClick={() => setMobileHistoryOpen((prev) => !prev)}
+          aria-expanded={mobileHistoryOpen}
+        >
+          History ({threads.length})
+        </button>
+        <span className="chat-brand-badge" aria-hidden="true">✦</span>
+        <div className="chat-sidebar-title-text">
+          <h2 className="chat-sidebar-title">Atrium AI</h2>
+          <span className="meta-text chat-sidebar-subtitle">
+            {resolvedMode === 'studio'
+              ? 'Full-Focus Studio'
+              : resolvedMode === 'spotlight'
+                ? 'Spotlight · ⌘J'
+                : 'Sidecar'}
+          </span>
+        </div>
+      </div>
+      <div className="chat-sidebar-header-actions">
+        <button
+          type="button"
+          className={`btn btn-ghost btn-icon-sm voice-mode-toggle ${voiceMode ? 'is-active' : ''}`}
+          aria-pressed={voiceMode}
+          aria-label={voiceMode ? 'Turn off Voice Mode' : 'Enable Voice Mode'}
+          onClick={() => {
+            const next = !voiceMode;
+            setVoiceMode(next);
+            if (next) {
+              lastSpokenAssistantIdRef.current =
+                findLatestSpeakableAssistantId(messages);
+            } else {
+              voice.stopSpeaking();
+              voice.cancelListening();
+            }
+          }}
+          title={
+            voiceMode
+              ? 'Turn off hands-free Voice Mode'
+              : 'Enable Voice Mode (auto-read replies and listen)'
+          }
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="9" y="2" width="6" height="12" rx="3" />
+            <path d="M5 10a7 7 0 0 0 14 0" />
+            <line x1="12" y1="17" x2="12" y2="21" />
+          </svg>
+        </button>
+        {(messages.length > 0 || activeThreadId) && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-xs chat-new-pill-btn"
+            onClick={onNewChat}
+            disabled={streaming}
+            title="Start a new chat thread"
+          >
+            <PlusIcon />
+            <span>New</span>
+          </button>
+        )}
+        {onSelectMode && (
+          <div
+            className="chat-mode-switcher"
+            role="group"
+            aria-label="Chat layout mode"
+          >
+            <button
+              type="button"
+              className={`chat-mode-pill ${resolvedMode === 'spotlight' ? 'is-active' : ''}`}
+              aria-pressed={resolvedMode === 'spotlight'}
+              onClick={() => onSelectMode('spotlight')}
+              title="Floating Spotlight (⌘J / Ctrl+J)"
+            >
+              Spotlight
+            </button>
+            <button
+              type="button"
+              className={`chat-mode-pill ${resolvedMode === 'sidecar' ? 'is-active' : ''}`}
+              aria-pressed={resolvedMode === 'sidecar'}
+              onClick={() => onSelectMode('sidecar')}
+              title="Split Sidecar (⌘⇧J / Ctrl+Shift+J)"
+            >
+              Sidecar
+            </button>
+            <button
+              type="button"
+              className={`chat-mode-pill ${resolvedMode === 'studio' ? 'is-active' : ''}`}
+              aria-pressed={resolvedMode === 'studio'}
+              onClick={() => onSelectMode('studio')}
+              title="Full-Focus Studio (⌘⌥J / Ctrl+Alt+J)"
+            >
+              Studio
+            </button>
+          </div>
+        )}
+        {!onSelectMode && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-xs chat-fullscreen-toggle"
+            onClick={onToggleFullscreen}
+            aria-pressed={isStudio}
+            title={
+              isStudio
+                ? 'Exit Studio mode (⌘⌥J)'
+                : 'Expand to Full-Focus Studio (⌘⌥J)'
+            }
+          >
+            <span>{isStudio ? 'Compact' : 'Studio'}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          className="btn btn-ghost btn-icon-sm"
+          onClick={onClose}
+          aria-label="Close AI Assistant"
+          title="Close (Esc)"
+        >
+          <CloseIcon />
+        </button>
+      </div>
+    </header>
+  );
+
   return (
     <>
       {!isStudio && (
         <div
-          className={`chat-sidebar-backdrop ${isSpotlight ? 'is-spotlight' : 'is-sidecar'}`}
+          className={`chat-sidebar-backdrop ${isSpotlight ? 'is-spotlight' : 'is-sidecar'} ${closing ? 'is-closing' : ''}`}
           aria-hidden="true"
           onClick={onClose}
         />
       )}
       <aside
-        className={`chat-sidebar-drawer chat-mode-${resolvedMode} ${isStudio ? 'is-fullscreen' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
+        className={`chat-sidebar-drawer chat-mode-${resolvedMode} ${isStudio ? 'is-fullscreen' : ''} ${closing ? 'is-closing' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
         data-chat-mode={resolvedMode}
         role="complementary"
         aria-label="Atrium AI Assistant"
@@ -410,127 +553,7 @@ export function ChatSidebar({
             <span>Drop files (.ics, PDF, DOCX, images…) to attach</span>
           </div>
         )}
-        <header className="chat-sidebar-header">
-          <div className="chat-sidebar-title-group">
-            <button
-              type="button"
-              className="btn btn-ghost btn-xs chat-history-mobile-toggle"
-              onClick={() => setMobileHistoryOpen((prev) => !prev)}
-              aria-expanded={mobileHistoryOpen}
-            >
-              History ({threads.length})
-            </button>
-            <span className="chat-brand-badge" aria-hidden="true">✦</span>
-            <div className="chat-sidebar-title-text">
-              <h2 className="chat-sidebar-title">Atrium AI</h2>
-              <span className="meta-text chat-sidebar-subtitle">
-                {resolvedMode === 'studio'
-                  ? 'Full-Focus Studio'
-                  : resolvedMode === 'spotlight'
-                    ? 'Spotlight'
-                    : 'Sidecar'}
-                {modelLabel ? ` · ${modelLabel}` : ''}
-              </span>
-            </div>
-            <span className="chat-context-pill mono-num">
-              {isCourseScoped ? scope.courseLabel || 'Course' : 'Today'}
-            </span>
-          </div>
-          <div className="chat-sidebar-header-actions">
-            <button
-              type="button"
-              className={`btn btn-ghost btn-xs voice-mode-toggle ${voiceMode ? 'is-active' : ''}`}
-              aria-pressed={voiceMode}
-              onClick={() => {
-                const next = !voiceMode;
-                setVoiceMode(next);
-                if (next) {
-                  lastSpokenAssistantIdRef.current =
-                    findLatestSpeakableAssistantId(messages);
-                } else {
-                  voice.stopSpeaking();
-                  voice.cancelListening();
-                }
-              }}
-              title={
-                voiceMode
-                  ? 'Turn off hands-free Voice Mode'
-                  : 'Enable Voice Mode (auto-read replies and listen)'
-              }
-            >
-              🎙️ Voice{voiceMode ? ' On' : ''}
-            </button>
-            {(messages.length > 0 || activeThreadId) && (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-xs chat-new-pill-btn"
-                  onClick={onNewChat}
-                  disabled={streaming}
-                  title="Start a new chat thread"
-                >
-                  <PlusIcon />
-                  <span>New chat</span>
-                </button>
-            )}
-            {onSelectMode && (
-              <div
-                className="chat-mode-switcher"
-                role="group"
-                aria-label="Chat layout mode"
-              >
-                <button
-                  type="button"
-                  className={`chat-mode-pill ${resolvedMode === 'spotlight' ? 'is-active' : ''}`}
-                  aria-pressed={resolvedMode === 'spotlight'}
-                  onClick={() => onSelectMode('spotlight')}
-                  title="Floating Spotlight (⌘J / Ctrl+J)"
-                >
-                  Spotlight
-                </button>
-                <button
-                  type="button"
-                  className={`chat-mode-pill ${resolvedMode === 'sidecar' ? 'is-active' : ''}`}
-                  aria-pressed={resolvedMode === 'sidecar'}
-                  onClick={() => onSelectMode('sidecar')}
-                  title="Split Sidecar (⌘⇧J / Ctrl+Shift+J)"
-                >
-                  Sidecar
-                </button>
-                <button
-                  type="button"
-                  className={`chat-mode-pill ${resolvedMode === 'studio' ? 'is-active' : ''}`}
-                  aria-pressed={resolvedMode === 'studio'}
-                  onClick={() => onSelectMode('studio')}
-                  title="Full-Focus Studio (⌘⌥J / Ctrl+Alt+J)"
-                >
-                  Studio
-                </button>
-              </div>
-            )}
-            <button
-              type="button"
-              className="btn btn-ghost btn-xs chat-fullscreen-toggle"
-              onClick={onToggleFullscreen}
-              aria-pressed={isStudio}
-              title={
-                isStudio
-                  ? 'Exit Studio mode (⌘⌥J)'
-                  : 'Expand to Full-Focus Studio (⌘⌥J)'
-              }
-            >
-              <span>{isStudio ? 'Compact' : 'Studio'}</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon-sm"
-              onClick={onClose}
-              aria-label="Close AI Assistant"
-              title="Close (Esc)"
-            >
-              <CloseIcon />
-            </button>
-          </div>
-        </header>
+        {!isStudio && renderSidebarHeader()}
 
         <div className={`chat-body-layout ${isStudio ? 'is-fullscreen' : ''}`}>
           {(isStudio || mobileHistoryOpen) && (
@@ -604,8 +627,9 @@ export function ChatSidebar({
           )}
 
           <div className="chat-main-pane">
-            <div className="chat-sidebar-scope-bar">
-              {isCourseScoped ? (
+            {isStudio && renderSidebarHeader()}
+            {isCourseScoped && (
+              <div className="chat-sidebar-scope-bar">
                 <span className="pill-accent chat-scope-pill">
                   <span>Course: {scope.courseLabel || 'Selected course'}</span>
                   <button
@@ -619,12 +643,8 @@ export function ChatSidebar({
                     ×
                   </button>
                 </span>
-              ) : (
-                <span className="pill-neutral chat-scope-pill">
-                  All Atrium (Today, Calendar, Courses &amp; Notes)
-                </span>
-              )}
-            </div>
+              </div>
+            )}
 
             <div
               ref={messagesContainerRef}
@@ -658,15 +678,15 @@ export function ChatSidebar({
                   </div>
                 ) : messages.length === 0 ? (
                   <div className="chat-empty-state">
-                    <p className="row-title">
+                    <h3 className="chat-empty-title">
                       {isCourseScoped
                         ? `Ask about ${scope.courseLabel || 'this course'}`
-                        : 'Ask anything about your Atrium'}
-                    </p>
-                    <p className="meta-text">
+                        : 'What would you like to work on?'}
+                    </h3>
+                    <p className="meta-text chat-empty-desc">
                       {isCourseScoped
                         ? 'Questions are strictly scoped to this course’s lectures, notes, and uploaded files.'
-                        : 'Ask about today’s schedule, upcoming deadlines, university lectures, Markdown notes, or uploaded PDFs & slides.'}
+                        : 'Ask about today’s schedule, upcoming deadlines, courses, or your notes.'}
                     </p>
                     {onOpenLearnPicker && (
                       <button
@@ -679,7 +699,7 @@ export function ChatSidebar({
                           )
                         }
                       >
-                        🎓 Start Learn Mode
+                        Start Learn Mode
                       </button>
                     )}
                   </div>
@@ -838,7 +858,7 @@ export function ChatSidebar({
                     <div className="chat-composer-tools">
                       <button
                         type="button"
-                        className={`btn btn-ghost btn-xs voice-dictate-btn ${
+                        className={`btn btn-ghost btn-icon-sm voice-dictate-btn ${
                           voice.isListening ? 'is-recording voice-recording-pulse' : ''
                         }`}
                         disabled={!isConfigured || streaming || loadingThread || voice.sttBusy}
@@ -856,17 +876,33 @@ export function ChatSidebar({
                           }
                         }}
                       >
-                        {voice.sttBusy ? '…' : voice.isListening ? '⏹ Stop' : '🎤'}
+                        {voice.sttBusy ? (
+                          '…'
+                        ) : voice.isListening ? (
+                          '■'
+                        ) : (
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <rect x="9" y="2" width="6" height="12" rx="3" />
+                            <path d="M5 10a7 7 0 0 0 14 0" />
+                            <line x1="12" y1="17" x2="12" y2="21" />
+                          </svg>
+                        )}
                       </button>
                       <button
                         type="button"
-                        className="btn btn-ghost btn-xs chat-attach-btn"
+                        className="btn btn-ghost btn-icon-sm chat-attach-btn"
                         disabled={!isConfigured || streaming || uploadingFiles}
                         onClick={() => fileInputRef.current?.click()}
                         title="Attach .ics, PDF, DOCX, PPTX, text, or image"
                         aria-label="Attach file"
                       >
-                        {uploadingFiles ? 'Uploading…' : '📎'}
+                        {uploadingFiles ? (
+                          '…'
+                        ) : (
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                          </svg>
+                        )}
                       </button>
                       <button
                         type="button"
@@ -880,7 +916,7 @@ export function ChatSidebar({
                             : 'Web search disabled (click to enable)'
                         }
                       >
-                        🌐 Web
+                        Web
                       </button>
                       <button
                         type="button"
@@ -908,7 +944,7 @@ export function ChatSidebar({
                           }
                           title="Launch structured Learn Mode with split-view textbook & diagnostic check"
                         >
-                          🎓 Learn
+                          Learn
                         </button>
                       )}
                       {models.length > 0 && (

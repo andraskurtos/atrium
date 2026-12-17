@@ -20,6 +20,7 @@ export function QuickCapture({
   onCapture,
 }: QuickCaptureProps) {
   const [kind, setKind] = useState<CaptureKind>('task');
+  const [hasToggledKind, setHasToggledKind] = useState(false);
   const [text, setText] = useState('');
   const [eventTime, setEventTime] = useState('15:30');
 
@@ -45,9 +46,15 @@ export function QuickCapture({
       <form className="composer-pill-form" onSubmit={handleSubmit}>
         <div
           className="composer-segmented"
+          data-kind={kind}
           role="radiogroup"
           aria-label="Capture type"
         >
+          <span
+            key={kind}
+            className={`composer-seg-thumb is-${kind} ${hasToggledKind ? 'is-animating' : ''}`}
+            aria-hidden="true"
+          />
           {(['task', 'event'] as const).map((option) => (
             <button
               key={option}
@@ -56,7 +63,12 @@ export function QuickCapture({
               role="radio"
               aria-checked={kind === option}
               className={`composer-seg-btn ${kind === option ? 'is-active' : ''}`}
-              onClick={() => setKind(option)}
+              onClick={() => {
+                if (option !== kind) {
+                  setHasToggledKind(true);
+                  setKind(option);
+                }
+              }}
             >
               {option === 'task' ? 'Task' : 'Event'}
             </button>
@@ -81,7 +93,7 @@ export function QuickCapture({
               <span className="sr-only">Event start time</span>
               <TimeInput
                 id="quick-capture-time"
-                className="input composer-time mono-num"
+                className="composer-time"
                 timeFormat={timeFormat}
                 value={eventTime}
                 onChange={setEventTime}

@@ -26,7 +26,6 @@ import { ChevronLeftIcon, ChevronRightIcon } from './shared/components/Icons';
 import { LearnSourcePickerModal } from './features/learning/LearnSourcePickerModal';
 import { LearnWorkspace } from './features/learning/LearnWorkspace';
 import { LearningPage, type LearningSubTab } from './features/learning/LearningPage';
-import { LocalStatusCard } from './features/dashboard/LocalStatusCard';
 import { MobileDepthPager } from './shared/components/MobileDepthPager';
 import {
   DEFAULT_MOBILE_PAGE_INDEX,
@@ -4130,45 +4129,40 @@ export function App() {
                 />
               </div>
 
-              <div className="rail-group rail-footer-group" data-mobile-section="stream">
-                <UniversityTileCard
-                  courses={universityCourses}
-                  loading={universityLoading}
-                  timeFormat={preferences.timeFormat}
-                  onOpenUniversity={openUniversityView}
-                />
-                <LocalStatusCard
-                  apiState={apiState}
-                  label={apiLabel}
-                  lastChecked={lastChecked}
-                  onRefresh={refreshHealth}
-                />
+              <div className="rail-footer-compact" data-mobile-section="stream">
+                <button
+                  type="button"
+                  className="rail-status-btn"
+                  onClick={refreshHealth}
+                  title={lastChecked ? `Last checked ${lastChecked}` : 'Refresh status'}
+                >
+                  <span className="status-dot" data-state={apiState} aria-hidden="true" />
+                  <span className="meta-text">{apiLabel}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-xs"
+                  onClick={() => openUniversityView()}
+                >
+                  University →
+                </button>
               </div>
             </aside>
 
             <main className="bento-main focus-stream">
-              <header className="stream-header bento-header" data-mobile-section="stream">
-                <div className="welcome-badge-row">
-                  <span
-                    className={
-                      isViewingToday
-                        ? 'pill-accent welcome-badge'
-                        : 'pill-neutral day-relative-badge'
-                    }
-                  >
-                    {isViewingToday
-                      ? `Today · ${greetingText}`
-                      : relativeDayLabel}
-                  </span>
-                </div>
-
+              <header className="bento-header-card" data-mobile-section="stream">
                 <div className="day-header-row">
                   <div className="day-header-title-group">
-                    <h1 className="page-title">{selectedDateFormatted}</h1>
                     <TodayProgressRing
                       completed={completedTaskCount}
                       total={openTaskCount + completedTaskCount}
                     />
+                    <div className="bento-header-titles">
+                      <span className="kicker">
+                        {isViewingToday ? greetingText : relativeDayLabel}
+                      </span>
+                      <h1 className="page-title">{selectedDateFormatted}</h1>
+                    </div>
                   </div>
                   <div className="day-nav-bar" role="group" aria-label="Day navigation">
                     <button

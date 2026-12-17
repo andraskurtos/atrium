@@ -2308,8 +2308,15 @@ export function LearnWorkspace({
           </section>
 
           {/* RIGHT PANE: Page-Anchored Tutor Q&A */}
+          {chatLayout.isSpotlightMode && chatLayout.isChatVisible && (
+            <div
+              className="learn-chat-spotlight-backdrop"
+              aria-hidden="true"
+              onClick={() => setSpotlightChatOpen(false)}
+            />
+          )}
           <section
-            className={`learn-chat-pane ${isDragOver ? 'is-drag-over' : ''}`}
+            className={`learn-chat-pane ${chatLayout.isSpotlightMode && chatLayout.isChatVisible ? 'is-spotlight-open' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
             aria-label="Tutor Q&A"
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
@@ -2550,7 +2557,7 @@ export function LearnWorkspace({
                 </div>
               )}
 
-              <form className="learn-chat-composer" onSubmit={handleComposerSubmit}>
+              <form className="learn-chat-composer chat-composer-pill" onSubmit={handleComposerSubmit}>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -2559,74 +2566,82 @@ export function LearnWorkspace({
                   accept="image/*,.pdf,.docx,.pptx,.txt,.md,.csv,.json,.ics"
                   onChange={handleFileInputChange}
                 />
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-icon learn-attach-btn"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={streaming || uploadingFiles}
-                  title="Attach image or document"
-                  aria-label="Attach image or document"
-                >
-                  <PlusIcon />
-                </button>
-                <button
-                  type="button"
-                  className={`btn btn-ghost btn-icon voice-dictate-btn ${
-                    voice.isListening ? 'is-recording voice-recording-pulse' : ''
-                  }`}
-                  disabled={streaming || voice.sttBusy}
-                  aria-pressed={voice.isListening}
-                  aria-label={voice.isListening ? 'Stop dictation' : 'Dictate question'}
-                  title={voice.isListening ? 'Stop dictation' : 'Dictate with microphone'}
-                  onClick={() => {
-                    if (voice.isListening) {
-                      voice.stopListening();
-                    } else {
-                      voice.stopSpeaking();
-                      voice.startListening((t) =>
-                        handleVoiceTurnTranscriptRef.current(t),
-                      );
-                    }
-                  }}
-                >
-                  {voice.sttBusy ? '…' : voice.isListening ? '⏹' : '🎤'}
-                </button>
                 <textarea
                   ref={composerRef}
                   className="chat-composer-input learn-chat-input"
-                  rows={2}
+                  rows={1}
                   value={draft}
                   onChange={(e) => {
                     if (voice.speakingId || voice.ttsLoadingId) {
                       voice.stopSpeaking();
                     }
                     setDraft(e.target.value);
+                    const el = e.currentTarget;
+                    el.style.height = 'auto';
+                    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
                   }}
                   onKeyDown={handleComposerKeyDown}
                   onPaste={handlePaste}
                   placeholder="Ask a question about this page…"
                   disabled={streaming}
                 />
-                {streaming ? (
-                  <button
-                    type="button"
-                    className="btn btn-danger btn-sm"
-                    onClick={abortCurrentStream}
-                  >
-                    Stop
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    className="btn btn-primary btn-sm"
-                    disabled={
-                      uploadingFiles ||
-                      (!draft.trim() && pendingAttachments.length === 0)
-                    }
-                  >
-                    Send
-                  </button>
-                )}
+                <div className="chat-composer-footer">
+                  <div className="chat-composer-tools">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-xs learn-attach-btn"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={streaming || uploadingFiles}
+                      title="Attach image or document"
+                      aria-label="Attach image or document"
+                    >
+                      <PlusIcon />
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-ghost btn-xs voice-dictate-btn ${
+                        voice.isListening ? 'is-recording voice-recording-pulse' : ''
+                      }`}
+                      disabled={streaming || voice.sttBusy}
+                      aria-pressed={voice.isListening}
+                      aria-label={voice.isListening ? 'Stop dictation' : 'Dictate question'}
+                      title={voice.isListening ? 'Stop dictation' : 'Dictate with microphone'}
+                      onClick={() => {
+                        if (voice.isListening) {
+                          voice.stopListening();
+                        } else {
+                          voice.stopSpeaking();
+                          voice.startListening((t) =>
+                            handleVoiceTurnTranscriptRef.current(t),
+                          );
+                        }
+                      }}
+                    >
+                      {voice.sttBusy ? '…' : voice.isListening ? '⏹' : '🎤'}
+                    </button>
+                  </div>
+                  {streaming ? (
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-xs"
+                      onClick={abortCurrentStream}
+                    >
+                      Stop
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      className="chat-composer-send-btn"
+                      aria-label="Send message"
+                      disabled={
+                        uploadingFiles ||
+                        (!draft.trim() && pendingAttachments.length === 0)
+                      }
+                    >
+                      ↑
+                    </button>
+                  )}
+                </div>
               </form>
             </div>
           </section>
