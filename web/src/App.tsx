@@ -840,19 +840,17 @@ export function App() {
     (nextIndex: number) => {
       const clamped = clampMobilePageIndex(nextIndex);
       setMobilePageIndex(clamped);
-      setMobileVisitedIndices((prev) => {
-        if (clamped === 3 && !prev[3] && !pendingNoteTarget) {
-          setPendingNoteTarget({ kind: 'daily', dailyDate: todayKey });
-        }
-        return markPageVisited(prev, clamped);
-      });
+      if (clamped === 3 && !mobileVisitedIndices[3] && !pendingNoteTarget) {
+        setPendingNoteTarget({ kind: 'daily', dailyDate: todayKey });
+      }
+      setMobileVisitedIndices((prev) => markPageVisited(prev, clamped));
       if (clamped === 4 && profile) {
         void loadUniversityData();
       } else if (clamped === 5 && profile) {
         void loadLearningCurriculums();
       }
     },
-    [pendingNoteTarget, profile, todayKey],
+    [mobileVisitedIndices, pendingNoteTarget, profile, todayKey],
   );
 
   const handleUpdateProfile = async (next: {

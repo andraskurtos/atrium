@@ -159,8 +159,8 @@
   font-weight: 500;
   cursor: pointer;
   transition:
-    background-color var(--duration-fast) var(--ease-tactile),
-    color var(--duration-fast) var(--ease-tactile);
+    background-color var(--dur-fast) var(--ease-spring),
+    color var(--dur-fast) var(--ease-spring);
 }
 
 .uni-seg-btn:last-child {
@@ -168,13 +168,13 @@
 }
 
 .uni-seg-btn:hover {
-  background-color: var(--surface-muted);
+  background-color: var(--surface-subtle);
   color: var(--text);
 }
 
 .uni-seg-btn.is-active {
   font-weight: 600;
-  background-color: var(--surface-muted);
+  background-color: var(--surface-subtle);
   color: var(--text);
 }
 
@@ -370,7 +370,7 @@
   border-radius: 50%;
   border: 2px solid transparent;
   cursor: pointer;
-  transition: transform var(--duration-fast) var(--ease-tactile);
+  transition: transform var(--dur-fast) var(--ease-spring);
 }
 
 .uni-color-swatch:hover {
@@ -650,7 +650,7 @@
   align-items: center;
   gap: 6px;
   font-size: 0.8125rem;
-  color: var(--ink-muted);
+  color: var(--text-muted);
   cursor: pointer;
   user-select: none;
   padding: 2px 8px;
@@ -660,7 +660,7 @@
 }
 
 .uni-deadline-check.is-completed {
-  color: var(--ink);
+  color: var(--text);
   border-color: var(--accent);
 }
 

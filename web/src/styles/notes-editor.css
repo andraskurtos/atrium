@@ -193,7 +193,7 @@
 .cm-md-callout-quote,
 .notes-callout.is-quote {
   --callout-color: var(--border-strong);
-  --callout-bg: var(--surface-muted);
+  --callout-bg: var(--surface-subtle);
 }
 
 .cm-md-callout-title,
@@ -266,7 +266,7 @@
   object-fit: contain;
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
-  background-color: var(--surface-muted);
+  background-color: var(--surface-subtle);
 }
 
 .notes-reading-inline-image {
@@ -288,7 +288,7 @@
   padding: 8px 12px;
   border-radius: var(--radius-md);
   border: 1px dashed var(--border-strong);
-  background-color: var(--surface-muted);
+  background-color: var(--surface-subtle);
   color: var(--text-muted);
   font-size: 0.85rem;
 }
@@ -356,7 +356,7 @@
   font-size: 0.875em;
   padding: 0.12em 0.38em;
   border-radius: var(--radius-sm);
-  background-color: var(--surface-muted);
+  background-color: var(--surface-subtle);
   border: 1px solid var(--border);
   color: var(--text);
 }
@@ -365,7 +365,7 @@
   margin: 0 0 0.9em;
   padding: 12px 14px;
   border-radius: var(--radius-md);
-  background-color: var(--surface-muted);
+  background-color: var(--surface-subtle);
   border: 1px solid var(--border);
   overflow-x: auto;
 }
@@ -520,7 +520,7 @@
   font-family: var(--font-mono) !important;
   font-size: 0.875rem;
   line-height: 1.55;
-  background-color: var(--surface-muted);
+  background-color: var(--surface-subtle);
   border-left: 1px solid var(--border);
   border-right: 1px solid var(--border);
   padding-left: 14px !important;
@@ -562,7 +562,7 @@
   margin: 1.1em 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background-color: var(--surface-muted);
+  background-color: var(--surface-subtle);
   overflow: hidden;
 }
 

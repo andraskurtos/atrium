@@ -527,7 +527,7 @@ export function ChatSidebar({
         </header>
 
         <div className={`chat-body-layout ${isStudio ? 'is-fullscreen' : ''}`}>
-          {(isFullscreen || mobileHistoryOpen) && (
+          {(isStudio || mobileHistoryOpen) && (
             <nav
               className={`chat-history-rail ${mobileHistoryOpen ? 'is-mobile-open' : ''}`}
               aria-label="Saved chat history"
