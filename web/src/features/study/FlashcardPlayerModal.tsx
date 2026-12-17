@@ -6,6 +6,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
+import { InlineConfirm } from '../../shared/components/InlineConfirm';
 import { ReadingMarkdown } from '../notes/ReadingMarkdown';
 import type {
   FlashcardItem,
@@ -75,7 +77,8 @@ export function FlashcardPlayerModal({
   const [savingAttempt, setSavingAttempt] = useState(false);
   const [lastMasteryUpdate, setLastMasteryUpdate] =
     useState<FlashcardMasteryUpdate | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const deckDeleteConfirm = useConfirmTarget<string>();
+  const cancelDeckDelete = deckDeleteConfirm.cancel;
 
   // Swipe gesture state
   const [dragX, setDragX] = useState(0);
@@ -144,8 +147,8 @@ export function FlashcardPlayerModal({
       true,
     );
     setSwapSides(false);
-    setConfirmDelete(false);
-  }, [deck, startRound, clearFlyOutTimer]);
+    cancelDeckDelete();
+  }, [deck, startRound, clearFlyOutTimer, cancelDeckDelete]);
 
   const currentCardIndex =
     !roundFinished && currentPos < queue.length ? queue[currentPos] : null;
@@ -419,28 +422,19 @@ export function FlashcardPlayerModal({
               >
                 Shuffle
               </button>
-              {confirmDelete ? (
-                <span className="uni-inline-confirm">
-                  <button
-                    type="button"
-                    className="btn btn-danger btn-xs"
-                    onClick={() => void onDelete(deck.id)}
-                  >
-                    Delete
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-xs"
-                    onClick={() => setConfirmDelete(false)}
-                  >
-                    Cancel
-                  </button>
-                </span>
+              {deckDeleteConfirm.isConfirming(deck.id) ? (
+                <InlineConfirm
+                  as="span"
+                  className="uni-inline-confirm"
+                  confirmLabel="Delete"
+                  onCancel={deckDeleteConfirm.cancel}
+                  onConfirm={() => void onDelete(deck.id)}
+                />
               ) : (
                 <button
                   type="button"
                   className="btn btn-ghost btn-xs uni-danger-text"
-                  onClick={() => setConfirmDelete(true)}
+                  onClick={() => deckDeleteConfirm.request(deck.id)}
                 >
                   Delete
                 </button>

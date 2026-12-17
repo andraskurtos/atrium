@@ -17,15 +17,14 @@ const DIALOG_LIFECYCLE_SITES = [
   'features/learning/LearnSourcePickerModal.tsx',
   'features/learning/LearnWorkspace.tsx',
   'features/notes/NotesPage.tsx',
-  'features/study/ExplainerGeneratorModal.tsx',
   'features/study/ExplainerViewerModal.tsx',
-  'features/study/FlashcardGeneratorModal.tsx',
   'features/study/FlashcardPlayerModal.tsx',
   'features/study/InlineExplainerFrame.tsx',
-  'features/study/QuizGeneratorModal.tsx',
   'features/study/QuizPlayerModal.tsx',
+  'features/study/StudyGeneratorModal.tsx',
   'features/study/staticSvgFigure.ts',
   'features/university/CourseGradingModal.tsx',
+  'features/university/ExamScopeModal.tsx',
   'features/university/ItemGradeModal.tsx',
   'features/university/UniversityCalendarCard.tsx',
   'features/university/UniversityPage.tsx',
@@ -37,10 +36,9 @@ const CANONICAL_HEADER_SITES = [
   'features/dashboard/VaultCard.tsx',
   'features/learning/KnowledgeMapView.tsx',
   'features/learning/LearningPage.tsx',
-  'features/study/ExplainerGeneratorModal.tsx',
-  'features/study/FlashcardGeneratorModal.tsx',
-  'features/study/QuizGeneratorModal.tsx',
+  'features/study/StudyGeneratorModal.tsx',
   'features/university/CourseGradingModal.tsx',
+  'features/university/ExamScopeModal.tsx',
   'features/university/ItemGradeModal.tsx',
   'features/university/UniversityPage.tsx',
 ];
@@ -56,7 +54,7 @@ test('useNativeDialog owns showModal/close sync, closedby, cancel handling, clos
   assert.match(hookSrc, /onClose/);
 });
 
-test('every dialog lifecycle site uses useNativeDialog and no site hand-writes showModal or attachClosedByFallback except ExamScopeModal', () => {
+test('every dialog lifecycle site uses useNativeDialog and no site hand-writes showModal or attachClosedByFallback', () => {
   for (const rel of DIALOG_LIFECYCLE_SITES) {
     const src = readSrc(rel);
     assert.match(src, /useNativeDialog\(/, `${rel} should call useNativeDialog`);
@@ -81,9 +79,28 @@ test('every dialog lifecycle site uses useNativeDialog and no site hand-writes s
       `${rel} should get closedby from the hook props`,
     );
   }
+});
 
-  const examScopeSrc = readSrc('features/university/ExamScopeModal.tsx');
-  assert.match(examScopeSrc, /attachClosedByFallback/);
+test('ExamScopeModal is built on the canonical dialog, header, field and footer primitives', () => {
+  const src = readSrc('features/university/ExamScopeModal.tsx');
+  assert.match(src, /className="atrium-dialog uni-exam-scope-dialog"/);
+  assert.match(src, /import \{ FormField \}/);
+  assert.match(src, /import \{ FormFooter \}/);
+  assert.match(src, /<FormField\b/);
+  assert.match(src, /<FormFooter\b/);
+  assert.match(src, /className="input-control"/);
+  assert.match(src, /errorClassName="form-error"/);
+  for (const legacy of [
+    'modal-dialog',
+    'modal-header',
+    'modal-title',
+    'modal-body',
+    'modal-footer',
+    'text-input',
+  ]) {
+    assert.doesNotMatch(src, new RegExp(legacy), `should not use legacy class ${legacy}`);
+  }
+  assert.doesNotMatch(src, /✕/, 'should use CloseIcon through DialogHeader');
 });
 
 test('DialogHeader renders the canonical kicker/title/close header with owned title id and close icon', () => {
