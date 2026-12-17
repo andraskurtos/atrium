@@ -9,7 +9,7 @@ import ReactMarkdown from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
 import { normalizeBlockMathFences } from '../notes/markdownUtils';
 import type {
   FlashcardItem,
@@ -74,10 +74,6 @@ export function FlashcardPlayerModal({
   onRecordAttempt,
   onDelete,
 }: FlashcardPlayerModalProps) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
   const [queue, setQueue] = useState<number[]>([]);
   const [currentPos, setCurrentPos] = useState(0);
   const [roundNumber, setRoundNumber] = useState(1);
@@ -110,22 +106,7 @@ export function FlashcardPlayerModal({
   const animatingRef = useRef(false);
 
   const isOpen = Boolean(deck || loading);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isOpen && !dialog.open) {
-      dialog.showModal();
-    } else if (!isOpen && dialog.open) {
-      dialog.close();
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || !isOpen) return;
-    return attachClosedByFallback(dialog, () => onCloseRef.current());
-  }, [isOpen]);
+  const { dialogRef, dialogProps } = useNativeDialog({ isOpen, onClose });
 
   const lastDeckIdRef = useRef<string | null>(null);
   const flyOutTimerRef = useRef<number | null>(null);
@@ -409,14 +390,7 @@ export function FlashcardPlayerModal({
       ref={dialogRef}
       className="atrium-dialog flashcard-player-modal"
       aria-labelledby="flashcard-player-title"
-      {...({ closedby: 'any' } as Record<string, string>)}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onClose={() => {
-        if (isOpen) onClose();
-      }}
+      {...dialogProps}
     >
       {!isOpen ? null : loading || !deck ? (
         <div className="quiz-player-loading">

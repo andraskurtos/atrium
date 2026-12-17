@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { attachClosedByFallback } from '../lib/dialogDismiss';
+import { useId, useState, type ReactNode } from 'react';
+import { useNativeDialog } from '../hooks/useNativeDialog';
 import { CloseIcon } from './Icons';
 
 export interface ActionSheetItem {
@@ -32,45 +32,20 @@ export function MobileActionSheet({
   children,
 }: MobileActionSheetProps) {
   const titleId = useId();
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const onCloseRef = useRef(onClose);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
-
-  onCloseRef.current = onClose;
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (isOpen && !dialog.open) {
-      setConfirmingId(null);
-      dialog.showModal();
-    } else if (!isOpen && dialog.open) {
-      setConfirmingId(null);
-      dialog.close();
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || !isOpen) return;
-    return attachClosedByFallback(dialog, () => onCloseRef.current());
-  }, [isOpen]);
+  const { dialogRef, dialogProps } = useNativeDialog({
+    isOpen,
+    onClose,
+    onOpen: () => setConfirmingId(null),
+    onCloseEvent: () => setConfirmingId(null),
+  });
 
   return (
     <dialog
       ref={dialogRef}
       className="mobile-action-sheet"
       aria-labelledby={titleId}
-      {...({ closedby: 'any' } as Record<string, string>)}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onClose={() => {
-        setConfirmingId(null);
-        if (isOpen) onClose();
-      }}
+      {...dialogProps}
     >
       <div className="mobile-sheet-grab" aria-hidden="true" />
       <header className="mobile-sheet-header">

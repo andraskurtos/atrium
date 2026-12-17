@@ -42,7 +42,7 @@ import {
   listAttachments,
   uploadAttachment,
 } from '../notes/attachmentsClient';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
 import type {
   AttachmentSummary,
   CalendarEvent,
@@ -219,9 +219,10 @@ export function CalendarCard({
   const [importError, setImportError] = useState<string | null>(null);
   const icsInputRef = useRef<HTMLInputElement | null>(null);
 
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const onToggleExpandedRef = useRef(onToggleExpanded);
-  onToggleExpandedRef.current = onToggleExpanded;
+  const { dialogRef, dialogProps } = useNativeDialog({
+    isOpen: isExpandedOpen,
+    onClose: () => onToggleExpanded(false),
+  });
 
   const defaultCalendarId = useMemo(
     () => calendars.find((c) => c.isDefault)?.id ?? calendars[0]?.id ?? '',
@@ -237,24 +238,6 @@ export function CalendarCard({
   useEffect(() => {
     onViewYearChange?.(viewYear);
   }, [onViewYearChange, viewYear]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isExpandedOpen && !dialog.open) {
-      dialog.showModal();
-    } else if (!isExpandedOpen && dialog.open) {
-      dialog.close();
-    }
-  }, [isExpandedOpen]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || !isExpandedOpen) return;
-    return attachClosedByFallback(dialog, () =>
-      onToggleExpandedRef.current(false),
-    );
-  }, [isExpandedOpen]);
 
   useEffect(() => {
     const parsed = parseDateKey(selectedDateKey);
@@ -1360,14 +1343,7 @@ export function CalendarCard({
         ref={dialogRef}
         className="atrium-dialog calendar-dialog"
         aria-labelledby="calendar-modal-title"
-        {...({ closedby: 'any' } as Record<string, string>)}
-        onCancel={(e) => {
-          e.preventDefault();
-          onToggleExpanded(false);
-        }}
-        onClose={() => {
-          if (isExpandedOpen) onToggleExpanded(false);
-        }}
+        {...dialogProps}
       >
         <div className="dialog-header calendar-dialog-header">
           <div className="calendar-dialog-title">

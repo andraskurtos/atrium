@@ -19,7 +19,8 @@ import {
   dateToKey,
   localDateTimeToIso,
 } from '../calendar/calendarClient';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { DialogHeader } from '../../shared/components/DialogHeader';
 import { listLearnSessions } from '../learning/learnClient';
 import {
   buildLearnScopeFromPreExamReadiness,
@@ -104,7 +105,6 @@ import {
   CardsIcon,
   ChatIcon,
   ChevronRightIcon,
-  CloseIcon,
   FileTextIcon,
   GraduationCapIcon,
   MoreHorizontalIcon,
@@ -826,10 +826,26 @@ export function UniversityPage({
   const [seriesError, setSeriesError] = useState<string | null>(null);
   const [seriesSaving, setSeriesSaving] = useState(false);
 
-  const courseDialogRef = useRef<HTMLDialogElement | null>(null);
-  const activityDialogRef = useRef<HTMLDialogElement | null>(null);
-  const itemDialogRef = useRef<HTMLDialogElement | null>(null);
-  const seriesDialogRef = useRef<HTMLDialogElement | null>(null);
+  const { dialogRef: courseDialogRef, dialogProps: courseDialogProps } =
+    useNativeDialog({
+      isOpen: courseModalOpen,
+      onClose: () => setCourseModalOpen(false),
+    });
+  const { dialogRef: activityDialogRef, dialogProps: activityDialogProps } =
+    useNativeDialog({
+      isOpen: activityModalOpen,
+      onClose: () => setActivityModalOpen(false),
+    });
+  const { dialogRef: itemDialogRef, dialogProps: itemDialogProps } =
+    useNativeDialog({
+      isOpen: itemModalOpen,
+      onClose: () => setItemModalOpen(false),
+    });
+  const { dialogRef: seriesDialogRef, dialogProps: seriesDialogProps } =
+    useNativeDialog({
+      isOpen: seriesModalOpen,
+      onClose: () => setSeriesModalOpen(false),
+    });
 
   useEffect(() => {
     if (initialCourseId) {
@@ -1049,21 +1065,6 @@ export function UniversityPage({
     }
   };
 
-  useEffect(() => {
-    const syncDialog = (
-      dialog: HTMLDialogElement | null,
-      open: boolean,
-    ) => {
-      if (!dialog) return;
-      if (open && !dialog.open) dialog.showModal();
-      else if (!open && dialog.open) dialog.close();
-    };
-    syncDialog(courseDialogRef.current, courseModalOpen);
-    syncDialog(activityDialogRef.current, activityModalOpen);
-    syncDialog(itemDialogRef.current, itemModalOpen);
-    syncDialog(seriesDialogRef.current, seriesModalOpen);
-  }, [courseModalOpen, activityModalOpen, itemModalOpen, seriesModalOpen]);
-
   const hasUnassignedSemester = useMemo(
     () => courses.some((c) => !c.semester || !c.semester.trim()),
     [courses],
@@ -1115,12 +1116,6 @@ export function UniversityPage({
     flashcardRefreshKey,
     readinessNonce,
   ]);
-
-  useEffect(() => {
-    const dialog = courseDialogRef.current;
-    if (!dialog || !courseModalOpen) return;
-    return attachClosedByFallback(dialog, () => setCourseModalOpen(false));
-  }, [courseModalOpen]);
 
   useEffect(() => {
     if (selectedCourseId && !selectedCourse) {
@@ -4186,30 +4181,17 @@ export function UniversityPage({
       <dialog
         ref={courseDialogRef}
         className="atrium-dialog"
-        {...({ closedby: 'any' } as Record<string, string>)}
-        onCancel={(e) => {
-          e.preventDefault();
-          setCourseModalOpen(false);
-        }}
-        onClose={() => setCourseModalOpen(false)}
         aria-labelledby="uni-course-dialog-title"
+        {...courseDialogProps}
       >
-        <div className="dialog-header">
-          <div>
-            <p className="kicker">University Course</p>
-            <h2 id="uni-course-dialog-title" className="dialog-title">
-              {editingCourse ? 'Edit course' : 'New course'}
-            </h2>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-icon"
-            aria-label="Close dialog"
-            onClick={() => setCourseModalOpen(false)}
-          >
-            <CloseIcon />
-          </button>
-        </div>
+        <DialogHeader
+          titleId="uni-course-dialog-title"
+          kicker="University Course"
+          title={editingCourse ? 'Edit course' : 'New course'}
+          onClose={() => setCourseModalOpen(false)}
+          closeLabel="Close dialog"
+          closeButtonClassName="btn btn-ghost btn-icon"
+        />
 
         <form className="uni-form" onSubmit={handleSubmitCourse}>
           <label className="field-group">
@@ -4379,25 +4361,17 @@ export function UniversityPage({
       <dialog
         ref={activityDialogRef}
         className="atrium-dialog"
-        onClose={() => setActivityModalOpen(false)}
         aria-labelledby="uni-activity-dialog-title"
+        {...activityDialogProps}
       >
-        <div className="dialog-header">
-          <div>
-            <p className="kicker">Course Activity</p>
-            <h2 id="uni-activity-dialog-title" className="dialog-title">
-              {editingActivity ? 'Edit activity' : 'Add activity'}
-            </h2>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-icon"
-            aria-label="Close dialog"
-            onClick={() => setActivityModalOpen(false)}
-          >
-            <CloseIcon />
-          </button>
-        </div>
+        <DialogHeader
+          titleId="uni-activity-dialog-title"
+          kicker="Course Activity"
+          title={editingActivity ? 'Edit activity' : 'Add activity'}
+          onClose={() => setActivityModalOpen(false)}
+          closeLabel="Close dialog"
+          closeButtonClassName="btn btn-ghost btn-icon"
+        />
 
         <form className="uni-form" onSubmit={handleSubmitActivity}>
           <label className="field-group">
@@ -4571,29 +4545,21 @@ export function UniversityPage({
       <dialog
         ref={itemDialogRef}
         className="atrium-dialog"
-        onClose={() => setItemModalOpen(false)}
         aria-labelledby="uni-item-dialog-title"
+        {...itemDialogProps}
       >
-        <div className="dialog-header">
-          <div>
-            <p className="kicker">
-              {itemTargetActivity
-                ? getActivityDisplayTitle(itemTargetActivity)
-                : 'Activity Item'}
-            </p>
-            <h2 id="uni-item-dialog-title" className="dialog-title">
-              {editingItem ? 'Edit item' : 'Add item'}
-            </h2>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-icon"
-            aria-label="Close dialog"
-            onClick={() => setItemModalOpen(false)}
-          >
-            <CloseIcon />
-          </button>
-        </div>
+        <DialogHeader
+          titleId="uni-item-dialog-title"
+          kicker={
+            itemTargetActivity
+              ? getActivityDisplayTitle(itemTargetActivity)
+              : 'Activity Item'
+          }
+          title={editingItem ? 'Edit item' : 'Add item'}
+          onClose={() => setItemModalOpen(false)}
+          closeLabel="Close dialog"
+          closeButtonClassName="btn btn-ghost btn-icon"
+        />
 
         <form className="uni-form" onSubmit={handleSubmitItem}>
           <div className="uni-form-grid-title-seq">
@@ -4899,25 +4865,17 @@ export function UniversityPage({
       <dialog
         ref={seriesDialogRef}
         className="atrium-dialog"
-        onClose={() => setSeriesModalOpen(false)}
         aria-labelledby="uni-series-dialog-title"
+        {...seriesDialogProps}
       >
-        <div className="dialog-header">
-          <div>
-            <p className="kicker">Bulk Schedule Generator</p>
-            <h2 id="uni-series-dialog-title" className="dialog-title">
-              Generate weekly series
-            </h2>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-icon"
-            aria-label="Close dialog"
-            onClick={() => setSeriesModalOpen(false)}
-          >
-            <CloseIcon />
-          </button>
-        </div>
+        <DialogHeader
+          titleId="uni-series-dialog-title"
+          kicker="Bulk Schedule Generator"
+          title="Generate weekly series"
+          onClose={() => setSeriesModalOpen(false)}
+          closeLabel="Close dialog"
+          closeButtonClassName="btn btn-ghost btn-icon"
+        />
 
         <form className="uni-form" onSubmit={handleSubmitSeries}>
           <p className="meta-text">

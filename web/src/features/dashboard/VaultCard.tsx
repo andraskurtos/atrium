@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { VaultItem } from '../../types/atrium';
-import { CloseIcon, VaultIcon } from '../../shared/components/Icons';
+import { VaultIcon } from '../../shared/components/Icons';
+import { DialogHeader } from '../../shared/components/DialogHeader';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
 
 interface VaultCardProps {
   items: VaultItem[];
@@ -8,17 +10,10 @@ interface VaultCardProps {
 
 export function VaultCard({ items }: VaultCardProps) {
   const [activeItem, setActiveItem] = useState<VaultItem | null>(null);
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (activeItem && !dialog.open) {
-      dialog.showModal();
-    } else if (!activeItem && dialog.open) {
-      dialog.close();
-    }
-  }, [activeItem]);
+  const { dialogRef, dialogProps } = useNativeDialog({
+    isOpen: Boolean(activeItem),
+    onClose: () => setActiveItem(null),
+  });
 
   return (
     <>
@@ -57,10 +52,7 @@ export function VaultCard({ items }: VaultCardProps) {
         ref={dialogRef}
         className="atrium-dialog vault-dialog"
         aria-labelledby="vault-dialog-title"
-        onCancel={(e) => {
-          e.preventDefault();
-          setActiveItem(null);
-        }}
+        {...dialogProps}
         onClick={(e) => {
           if (e.target === dialogRef.current) {
             setActiveItem(null);
@@ -69,24 +61,13 @@ export function VaultCard({ items }: VaultCardProps) {
       >
         {activeItem && (
           <>
-            <div className="dialog-header">
-              <div>
-                <p className="kicker">
-                  VAULT · {activeItem.format.toUpperCase()} · {activeItem.updatedAt.toUpperCase()}
-                </p>
-                <h2 id="vault-dialog-title" className="dialog-title">
-                  {activeItem.title}
-                </h2>
-              </div>
-              <button
-                type="button"
-                className="btn btn-ghost btn-icon-sm"
-                onClick={() => setActiveItem(null)}
-                aria-label="Close vault document"
-              >
-                <CloseIcon />
-              </button>
-            </div>
+            <DialogHeader
+              titleId="vault-dialog-title"
+              kicker={`VAULT · ${activeItem.format.toUpperCase()} · ${activeItem.updatedAt.toUpperCase()}`}
+              title={activeItem.title}
+              onClose={() => setActiveItem(null)}
+              closeLabel="Close vault document"
+            />
             <p className="meta-text vault-dialog-summary">{activeItem.summary}</p>
             <div className="vault-dialog-body">
               {activeItem.body.map((paragraph, index) => (

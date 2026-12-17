@@ -3,7 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
 import { buildQuizAttemptAnswers } from '../learning/learningHelpers';
 import { normalizeBlockMathFences } from '../notes/markdownUtils';
 import type {
@@ -56,9 +56,6 @@ export function QuizPlayerModal({
   onAttemptCompleted,
   onCreateFlashcardsFromMisses,
 }: QuizPlayerModalProps) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
   const attemptStartedAtRef = useRef<number>(Date.now());
   const activeAttemptTokenRef = useRef<number>(0);
 
@@ -81,22 +78,7 @@ export function QuizPlayerModal({
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const isOpen = Boolean(quiz || loading);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isOpen && !dialog.open) {
-      dialog.showModal();
-    } else if (!isOpen && dialog.open) {
-      dialog.close();
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || !isOpen) return;
-    return attachClosedByFallback(dialog, () => onCloseRef.current());
-  }, [isOpen]);
+  const { dialogRef, dialogProps } = useNativeDialog({ isOpen, onClose });
 
   const quizId = quiz?.id ?? null;
   const quizRef = useRef(quiz);
@@ -266,14 +248,7 @@ export function QuizPlayerModal({
       ref={dialogRef}
       className="atrium-dialog quiz-player-modal"
       aria-labelledby="quiz-player-title"
-      {...({ closedby: 'any' } as Record<string, string>)}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onClose={() => {
-        if (isOpen) onClose();
-      }}
+      {...dialogProps}
     >
       {!isOpen ? null : loading || !quiz ? (
         <div className="quiz-player-loading">

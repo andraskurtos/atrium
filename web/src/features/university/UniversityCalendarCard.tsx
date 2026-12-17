@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   formatMonthYear,
   formatShortDate,
   parseDateKey,
   toDateKey,
 } from '../../data/mockData';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
 import {
   flattenScheduledUniversityItems,
   formatScheduledTimeLabel,
@@ -126,23 +126,10 @@ export function UniversityCalendarCard({
   const [togglingVisibility, setTogglingVisibility] = useState(false);
   const [busyItemIds, setBusyItemIds] = useState<Record<string, boolean>>({});
 
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isExpanded && !dialog.open) {
-      dialog.showModal();
-    } else if (!isExpanded && dialog.open) {
-      dialog.close();
-    }
-  }, [isExpanded]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || !isExpanded) return;
-    return attachClosedByFallback(dialog, () => setIsExpanded(false));
-  }, [isExpanded]);
+  const { dialogRef, dialogProps } = useNativeDialog({
+    isOpen: isExpanded,
+    onClose: () => setIsExpanded(false),
+  });
 
   useEffect(() => {
     const parsed = parseDateKey(selectedDateKey);
@@ -474,13 +461,8 @@ export function UniversityCalendarCard({
       <dialog
         ref={dialogRef}
         className="atrium-dialog calendar-dialog"
-        {...({ closedby: 'any' } as Record<string, string>)}
-        onCancel={(e) => {
-          e.preventDefault();
-          setIsExpanded(false);
-        }}
-        onClose={() => setIsExpanded(false)}
         aria-labelledby="uni-calendar-modal-title"
+        {...dialogProps}
       >
         <div className="dialog-header">
           <div>

@@ -1,13 +1,5 @@
-import {
-  createElement,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type SyntheticEvent,
-} from 'react';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss.ts';
+import { createElement, useId, useMemo, useState } from 'react';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog.ts';
 import {
   resolveSvgCssVarsForExport,
   sanitizeSvgMarkup,
@@ -48,9 +40,12 @@ export function StaticSvgFigure({
     () => `svg_${reactId.replace(/[^A-Za-z0-9_-]/g, '')}_`,
     [reactId],
   );
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [showSource, setShowSource] = useState(false);
+  const { dialogRef, dialogProps } = useNativeDialog({
+    isOpen: expanded,
+    onClose: () => setExpanded(false),
+  });
 
   const sanitizedInline = useMemo(() => {
     if (isStreaming) return { valid: false, svg: null };
@@ -61,22 +56,6 @@ export function StaticSvgFigure({
     if (!expanded || isStreaming) return { valid: false, svg: null };
     return sanitizeSvgMarkup(svg, { idPrefix: `${basePrefix}mod_` });
   }, [svg, expanded, isStreaming, basePrefix]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (expanded && !dialog.open) {
-      dialog.showModal();
-    } else if (!expanded && dialog.open) {
-      dialog.close();
-    }
-  }, [expanded]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || !expanded) return;
-    return attachClosedByFallback(dialog, () => setExpanded(false));
-  }, [expanded]);
 
   if (isStreaming) {
     return createElement(
@@ -171,14 +150,7 @@ export function StaticSvgFigure({
         ref: dialogRef,
         className: 'atrium-dialog svg-figure-modal',
         'aria-label': 'Expanded illustration',
-        ...({ closedby: 'any' } as Record<string, string>),
-        onCancel: (e: SyntheticEvent<HTMLDialogElement>) => {
-          e.preventDefault();
-          setExpanded(false);
-        },
-        onClose: () => {
-          if (expanded) setExpanded(false);
-        },
+        ...dialogProps,
       },
       expanded && sanitizedModal.svg
         ? createElement(

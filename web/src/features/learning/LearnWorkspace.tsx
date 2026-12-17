@@ -18,7 +18,7 @@ import { formatRelativeTime } from '../account/authClient';
 import { uploadChatAttachment } from '../chat/chatClient';
 import { ChatMessageBubble } from '../chat/ChatMessageBubble';
 import type { DesktopChatMode } from '../../types/atrium';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
 import {
   createEmptyInkDocument,
   exportInkPageToPngBlob,
@@ -291,7 +291,6 @@ export function LearnWorkspace({
   const scratchpadDirtyRef = useRef<{ sessionId: string; doc: InkDocument } | null>(null);
   const pendingScratchpadSavesRef = useRef<Map<string, Promise<void>>>(new Map());
   const scratchpadExportPngRef = useRef<(() => Promise<Blob>) | null>(null);
-  const scratchpadDialogRef = useRef<HTMLDialogElement | null>(null);
 
   const enqueueScratchpadSave = useCallback(
     (targetSessionId: string, task: () => Promise<void>) => {
@@ -453,22 +452,11 @@ export function LearnWorkspace({
     return () => mq.removeEventListener('change', sync);
   }, []);
 
-  useEffect(() => {
-    const dialog = scratchpadDialogRef.current;
-    if (!dialog) return;
-    return attachClosedByFallback(dialog, () => setScratchpadOpen(false));
-  }, []);
-
-  useEffect(() => {
-    const dialog = scratchpadDialogRef.current;
-    if (!dialog) return;
-    const shouldShow = scratchpadOpen && isMobileScratchpad;
-    if (shouldShow && !dialog.open) {
-      dialog.showModal();
-    } else if (!shouldShow && dialog.open) {
-      dialog.close();
-    }
-  }, [scratchpadOpen, isMobileScratchpad]);
+  const { dialogRef: scratchpadDialogRef, dialogProps: scratchpadDialogProps } =
+    useNativeDialog({
+      isOpen: scratchpadOpen && isMobileScratchpad,
+      onClose: () => setScratchpadOpen(false),
+    });
 
   const currentSessionId = session?.id ?? null;
 
@@ -2700,12 +2688,7 @@ export function LearnWorkspace({
         ref={scratchpadDialogRef}
         className="atrium-dialog ink-modal-dialog"
         aria-label="Scratchpad"
-        onCancel={(e) => {
-          e.preventDefault();
-          setScratchpadOpen(false);
-        }}
-        onClose={() => setScratchpadOpen(false)}
-        {...({ closedby: 'any' } as Record<string, string>)}
+        {...scratchpadDialogProps}
       >
         <div className="dialog-header">
           <div>

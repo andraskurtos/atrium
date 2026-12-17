@@ -20,7 +20,7 @@ import {
   type AttachmentFilter,
   type UploadAttachmentOptions,
 } from './attachmentsClient';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
 import {
   createEmptyInkDocument,
   exportInkPageToPngBlob,
@@ -444,7 +444,6 @@ export function NotesPage({
   const [transcribingSketchId, setTranscribingSketchId] = useState<string | null>(
     null,
   );
-  const sketchModalDialogRef = useRef<HTMLDialogElement | null>(null);
   const sketchModalExportPngRef = useRef<(() => Promise<Blob>) | null>(null);
 
   // Full-page handwritten note workspace state
@@ -1919,21 +1918,13 @@ export function NotesPage({
     setSketchModalError(null);
   }, []);
 
-  useEffect(() => {
-    const dialog = sketchModalDialogRef.current;
-    if (!dialog) return;
-    return attachClosedByFallback(dialog, closeSketchModal);
-  }, [closeSketchModal]);
-
-  useEffect(() => {
-    const dialog = sketchModalDialogRef.current;
-    if (!dialog) return;
-    if (sketchModalOpen && !dialog.open) {
-      dialog.showModal();
-    } else if (!sketchModalOpen && dialog.open) {
-      dialog.close();
-    }
-  }, [sketchModalOpen]);
+  const {
+    dialogRef: sketchModalDialogRef,
+    dialogProps: sketchModalDialogProps,
+  } = useNativeDialog({
+    isOpen: sketchModalOpen,
+    onClose: closeSketchModal,
+  });
 
   const handleOpenInsertSketch = useCallback(() => {
     setEditingSketchId(null);
@@ -4267,12 +4258,7 @@ export function NotesPage({
         ref={sketchModalDialogRef}
         className="atrium-dialog ink-modal-dialog"
         aria-label={editingSketchId ? 'Edit Sketch' : 'Insert Sketch'}
-        onCancel={(e) => {
-          e.preventDefault();
-          closeSketchModal();
-        }}
-        onClose={closeSketchModal}
-        {...({ closedby: 'any' } as Record<string, string>)}
+        {...sketchModalDialogProps}
       >
         <div className="dialog-header">
           <div className="ink-modal-title-group">

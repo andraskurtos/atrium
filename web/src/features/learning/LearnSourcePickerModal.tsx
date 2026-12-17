@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { ApiError } from '../account/authClient';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
 import { createLearnSession } from './learnClient';
 import { getCurriculum, listCurriculums } from './learningClient';
 import { getUniversityWorkspace } from '../university/universityClient';
@@ -29,9 +29,7 @@ export function LearnSourcePickerModal({
   onCreated,
 }: LearnSourcePickerModalProps) {
   const titleId = useId();
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const { dialogRef, dialogProps } = useNativeDialog({ isOpen, onClose });
 
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -71,22 +69,6 @@ export function LearnSourcePickerModal({
   const [titleInput, setTitleInput] = useState('');
   const [freeformTopic, setFreeformTopic] = useState('');
   const [allowWebSearch, setAllowWebSearch] = useState(true);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isOpen && !dialog.open) {
-      dialog.showModal();
-    } else if (!isOpen && dialog.open) {
-      dialog.close();
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || !isOpen) return;
-    return attachClosedByFallback(dialog, () => onCloseRef.current());
-  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -232,8 +214,7 @@ export function LearnSourcePickerModal({
       ref={dialogRef}
       className="atrium-dialog learn-source-picker-modal"
       aria-labelledby={titleId}
-      onClose={onClose}
-      {...({ closedby: 'any' } as Record<string, string>)}
+      {...dialogProps}
     >
       <div className="learn-picker-shell">
         <div className="learn-picker-header">
