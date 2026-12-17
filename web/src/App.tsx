@@ -556,7 +556,7 @@ export function App() {
 
   useEffect(() => {
     let active = true;
-    (async () => {
+    void (async () => {
       try {
         const status = await getAuthStatus();
         if (!active) return;
@@ -2991,7 +2991,7 @@ export function App() {
     announce(`Generated ${res.createdItems.length} scheduled sessions`);
   };
 
-  const handleImportIcs = async (file: File, targetCalendarId: string | 'new') => {
+  const handleImportIcs = async (file: File, targetCalendarId: string) => {
     const summary =
       targetCalendarId === 'new'
         ? await importIcsAsNewCalendar(file)

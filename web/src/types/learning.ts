@@ -1,7 +1,6 @@
 import type { ChatCitation, ChatMessage } from './ai';
 import type { LearnPageAnalogy } from './knowledgeGraph';
-import type { MasteryTargetKind, QuizPurpose, UniversityFlashcardDeckSummary, UniversityQuizSummary } from './study';
-import type { UniversityActivityType } from './university';
+import type { UniversityFlashcardDeckSummary, UniversityQuizSummary } from './study';
 
 export type LearningCurriculumStatus = 'active' | 'completed' | 'archived';
 
@@ -71,7 +70,7 @@ export interface LearningCurriculumDetail extends LearningCurriculumSummary {
 }
 
 export interface ReviewRecommendation {
-  targetKind: MasteryTargetKind | string;
+  targetKind: string;
   targetId: string;
   title: string;
   parentTitle: string | null;
@@ -131,7 +130,7 @@ export interface StudyNextResponse {
 export interface ExamReadinessItem {
   itemId: string;
   activityId: string;
-  activityType: UniversityActivityType | string;
+  activityType: string;
   title: string;
   theme: string | null;
   startAt: string | null;
@@ -149,7 +148,7 @@ export interface CourseExamReadiness {
   hasUpcomingExam: boolean;
   nextExamItemId: string | null;
   nextExamTitle: string | null;
-  nextExamActivityType: UniversityActivityType | string | null;
+  nextExamActivityType: string | null;
   nextExamAt: string | null;
   daysUntilExam: number | null;
   totalWindowItemCount: number;
@@ -166,7 +165,7 @@ export interface CourseExamReadiness {
 export interface ExamScopeCandidateItem {
   itemId: string;
   activityId: string;
-  activityType: UniversityActivityType | string;
+  activityType: string;
   title: string;
   theme: string | null;
   startAt: string | null;
@@ -178,7 +177,7 @@ export interface ExamScopeConfig {
   examItemId: string;
   courseId: string;
   examTitle: string;
-  examActivityType: UniversityActivityType | string;
+  examActivityType: string;
   examAt: string | null;
   isPast: boolean;
   hasCustomScope: boolean;
@@ -233,13 +232,13 @@ export interface LearnScope {
 }
 
 export interface LearnScopeSourceLabel {
-  kind: 'course' | 'activity_item' | 'curriculum' | 'topic' | 'freeform' | string;
+  kind: string;
   id: string | null;
   label: string;
 }
 
 export interface LearnTargetRef {
-  kind: MasteryTargetKind | string;
+  kind: string;
   id: string;
 }
 
@@ -250,7 +249,7 @@ export interface LearnPage {
   objective: string;
   prerequisitePageIndices: number[];
   targetSourceRefs: LearnTargetRef[];
-  status: LearnPageStatus | string;
+  status: string;
   markdownContent: string | null;
   readAloudScript?: string | null;
   checkInPrompt: string | null;
@@ -307,7 +306,7 @@ export interface LearnSessionDetail {
 
 export interface LearnQuizReadyEvent {
   quizId: string;
-  purpose: QuizPurpose | string;
+  purpose: string;
   title: string;
 }
 

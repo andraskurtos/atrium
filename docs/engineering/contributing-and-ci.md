@@ -46,7 +46,7 @@ Every Pull Request targeting `main` runs six independent jobs:
 | **Suppression Audit** | Runs `scripts/check-suppressions.test.mjs` and `scripts/check-suppressions.mjs` | Any undocumented warning/error suppression or banned directive exists |
 | **Docs & Map Freshness** | Runs `scripts/check-docs.test.mjs` and `scripts/check-docs.mjs` | `docs/architecture/codebase-map.md` is stale, any EF migration is missing from `database-migrations.md`, or a relative Markdown doc link is broken |
 | **Backend (.NET 10)** | `dotnet restore`, `dotnet build -c Release -warnaserror`, `dotnet test -c Release` | Any C# compiler/analyzer warning, build error, or test failure (including `MigrationModelTests`) |
-| **Frontend (Web PWA)** | `npm ci`, `npm test`, `npm run typecheck`, `npm run build`, PWA artifact check, `docker compose config --quiet` | Any unit test failure, TypeScript strict error, unused local/param, Vite build failure, missing `manifest.webmanifest`/`sw.js`, or invalid Compose file |
+| **Frontend (Web PWA)** | `npm ci`, `npm run lint`, `npm test`, `npm run typecheck`, `npm run build`, PWA artifact check, `docker compose config --quiet` | Any ESLint/Stylelint error, unit test failure, TypeScript strict error, unused local/param, Vite build failure, missing `manifest.webmanifest`/`sw.js`, or invalid Compose file |
 | **Plot Runner (Python)** | `python3 -m unittest discover -s plot-runner -p "test_*.py" -v` | Any AST sandbox, runtime isolation, or SVG sanitizer regression |
 
 Run the full local verification suite before opening or updating a PR:
@@ -80,7 +80,7 @@ npm run check:docs
 
 Atrium treats **all compiler and static analysis warnings as errors**:
 - **Backend (.NET / C#):** `api/Directory.Build.props` sets `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` and `<AnalysisLevel>latest-recommended</AnalysisLevel>`, and CI passes `-warnaserror`.
-- **Frontend (TypeScript / Vite):** `web/tsconfig.app.json` enforces `"strict": true`, `"noUnusedLocals": true`, and `"noUnusedParameters": true`.
+- **Frontend (TypeScript / Vite):** `web/tsconfig.app.json` enforces `"strict": true`, `"noUnusedLocals": true`, and `"noUnusedParameters": true`. `web/eslint.config.js` adds type-aware `typescript-eslint` recommended rules (including `no-floating-promises` and `no-misused-promises`) and React hook rules; `web/stylelint.config.mjs` enforces Botanical Paper token-only colors outside `tokens.css`. Both run as errors except `react-hooks/exhaustive-deps`, which reports warnings.
 
 ### When May a Warning Be Suppressed?
 Suppressing a warning is a **last resort**, permitted only when:

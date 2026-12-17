@@ -11,7 +11,7 @@ export interface QuizQuestion {
   explanation: string;
   sourceReference?: string | null;
   concepts?: string[] | null;
-  targetKind?: MasteryTargetKind | string | null;
+  targetKind?: string | null;
   targetId?: string | null;
 }
 
@@ -31,7 +31,7 @@ export interface UniversityQuizSummary {
   learningCurriculumId?: string | null;
   learningTopicId?: string | null;
   learnSessionId?: string | null;
-  purpose?: QuizPurpose | string;
+  purpose?: string;
 }
 
 export interface UniversityQuizDetail extends UniversityQuizSummary {
@@ -56,14 +56,14 @@ export interface QuizQuestionAttemptResult {
   correctOptionIndex: number;
   isCorrect: boolean;
   concepts: string[];
-  targetKind: MasteryTargetKind | string | null;
+  targetKind: string | null;
   targetId: string | null;
 }
 
 export interface QuizAttemptDetail {
   id: string;
   quizId: string;
-  mode: QuizAttemptMode | string;
+  mode: string;
   score: number;
   totalQuestions: number;
   percent: number;
@@ -88,7 +88,7 @@ export interface FlashcardItem {
 }
 
 export interface FlashcardMasteryUpdate {
-  targetKind: MasteryTargetKind | string;
+  targetKind: string;
   targetId: string;
   masteryPercent: number;
   nextReviewAt: string | null;

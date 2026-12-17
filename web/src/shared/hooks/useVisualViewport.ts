@@ -67,7 +67,7 @@ export function useVisualViewport(): { isKeyboardOpen: boolean } {
       const currentVisualHeight =
         window.visualViewport?.height ?? window.innerHeight;
       if (
-        !isEditableElement(document.activeElement as HTMLElement | null) ||
+        !isEditableElement(document.activeElement) ||
         Math.abs(window.innerHeight - currentVisualHeight) <= 20
       ) {
         baselineHeight = Math.max(window.innerHeight, currentVisualHeight);

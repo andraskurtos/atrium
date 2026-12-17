@@ -83,7 +83,7 @@ interface CalendarCardProps {
     evt: CalendarEvent,
     scope: RecurrenceScope,
   ) => Promise<void>;
-  onImportIcs: (file: File, targetCalendarId: string | 'new') => Promise<void>;
+  onImportIcs: (file: File, targetCalendarId: string) => Promise<void>;
   onExportIcs: (calendar: UserCalendar) => Promise<void>;
   onToggleExpanded: (open: boolean) => void;
   onOpenLinkedNote?: (target: PendingNoteTarget) => void;

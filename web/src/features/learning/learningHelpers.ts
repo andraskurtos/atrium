@@ -211,11 +211,10 @@ export function groupTopicsByModule<
       },
     );
 
-    const { topics: _ignoredTopics, ...rest } = mod;
     return {
-      ...rest,
+      ...mod,
       topics: enrichedTopics,
-    } as GroupedLearningModule<TModule, TTopic>;
+    };
   });
 }
 

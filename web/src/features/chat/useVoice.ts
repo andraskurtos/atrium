@@ -393,7 +393,7 @@ export function useVoice(voiceConfig: VoiceConfig | null): UseVoiceResult {
                 if (controller.signal.aborted) {
                   resolve();
                 } else {
-                  reject(err);
+                  reject(err instanceof Error ? err : new Error(String(err)));
                 }
               });
             });

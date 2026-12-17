@@ -140,7 +140,7 @@ function hasUnclosedWikilinkBeforeCol(lineText: string, col: number): boolean {
 
 function normalizeHeadingSearchText(input: string): string {
   return input
-    .replace(/[#*_`~\[\]]/g, '')
+    .replace(/[#*_`~[\]]/g, '')
     .toLowerCase()
     .replace(/\s+/g, ' ')
     .trim();
@@ -532,7 +532,7 @@ export const MarkdownEditor = forwardRef<
       insertImageMarkdown(alt: string, url: string) {
         const view = viewRef.current;
         if (!view) return;
-        const safeAlt = alt.replace(/[\[\]\r\n]/g, '').trim() || 'image';
+        const safeAlt = alt.replace(/[[\]\r\n]/g, '').trim() || 'image';
         const snippet = `![${safeAlt}](${url})`;
         const { from, to } = view.state.selection.main;
         view.dispatch({
@@ -781,7 +781,7 @@ export const MarkdownEditor = forwardRef<
                 const uploaded = await uploader(file);
                 if (!uploaded) continue;
                 const safeAlt =
-                  uploaded.alt.replace(/[\[\]\r\n]/g, '').trim() || 'image';
+                  uploaded.alt.replace(/[[\]\r\n]/g, '').trim() || 'image';
                 const snippet = `![${safeAlt}](${uploaded.url})\n`;
                 const docLen = view.state.doc.length;
                 const pos = Math.min(offset, docLen);
@@ -814,7 +814,7 @@ export const MarkdownEditor = forwardRef<
                 const uploaded = await uploader(file);
                 if (!uploaded) continue;
                 const safeAlt =
-                  uploaded.alt.replace(/[\[\]\r\n]/g, '').trim() || 'image';
+                  uploaded.alt.replace(/[[\]\r\n]/g, '').trim() || 'image';
                 const snippet = `![${safeAlt}](${uploaded.url})\n`;
                 const docLen = view.state.doc.length;
                 const pos = Math.min(offset, docLen);

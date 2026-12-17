@@ -46,9 +46,9 @@ npm run dev
    *(Lowercase letters, digits, `.`, `_`, and `-` only after the prefix. Direct pushes to `main` are blocked.)*
 2. **Keep changes focused and well-tested.** Add unit or integration tests alongside behavioral changes:
    - Backend: `dotnet test api/Atrium.sln --filter <TestClass>`
-   - Frontend: `node --test web/tests/<suite>.test.mjs` and `npm --prefix web run typecheck`
+   - Frontend: `node --test web/tests/<suite>.test.mjs`, `npm --prefix web run typecheck`, and `npm --prefix web run lint`
    - Plot runner: `python3 -m unittest discover -s plot-runner -p "test_*.py" -v`
-3. **Zero undocumented warnings:** Both `.NET` (`-warnaserror`) and TypeScript (`strict`, `noUnusedLocals`, `noUnusedParameters`) treat warnings as errors. Never use `@ts-ignore` or `@ts-nocheck`. Any unavoidable suppression requires an inline `Justification: <reason>` — see [docs/engineering/contributing-and-ci.md](docs/engineering/contributing-and-ci.md) for the exact rules.
+3. **Zero undocumented warnings:** Both `.NET` (`-warnaserror`) and the frontend (`tsc` strict + ESLint + Stylelint) treat warnings as errors. Never use `@ts-ignore` or `@ts-nocheck`. Any unavoidable suppression requires an inline `Justification: <reason>` — see [docs/engineering/contributing-and-ci.md](docs/engineering/contributing-and-ci.md) for the exact rules.
 4. **Keep docs & the codebase map in sync:**
    - If you added, moved, or changed routes, entities, migrations, MCP tools, or feature files, run `npm run gen:map`.
    - If you added an EF Core migration, append it to [docs/engineering/database-migrations.md](docs/engineering/database-migrations.md) and ensure `MigrationModelTests` passes.

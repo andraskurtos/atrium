@@ -286,7 +286,7 @@ export const insertWikilink: Command = (view) => {
     return true;
   }
 
-  const safeInner = cleaned.replace(/[\[\]]/g, '');
+  const safeInner = cleaned.replace(/[[\]]/g, '');
   const insert = `[[${safeInner}]]`;
   view.dispatch({
     changes: { from: range.from, to: range.to, insert },

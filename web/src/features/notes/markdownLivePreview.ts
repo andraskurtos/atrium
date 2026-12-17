@@ -1147,7 +1147,7 @@ function appendFormattedCellContent(
   wikilinkNotes?: readonly WikilinkNoteEntry[],
 ) {
   const tokenRe =
-    /(`[^`]+`|\[\[[^\[\]\r\n]+?\]\]|\*\*[^*]+\*\*|\*[^*]+\*|\$[^$\n]+\$)/g;
+    /(`[^`]+`|\[\[[^[\]\r\n]+?\]\]|\*\*[^*]+\*\*|\*[^*]+\*|\$[^$\n]+\$)/g;
   let lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = tokenRe.exec(raw)) !== null) {

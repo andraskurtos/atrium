@@ -47,7 +47,8 @@ These invariants are actively enforced by `web/tests/mobile-ui.test.mjs`, `web/t
   # Single test suite
   node --test web/tests/<suite>.test.mjs
 
-  # Full frontend check (typecheck + unit tests + production PWA build)
-  npm --prefix web run typecheck && npm --prefix web test && npm --prefix web run build
+  # Full frontend check (typecheck + lint + unit tests + production PWA build)
+  npm --prefix web run typecheck && npm --prefix web run lint && npm --prefix web test && npm --prefix web run build
   ```
+- **Lint config:** `web/eslint.config.js` runs type-aware `typescript-eslint` recommendations plus `react-hooks/rules-of-hooks` and `react-hooks/exhaustive-deps` (warn). `web/stylelint.config.mjs` bans hardcoded colors and raw `rgb()/rgba()/hsl()/hsla()` outside `tokens.css`. Both run in CI and `npm run check:all`.
 - **Mandatory doc update:** When adding/moving feature files, styles, or types, run `npm run gen:map`, update `docs/architecture/modules.md` (and this file for new UI/CSS invariants), and run `npm run check:docs`.
