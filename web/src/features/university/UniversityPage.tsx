@@ -88,15 +88,6 @@ import type {
   UniversityQuizSummary,
   UserCalendar,
 } from '../../types/atrium';
-import {
-  ArrowLeftIcon,
-  ChatIcon,
-  ChevronRightIcon,
-  CloseIcon,
-  GraduationCapIcon,
-  MoreHorizontalIcon,
-  PlusIcon,
-} from '../../shared/components/Icons';
 import { CourseGradingCard } from './CourseGradingCard';
 import { CourseGradingModal } from './CourseGradingModal';
 import { ExplainerGeneratorModal } from '../study/ExplainerGeneratorModal';
@@ -109,12 +100,19 @@ import { TimeInput } from '../../shared/components/TimeInput';
 import { UniversityCalendarCard } from './UniversityCalendarCard';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import {
+  ArrowLeftIcon,
   CardsIcon,
+  ChatIcon,
+  ChevronRightIcon,
+  CloseIcon,
   FileTextIcon,
+  GraduationCapIcon,
+  MoreHorizontalIcon,
   PaperclipIcon,
+  PlusIcon,
   QuizIcon,
   SparklesIcon,
-} from './UniversityPageIcons';
+} from '../../shared/components/Icons';
 
 interface UniversityPageProps {
   todayKey: string;
@@ -2167,7 +2165,7 @@ export function UniversityPage({
       />
 
       <main className="focus-stream university-main">
-        <header className="stream-header uni-page-header">
+        <header className="stream-header uni-page-header bento-page-header">
           <div className="uni-header-top">
             <button
               type="button"

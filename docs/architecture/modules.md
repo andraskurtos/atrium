@@ -106,6 +106,7 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 - **Backend:** `api/Atrium.Api/Learning/` (`LearningEndpoints.cs`, `LearnEndpoints.cs`, `LearningService.cs`, `LearnSessionService.cs`, `LearnHarnessService.cs`, `LearnCitationSanitizer.cs`, `LearnScopeFilter.cs`, `MasteryService.cs`, `FsrsScheduler.cs`, `ExamScopeResolver.cs`, `ReviewQueueBuilder.cs`, `*Contracts.cs`)
 - **Entities:** `api/Atrium.Api/Data/Entities/Learning/` (`LearningCurriculum`, `LearningModule`, `LearningTopic`, `LearnSession`, `LearnPage`, `QuizAttempt`, `QuizQuestionAttempt`, `TopicMasteryState`, `FsrsReviewLog`)
 - **Frontend:** `web/src/features/learning/` (`LearningPage.tsx`, `LearnWorkspace.tsx`, `LearnSourcePickerModal.tsx`, `learningClient.ts`, `learningHelpers.ts`, `learnClient.ts`, `learnHelpers.ts`), `web/src/types/learning.ts`, `web/src/styles/learning-hub.css`, `web/src/styles/learning-workspace.css`
+  - Botanical Paper Bento rework: floating header card, widened centered container, shared `SegmentedToggle` tabs/filters, hover-lift cards, inset rounded topic rows, staggered `bento-rise-in` entrance motion, enforced Outfit/Inter/IBM Plex Mono typography, and shared SVG icons replacing emoji glyphs across LearningPage, LearnWorkspace, Knowledge Map, and Learn Source Picker.
 
 **Key mechanics:**
 - **Structured Learning:** Self-directed curriculums → modules → topics with prerequisite links, external links, linked notes/artifacts/quizzes/flashcards/explainers.

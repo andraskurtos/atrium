@@ -127,13 +127,13 @@ import { InkCanvas } from './InkCanvas';
 import { NotesToolbarCollapse } from './NotesToolbarCollapse';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import {
+  FileTextIcon,
   MicIcon,
   PencilIcon,
-  ScriptIcon,
   SparklesIcon,
   SpeakerIcon,
   StopIcon,
-} from './NotesToolbarIcons';
+} from '../../shared/components/Icons';
 import {
   MarkdownEditor,
   type MarkdownEditorHandle,
@@ -3339,7 +3339,7 @@ export function NotesPage({
                       'Hide Script'
                     ) : activeNote.readAloudScript?.trim() ? (
                       <>
-                        <ScriptIcon />
+                        <FileTextIcon />
                         Script
                       </>
                     ) : (

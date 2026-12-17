@@ -85,7 +85,24 @@ import type {
   LaunchFlashcardDeckOptions,
   LaunchQuizOptions,
 } from '../study/useStudyActivityLauncher';
-import { ChevronLeftIcon, CloseIcon, PlusIcon } from '../../shared/components/Icons';
+import {
+  CardsIcon,
+  ChatIcon,
+  CheckIcon,
+  ChevronLeftIcon,
+  CloseIcon,
+  FileTextIcon,
+  ImageIcon,
+  LinkIcon,
+  MicIcon,
+  PaperclipIcon,
+  PencilIcon,
+  PlusIcon,
+  QuizIcon,
+  SparklesIcon,
+  SpeakerIcon,
+  StopIcon,
+} from '../../shared/components/Icons';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import { InlineExplainerFrame } from '../study/InlineExplainerFrame';
 import { InkCanvas } from '../notes/InkCanvas';
@@ -1529,7 +1546,8 @@ export function LearnWorkspace({
               onClick={() => setScratchpadOpen((prev) => !prev)}
               aria-expanded={scratchpadOpen}
             >
-              ✏️ Scratchpad
+              <PencilIcon width={13} height={13} />
+              Scratchpad
             </button>
           )}
 
@@ -1560,7 +1578,7 @@ export function LearnWorkspace({
               {models.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.displayName}
-                  {m.supportsVision ? ' 👁' : ''}
+                  {m.supportsVision ? ' (vision)' : ''}
                 </option>
               ))}
             </select>
@@ -1574,7 +1592,8 @@ export function LearnWorkspace({
               aria-pressed={chatLayout.isChatVisible}
               title="Toggle Tutor Q&A panel (⌘J)"
             >
-              💬 Tutor Q&amp;A <kbd className="mono-num">⌘J</kbd>
+              <ChatIcon width={13} height={13} />
+              Tutor Q&amp;A <kbd className="mono-num">⌘J</kbd>
             </button>
           )}
 
@@ -1586,7 +1605,8 @@ export function LearnWorkspace({
               disabled={streaming}
               title="Toggle web search for this turn"
             >
-              🌐 Web
+              <LinkIcon width={13} height={13} />
+              Web
             </button>
           )}
         </div>
@@ -1787,7 +1807,8 @@ export function LearnWorkspace({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={handleClickAskFloating}
                 >
-                  💬 Ask tutor
+                  <ChatIcon width={13} height={13} />
+                  Ask tutor
                 </button>
               )}
 
@@ -2007,7 +2028,8 @@ export function LearnWorkspace({
                       </span>
                       {activePage.status === 'completed' && (
                         <span className="learn-page-done-pill">
-                          ✓ Completed
+                          <CheckIcon width={12} height={12} />
+                          Completed
                         </span>
                       )}
                       <div className="learn-page-voice-actions">
@@ -2022,7 +2044,14 @@ export function LearnWorkspace({
                               setShowReadAloudScript((prev) => !prev)
                             }
                           >
-                            {showReadAloudScript ? 'Hide Script' : '📝 Script'}
+                            {showReadAloudScript ? (
+                              'Hide Script'
+                            ) : (
+                              <>
+                                <FileTextIcon width={13} height={13} />
+                                Script
+                              </>
+                            )}
                           </button>
                         )}
                         <button
@@ -2054,11 +2083,19 @@ export function LearnWorkspace({
                             }
                           }}
                         >
-                          {voice.ttsLoadingId === `page:${activePage.id}`
-                            ? 'Loading…'
-                            : voice.speakingId === `page:${activePage.id}`
-                              ? '⏹ Stop Reading'
-                              : '🔊 Read Page'}
+                          {voice.ttsLoadingId === `page:${activePage.id}` ? (
+                            'Loading…'
+                          ) : voice.speakingId === `page:${activePage.id}` ? (
+                            <>
+                              <StopIcon width={13} height={13} />
+                              Stop Reading
+                            </>
+                          ) : (
+                            <>
+                              <SpeakerIcon width={13} height={13} />
+                              Read Page
+                            </>
+                          )}
                         </button>
                       </div>
                     </div>
@@ -2117,7 +2154,8 @@ export function LearnWorkspace({
                                   )
                                 }
                               >
-                                🔗 {formatAnalogyPillLabel(analogy)}
+                                <LinkIcon width={13} height={13} />
+                                {formatAnalogyPillLabel(analogy)}
                               </button>
                               {expandedAnalogyId === analogy.id && (
                                 <div className="learn-analogy-popover" role="note">
@@ -2220,7 +2258,8 @@ export function LearnWorkspace({
                           className="btn btn-outline btn-sm"
                           onClick={() => handleOpenQuiz(q.id)}
                         >
-                          📝 {q.title}
+                          <QuizIcon width={13} height={13} />
+                          {q.title}
                           {q.lastScore !== null
                             ? ` (${q.lastScore}/${q.questionCount})`
                             : ''}
@@ -2233,7 +2272,8 @@ export function LearnWorkspace({
                           className="btn btn-outline btn-sm"
                           onClick={() => handleOpenFlashcardDeck(d.id)}
                         >
-                          🃏 {d.title} ({d.cardCount} cards)
+                          <CardsIcon width={13} height={13} />
+                          {d.title} ({d.cardCount} cards)
                         </button>
                       ))}
                     </div>
@@ -2354,7 +2394,8 @@ export function LearnWorkspace({
                       : 'Enable Voice Mode (auto-read tutor replies and listen)'
                   }
                 >
-                  🎙️ Voice{voiceMode ? ' On' : ''}
+                  <MicIcon width={13} height={13} />
+                  Voice{voiceMode ? ' On' : ''}
                 </button>
                 {hasPages && session.stage === 'teaching' && (
                   <SegmentedToggle
@@ -2477,7 +2518,8 @@ export function LearnWorkspace({
                         disabled={streaming}
                         onClick={() => handleComposerVisionChip(chip)}
                       >
-                        ✨ {chip}
+                        <SparklesIcon width={12} height={12} />
+                        {chip}
                       </button>
                     ))}
                   </div>
@@ -2532,7 +2574,13 @@ export function LearnWorkspace({
                 <div className="chat-pending-attachments">
                   {pendingAttachments.map((att) => (
                     <span key={att.id} className="chat-pending-chip">
-                      <span>{att.kind === 'image' ? '🖼️' : '📎'}</span>
+                      <span>
+                        {att.kind === 'image' ? (
+                          <ImageIcon width={13} height={13} />
+                        ) : (
+                          <PaperclipIcon width={13} height={13} />
+                        )}
+                      </span>
                       <span className="chat-pending-name">{att.fileName}</span>
                       <button
                         type="button"
@@ -2611,7 +2659,13 @@ export function LearnWorkspace({
                         }
                       }}
                     >
-                      {voice.sttBusy ? '…' : voice.isListening ? '⏹' : '🎤'}
+                      {voice.sttBusy ? (
+                        '…'
+                      ) : voice.isListening ? (
+                        <StopIcon width={13} height={13} />
+                      ) : (
+                        <MicIcon width={13} height={13} />
+                      )}
                     </button>
                   </div>
                   {streaming ? (

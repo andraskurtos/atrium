@@ -30,12 +30,14 @@ import {
   EyeIcon,
   EyeOffIcon,
   NoteIcon,
+  PaperclipIcon,
+  PencilIcon,
   PlusIcon,
   SearchIcon,
+  SparklesIcon,
   UploadIcon,
 } from '../../shared/components/Icons';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
-import { PaperclipIcon, PencilIcon, SparklesIcon } from './NotesToolbarIcons';
 
 const SHOW_UNI_KEY = 'atrium.notes.sidebar.showUni';
 const SHOW_LEARNING_KEY = 'atrium.notes.sidebar.showLearning';

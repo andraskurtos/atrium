@@ -868,12 +868,7 @@
 
 /* Floating header card (mirrors the dashboard's bento header card) */
 .stream-header.uni-page-header {
-  padding: 20px 24px;
   gap: 10px;
-  background-color: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
 }
 
 .uni-page-header .page-title {
@@ -1112,17 +1107,6 @@
 }
 
 /* Entrance rise-in + stagger */
-@keyframes uni-rise-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .university-page-container .uni-page-header,
   .university-page-container > .context-rail,
@@ -1132,7 +1116,7 @@
   .university-page-container .uni-activity-card,
   .university-page-container .uni-exam-readiness-banner,
   .university-page-container .uni-item-row {
-    animation: uni-rise-in var(--dur-enter) var(--ease-spring) backwards;
+    animation: bento-rise-in var(--dur-enter) var(--ease-spring) backwards;
   }
 
   .university-page-container .uni-page-header { animation-delay: 0.03s; }

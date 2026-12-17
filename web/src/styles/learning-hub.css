@@ -749,3 +749,171 @@
     justify-content: flex-start;
   }
 }
+
+/* ============================================================================
+ * Botanical Paper: Learning Bento Rework
+ * ============================================================================ */
+
+/* Typography: enforce the configured Botanical Paper font stack everywhere */
+.learn-page-container,
+.learn-page-container button,
+.learn-page-container input,
+.learn-page-container select,
+.learn-page-container textarea,
+.learn-page-container option {
+  font-family: var(--font-body);
+}
+
+.learn-page-container h1,
+.learn-page-container h2,
+.learn-page-container h3,
+.learn-page-container h4,
+.learn-page-container .page-title,
+.learn-page-container .card-title,
+.learn-page-container .dialog-title {
+  font-family: var(--font-display);
+}
+
+.learn-page-container .mono-num,
+.learn-page-container code,
+.learn-page-container pre {
+  font-family: var(--font-mono);
+}
+
+.learn-page-container {
+  max-width: 1180px;
+  gap: 18px;
+}
+
+.learn-page-header {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.learn-header-title-row {
+  align-items: center;
+}
+
+.learn-main-title {
+  gap: 10px;
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+.learn-main-title svg {
+  width: 22px;
+  height: 22px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.learn-curriculums-overview,
+.learn-detail-stack,
+.learn-review-queue,
+.learn-sessions-archive {
+  gap: 18px;
+}
+
+.learn-curriculum-grid,
+.learn-sessions-grid {
+  gap: 16px;
+}
+
+/* Cards: soft hover lift + hairline strengthening (mirrors University/Dashboard) */
+.learn-page-container .card {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+  transition:
+    border-color var(--dur-fast) var(--ease-spring),
+    box-shadow var(--dur-fast) var(--ease-spring),
+    transform var(--dur-fast) var(--ease-spring);
+}
+
+.learn-page-container .card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-card-hover);
+  transform: translateY(-2px);
+}
+
+/* Inset rounded topic rows */
+.learn-topic-list {
+  gap: 8px;
+}
+
+.learn-topic-card,
+.learn-topic-card:first-child,
+.learn-topic-card:last-child {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background-color: var(--surface-subtle);
+  transition:
+    background-color var(--dur-fast) var(--ease-spring),
+    border-color var(--dur-fast) var(--ease-spring),
+    transform var(--dur-fast) var(--ease-spring);
+}
+
+.learn-topic-card:hover {
+  background-color: var(--surface);
+  border-color: var(--border-strong);
+  transform: translateX(2px);
+}
+
+/* Entrance rise-in + stagger */
+@media (prefers-reduced-motion: no-preference) {
+  .learn-page-container .learn-page-header,
+  .learn-page-container .card,
+  .learn-page-container .learn-topic-card {
+    animation: bento-rise-in var(--dur-enter) var(--ease-spring) backwards;
+  }
+
+  .learn-page-container .learn-page-header { animation-delay: 0.03s; }
+
+  .learn-curriculum-grid > *:nth-child(1),
+  .learn-sessions-grid > *:nth-child(1),
+  .learn-topic-list > .learn-topic-card:nth-child(1) { animation-delay: 0.05s; }
+  .learn-curriculum-grid > *:nth-child(2),
+  .learn-sessions-grid > *:nth-child(2),
+  .learn-topic-list > .learn-topic-card:nth-child(2) { animation-delay: 0.09s; }
+  .learn-curriculum-grid > *:nth-child(3),
+  .learn-sessions-grid > *:nth-child(3),
+  .learn-topic-list > .learn-topic-card:nth-child(3) { animation-delay: 0.13s; }
+  .learn-curriculum-grid > *:nth-child(4),
+  .learn-sessions-grid > *:nth-child(4) { animation-delay: 0.17s; }
+  .learn-curriculum-grid > *:nth-child(5) { animation-delay: 0.21s; }
+  .learn-curriculum-grid > *:nth-child(6) { animation-delay: 0.25s; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .learn-page-container .card,
+  .learn-topic-card {
+    transition: none;
+  }
+
+  .learn-page-container .card:hover,
+  .learn-topic-card:hover {
+    transform: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .learn-page-header {
+    padding: 16px 14px;
+  }
+
+  .learn-curriculum-grid,
+  .learn-sessions-grid {
+    gap: 12px;
+  }
+
+  .learn-topic-card,
+  .learn-topic-card:first-child,
+  .learn-topic-card:last-child {
+    padding: 10px;
+  }
+}

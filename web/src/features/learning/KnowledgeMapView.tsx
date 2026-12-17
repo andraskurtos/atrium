@@ -42,7 +42,7 @@ import type {
   LearnScope,
   ThemePreference,
 } from '../../types/atrium';
-import { CloseIcon, PlusIcon } from '../../shared/components/Icons';
+import { CloseIcon, GraduationCapIcon, PlusIcon } from '../../shared/components/Icons';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 
 const MASTERY_BANDS: MasteryBand[] = ['mastered', 'learning', 'due', 'unassessed'];
@@ -894,7 +894,8 @@ function ConceptInspector({
           className="btn btn-primary btn-xs kg-learn-btn"
           onClick={() => onStartLearn(buildLearnScopeFromConcept(detail), concept.canonicalName)}
         >
-          🎓 Learn / Review
+          <GraduationCapIcon width={13} height={13} />
+          Learn / Review
         </button>
       )}
 

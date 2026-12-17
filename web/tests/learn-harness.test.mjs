@@ -301,13 +301,12 @@ test('Task 6 integration: ChatSidebar, LearningPage Sessions sub-tab, University
   const readSrc = (rel) => readFileSync(resolve(__dirname, '..', 'src', rel), 'utf8');
 
   const chatSidebar = readSrc('features/chat/ChatSidebar.tsx');
-  assert.match(chatSidebar, /🎓 Learn/);
   assert.match(chatSidebar, /onOpenLearnPicker/);
 
   const learningPage = readSrc('features/learning/LearningPage.tsx');
   assert.match(learningPage, /export type LearningSubTab = 'curriculums' \| 'sessions' \| 'graph' \| 'review'/);
   assert.match(learningPage, /Saved Reference Notes &amp; Quizzes remain intact/);
-  assert.match(learningPage, /🎓 Learn/);
+  assert.match(learningPage, /GraduationCapIcon/);
 
   const universityPage = readSrc('features/university/UniversityPage.tsx');
   assert.match(universityPage, /Study Weak Lectures in Learn Mode/);
