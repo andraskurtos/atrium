@@ -34,6 +34,7 @@ import {
   SearchIcon,
   UploadIcon,
 } from '../../shared/components/Icons';
+import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import { PaperclipIcon, PencilIcon, SparklesIcon } from './NotesToolbarIcons';
 
 const SHOW_UNI_KEY = 'atrium.notes.sidebar.showUni';
@@ -981,31 +982,17 @@ export function NotesSidebar({
             />
           </div>
 
-          <div
-            className="notes-search-modes"
-            role="group"
-            aria-label="Search mode"
-          >
-            {(
-              [
-                { id: 'titles', label: 'Titles' },
-                { id: 'content', label: 'Content' },
-                { id: 'tags', label: 'Tags' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                aria-pressed={searchMode === opt.id}
-                className={`notes-search-mode-btn ${
-                  searchMode === opt.id ? 'is-active' : ''
-                }`}
-                onClick={() => onSearchModeChange(opt.id)}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedToggle
+            value={searchMode}
+            onChange={onSearchModeChange}
+            ariaLabel="Search mode"
+            columns={3}
+            options={[
+              { id: 'titles', label: 'Titles' },
+              { id: 'content', label: 'Content' },
+              { id: 'tags', label: 'Tags' },
+            ]}
+          />
 
           <div className="notes-sections-dropdown" ref={sectionsMenuRef}>
             <button

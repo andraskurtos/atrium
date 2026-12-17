@@ -43,6 +43,7 @@ import type {
   ThemePreference,
 } from '../../types/atrium';
 import { CloseIcon, PlusIcon } from '../../shared/components/Icons';
+import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 
 const MASTERY_BANDS: MasteryBand[] = ['mastered', 'learning', 'due', 'unassessed'];
 
@@ -639,26 +640,17 @@ export function KnowledgeMapView({
             </option>
           ))}
         </select>
-        <div className="kg-view-toggle" role="tablist" aria-label="View mode">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'map'}
-            className={`kg-toggle-btn ${viewMode === 'map' ? 'kg-toggle-active' : ''}`}
-            onClick={() => setViewMode('map')}
-          >
-            Map
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'list'}
-            className={`kg-toggle-btn ${viewMode === 'list' ? 'kg-toggle-active' : ''}`}
-            onClick={() => setViewMode('list')}
-          >
-            List
-          </button>
-        </div>
+        <SegmentedToggle
+          value={viewMode}
+          onChange={setViewMode}
+          ariaLabel="View mode"
+          groupRole="tablist"
+          optionRole="tab"
+          options={[
+            { id: 'map', label: 'Map' },
+            { id: 'list', label: 'List' },
+          ]}
+        />
         <button type="button" className="btn btn-secondary btn-xs" onClick={() => setShowAddModal(true)}>
           <PlusIcon />
           <span>Concept</span>

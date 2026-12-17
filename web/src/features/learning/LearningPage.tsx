@@ -88,6 +88,7 @@ import {
   NoteIcon,
   PlusIcon,
 } from '../../shared/components/Icons';
+import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import { QuizGeneratorModal } from '../study/QuizGeneratorModal';
 import { KnowledgeMapView } from './KnowledgeMapView';
 
@@ -2749,24 +2750,16 @@ export function LearningPage({
         </div>
 
         <div className="learn-overview-actions">
-          <div className="learn-chat-filter" role="group" aria-label="Filter sessions">
-            {(['all', 'active', 'completed'] as const).map((filterKey) => (
-              <button
-                key={filterKey}
-                type="button"
-                className={`learn-filter-pill ${
-                  sessionStageFilter === filterKey ? 'is-active' : ''
-                }`}
-                onClick={() => setSessionStageFilter(filterKey)}
-              >
-                {filterKey === 'all'
-                  ? `All (${learnSessions.length})`
-                  : filterKey === 'active'
-                    ? 'Active'
-                    : 'Completed'}
-              </button>
-            ))}
-          </div>
+          <SegmentedToggle
+            value={sessionStageFilter}
+            onChange={setSessionStageFilter}
+            ariaLabel="Filter sessions"
+            options={[
+              { id: 'all', label: `All (${learnSessions.length})` },
+              { id: 'active', label: 'Active' },
+              { id: 'completed', label: 'Completed' },
+            ]}
+          />
           {onOpenLearnPicker && (
             <button
               type="button"
@@ -2956,56 +2949,34 @@ export function LearningPage({
             </div>
           </div>
 
-          <div
-            className="learn-subnav"
-            role="group"
-            aria-label="Structured Learning sections"
-          >
-            <button
-              id="learn-tab-curriculums"
-              type="button"
-              className={`segmented-btn ${
-                activeTab === 'curriculums' ? 'is-active' : ''
-              }`}
-              aria-pressed={activeTab === 'curriculums'}
-              onClick={() => switchSubTab('curriculums')}
-            >
-              Curriculums ({curriculums.length})
-            </button>
-            <button
-              id="learn-tab-sessions"
-              type="button"
-              className={`segmented-btn ${
-                activeTab === 'sessions' ? 'is-active' : ''
-              }`}
-              aria-pressed={activeTab === 'sessions'}
-              onClick={() => switchSubTab('sessions')}
-            >
-              Sessions ({learnSessions.length})
-            </button>
-            <button
-              id="learn-tab-review"
-              type="button"
-              className={`segmented-btn ${
-                activeTab === 'review' ? 'is-active' : ''
-              }`}
-              aria-pressed={activeTab === 'review'}
-              onClick={() => switchSubTab('review')}
-            >
-              Review Queue{dueCount > 0 ? ` (${dueCount})` : ''}
-            </button>
-            <button
-              id="learn-tab-graph"
-              type="button"
-              className={`segmented-btn ${
-                activeTab === 'graph' ? 'is-active' : ''
-              }`}
-              aria-pressed={activeTab === 'graph'}
-              onClick={() => switchSubTab('graph')}
-            >
-              Knowledge Map
-            </button>
-          </div>
+          <SegmentedToggle
+            value={activeTab}
+            onChange={switchSubTab}
+            ariaLabel="Structured Learning sections"
+            columns={2}
+            options={[
+              {
+                id: 'curriculums',
+                domId: 'learn-tab-curriculums',
+                label: `Curriculums (${curriculums.length})`,
+              },
+              {
+                id: 'sessions',
+                domId: 'learn-tab-sessions',
+                label: `Sessions (${learnSessions.length})`,
+              },
+              {
+                id: 'review',
+                domId: 'learn-tab-review',
+                label: `Review Queue${dueCount > 0 ? ` (${dueCount})` : ''}`,
+              },
+              {
+                id: 'graph',
+                domId: 'learn-tab-graph',
+                label: 'Knowledge Map',
+              },
+            ]}
+          />
         </div>
       </div>
 

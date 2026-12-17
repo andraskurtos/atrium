@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type RefObject } from 'react';
 import type { CaptureKind } from '../../types/atrium';
+import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import { TimeInput } from '../../shared/components/TimeInput';
 
 interface QuickCaptureProps {
@@ -20,7 +21,6 @@ export function QuickCapture({
   onCapture,
 }: QuickCaptureProps) {
   const [kind, setKind] = useState<CaptureKind>('task');
-  const [hasToggledKind, setHasToggledKind] = useState(false);
   const [text, setText] = useState('');
   const [eventTime, setEventTime] = useState('15:30');
 
@@ -44,36 +44,17 @@ export function QuickCapture({
   return (
     <section className="composer-pill" aria-label="Quick capture">
       <form className="composer-pill-form" onSubmit={handleSubmit}>
-        <div
-          className="composer-segmented"
-          data-kind={kind}
-          role="radiogroup"
-          aria-label="Capture type"
-        >
-          <span
-            key={kind}
-            className={`composer-seg-thumb is-${kind} ${hasToggledKind ? 'is-animating' : ''}`}
-            aria-hidden="true"
-          />
-          {(['task', 'event'] as const).map((option) => (
-            <button
-              key={option}
-              id={`capture-mode-${option}`}
-              type="button"
-              role="radio"
-              aria-checked={kind === option}
-              className={`composer-seg-btn ${kind === option ? 'is-active' : ''}`}
-              onClick={() => {
-                if (option !== kind) {
-                  setHasToggledKind(true);
-                  setKind(option);
-                }
-              }}
-            >
-              {option === 'task' ? 'Task' : 'Event'}
-            </button>
-          ))}
-        </div>
+        <SegmentedToggle
+          value={kind}
+          onChange={setKind}
+          ariaLabel="Capture type"
+          groupRole="radiogroup"
+          optionRole="radio"
+          options={[
+            { id: 'task', label: 'Task', domId: 'capture-mode-task' },
+            { id: 'event', label: 'Event', domId: 'capture-mode-event' },
+          ]}
+        />
 
         <div className="composer-pill-input-wrap">
           <label className="sr-only" htmlFor="quick-capture-input">

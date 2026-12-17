@@ -344,7 +344,7 @@
 
 ## 8. Frontend Shared Primitives, Types & CSS Cascade
 
-- **Shared (`web/src/shared/`):** `components/CommandPalette.tsx`, `components/Icons.tsx`, `components/MobileActionSheet.tsx`, `components/MobileDepthPager.tsx`, `components/MobileTabBar.tsx`, `components/TimeInput.tsx`, `components/TopBar.tsx`, `hooks/useApiHealth.ts`, `hooks/useIsMobileViewport.ts`, `hooks/useTheme.ts`, `hooks/useVisualViewport.ts`, `lib/dialogDismiss.ts`, `lib/mobileDepthPager.ts`, `lib/mobileViewport.ts`
+- **Shared (`web/src/shared/`):** `components/CommandPalette.tsx`, `components/Icons.tsx`, `components/MobileActionSheet.tsx`, `components/MobileDepthPager.tsx`, `components/MobileTabBar.tsx`, `components/SegmentedToggle.tsx`, `components/TimeInput.tsx`, `components/TopBar.tsx`, `hooks/useApiHealth.ts`, `hooks/useIsMobileViewport.ts`, `hooks/useTheme.ts`, `hooks/useVisualViewport.ts`, `lib/dialogDismiss.ts`, `lib/mobileDepthPager.ts`, `lib/mobileViewport.ts`
 - **Domain Types (`web/src/types/`):** `account.ts`, `ai.ts`, `atrium.ts`, `calendar.ts`, `core.ts`, `knowledgeGraph.ts`, `learning.ts`, `notes.ts`, `recipes.ts`, `study.ts`, `university.ts`
 - **CSS Cascade Order (`web/src/styles.css` — keep `mobile-guard.css` LAST):**
   1. `web/src/styles/base.css`

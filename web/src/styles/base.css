@@ -527,3 +527,137 @@ select {
   border-top: 1px solid var(--border);
   flex-wrap: wrap;
 }
+
+/* ========================
+   Shared Segmented Toggle
+   ======================== */
+.seg-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-rail);
+  border: 1px solid var(--border);
+}
+
+.seg-toggle--block {
+  display: grid;
+  grid-template-columns: repeat(var(--seg-cols, 2), minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  width: 100%;
+}
+
+.seg-toggle-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface);
+  box-shadow: var(--shadow-soft);
+  pointer-events: none;
+  will-change: transform, width, height;
+}
+
+.seg-toggle-btn {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  padding: 5px 12px;
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+  font-weight: 550;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--dur-fast) var(--ease-spring);
+}
+
+.seg-toggle-btn:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.seg-toggle-btn.is-active {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.seg-toggle-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Semantic tones (attendance states) */
+.seg-toggle-thumb.is-attended {
+  background-color: var(--ok);
+  box-shadow: none;
+}
+
+.seg-toggle-btn.is-attended.is-active {
+  color: var(--accent-fg);
+}
+
+.seg-toggle-thumb.is-missed {
+  background-color: var(--danger);
+  box-shadow: none;
+}
+
+.seg-toggle-btn.is-missed.is-active {
+  color: var(--accent-fg);
+}
+
+.seg-toggle-thumb.is-excused {
+  background-color: var(--border-strong);
+  box-shadow: none;
+}
+
+.seg-toggle-btn.is-excused.is-active {
+  color: var(--text);
+}
+
+@keyframes seg-toggle-squash {
+  0% {
+    scale: 1 1;
+  }
+  42% {
+    scale: 1.12 0.88;
+  }
+  100% {
+    scale: 1 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .seg-toggle-thumb {
+    transition:
+      transform 280ms var(--ease-spring),
+      width 280ms var(--ease-spring),
+      height 280ms var(--ease-spring);
+  }
+
+  .seg-toggle-thumb.is-squashing {
+    animation: seg-toggle-squash 280ms var(--ease-spring);
+  }
+
+  .seg-toggle-btn:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+}
+
+@media (max-width: 767px) {
+  .seg-toggle-btn {
+    min-height: 36px;
+    padding: 6px 10px;
+  }
+}

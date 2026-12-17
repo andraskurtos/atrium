@@ -14,6 +14,7 @@ import {
 } from '../chat/aiConfigClient';
 import { ApiError, formatRelativeTime, type CreateInvitePayload } from './authClient';
 import { getVoiceConfig } from '../chat/voiceClient';
+import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import type {
   AccountPreferences,
   AgentToken,
@@ -1206,38 +1207,63 @@ export function AccountPage({
           <div className="preferences-stack">
             <div className="form-field">
               <span className="field-label">Color theme</span>
-              <div
-                className="segmented-group"
-                role="radiogroup"
-                aria-label="Color theme"
-              >
-                {(
-                  [
-                    { id: 'system', label: 'System', shortLabel: 'System' },
-                    { id: 'light', label: 'Light · Warm Linen', shortLabel: 'Light' },
-                    { id: 'dark', label: 'Dark · Warm Obsidian', shortLabel: 'Dark' },
-                  ] as const
-                ).map((option) => (
-                  <button
-                    key={option.id}
-                    id={`pref-theme-${option.id}`}
-                    type="button"
-                    role="radio"
-                    aria-checked={theme === option.id}
-                    className={`segmented-btn ${
-                      theme === option.id ? 'is-active' : ''
-                    }`}
-                    onClick={() => {
-                      onSetTheme(option.id);
-                      void onUpdatePreferences({ ...preferences, theme: option.id });
-                      onAnnounce(`Theme set to ${option.label}`);
-                    }}
-                  >
-                    <span className="seg-label-desktop">{option.label}</span>
-                    <span className="seg-label-mobile">{option.shortLabel}</span>
-                  </button>
-                ))}
-              </div>
+              <SegmentedToggle
+                value={theme}
+                ariaLabel="Color theme"
+                columns={3}
+                groupRole="radiogroup"
+                optionRole="radio"
+                onChange={(nextTheme) => {
+                  const label =
+                    nextTheme === 'light'
+                      ? 'Light · Warm Linen'
+                      : nextTheme === 'dark'
+                        ? 'Dark · Warm Obsidian'
+                        : 'System';
+                  onSetTheme(nextTheme);
+                  void onUpdatePreferences({
+                    ...preferences,
+                    theme: nextTheme,
+                  });
+                  onAnnounce(`Theme set to ${label}`);
+                }}
+                options={[
+                  {
+                    id: 'system',
+                    domId: 'pref-theme-system',
+                    label: (
+                      <>
+                        <span className="seg-label-desktop">System</span>
+                        <span className="seg-label-mobile">System</span>
+                      </>
+                    ),
+                  },
+                  {
+                    id: 'light',
+                    domId: 'pref-theme-light',
+                    label: (
+                      <>
+                        <span className="seg-label-desktop">
+                          Light · Warm Linen
+                        </span>
+                        <span className="seg-label-mobile">Light</span>
+                      </>
+                    ),
+                  },
+                  {
+                    id: 'dark',
+                    domId: 'pref-theme-dark',
+                    label: (
+                      <>
+                        <span className="seg-label-desktop">
+                          Dark · Warm Obsidian
+                        </span>
+                        <span className="seg-label-mobile">Dark</span>
+                      </>
+                    ),
+                  },
+                ]}
+              />
             </div>
 
             <div className="form-grid-2">

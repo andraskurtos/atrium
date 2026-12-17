@@ -26,6 +26,7 @@ import type {
   VoiceConfig,
 } from '../../types/atrium';
 import { CloseIcon, PlusIcon } from '../../shared/components/Icons';
+import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import { ChatMessageBubble } from './ChatMessageBubble';
 
 interface ChatSidebarProps {
@@ -468,39 +469,29 @@ export function ChatSidebar({
           </button>
         )}
         {onSelectMode && (
-          <div
+          <SegmentedToggle
+            value={resolvedMode}
+            onChange={onSelectMode}
+            ariaLabel="Chat layout mode"
             className="chat-mode-switcher"
-            role="group"
-            aria-label="Chat layout mode"
-          >
-            <button
-              type="button"
-              className={`chat-mode-pill ${resolvedMode === 'spotlight' ? 'is-active' : ''}`}
-              aria-pressed={resolvedMode === 'spotlight'}
-              onClick={() => onSelectMode('spotlight')}
-              title="Floating Spotlight (⌘J / Ctrl+J)"
-            >
-              Spotlight
-            </button>
-            <button
-              type="button"
-              className={`chat-mode-pill ${resolvedMode === 'sidecar' ? 'is-active' : ''}`}
-              aria-pressed={resolvedMode === 'sidecar'}
-              onClick={() => onSelectMode('sidecar')}
-              title="Split Sidecar (⌘⇧J / Ctrl+Shift+J)"
-            >
-              Sidecar
-            </button>
-            <button
-              type="button"
-              className={`chat-mode-pill ${resolvedMode === 'studio' ? 'is-active' : ''}`}
-              aria-pressed={resolvedMode === 'studio'}
-              onClick={() => onSelectMode('studio')}
-              title="Full-Focus Studio (⌘⌥J / Ctrl+Alt+J)"
-            >
-              Studio
-            </button>
-          </div>
+            options={[
+              {
+                id: 'spotlight',
+                label: 'Spotlight',
+                title: 'Floating Spotlight (⌘J / Ctrl+J)',
+              },
+              {
+                id: 'sidecar',
+                label: 'Sidecar',
+                title: 'Split Sidecar (⌘⇧J / Ctrl+Shift+J)',
+              },
+              {
+                id: 'studio',
+                label: 'Studio',
+                title: 'Full-Focus Studio (⌘⌥J / Ctrl+Alt+J)',
+              },
+            ]}
+          />
         )}
         {!onSelectMode && (
           <button

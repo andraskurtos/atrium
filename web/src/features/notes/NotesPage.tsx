@@ -125,6 +125,7 @@ import { ExplainerViewerModal } from '../study/ExplainerViewerModal';
 import { MenuIcon, MoreHorizontalIcon } from '../../shared/components/Icons';
 import { InkCanvas } from './InkCanvas';
 import { NotesToolbarCollapse } from './NotesToolbarCollapse';
+import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import {
   MicIcon,
   PencilIcon,
@@ -3150,31 +3151,44 @@ export function NotesPage({
 
           {activeNote && activeNote.noteKind !== 'handwritten' && (
             <>
-              <div
+              <SegmentedToggle
+                value={mode}
+                onChange={switchMode}
+                ariaLabel="Editor view mode"
                 className="notes-mode-switcher"
-                role="group"
-                aria-label="Editor view mode"
-              >
-                {(
-                  [
-                    { id: 'live', label: 'Live Preview', shortLabel: 'Live' },
-                    { id: 'reading', label: 'Reading', shortLabel: 'Read' },
-                    { id: 'source', label: 'Source', shortLabel: 'Src' },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    id={`notes-mode-${opt.id}`}
-                    type="button"
-                    aria-pressed={mode === opt.id}
-                    className={`mode-chip ${mode === opt.id ? 'is-active' : ''}`}
-                    onClick={() => switchMode(opt.id)}
-                  >
-                    <span className="notes-label-desktop">{opt.label}</span>
-                    <span className="notes-label-mobile">{opt.shortLabel}</span>
-                  </button>
-                ))}
-              </div>
+                options={[
+                  {
+                    id: 'live',
+                    domId: 'notes-mode-live',
+                    label: (
+                      <>
+                        <span className="notes-label-desktop">Live Preview</span>
+                        <span className="notes-label-mobile">Live</span>
+                      </>
+                    ),
+                  },
+                  {
+                    id: 'reading',
+                    domId: 'notes-mode-reading',
+                    label: (
+                      <>
+                        <span className="notes-label-desktop">Reading</span>
+                        <span className="notes-label-mobile">Read</span>
+                      </>
+                    ),
+                  },
+                  {
+                    id: 'source',
+                    domId: 'notes-mode-source',
+                    label: (
+                      <>
+                        <span className="notes-label-desktop">Source</span>
+                        <span className="notes-label-mobile">Src</span>
+                      </>
+                    ),
+                  },
+                ]}
+              />
 
               <input
                 ref={inlineImageInputRef}

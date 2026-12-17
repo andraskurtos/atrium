@@ -60,6 +60,7 @@ import {
   UploadIcon,
 } from '../../shared/components/Icons';
 import { TimeInput } from '../../shared/components/TimeInput';
+import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 
 interface CalendarCardProps {
   todayKey: string;
@@ -604,26 +605,18 @@ export function CalendarCard({
         </div>
 
         {editingEventId && editingIsRecurring && (
-          <div className="recurrence-scope-group" role="radiogroup" aria-label="Edit scope">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={editScope === 'single'}
-              className={`mode-chip ${editScope === 'single' ? 'is-active' : ''}`}
-              onClick={() => setEditScope('single')}
-            >
-              This event only
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={editScope === 'series'}
-              className={`mode-chip ${editScope === 'series' ? 'is-active' : ''}`}
-              onClick={() => setEditScope('series')}
-            >
-              All events in series
-            </button>
-          </div>
+          <SegmentedToggle
+            value={editScope}
+            onChange={setEditScope}
+            ariaLabel="Edit scope"
+            columns={2}
+            groupRole="radiogroup"
+            optionRole="radio"
+            options={[
+              { id: 'single', label: 'This event only' },
+              { id: 'series', label: 'All events in series' },
+            ]}
+          />
         )}
 
         <input

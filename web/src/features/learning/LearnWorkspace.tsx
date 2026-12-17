@@ -86,6 +86,7 @@ import type {
   LaunchQuizOptions,
 } from '../study/useStudyActivityLauncher';
 import { ChevronLeftIcon, CloseIcon, PlusIcon } from '../../shared/components/Icons';
+import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import { InlineExplainerFrame } from '../study/InlineExplainerFrame';
 import { InkCanvas } from '../notes/InkCanvas';
 import { MarkdownAttachmentImage } from '../notes/MarkdownAttachmentImage';
@@ -1704,32 +1705,32 @@ export function LearnWorkspace({
       )}
 
       {/* Mobile Pane Toggle */}
-      <div className="learn-mobile-switcher" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mobilePane === 'textbook'}
-          className={`learn-mobile-tab ${mobilePane === 'textbook' ? 'is-active' : ''}`}
-          onClick={() => {
-            setMobilePane('textbook');
-            setUnreadTextbookUpdate(false);
-          }}
-        >
-          <span>📖 Textbook</span>
-          {unreadTextbookUpdate && mobilePane !== 'textbook' && (
-            <span className="learn-unread-dot" aria-label="Updated" />
-          )}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mobilePane === 'chat'}
-          className={`learn-mobile-tab ${mobilePane === 'chat' ? 'is-active' : ''}`}
-          onClick={() => setMobilePane('chat')}
-        >
-          <span>💬 Tutor Q&amp;A</span>
-        </button>
-      </div>
+      <SegmentedToggle
+        value={mobilePane}
+        ariaLabel="Textbook or tutor pane"
+        columns={2}
+        groupRole="tablist"
+        optionRole="tab"
+        className="learn-mobile-switcher"
+        onChange={(next) => {
+          setMobilePane(next);
+          if (next === 'textbook') setUnreadTextbookUpdate(false);
+        }}
+        options={[
+          {
+            id: 'textbook',
+            label: (
+              <>
+                <span>Textbook</span>
+                {unreadTextbookUpdate && mobilePane !== 'textbook' && (
+                  <span className="learn-unread-dot" aria-label="Updated" />
+                )}
+              </>
+            ),
+          },
+          { id: 'chat', label: 'Tutor Q&A' },
+        ]}
+      />
 
       {/* Main Split Body */}
       {loadingSession && !session ? (
@@ -2356,22 +2357,15 @@ export function LearnWorkspace({
                   🎙️ Voice{voiceMode ? ' On' : ''}
                 </button>
                 {hasPages && session.stage === 'teaching' && (
-                  <div className="learn-chat-filter" role="group">
-                    <button
-                      type="button"
-                      className={`learn-filter-pill ${!showAllMessages ? 'is-active' : ''}`}
-                      onClick={() => setShowAllMessages(false)}
-                    >
-                      This page
-                    </button>
-                    <button
-                      type="button"
-                      className={`learn-filter-pill ${showAllMessages ? 'is-active' : ''}`}
-                      onClick={() => setShowAllMessages(true)}
-                    >
-                      All
-                    </button>
-                  </div>
+                  <SegmentedToggle
+                    value={showAllMessages ? 'all' : 'page'}
+                    ariaLabel="Message scope"
+                    onChange={(next) => setShowAllMessages(next === 'all')}
+                    options={[
+                      { id: 'page', label: 'This page' },
+                      { id: 'all', label: 'All' },
+                    ]}
+                  />
                 )}
               </div>
             </div>

@@ -11,6 +11,7 @@ import type {
   UniversityCourseActivity,
 } from '../../types/atrium';
 import { CloseIcon } from '../../shared/components/Icons';
+import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 
 interface ItemGradeModalProps {
   open: boolean;
@@ -224,28 +225,15 @@ export function ItemGradeModal({
       </div>
 
       <form className="uni-form" onSubmit={handleSubmit}>
-        <div
-          className="uni-grade-mode-toggle"
-          role="group"
-          aria-label="Grade input mode"
-        >
-          <button
-            type="button"
-            className={`uni-seg-btn ${mode === 'percent' ? 'is-active' : ''}`}
-            aria-pressed={mode === 'percent'}
-            onClick={() => setMode('percent')}
-          >
-            Percentage (%)
-          </button>
-          <button
-            type="button"
-            className={`uni-seg-btn ${mode === 'score' ? 'is-active' : ''}`}
-            aria-pressed={mode === 'score'}
-            onClick={() => setMode('score')}
-          >
-            Score / Max
-          </button>
-        </div>
+        <SegmentedToggle
+          value={mode}
+          onChange={setMode}
+          ariaLabel="Grade input mode"
+          options={[
+            { id: 'percent', label: 'Percentage (%)' },
+            { id: 'score', label: 'Score / Max' },
+          ]}
+        />
 
         {mode === 'percent' ? (
           <label className="field-group">

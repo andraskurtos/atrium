@@ -13,6 +13,7 @@ import type {
   UniversityQuizDetail,
 } from '../../types/atrium';
 import { CloseIcon } from '../../shared/components/Icons';
+import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 
 type QuizPlayMode = 'study' | 'exam';
 
@@ -290,22 +291,15 @@ export function QuizPlayerModal({
               )}
             </div>
             <div className="avatar-actions">
-              <div className="quiz-mode-switch" role="group" aria-label="Quiz mode">
-                <button
-                  type="button"
-                  className={`mode-chip ${mode === 'study' ? 'is-active' : ''}`}
-                  onClick={() => handleSwitchMode('study')}
-                >
-                  Study
-                </button>
-                <button
-                  type="button"
-                  className={`mode-chip ${mode === 'exam' ? 'is-active' : ''}`}
-                  onClick={() => handleSwitchMode('exam')}
-                >
-                  Exam
-                </button>
-              </div>
+              <SegmentedToggle
+                value={mode}
+                onChange={handleSwitchMode}
+                ariaLabel="Quiz mode"
+                options={[
+                  { id: 'study', label: 'Study' },
+                  { id: 'exam', label: 'Exam' },
+                ]}
+              />
               <button
                 type="button"
                 className="btn btn-ghost btn-icon-sm"

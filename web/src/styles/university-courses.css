@@ -984,13 +984,13 @@
 }
 
 /* Inset rounded rows (mirror the dashboard checklist rows) */
-.uni-items-list {
+.university-page-container .uni-items-list {
   border-top: none;
   gap: 8px;
 }
 
-.uni-item-row,
-.uni-items-list > .uni-item-row:last-child {
+.university-page-container .uni-item-row,
+.university-page-container .uni-items-list > .uni-item-row:last-child {
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -1001,7 +1001,7 @@
     transform var(--dur-fast) var(--ease-spring);
 }
 
-.uni-item-row:hover {
+.university-page-container .uni-item-row:hover {
   background-color: var(--surface);
   border-color: var(--border-strong);
   transform: translateX(2px);
@@ -1149,8 +1149,14 @@
     gap: 12px;
   }
 
-  .uni-item-row,
-  .uni-items-list > .uni-item-row:last-child {
+  .university-page-container .uni-item-row,
+  .university-page-container .uni-items-list > .uni-item-row:last-child {
     padding: 10px;
+  }
+
+  .uni-attendance-toggle {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%;
   }
 }

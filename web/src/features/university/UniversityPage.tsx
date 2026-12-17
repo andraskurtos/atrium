@@ -107,6 +107,7 @@ import { MobileActionSheet, type ActionSheetItem } from '../../shared/components
 import { QuizGeneratorModal } from '../study/QuizGeneratorModal';
 import { TimeInput } from '../../shared/components/TimeInput';
 import { UniversityCalendarCard } from './UniversityCalendarCard';
+import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import {
   CardsIcon,
   FileTextIcon,
@@ -2151,30 +2152,19 @@ export function UniversityPage({
       className="dashboard-container university-page-container"
       data-uni-mobile-tab={mobileSubTab}
     >
-      <div
-        className="segmented-group uni-mobile-subtabs uni-mobile-only"
-        role="tablist"
-        aria-label="University sections"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mobileSubTab === 'courses'}
-          className={`segmented-btn ${mobileSubTab === 'courses' ? 'is-active' : ''}`}
-          onClick={() => setMobileSubTab('courses')}
-        >
-          Courses
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mobileSubTab === 'schedule'}
-          className={`segmented-btn ${mobileSubTab === 'schedule' ? 'is-active' : ''}`}
-          onClick={() => setMobileSubTab('schedule')}
-        >
-          Schedule
-        </button>
-      </div>
+      <SegmentedToggle
+        value={mobileSubTab}
+        onChange={setMobileSubTab}
+        ariaLabel="University sections"
+        columns={2}
+        groupRole="tablist"
+        optionRole="tab"
+        className="uni-mobile-subtabs uni-mobile-only"
+        options={[
+          { id: 'courses', label: 'Courses' },
+          { id: 'schedule', label: 'Schedule' },
+        ]}
+      />
 
       <main className="focus-stream university-main">
         <header className="stream-header uni-page-header">
@@ -2231,34 +2221,19 @@ export function UniversityPage({
               </p>
 
               <div className="uni-filter-bar" aria-label="Course filters">
-                <div className="uni-semester-pills" role="group" aria-label="Semester filter">
-                  <button
-                    type="button"
-                    className={`uni-filter-pill ${semesterFilter === 'all' ? 'is-active' : ''}`}
-                    onClick={() => setSemesterFilter('all')}
-                  >
-                    All semesters
-                  </button>
-                  {semesters.map((sem) => (
-                    <button
-                      key={sem}
-                      type="button"
-                      className={`uni-filter-pill ${semesterFilter === sem ? 'is-active' : ''}`}
-                      onClick={() => setSemesterFilter(sem)}
-                    >
-                      {sem}
-                    </button>
-                  ))}
-                  {hasUnassignedSemester && (
-                    <button
-                      type="button"
-                      className={`uni-filter-pill ${semesterFilter === '__unassigned__' ? 'is-active' : ''}`}
-                      onClick={() => setSemesterFilter('__unassigned__')}
-                    >
-                      Unassigned
-                    </button>
-                  )}
-                </div>
+                <SegmentedToggle
+                  value={semesterFilter}
+                  onChange={setSemesterFilter}
+                  ariaLabel="Semester filter"
+                  className="uni-semester-pills"
+                  options={[
+                    { id: 'all', label: 'All semesters' },
+                    ...semesters.map((sem) => ({ id: sem, label: sem })),
+                    ...(hasUnassignedSemester
+                      ? [{ id: '__unassigned__', label: 'Unassigned' }]
+                      : []),
+                  ]}
+                />
 
                 <select
                   aria-label="Filter courses by status"
@@ -3684,51 +3659,36 @@ export function UniversityPage({
                                         );
                                       })()}
 
-                                    <div
-                                      className="uni-attendance-segment"
-                                      role="group"
-                                      aria-label={`Attendance for ${item.title}`}
-                                    >
-                                      {ATTENDANCE_STATUSES.map((st) => (
-                                        <button
-                                          key={st}
-                                          type="button"
-                                          className={`uni-seg-btn is-${st} ${
-                                            item.attendanceStatus === st
-                                              ? 'is-active'
-                                              : ''
-                                          }`}
-                                          aria-pressed={
-                                            item.attendanceStatus === st
-                                          }
-                                          disabled={Boolean(busyActionIds[item.id])}
-                                          onClick={() => {
-                                            if (busyActionIds[item.id]) return;
-                                            setBusyActionIds((prev) => ({
-                                              ...prev,
-                                              [item.id]: true,
-                                            }));
-                                            void onUpdateItemAttendance(
-                                              item.id,
-                                              st,
-                                            )
-                                              .catch(() => undefined)
-                                              .finally(() => {
-                                                setBusyActionIds((prev) => {
-                                                  const next = { ...prev };
-                                                  delete next[item.id];
-                                                  return next;
-                                                });
-                                              });
-                                          }}
-                                        >
-                                          {getAttendanceStatusLabel(
-                                            st,
-                                            activity.activityType,
-                                          )}
-                                        </button>
-                                      ))}
-                                    </div>
+                                    <SegmentedToggle
+                                      value={item.attendanceStatus}
+                                      ariaLabel={`Attendance for ${item.title}`}
+                                      className="uni-attendance-toggle"
+                                      onChange={(st) => {
+                                        if (busyActionIds[item.id]) return;
+                                        setBusyActionIds((prev) => ({
+                                          ...prev,
+                                          [item.id]: true,
+                                        }));
+                                        void onUpdateItemAttendance(item.id, st)
+                                          .catch(() => undefined)
+                                          .finally(() => {
+                                            setBusyActionIds((prev) => {
+                                              const next = { ...prev };
+                                              delete next[item.id];
+                                              return next;
+                                            });
+                                          });
+                                      }}
+                                      options={ATTENDANCE_STATUSES.map((st) => ({
+                                        id: st,
+                                        label: getAttendanceStatusLabel(
+                                          st,
+                                          activity.activityType,
+                                        ),
+                                        tone: st === 'pending' ? undefined : st,
+                                        disabled: Boolean(busyActionIds[item.id]),
+                                      }))}
+                                    />
 
                                     <div className="uni-item-mobile-bar uni-mobile-only">
                                       <div className="uni-item-mobile-primary">
@@ -4714,28 +4674,15 @@ export function UniversityPage({
 
           <fieldset className="uni-fieldset">
             <legend className="kicker">Grade &amp; Signature (Optional)</legend>
-            <div
-              className="uni-grade-mode-toggle"
-              role="group"
-              aria-label="Item grade input mode"
-            >
-              <button
-                type="button"
-                className={`uni-seg-btn ${itemGradeMode === 'percent' ? 'is-active' : ''}`}
-                aria-pressed={itemGradeMode === 'percent'}
-                onClick={() => setItemGradeMode('percent')}
-              >
-                Percentage (%)
-              </button>
-              <button
-                type="button"
-                className={`uni-seg-btn ${itemGradeMode === 'score' ? 'is-active' : ''}`}
-                aria-pressed={itemGradeMode === 'score'}
-                onClick={() => setItemGradeMode('score')}
-              >
-                Score / Max
-              </button>
-            </div>
+            <SegmentedToggle
+              value={itemGradeMode}
+              onChange={setItemGradeMode}
+              ariaLabel="Item grade input mode"
+              options={[
+                { id: 'percent', label: 'Percentage (%)' },
+                { id: 'score', label: 'Score / Max' },
+              ]}
+            />
 
             {itemGradeMode === 'percent' ? (
               <label className="field-group">
