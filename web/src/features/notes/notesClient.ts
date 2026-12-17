@@ -1,4 +1,5 @@
 import { ApiError, apiFetch } from '../account/authClient';
+import { buildCreateNoteBody } from './notesPayload';
 import type {
   NoteDetail,
   NoteFolder,
@@ -103,19 +104,7 @@ export async function createNote(input: {
 }): Promise<NoteDetail> {
   return apiFetch<NoteDetail>('/api/notes', {
     method: 'POST',
-    body: JSON.stringify({
-      title: input.title ?? null,
-      folderId: input.folderId ?? null,
-      universityCourseId: input.universityCourseId ?? null,
-      universityActivityItemId: input.universityActivityItemId ?? null,
-      learningCurriculumId: input.learningCurriculumId ?? null,
-      learningTopicId: input.learningTopicId ?? null,
-      content: input.content ?? '',
-      allowAgentRead: input.allowAgentRead,
-      syncToKnowledgeGraph: input.syncToKnowledgeGraph ?? null,
-      noteKind: input.noteKind ?? null,
-      readAloudScript: input.readAloudScript ?? null,
-    }),
+    body: JSON.stringify(buildCreateNoteBody(input)),
   });
 }
 

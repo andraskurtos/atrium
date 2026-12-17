@@ -71,6 +71,38 @@ public sealed class KnowledgeGraphServiceTests
     }
 
     [Fact]
+    public async Task GraphSettings_AutoExtractNotesToGraph_TogglesAndPersists()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        await SetupOwnerAsync(client);
+
+        var initial = await client.GetFromJsonAsync<KnowledgeGraphSettingsDto>("/api/learning/graph/settings");
+        Assert.NotNull(initial);
+        Assert.False(initial.AutoExtractNotesToGraph);
+
+        var enableRes = await client.PutAsJsonAsync(
+            "/api/learning/graph/settings",
+            new UpdateKnowledgeGraphSettingsRequest(AutoExtractNotesToGraph: true));
+        Assert.Equal(HttpStatusCode.OK, enableRes.StatusCode);
+        var enabled = await enableRes.Content.ReadFromJsonAsync<KnowledgeGraphSettingsDto>();
+        Assert.NotNull(enabled);
+        Assert.True(enabled.AutoExtractNotesToGraph);
+
+        var persisted = await client.GetFromJsonAsync<KnowledgeGraphSettingsDto>("/api/learning/graph/settings");
+        Assert.NotNull(persisted);
+        Assert.True(persisted.AutoExtractNotesToGraph);
+
+        var disableRes = await client.PutAsJsonAsync(
+            "/api/learning/graph/settings",
+            new UpdateKnowledgeGraphSettingsRequest(AutoExtractNotesToGraph: false));
+        Assert.Equal(HttpStatusCode.OK, disableRes.StatusCode);
+        var disabled = await disableRes.Content.ReadFromJsonAsync<KnowledgeGraphSettingsDto>();
+        Assert.NotNull(disabled);
+        Assert.False(disabled.AutoExtractNotesToGraph);
+    }
+
+    [Fact]
     public async Task ConceptsAndEdges_Crud_Rename_MasteryOverride_Tombstone_AndEdgeSuppression()
     {
         await using var factory = new TestAppFactory();

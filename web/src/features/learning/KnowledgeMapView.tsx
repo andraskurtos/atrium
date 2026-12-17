@@ -10,6 +10,7 @@ import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
 import {
   buildLearnScopeFromConcept,
   computeConceptNodeRadius,
+  computeFitCamera,
   filterGraphSnapshot,
   findNodeAtCanvasPoint,
   getConceptMasteryBand,
@@ -264,30 +265,17 @@ export function KnowledgeMapView({
       );
 
     const fitCamera = (updateZoomState = true) => {
-      if (simNodes.length === 0) return;
-      let minX = Number.POSITIVE_INFINITY;
-      let maxX = Number.NEGATIVE_INFINITY;
-      let minY = Number.POSITIVE_INFINITY;
-      let maxY = Number.NEGATIVE_INFINITY;
-      for (const n of simNodes) {
-        const r = computeConceptNodeRadius(degree.get(n.id) ?? 0, exposure.get(n.id) ?? 0) + 24;
-        minX = Math.min(minX, n.x - r);
-        maxX = Math.max(maxX, n.x + r);
-        minY = Math.min(minY, n.y - r);
-        maxY = Math.max(maxY, n.y + r);
-      }
-      const pad = 32;
-      const width = Math.max(1, maxX - minX + pad * 2);
-      const height = Math.max(1, maxY - minY + pad * 2);
-      const k = Math.min(1.5, Math.max(0.08, Math.min(canvasSize.width / width, canvasSize.height / height)));
-      const cx = (minX + maxX) / 2;
-      const cy = (minY + maxY) / 2;
-      cameraRef.current = {
-        x: canvasSize.width / 2 - cx * k,
-        y: canvasSize.height / 2 - cy * k,
-        k,
-      };
-      if (updateZoomState) setZoom(k);
+      const next = computeFitCamera(
+        simNodes.map((n) => ({
+          x: n.x,
+          y: n.y,
+          radius: computeConceptNodeRadius(degree.get(n.id) ?? 0, exposure.get(n.id) ?? 0) + 24,
+        })),
+        canvasSize,
+      );
+      if (!next) return;
+      cameraRef.current = next;
+      if (updateZoomState) setZoom(next.k);
     };
     fitCameraRef.current = fitCamera;
     autoFitRef.current = true;

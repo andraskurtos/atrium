@@ -47,6 +47,63 @@ export function computeConceptNodeRadius(
   return Math.min(22, Math.max(7, Math.round(raw)));
 }
 
+export interface FitCameraNode {
+  x: number;
+  y: number;
+  radius: number;
+}
+
+export interface FitCameraViewport {
+  width: number;
+  height: number;
+}
+
+export interface FitCameraTransform {
+  x: number;
+  y: number;
+  k: number;
+}
+
+/**
+ * Computes a camera transform that frames every node inside the viewport with
+ * padding. Radius is expanded by the caller for label clearance. Returns null
+ * when there is nothing to fit or the viewport is not measurable yet.
+ */
+export function computeFitCamera(
+  nodes: readonly FitCameraNode[],
+  viewport: FitCameraViewport,
+): FitCameraTransform | null {
+  if (nodes.length === 0 || viewport.width <= 0 || viewport.height <= 0) {
+    return null;
+  }
+
+  let minX = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  for (const node of nodes) {
+    minX = Math.min(minX, node.x - node.radius);
+    maxX = Math.max(maxX, node.x + node.radius);
+    minY = Math.min(minY, node.y - node.radius);
+    maxY = Math.max(maxY, node.y + node.radius);
+  }
+
+  const pad = 32;
+  const width = Math.max(1, maxX - minX + pad * 2);
+  const height = Math.max(1, maxY - minY + pad * 2);
+  const k = Math.min(
+    1.5,
+    Math.max(0.08, Math.min(viewport.width / width, viewport.height / height)),
+  );
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  return {
+    x: viewport.width / 2 - cx * k,
+    y: viewport.height / 2 - cy * k,
+    k,
+  };
+}
+
 export function filterGraphSnapshot(
   snapshot: KnowledgeGraphSnapshot,
   options: { query?: string; domain?: string; masteryBand?: MasteryBand | string },

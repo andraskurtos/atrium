@@ -135,6 +135,8 @@ public sealed class MigrationModelTests
         Assert.Contains("stt_api_key_encrypted", sql, StringComparison.Ordinal);
         Assert.Contains("stt_model", sql, StringComparison.Ordinal);
         Assert.Contains("stt_language", sql, StringComparison.Ordinal);
+        Assert.Contains("20261217120300_AddDefaultNoteAgentVisibility", sql, StringComparison.Ordinal);
+        Assert.Contains("default_allow_agent_read", sql, StringComparison.Ordinal);
     }
 
     [Fact]

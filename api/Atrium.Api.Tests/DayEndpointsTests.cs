@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Atrium.Api.Auth;
 using Atrium.Api.Days;
+using Atrium.Api.Notes;
 using Xunit;
 
 namespace Atrium.Api.Tests;
@@ -41,6 +42,41 @@ public sealed class DayEndpointsTests
         Assert.NotNull(session);
         memberClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
         return session;
+    }
+
+    [Fact]
+    public async Task DailyNoteCreation_RespectsDefaultAllowAgentReadPreference()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        await SetupOwnerAsync(client);
+
+        var disableRes = await client.PutAsJsonAsync(
+            "/api/account/preferences",
+            new UpdatePreferencesRequest(
+                "system", "monday", "24h", true, true, true, DefaultAllowAgentRead: false));
+        Assert.Equal(HttpStatusCode.OK, disableRes.StatusCode);
+
+        var putRes = await client.PutAsJsonAsync(
+            "/api/days/2026-11-26/note",
+            new UpsertDailyNoteRequest("Private daily reflection"));
+        Assert.Equal(HttpStatusCode.OK, putRes.StatusCode);
+        var daily = await putRes.Content.ReadFromJsonAsync<UpsertDailyNoteResponse>();
+        Assert.NotNull(daily);
+        Assert.NotNull(daily.Note);
+
+        var note = await client.GetFromJsonAsync<NoteDetailDto>($"/api/notes/{daily.Note.Id}");
+        Assert.NotNull(note);
+        Assert.False(note.AllowAgentRead);
+
+        var patRead = await (await client.PostAsJsonAsync(
+            "/api/account/tokens",
+            new CreateAgentTokenRequest("Notes Reader", ["notes:read"])))
+            .Content.ReadFromJsonAsync<CreateAgentTokenResponse>();
+        Assert.NotNull(patRead);
+        using var patClient = factory.CreateClient();
+        patClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", patRead.Secret);
+        Assert.Equal(HttpStatusCode.NotFound, (await patClient.GetAsync($"/api/notes/{daily.Note.Id}")).StatusCode);
     }
 
     [Fact]

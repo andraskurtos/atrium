@@ -235,6 +235,73 @@ public sealed class NoteEndpointsTests
     }
 
     [Fact]
+    public async Task DefaultNoteAgentVisibilityPreference_AppliesToNewNotes_AndExplicitOverrideWins()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        await SetupOwnerAsync(client);
+
+        var disableRes = await client.PutAsJsonAsync(
+            "/api/account/preferences",
+            new UpdatePreferencesRequest(
+                "system", "monday", "24h", true, true, true, DefaultAllowAgentRead: false));
+        Assert.Equal(HttpStatusCode.OK, disableRes.StatusCode);
+
+        // Omitted AllowAgentRead -> default preference (private from agents).
+        var defaultPrivate = await (await client.PostAsJsonAsync(
+            "/api/notes",
+            new CreateNoteRequest("Private By Default", null, "Default visibility body")))
+            .Content.ReadFromJsonAsync<NoteDetailDto>();
+        Assert.NotNull(defaultPrivate);
+        Assert.False(defaultPrivate.AllowAgentRead);
+        Assert.False(defaultPrivate.EffectiveAllowAgentRead);
+
+        // Explicit override still wins.
+        var explicitPublic = await (await client.PostAsJsonAsync(
+            "/api/notes",
+            new CreateNoteRequest("Explicit Public", null, "Explicit visibility body", AllowAgentRead: true)))
+            .Content.ReadFromJsonAsync<NoteDetailDto>();
+        Assert.NotNull(explicitPublic);
+        Assert.True(explicitPublic.AllowAgentRead);
+        Assert.True(explicitPublic.EffectiveAllowAgentRead);
+
+        // Linked note creation also inherits the default.
+        var linkedRes = await client.PostAsJsonAsync(
+            "/api/notes/linked",
+            new OpenLinkedNoteRequest(NoteLinkKinds.Daily, DailyDate: "2026-12-17"));
+        Assert.Equal(HttpStatusCode.Created, linkedRes.StatusCode);
+        var linkedNote = await linkedRes.Content.ReadFromJsonAsync<NoteDetailDto>();
+        Assert.NotNull(linkedNote);
+        Assert.False(linkedNote.AllowAgentRead);
+
+        // PAT visibility enforcement follows the default.
+        var patRead = await (await client.PostAsJsonAsync(
+            "/api/account/tokens",
+            new CreateAgentTokenRequest("Notes Reader", ["notes:read"])))
+            .Content.ReadFromJsonAsync<CreateAgentTokenResponse>();
+        Assert.NotNull(patRead);
+        using var patClient = factory.CreateClient();
+        patClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", patRead.Secret);
+        Assert.Equal(HttpStatusCode.NotFound, (await patClient.GetAsync($"/api/notes/{defaultPrivate.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await patClient.GetAsync($"/api/notes/{explicitPublic.Id}")).StatusCode);
+
+        // Re-enabling the default applies to subsequent notes.
+        var enableRes = await client.PutAsJsonAsync(
+            "/api/account/preferences",
+            new UpdatePreferencesRequest(
+                "system", "monday", "24h", true, true, true, DefaultAllowAgentRead: true));
+        Assert.Equal(HttpStatusCode.OK, enableRes.StatusCode);
+
+        var defaultPublic = await (await client.PostAsJsonAsync(
+            "/api/notes",
+            new CreateNoteRequest("Public By Default", null, "Back to default visibility")))
+            .Content.ReadFromJsonAsync<NoteDetailDto>();
+        Assert.NotNull(defaultPublic);
+        Assert.True(defaultPublic.AllowAgentRead);
+        Assert.True(defaultPublic.EffectiveAllowAgentRead);
+    }
+
+    [Fact]
     public async Task UserIsolation_AndAgentReadVisibilityInheritance()
     {
         using var factory = new TestAppFactory();
