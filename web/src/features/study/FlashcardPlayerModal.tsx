@@ -5,12 +5,8 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import ReactMarkdown from 'react-markdown';
-import rehypeKatex from 'rehype-katex';
-import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
 import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
-import { normalizeBlockMathFences } from '../notes/markdownUtils';
+import { ReadingMarkdown } from '../notes/ReadingMarkdown';
 import type {
   FlashcardItem,
   FlashcardMasteryUpdate,
@@ -46,17 +42,6 @@ function formatNextReviewTiming(nextReviewAt: string | null): string {
 
 const SWIPE_THRESHOLD_PX = 84;
 const TAP_DRAG_TOLERANCE_PX = 10;
-
-function FlashcardMarkdown({ content }: { content: string }) {
-  return (
-    <ReactMarkdown
-      remarkPlugins={[remarkGfm, remarkMath]}
-      rehypePlugins={[rehypeKatex]}
-    >
-      {normalizeBlockMathFences(content)}
-    </ReactMarkdown>
-  );
-}
 
 function shuffleIndices(indices: number[]): number[] {
   const copy = [...indices];
@@ -646,14 +631,14 @@ export function FlashcardPlayerModal({
                           )}
                         </div>
                         <div className="flashcard-face-content">
-                          <FlashcardMarkdown content={frontContent} />
+                          <ReadingMarkdown content={frontContent} />
                         </div>
                         <div className="flashcard-face-bottom">
                           {currentCard.hint && !swapSides ? (
                             showHint ? (
                               <div className="flashcard-hint-box">
                                 <span className="kicker">Hint: </span>
-                                <FlashcardMarkdown content={currentCard.hint} />
+                                <ReadingMarkdown content={currentCard.hint} />
                               </div>
                             ) : (
                               <button
@@ -692,7 +677,7 @@ export function FlashcardPlayerModal({
                           )}
                         </div>
                         <div className="flashcard-face-content">
-                          <FlashcardMarkdown content={backContent} />
+                          <ReadingMarkdown content={backContent} />
                         </div>
                         <div className="flashcard-face-bottom">
                           {currentCard.sourceReference ? (

@@ -1,18 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import ReactMarkdown from 'react-markdown';
 import {
   downloadAttachment,
   formatFileSize,
   resolveAttachmentImageUrl,
 } from './attachmentsClient';
 import { stripFrontmatterForReading } from './frontmatter';
-import {
-  createReadingMarkdownComponents,
-  readingRehypePlugins,
-  readingRemarkPlugins,
-  readingUrlTransform,
-} from './markdownReading';
-import { normalizeBlockMathFences } from './markdownUtils';
+import { createReadingMarkdownComponents } from './markdownReading';
+import { ReadingMarkdown } from './ReadingMarkdown';
 import {
   extractNoteCitations,
   type ParsedNoteCitation,
@@ -384,14 +378,7 @@ export function NoteReadPane({
         <p className="meta-text empty-state">This note is empty.</p>
       ) : (
         <article ref={articleRef} className="notes-reading-prose">
-          <ReactMarkdown
-            remarkPlugins={readingRemarkPlugins}
-            rehypePlugins={readingRehypePlugins}
-            components={components}
-            urlTransform={readingUrlTransform}
-          >
-            {normalizeBlockMathFences(body)}
-          </ReactMarkdown>
+          <ReadingMarkdown content={body} components={components} />
           <NoteSourcesFooter
             citations={citationIndex.items}
             onOpenCitation={(citation) => {

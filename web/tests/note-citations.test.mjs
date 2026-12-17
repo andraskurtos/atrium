@@ -145,11 +145,26 @@ test('sanitizeMarkdownUrl allows valid atrium:// citation links and rejects malf
   assert.equal(sanitizeMarkdownUrl('javascript:alert(1)', 'link'), null);
 });
 
-test('ReactMarkdown Reading View and NoteReadPane pass readingUrlTransform so atrium:// links are not stripped', () => {
-  const notesPage = readFileSync(resolve(WEB_ROOT, 'src/features/notes/NotesPage.tsx'), 'utf8');
-  const splitPanes = readFileSync(resolve(WEB_ROOT, 'src/features/notes/SplitPanes.tsx'), 'utf8');
-  assert.match(notesPage, /urlTransform=\{readingUrlTransform\}/);
-  assert.match(splitPanes, /urlTransform=\{readingUrlTransform\}/);
+test('Reading surfaces use the shared ReadingMarkdown wrapper that applies readingUrlTransform so atrium:// links are not stripped', () => {
+  const read = (rel) => readFileSync(resolve(WEB_ROOT, rel), 'utf8');
+  const wrapper = read('src/features/notes/ReadingMarkdown.tsx');
+  assert.match(wrapper, /urlTransform=\{readingUrlTransform\}/);
+  assert.match(wrapper, /remarkPlugins=\{readingRemarkPlugins\}/);
+  assert.match(wrapper, /rehypePlugins=\{readingRehypePlugins\}/);
+  assert.match(wrapper, /normalizeBlockMathFences\(content\)/);
+
+  const notesPage = read('src/features/notes/NotesPage.tsx');
+  const splitPanes = read('src/features/notes/SplitPanes.tsx');
+  const quizPlayer = read('src/features/study/QuizPlayerModal.tsx');
+  const flashcardPlayer = read('src/features/study/FlashcardPlayerModal.tsx');
+  for (const [name, source] of [
+    ['NotesPage', notesPage],
+    ['SplitPanes', splitPanes],
+    ['QuizPlayerModal', quizPlayer],
+    ['FlashcardPlayerModal', flashcardPlayer],
+  ]) {
+    assert.match(source, /<ReadingMarkdown\b/, `${name} must render ReadingMarkdown`);
+  }
 });
 
 test('normalizeBlockMathFences repairs broken textbook markdown links while preserving code spans and fences', () => {

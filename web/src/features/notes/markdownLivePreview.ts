@@ -40,10 +40,11 @@ import {
 import {
   findWikilinks,
   parseWikilinkInner,
-  resolveWikilinkTarget,
+  describeWikilink,
   type OpenWikilinkDetail,
   type WikilinkNoteEntry,
 } from './noteWikilinks.ts';
+import { hasOddLeadingBackslashes } from './markdownScanning.ts';
 
 export const wikilinkNotesFacet = Facet.define<
   readonly WikilinkNoteEntry[] | undefined,
@@ -906,21 +907,10 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
       continue;
     }
 
-    const isSameNoteSection = !wl.target && Boolean(wl.section);
-    const resolvedNote =
-      !isSameNoteSection && wikilinkNotes
-        ? resolveWikilinkTarget(wl.target, wikilinkNotes)
-        : null;
-    const isResolved =
-      isSameNoteSection ||
-      wikilinkNotes === undefined ||
-      resolvedNote !== null;
+    const description = describeWikilink(wl, wikilinkNotes);
+    const { isResolved } = description;
 
-    const baseTooltip = isSameNoteSection
-      ? `Jump to section “${wl.section}”`
-      : isResolved
-        ? `Open note “${resolvedNote?.title ?? wl.target}”${wl.section ? ` › § ${wl.section}` : ''}`
-        : `Create & open note “${wl.target}”`;
+    const baseTooltip = description.tooltip;
 
     const active = isRangeActive(state, wl.from, wl.to);
     if (!active) {
@@ -1133,14 +1123,6 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
   return Decoration.set(finalDecorations, true);
 }
 
-function hasOddLeadingBackslashesInCell(text: string, index: number): boolean {
-  let count = 0;
-  for (let i = index - 1; i >= 0 && text[i] === '\\'; i -= 1) {
-    count += 1;
-  }
-  return count % 2 === 1;
-}
-
 function appendFormattedCellContent(
   container: HTMLElement,
   raw: string,
@@ -1157,22 +1139,15 @@ function appendFormattedCellContent(
     const tok = m[0];
     const isEscapedOrEmbedWikilink =
       tok.startsWith('[[') &&
-      (hasOddLeadingBackslashesInCell(raw, m.index) ||
+      (hasOddLeadingBackslashes(raw, m.index) ||
         (m.index > 0 &&
           raw[m.index - 1] === '!' &&
-          !hasOddLeadingBackslashesInCell(raw, m.index - 1)));
+          !hasOddLeadingBackslashes(raw, m.index - 1)));
     if (tok.startsWith('[[') && tok.endsWith(']]') && !isEscapedOrEmbedWikilink) {
       const parsed = parseWikilinkInner(tok.slice(2, -2), 0);
       if (parsed) {
-        const isSameNoteSection = !parsed.target && Boolean(parsed.section);
-        const resolvedNote =
-          !isSameNoteSection && wikilinkNotes
-            ? resolveWikilinkTarget(parsed.target, wikilinkNotes)
-            : null;
-        const isResolved =
-          isSameNoteSection ||
-          wikilinkNotes === undefined ||
-          resolvedNote !== null;
+        const description = describeWikilink(parsed, wikilinkNotes);
+        const { isResolved, tooltip } = description;
         const linkSpan = document.createElement('span');
         linkSpan.className = `cm-md-wikilink ${isResolved ? 'is-resolved' : 'is-unresolved'}`;
         linkSpan.textContent = parsed.displayText;
@@ -1185,11 +1160,7 @@ function appendFormattedCellContent(
           linkSpan.setAttribute('data-wikilink-alias', parsed.alias);
         }
         linkSpan.setAttribute('data-wikilink-active', 'false');
-        linkSpan.title = isSameNoteSection
-          ? `Jump to section “${parsed.section}”`
-          : isResolved
-            ? `Open note “${resolvedNote?.title ?? parsed.target}”`
-            : `Create & open note “${parsed.target}”`;
+        linkSpan.title = tooltip;
         linkSpan.addEventListener('mousedown', (event) => {
           if (event.button === 0 && !event.shiftKey) {
             event.preventDefault();
