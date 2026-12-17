@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { ApiError } from '../account/authClient';
 import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useScopedLoad } from '../../shared/hooks/useScopedLoad';
 import { createLearnSession } from './learnClient';
 import { getCurriculum, listCurriculums } from './learningClient';
 import { getUniversityWorkspace } from '../university/universityClient';
@@ -81,46 +82,43 @@ export function LearnSourcePickerModal({
     setAllowWebSearch(initialScope?.allowWebSearch ?? true);
     setTitleInput(initialTitle ?? '');
     setError(null);
-
-    let active = true;
-    setLoading(true);
-    void Promise.all([
-      getUniversityWorkspace({ status: 'active' }).catch(() => null),
-      listCurriculums('active').catch(() => []),
-    ])
-      .then(([uni, curs]) => {
-        if (!active) return;
-        const courseList = uni?.courses ?? [];
-        setCourses(courseList);
-        setCurriculums(curs);
-
-        // Automatically expand courses that contain preselected items
-        const initialItems = new Set(initialScope?.activityItemIds ?? []);
-        if (initialItems.size > 0) {
-          const toExpand = new Set<string>();
-          for (const course of courseList) {
-            if (
-              course.activities.some((act) =>
-                act.items.some((it) => initialItems.has(it.id)),
-              )
-            ) {
-              toExpand.add(course.id);
-            }
-          }
-          setExpandedCourses(toExpand);
-        } else {
-          setExpandedCourses(new Set());
-        }
-        setExpandedCurriculums(new Set());
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
   }, [isOpen, initialScope, initialTitle]);
+
+  useScopedLoad({
+    enabled: isOpen,
+    deps: [isOpen, initialScope, initialTitle],
+    onStart: () => setLoading(true),
+    load: () =>
+      Promise.all([
+        getUniversityWorkspace({ status: 'active' }).catch(() => null),
+        listCurriculums('active').catch(() => []),
+      ]),
+    onSuccess: ([uni, curs]) => {
+      const courseList = uni?.courses ?? [];
+      setCourses(courseList);
+      setCurriculums(curs);
+
+      // Automatically expand courses that contain preselected items
+      const initialItems = new Set(initialScope?.activityItemIds ?? []);
+      if (initialItems.size > 0) {
+        const toExpand = new Set<string>();
+        for (const course of courseList) {
+          if (
+            course.activities.some((act) =>
+              act.items.some((it) => initialItems.has(it.id)),
+            )
+          ) {
+            toExpand.add(course.id);
+          }
+        }
+        setExpandedCourses(toExpand);
+      } else {
+        setExpandedCourses(new Set());
+      }
+      setExpandedCurriculums(new Set());
+    },
+    onSettled: () => setLoading(false),
+  });
 
   async function toggleExpandCurriculum(curriculumId: string) {
     const next = new Set(expandedCurriculums);

@@ -15,6 +15,7 @@ import {
 } from '../notes/attachmentsClient';
 import { CALENDAR_COLOR_PALETTE } from '../calendar/calendarClient';
 import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useScopedLoad } from '../../shared/hooks/useScopedLoad';
 import { DialogHeader } from '../../shared/components/DialogHeader';
 import {
   MobileActionSheet,
@@ -554,21 +555,21 @@ export function LearningPage({
   }, [curriculumDetail, curriculums, detailError, loading, selectedCurriculumId]);
 
   // Keep open explainer live when iterated in AI chat
-  useEffect(() => {
-    const currentId = activeExplainerIdRef.current;
-    if (!currentId || explainerRefreshKey === 0) return;
-    let active = true;
-    void getUniversityExplainer(currentId)
-      .then((detail) => {
-        if (active && activeExplainerIdRef.current === currentId) {
-          setActiveExplainer(detail);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [explainerRefreshKey]);
+  useScopedLoad({
+    enabled:
+      explainerRefreshKey !== 0 && Boolean(activeExplainerIdRef.current),
+    deps: [explainerRefreshKey],
+    load: async () => {
+      const currentId = activeExplainerIdRef.current;
+      if (!currentId) return null;
+      return { currentId, detail: await getUniversityExplainer(currentId) };
+    },
+    onSuccess: (result) => {
+      if (result && activeExplainerIdRef.current === result.currentId) {
+        setActiveExplainer(result.detail);
+      }
+    },
+  });
 
   const filteredCurriculums = useMemo(() => {
     if (statusFilter === 'all') return curriculums;
