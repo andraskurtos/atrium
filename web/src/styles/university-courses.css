@@ -824,3 +824,333 @@
 .uni-detail-title {
   font-family: var(--font-display);
 }
+
+/* ============================================================================
+ * Botanical Paper: University Bento Rework
+ * ============================================================================ */
+
+.uni-chip-icon {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-right: 6px;
+  flex-shrink: 0;
+}
+
+/* Floating header card (mirrors the dashboard's bento header card) */
+.stream-header.uni-page-header {
+  padding: 20px 24px;
+  gap: 10px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.uni-page-header .page-title {
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+.uni-page-header .uni-title-row {
+  gap: 10px;
+}
+
+.uni-page-header .uni-filter-bar {
+  margin-top: var(--space-2);
+}
+
+/* Rail-style segmented semester filter */
+.uni-semester-pills {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-rail);
+  border: 1px solid var(--border);
+}
+
+.uni-filter-pill {
+  padding: 5px 12px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background-color: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+  font-weight: 550;
+  transition:
+    background-color var(--dur-fast) var(--ease-spring),
+    color var(--dur-fast) var(--ease-spring),
+    box-shadow var(--dur-fast) var(--ease-spring);
+}
+
+.uni-filter-pill:hover {
+  border-color: transparent;
+  color: var(--text);
+}
+
+.uni-filter-pill.is-active {
+  background-color: var(--surface);
+  border-color: transparent;
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: var(--shadow-soft);
+}
+
+.uni-status-select {
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-rail);
+  padding: 6px 12px;
+}
+
+/* Bento split: sticky recessed rail on the left, stream on the right */
+@media (min-width: 1024px) {
+  .university-page-container {
+    max-width: 1220px;
+    grid-template-columns: 320px minmax(0, 1fr);
+    gap: 22px;
+    align-items: start;
+  }
+
+  .university-page-container > .university-main {
+    grid-column: 2;
+    grid-row: 1;
+    max-width: none;
+    width: 100%;
+    min-width: 0;
+    gap: 18px;
+  }
+
+  .university-page-container > .context-rail {
+    grid-column: 1;
+    grid-row: 1;
+    width: 320px;
+    max-width: none;
+    margin: 0;
+    position: sticky;
+    top: 76px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 16px;
+    background-color: var(--surface-rail);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-rail);
+  }
+
+  .university-page-container > .context-rail > .card {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: var(--shadow-card);
+  }
+
+  .university-page-container .uni-course-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
+    gap: 16px;
+    align-items: stretch;
+  }
+}
+
+/* Cards: soft hover lift + hairline strengthening */
+.uni-course-card,
+.uni-detail-header-card,
+.uni-grading-card,
+.uni-activity-card,
+.uni-exam-readiness-banner {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+  transition:
+    border-color var(--dur-fast) var(--ease-spring),
+    box-shadow var(--dur-fast) var(--ease-spring),
+    transform var(--dur-fast) var(--ease-spring);
+}
+
+.uni-course-card:hover,
+.uni-detail-header-card:hover,
+.uni-grading-card:hover,
+.uni-activity-card:hover,
+.uni-exam-readiness-banner:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-card-hover);
+  transform: translateY(-2px);
+}
+
+/* Inset rounded rows (mirror the dashboard checklist rows) */
+.uni-items-list {
+  border-top: none;
+  gap: 8px;
+}
+
+.uni-item-row,
+.uni-items-list > .uni-item-row:last-child {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background-color: var(--surface-subtle);
+  transition:
+    background-color var(--dur-fast) var(--ease-spring),
+    border-color var(--dur-fast) var(--ease-spring),
+    transform var(--dur-fast) var(--ease-spring);
+}
+
+.uni-item-row:hover {
+  background-color: var(--surface);
+  border-color: var(--border-strong);
+  transform: translateX(2px);
+}
+
+/* Rail-style attendance segmented control */
+.uni-attendance-segment {
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-rail);
+}
+
+.uni-seg-btn {
+  border-right: none;
+  border-radius: var(--radius-pill);
+  padding: 5px 10px;
+  font-weight: 550;
+}
+
+.uni-seg-btn:hover {
+  background-color: var(--surface);
+  color: var(--text);
+}
+
+.uni-seg-btn.is-active {
+  background-color: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-soft);
+}
+
+/* Pill status / chips */
+.uni-status-pill,
+.uni-target-pill,
+.uni-activity-chip {
+  border-radius: var(--radius-pill);
+}
+
+.uni-activity-chip {
+  padding: 4px 10px;
+  background-color: var(--surface-rail);
+  border-color: transparent;
+}
+
+.uni-activity-chip.is-ok {
+  background-color: var(--ok-soft);
+  border-color: transparent;
+}
+
+.uni-activity-chip.is-warn {
+  background-color: var(--warn-soft);
+  border-color: transparent;
+}
+
+.uni-activity-chip.is-danger {
+  background-color: var(--danger-soft);
+  border-color: transparent;
+}
+
+/* Calendar rail agenda rows */
+.university-page-container .uni-calendar-card {
+  padding: 16px;
+}
+
+.university-page-container .uni-agenda-item {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border);
+  transition:
+    background-color var(--dur-fast) var(--ease-spring),
+    border-color var(--dur-fast) var(--ease-spring);
+}
+
+.university-page-container .uni-agenda-item:hover {
+  background-color: var(--surface);
+  border-color: var(--border-strong);
+}
+
+/* Entrance rise-in + stagger */
+@keyframes uni-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .university-page-container .uni-page-header,
+  .university-page-container > .context-rail,
+  .university-page-container .uni-course-card,
+  .university-page-container .uni-detail-header-card,
+  .university-page-container .uni-grading-card,
+  .university-page-container .uni-activity-card,
+  .university-page-container .uni-exam-readiness-banner,
+  .university-page-container .uni-item-row {
+    animation: uni-rise-in var(--dur-enter) var(--ease-spring) backwards;
+  }
+
+  .university-page-container .uni-page-header { animation-delay: 0.03s; }
+  .university-page-container > .context-rail { animation-delay: 0.06s; }
+
+  .uni-course-list > .uni-course-card:nth-child(1),
+  .uni-items-list > .uni-item-row:nth-child(1) { animation-delay: 0.05s; }
+  .uni-course-list > .uni-course-card:nth-child(2),
+  .uni-items-list > .uni-item-row:nth-child(2) { animation-delay: 0.09s; }
+  .uni-course-list > .uni-course-card:nth-child(3),
+  .uni-items-list > .uni-item-row:nth-child(3) { animation-delay: 0.13s; }
+  .uni-course-list > .uni-course-card:nth-child(4),
+  .uni-items-list > .uni-item-row:nth-child(4) { animation-delay: 0.17s; }
+  .uni-course-list > .uni-course-card:nth-child(5) { animation-delay: 0.21s; }
+  .uni-course-list > .uni-course-card:nth-child(6) { animation-delay: 0.25s; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .uni-course-card,
+  .uni-detail-header-card,
+  .uni-grading-card,
+  .uni-activity-card,
+  .uni-exam-readiness-banner,
+  .uni-item-row {
+    transition: none;
+  }
+
+  .uni-course-card:hover,
+  .uni-detail-header-card:hover,
+  .uni-grading-card:hover,
+  .uni-activity-card:hover,
+  .uni-exam-readiness-banner:hover,
+  .uni-item-row:hover {
+    transform: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .stream-header.uni-page-header {
+    padding: 16px 14px;
+  }
+
+  .uni-course-list {
+    gap: 12px;
+  }
+
+  .uni-item-row,
+  .uni-items-list > .uni-item-row:last-child {
+    padding: 10px;
+  }
+}

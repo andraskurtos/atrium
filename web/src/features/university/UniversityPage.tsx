@@ -107,6 +107,13 @@ import { MobileActionSheet, type ActionSheetItem } from '../../shared/components
 import { QuizGeneratorModal } from '../study/QuizGeneratorModal';
 import { TimeInput } from '../../shared/components/TimeInput';
 import { UniversityCalendarCard } from './UniversityCalendarCard';
+import {
+  CardsIcon,
+  FileTextIcon,
+  PaperclipIcon,
+  QuizIcon,
+  SparklesIcon,
+} from './UniversityPageIcons';
 
 interface UniversityPageProps {
   todayKey: string;
@@ -1724,7 +1731,7 @@ export function UniversityPage({
       if (onStartLearn) {
         actions.push({
           id: 'course-learn',
-          label: '🎓 Study in Learn Mode',
+          label: 'Study in Learn Mode',
           description: isAiConfigured
             ? 'Split-view textbook & diagnostic check for this course'
             : 'Configure AI Assistant in Account first',
@@ -1955,7 +1962,7 @@ export function UniversityPage({
     if (onStartLearn) {
       actions.push({
         id: 'item-learn',
-        label: '🎓 Study in Learn Mode',
+        label: 'Study in Learn Mode',
         description: isAiConfigured
           ? 'Split-view textbook & diagnostic check for this lecture'
           : 'Configure AI Assistant in Account first',
@@ -2517,7 +2524,10 @@ export function UniversityPage({
                           : 'Configure AI Assistant in Account settings first'
                       }
                     >
-                      <span>🎓 Learn</span>
+                      <span>
+                        <GraduationCapIcon width={13} height={13} className="uni-chip-icon" />
+                        Learn
+                      </span>
                     </button>
                   )}
                   {onAskAboutCourse && (
@@ -2686,7 +2696,8 @@ export function UniversityPage({
                               : 'Configure AI Assistant in Account settings first'
                           }
                         >
-                          ✦ Course quiz
+                          <QuizIcon />
+                          Course quiz
                         </button>
                       );
                     })()}
@@ -2731,7 +2742,8 @@ export function UniversityPage({
                               : 'Configure AI Assistant in Account settings first'
                           }
                         >
-                          🃏 Course flashcards
+                          <CardsIcon />
+                          Course flashcards
                         </button>
                       );
                     })()}
@@ -2780,7 +2792,8 @@ export function UniversityPage({
                               : 'Configure AI Assistant in Account settings first'
                           }
                         >
-                          ✨ Course explainer
+                          <SparklesIcon />
+                          Course explainer
                         </button>
                       );
                     })()}
@@ -2826,7 +2839,10 @@ export function UniversityPage({
                         onClick={() => onOpenLearnSession?.(s.id)}
                         title={`Open Learn session (${formatLearnStageLabel(s.stage)})`}
                       >
-                        <span>🎓 {s.title}</span>
+                        <span>
+                          <GraduationCapIcon width={13} height={13} className="uni-chip-icon" />
+                          {s.title}
+                        </span>
                         <span className="meta-text">
                           {formatLearnStageLabel(s.stage)}
                         </span>
@@ -2843,7 +2859,10 @@ export function UniversityPage({
                           `Open interactive explainer (v${explainer.version})`
                         }
                       >
-                        <span>✨ {explainer.title}</span>
+                        <span>
+                          <SparklesIcon width={13} height={13} className="uni-chip-icon" />
+                          {explainer.title}
+                        </span>
                         <span className="meta-text mono-num">
                           v{explainer.version}
                         </span>
@@ -2860,7 +2879,10 @@ export function UniversityPage({
                           `Study flashcards (${deck.cardCount} cards)`
                         }
                       >
-                        <span>🃏 {deck.title}</span>
+                        <span>
+                          <CardsIcon width={13} height={13} className="uni-chip-icon" />
+                          {deck.title}
+                        </span>
                         <span className="meta-text mono-num">
                           {deck.bestMasteredCount !== null
                             ? `${deck.bestMasteredCount}/${deck.cardCount}`
@@ -2879,7 +2901,10 @@ export function UniversityPage({
                           `Play quiz (${quiz.questionCount} questions)`
                         }
                       >
-                        <span>📝 {quiz.title}</span>
+                        <span>
+                          <QuizIcon width={13} height={13} className="uni-chip-icon" />
+                          {quiz.title}
+                        </span>
                         <span className="meta-text mono-num">
                           {quiz.bestScore !== null
                             ? `${quiz.bestScore}/${quiz.questionCount}`
@@ -2899,7 +2924,8 @@ export function UniversityPage({
                           })
                         }
                       >
-                        📝 {note.title}
+                        <FileTextIcon width={13} height={13} className="uni-chip-icon" />
+                        {note.title}
                       </button>
                     ))}
                     {courseArtifacts.map((art) => (
@@ -2912,7 +2938,9 @@ export function UniversityPage({
                           }
                           title={`Download ${art.fileName} (${formatFileSize(art.sizeBytes)})`}
                         >
-                          <span>📎</span>
+                          <span>
+                            <PaperclipIcon width={13} height={13} />
+                          </span>
                           <span className="notes-artifact-name">
                             {art.fileName}
                           </span>
@@ -3049,7 +3077,10 @@ export function UniversityPage({
                                   : 'Configure AI Assistant in Account settings first'
                               }
                             >
-                              <span>🎓 Study Weak Lectures in Learn Mode</span>
+                              <span>
+                                <GraduationCapIcon width={13} height={13} className="uni-chip-icon" />
+                                Study Weak Lectures in Learn Mode
+                              </span>
                             </button>
                             {onAskAboutCourse && (
                               <button
@@ -3432,7 +3463,10 @@ export function UniversityPage({
                                               }
                                               title={`Open Learn session (${formatLearnStageLabel(s.stage)})`}
                                             >
-                                              <span>🎓 {s.title}</span>
+                                              <span>
+                                                <GraduationCapIcon width={13} height={13} className="uni-chip-icon" />
+                                                {s.title}
+                                              </span>
                                               <span className="meta-text">
                                                 {formatLearnStageLabel(s.stage)}
                                               </span>
@@ -3454,7 +3488,10 @@ export function UniversityPage({
                                                 `Open interactive explainer (v${explainer.version})`
                                               }
                                             >
-                                              <span>✨ {explainer.title}</span>
+                                              <span>
+                                                <SparklesIcon width={13} height={13} className="uni-chip-icon" />
+                                                {explainer.title}
+                                              </span>
                                               <span className="meta-text mono-num">
                                                 v{explainer.version}
                                               </span>
@@ -3477,7 +3514,10 @@ export function UniversityPage({
                                                 `Study flashcards (${deck.cardCount} cards)`
                                               }
                                             >
-                                              <span>🃏 {deck.title}</span>
+                                              <span>
+                                                <CardsIcon width={13} height={13} className="uni-chip-icon" />
+                                                {deck.title}
+                                              </span>
                                               <span className="meta-text mono-num">
                                                 {deck.bestMasteredCount !== null
                                                   ? `${deck.bestMasteredCount}/${deck.cardCount}`
@@ -3500,7 +3540,10 @@ export function UniversityPage({
                                                 `Play quiz (${quiz.questionCount} questions)`
                                               }
                                             >
-                                              <span>📝 {quiz.title}</span>
+                                              <span>
+                                                <QuizIcon width={13} height={13} className="uni-chip-icon" />
+                                                {quiz.title}
+                                              </span>
                                               <span className="meta-text mono-num">
                                                 {quiz.bestScore !== null
                                                   ? `${quiz.bestScore}/${quiz.questionCount}`
@@ -3523,7 +3566,8 @@ export function UniversityPage({
                                               }
                                               title={`Open note: ${note.title}`}
                                             >
-                                              📄 {note.title}
+                                              <FileTextIcon width={13} height={13} className="uni-chip-icon" />
+                                              {note.title}
                                             </button>
                                           ),
                                         )}
@@ -3543,7 +3587,9 @@ export function UniversityPage({
                                               }
                                               title={`Download ${art.fileName} (${formatFileSize(art.sizeBytes)})`}
                                             >
-                                              <span>📎</span>
+                                              <span>
+                                                <PaperclipIcon width={13} height={13} />
+                                              </span>
                                               <span className="notes-artifact-name">
                                                 {art.fileName}
                                               </span>
@@ -3812,7 +3858,8 @@ export function UniversityPage({
                                               : 'Configure AI Assistant in Account settings first'
                                           }
                                         >
-                                          🎓 Learn
+                                          <GraduationCapIcon width={13} height={13} />
+                                          Learn
                                         </button>
                                       )}
                                       <button
@@ -3879,7 +3926,8 @@ export function UniversityPage({
                                                 : 'Configure AI Assistant in Account settings first'
                                             }
                                           >
-                                            📝 Quiz
+                                            <QuizIcon width={13} height={13} />
+                                            Quiz
                                           </button>
                                         );
                                       })()}
@@ -3927,7 +3975,8 @@ export function UniversityPage({
                                                 : 'Configure AI Assistant in Account settings first'
                                             }
                                           >
-                                            🃏 Flashcards
+                                            <CardsIcon width={13} height={13} />
+                                            Flashcards
                                           </button>
                                         );
                                       })()}
@@ -3975,7 +4024,8 @@ export function UniversityPage({
                                                 : 'Configure AI Assistant in Account settings first'
                                             }
                                           >
-                                            ✨ Explainer
+                                            <SparklesIcon width={13} height={13} />
+                                            Explainer
                                           </button>
                                         );
                                       })()}

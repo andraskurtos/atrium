@@ -312,7 +312,7 @@ test('Task 6 integration: ChatSidebar, LearningPage Sessions sub-tab, University
   const universityPage = readSrc('features/university/UniversityPage.tsx');
   assert.match(universityPage, /Study Weak Lectures in Learn Mode/);
   assert.match(universityPage, /buildLearnScopeFromPreExamReadiness/);
-  assert.match(universityPage, /🎓 Learn/);
+  assert.match(universityPage, /GraduationCapIcon/);
 
   const appTsx = readSrc('App.tsx');
   assert.match(appTsx, /<LearnSourcePickerModal/);
