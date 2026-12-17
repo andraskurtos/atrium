@@ -10,6 +10,7 @@ import {
 import {
   downloadAttachment,
   isPdfAttachment,
+  resolveAttachmentOwnerForNote,
   type UploadAttachmentOptions,
 } from './attachmentsClient';
 import type { NoteSearchMode } from './notesClient';
@@ -510,21 +511,6 @@ export function NotesSidebar({
     void onMoveNoteToFolder(noteId, targetFolderId);
   };
 
-  const ownerForNote = (
-    note: NoteSummary,
-  ): Omit<UploadAttachmentOptions, 'kind'> => {
-    if (note.universityActivityItemId) {
-      return { universityActivityItemId: note.universityActivityItemId };
-    }
-    if (note.calendarEventId) {
-      return {
-        calendarEventId: note.calendarEventId,
-        calendarOccurrenceStartAt: note.calendarOccurrenceStartAt ?? null,
-      };
-    }
-    return { noteId: note.id };
-  };
-
   const fileDropProps = (
     key: string,
     owner: Omit<UploadAttachmentOptions, 'kind'>,
@@ -611,7 +597,10 @@ export function NotesSidebar({
       className={`notes-tree-note ${selectedNoteId === note.id ? 'is-selected' : ''} ${
         draggingNoteId === note.id ? 'is-dragging' : ''
       }`}
-      {...fileDropProps(`note:${note.id}`, ownerForNote(note))}
+      {...fileDropProps(
+        `note:${note.id}`,
+        resolveAttachmentOwnerForNote(note).upload,
+      )}
       style={{ paddingLeft: treeNoteIndent(depth) }}
       onClick={(e) => {
         if (e.shiftKey) {
