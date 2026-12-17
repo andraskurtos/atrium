@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   getExamScopeConfig,
   updateExamScopeConfig,
 } from '../learning/learningClient';
 import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useScopedLoad } from '../../shared/hooks/useScopedLoad';
 import { DialogHeader } from '../../shared/components/DialogHeader';
 import { FormField } from '../../shared/components/FormField';
 import { FormFooter } from '../../shared/components/FormFooter';
+import { errorMessage } from '../../shared/lib/errorMessage';
 import type { ExamScopeConfig } from '../../types/learning';
 
 interface ExamScopeModalProps {
@@ -33,43 +35,38 @@ export function ExamScopeModal({
   const [useCustomScope, setUseCustomScope] = useState(false);
   const [targetInput, setTargetInput] = useState('');
 
-  useEffect(() => {
-    if (!examItemId) {
+  useScopedLoad({
+    enabled: Boolean(examItemId),
+    deps: [examItemId],
+    onDisabled: () => {
       setConfig(null);
       setError(null);
-      return;
-    }
-
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-
-    void getExamScopeConfig(examItemId)
-      .then((data) => {
-        if (cancelled) return;
-        setConfig(data);
-        setSelectedIds(new Set(data.resolvedScopeItemIds));
-        setUseCustomScope(data.hasCustomScope);
-        setTargetInput(
-          data.examTargetMasteryPercent !== null
-            ? String(data.examTargetMasteryPercent)
-            : '',
-        );
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setError(
-          err instanceof Error ? err.message : 'Failed to load exam scope.',
-        );
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [examItemId]);
+    },
+    onStart: () => {
+      setLoading(true);
+      setError(null);
+    },
+    load: () => {
+      if (!examItemId) {
+        return Promise.reject(new Error('Exam item is not selected.'));
+      }
+      return getExamScopeConfig(examItemId);
+    },
+    onSuccess: (data) => {
+      setConfig(data);
+      setSelectedIds(new Set(data.resolvedScopeItemIds));
+      setUseCustomScope(data.hasCustomScope);
+      setTargetInput(
+        data.examTargetMasteryPercent !== null
+          ? String(data.examTargetMasteryPercent)
+          : '',
+      );
+    },
+    onError: (err) => {
+      setError(errorMessage(err, 'Failed to load exam scope.'));
+    },
+    onSettled: () => setLoading(false),
+  });
 
   if (!examItemId) {
     return null;
@@ -128,9 +125,7 @@ export function ExamScopeModal({
       onSaved();
       onClose();
     } catch (err: unknown) {
-      setError(
-        err instanceof Error ? err.message : 'Failed to save exam scope.',
-      );
+      setError(errorMessage(err, 'Failed to save exam scope.'));
     } finally {
       setSaving(false);
     }
@@ -201,7 +196,6 @@ export function ExamScopeModal({
             <FormField
               htmlFor="exam-scope-target-input"
               label="Exam Target Mastery % (optional override)"
-              className="field-group"
               error={error}
               errorClassName="form-error"
             >

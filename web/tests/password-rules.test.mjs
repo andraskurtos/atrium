@@ -7,7 +7,7 @@ const {
   hasMixedPasswordCharacters,
   passwordsMatch,
   evaluatePasswordRules,
-} = await import('../src/shared/lib/passwordRules.ts');
+} = await import('../src/features/account/passwordRules.ts');
 
 test('PASSWORD_MIN_LENGTH is 12', () => {
   assert.equal(PASSWORD_MIN_LENGTH, 12);

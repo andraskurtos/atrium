@@ -1,9 +1,6 @@
 import { useEffect, useRef, type DependencyList } from 'react';
 
-export type ScopedLoadCallback<T> = (
-  value: T,
-  isActive: () => boolean,
-) => void;
+export type ScopedLoadCallback<T> = (value: T) => void;
 
 export interface UseScopedLoadOptions<T> {
   /** Runs when the effect starts (before the promise starts). */
@@ -13,9 +10,9 @@ export interface UseScopedLoadOptions<T> {
   /** Called with the resolved value while the effect is still active. */
   onSuccess: ScopedLoadCallback<T>;
   /** Called with the rejection reason while the effect is still active. */
-  onError?: (error: unknown, isActive: () => boolean) => void;
+  onError?: (error: unknown) => void;
   /** Called after success or error, only while the effect is still active. */
-  onSettled?: (isActive: () => boolean) => void;
+  onSettled?: () => void;
   /** Called whenever the effect runs with `enabled` false. */
   onDisabled?: () => void;
   /** Whether the load should run for the current dependency values. */
@@ -59,24 +56,23 @@ export function useScopedLoad<T>({
       return;
     }
     let active = true;
-    const isActive = () => active;
     onStartRef.current?.();
     void loadRef.current()
       .then((value) => {
         if (!active) return;
-        onSuccessRef.current(value, isActive);
+        onSuccessRef.current(value);
       })
       .catch((error: unknown) => {
         if (!active) return;
-        onErrorRef.current?.(error, isActive);
+        onErrorRef.current?.(error);
       })
       .finally(() => {
         if (!active) return;
-        onSettledRef.current?.(isActive);
+        onSettledRef.current?.();
       });
     return () => {
       active = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Justification: callers pass the exact dependency list that should trigger a scoped reload.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Justification: callers supply the dependency list dynamically through the deps prop, so it cannot be enumerated statically inside the hook; remove once callers inline their load effects or pass a statically known key/callback contract.
   }, [...deps]);
 }

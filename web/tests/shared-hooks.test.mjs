@@ -5,9 +5,9 @@ import test from 'node:test';
 
 const webRoot = path.resolve(import.meta.dirname, '..');
 const { readStoredBoolean, writeStoredBoolean } = await import(
-  '../src/shared/lib/persistedBoolean.ts'
+  '../src/features/notes/persistedBoolean.ts'
 );
-const { isFileDrag } = await import('../src/shared/lib/fileDrop.ts');
+const { isFileDrag } = await import('../src/features/notes/fileDrop.ts');
 
 function readSrc(rel) {
   return fs.readFileSync(path.join(webRoot, 'src', rel), 'utf8');
@@ -86,7 +86,7 @@ test('isFileDrag detects Files drag payloads only', () => {
 });
 
 test('usePersistedBoolean owns persisted boolean read/write and toggle', () => {
-  const hookSrc = readSrc('shared/hooks/usePersistedBoolean.ts');
+  const hookSrc = readSrc('features/notes/usePersistedBoolean.ts');
   assert.match(hookSrc, /export function usePersistedBoolean/);
   assert.match(hookSrc, /readStoredBoolean/);
   assert.match(hookSrc, /writeStoredBoolean/);
@@ -99,14 +99,14 @@ test('useScopedLoad wires cancellation guards around success, error and settleme
   assert.match(hookSrc, /export function useScopedLoad/);
   assert.match(hookSrc, /let active = true/);
   assert.match(hookSrc, /active = false/);
-  assert.match(hookSrc, /isActive/);
+  assert.match(hookSrc, /if \(!active\) return/);
   assert.match(hookSrc, /onSuccess/);
   assert.match(hookSrc, /onError/);
   assert.match(hookSrc, /onSettled/);
 });
 
 test('useFileDropUpload owns drag detection and dropped file upload handling', () => {
-  const hookSrc = readSrc('shared/hooks/useFileDropUpload.ts');
+  const hookSrc = readSrc('features/notes/useFileDropUpload.ts');
   assert.match(hookSrc, /export function useFileDropUpload/);
   assert.match(hookSrc, /isFileDrag/);
   assert.match(hookSrc, /data-file-drop/);
@@ -138,6 +138,7 @@ test('notes sidebar and notes page use the shared preference and file-drop hooks
 test('university, learning and load-on-open dialog effects use useScopedLoad', () => {
   const sites = [
     'features/university/UniversityPage.tsx',
+    'features/university/ExamScopeModal.tsx',
     'features/learning/LearningPage.tsx',
     'features/learning/LearnSourcePickerModal.tsx',
   ];

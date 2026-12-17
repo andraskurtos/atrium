@@ -102,7 +102,7 @@ export function CurriculumFormModal({
         <FormField
           htmlFor="learn-curriculum-title"
           label="Title *"
-          labelAs="span"
+          rootAs="label"
           className="field-group"
         >
           <input
@@ -119,7 +119,7 @@ export function CurriculumFormModal({
         <FormField
           htmlFor="learn-curriculum-goal"
           label="Goal (optional)"
-          labelAs="span"
+          rootAs="label"
           className="field-group"
         >
           <input
@@ -135,7 +135,7 @@ export function CurriculumFormModal({
         <FormField
           htmlFor="learn-curriculum-status"
           label="Status"
-          labelAs="span"
+          rootAs="label"
           className="field-group"
         >
           <select
@@ -152,7 +152,7 @@ export function CurriculumFormModal({
           </select>
         </FormField>
 
-        <FormField label="Accent Color" labelAs="span" className="field-group">
+        <FormField label="Accent Color" labelAs="span" bare className="field-group">
           <div className="uni-color-swatches">
             {CALENDAR_COLOR_PALETTE.map((hex) => (
               <button
@@ -175,7 +175,7 @@ export function CurriculumFormModal({
         <FormField
           htmlFor="learn-curriculum-description"
           label="Description (optional)"
-          labelAs="span"
+          rootAs="label"
           className="field-group"
         >
           <textarea

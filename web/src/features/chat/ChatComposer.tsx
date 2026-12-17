@@ -32,7 +32,6 @@ export interface ChatComposerProps {
   textareaRef?: RefObject<HTMLTextAreaElement | null>;
   isConfigured?: boolean;
   loadingThread?: boolean;
-  maxTextareaHeight?: number;
   hint?: ReactNode;
   children?: ReactNode;
 }
@@ -53,12 +52,11 @@ export function ChatComposer({
   textareaRef,
   isConfigured = true,
   loadingThread = false,
-  maxTextareaHeight,
   hint,
   children,
 }: ChatComposerProps) {
   const isLearn = variant === 'learn';
-  const resolvedMaxTextareaHeight = maxTextareaHeight ?? (isLearn ? 120 : 140);
+  const resolvedMaxTextareaHeight = isLearn ? 120 : 140;
   const textareaDisabled = isLearn
     ? streaming
     : !isConfigured || streaming || loadingThread;

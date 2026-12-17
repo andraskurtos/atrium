@@ -309,7 +309,7 @@ export function ItemFormModal({
           <FormField
             htmlFor="uni-item-title"
             label="Title *"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <input
@@ -327,7 +327,7 @@ export function ItemFormModal({
           <FormField
             htmlFor="uni-item-sequence"
             label="# (optional)"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <input
@@ -346,7 +346,7 @@ export function ItemFormModal({
         <FormField
           htmlFor="uni-item-theme"
           label="Theme / Topic description (optional)"
-          labelAs="span"
+          rootAs="label"
           className="field-group"
         >
           <textarea
@@ -363,7 +363,7 @@ export function ItemFormModal({
           <FormField
             htmlFor="uni-item-status"
             label="Attendance / Status"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <select
@@ -385,7 +385,7 @@ export function ItemFormModal({
           <FormField
             htmlFor="uni-item-notes"
             label="Notes (optional)"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <input
@@ -415,7 +415,7 @@ export function ItemFormModal({
             <FormField
               htmlFor="uni-item-grade-percent"
               label="Grade (%)"
-              labelAs="span"
+              rootAs="label"
               className="field-group"
             >
               <input
@@ -435,7 +435,7 @@ export function ItemFormModal({
               <FormField
                 htmlFor="uni-item-grade-score"
                 label="Score"
-                labelAs="span"
+                rootAs="label"
                 className="field-group"
               >
                 <input
@@ -453,7 +453,7 @@ export function ItemFormModal({
               <FormField
                 htmlFor="uni-item-grade-max-score"
                 label="Max score"
-                labelAs="span"
+                rootAs="label"
                 className="field-group"
               >
                 <input
@@ -475,7 +475,7 @@ export function ItemFormModal({
             <FormField
               htmlFor="uni-item-passing-grade"
               label={`Passing grade % (default ${activity.defaultPassingGradePercent ?? 40}%)`}
-              labelAs="span"
+              rootAs="label"
               className="field-group"
             >
               <input
@@ -494,7 +494,7 @@ export function ItemFormModal({
             <FormField
               htmlFor="uni-item-signature"
               label="Required for signature"
-              labelAs="span"
+              rootAs="label"
               className="field-group"
             >
               <select
@@ -547,7 +547,7 @@ export function ItemFormModal({
                 <FormField
                   htmlFor="uni-item-start-date"
                   label="Start date"
-                  labelAs="span"
+                  rootAs="label"
                   className="field-group"
                 >
                   <input
@@ -569,7 +569,7 @@ export function ItemFormModal({
                   <FormField
                     htmlFor="uni-item-start-time"
                     label="Start time"
-                    labelAs="span"
+                    rootAs="label"
                     className="field-group"
                   >
                     <TimeInput
@@ -588,7 +588,7 @@ export function ItemFormModal({
                 <FormField
                   htmlFor="uni-item-end-date"
                   label="End date"
-                  labelAs="span"
+                  rootAs="label"
                   className="field-group"
                 >
                   <input
@@ -605,7 +605,7 @@ export function ItemFormModal({
                   <FormField
                     htmlFor="uni-item-end-time"
                     label="End time"
-                    labelAs="span"
+                    rootAs="label"
                     className="field-group"
                   >
                     <TimeInput
@@ -623,7 +623,7 @@ export function ItemFormModal({
               <FormField
                 htmlFor="uni-item-location"
                 label="Location (optional)"
-                labelAs="span"
+                rootAs="label"
                 className="field-group"
               >
                 <input

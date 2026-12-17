@@ -1,4 +1,5 @@
 import { dateToKey } from '../calendar/calendarClient';
+import { utcDateToKey } from '../../shared/lib/dateTime';
 import type {
   UniversityActivityItem,
   UniversityAttendanceStatus,
@@ -53,7 +54,7 @@ export function itemScheduleToForm(
     const incEnd = new Date(
       Math.max(start.getTime(), end.getTime() - 86_400_000),
     );
-    const endDate = `${incEnd.getUTCFullYear()}-${pad2(incEnd.getUTCMonth() + 1)}-${pad2(incEnd.getUTCDate())}`;
+    const endDate = utcDateToKey(incEnd);
     return {
       hasSchedule: true,
       isAllDay: true,

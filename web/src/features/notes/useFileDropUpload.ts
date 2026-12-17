@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent } from 'react';
-import { isFileDrag } from '../lib/fileDrop.ts';
+import { isFileDrag } from './fileDrop.ts';
 
 export interface FileDropZoneOptions {
   /** Handles the accepted dropped files (already filtered). */

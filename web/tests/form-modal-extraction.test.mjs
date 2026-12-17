@@ -86,6 +86,26 @@ test('LearningPage delegates its three form modals and keeps only open-target st
   }
 });
 
+test('extracted modals keep wrapping label field-group fields and bare field-group groups', () => {
+  for (const rel of FORM_MODALS) {
+    const src = readSrc(rel);
+    const htmlForCount = (src.match(/\bhtmlFor=/g) ?? []).length;
+    const rootAsLabelCount = (src.match(/rootAs="label"/g) ?? []).length;
+    assert.equal(
+      rootAsLabelCount,
+      htmlForCount,
+      `${rel} must render every htmlFor FormField as a wrapping label field`,
+    );
+    const labelAsSpanCount = (src.match(/labelAs="span"/g) ?? []).length;
+    const bareCount = (src.match(/\bbare\b/g) ?? []).length;
+    assert.equal(
+      bareCount,
+      labelAsSpanCount,
+      `${rel} must keep span-labeled groups bare so they render div.field-group without form-field`,
+    );
+  }
+});
+
 test('extracted modals preserve the existing validation messages', () => {
   const expectations = {
     'features/university/CourseFormModal.tsx': [

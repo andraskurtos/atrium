@@ -155,7 +155,7 @@ export function CourseFormModal({
         <FormField
           htmlFor="uni-course-name"
           label="Course name *"
-          labelAs="span"
+          rootAs="label"
           className="field-group"
         >
           <input
@@ -174,7 +174,7 @@ export function CourseFormModal({
           <FormField
             htmlFor="uni-course-code"
             label="Course code (optional)"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <input
@@ -191,7 +191,7 @@ export function CourseFormModal({
           <FormField
             htmlFor="uni-course-semester"
             label="Semester / Term (optional)"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <input
@@ -216,7 +216,7 @@ export function CourseFormModal({
           <FormField
             htmlFor="uni-course-instructor"
             label="Instructor (optional)"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <input
@@ -233,7 +233,7 @@ export function CourseFormModal({
           <FormField
             htmlFor="uni-course-credits"
             label="Credits (optional)"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <input
@@ -252,7 +252,7 @@ export function CourseFormModal({
           <FormField
             htmlFor="uni-course-status"
             label="Status"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <select
@@ -273,7 +273,7 @@ export function CourseFormModal({
         <FormField
           htmlFor="uni-course-target-mastery"
           label="Target mastery % (optional, defaults to 80%)"
-          labelAs="span"
+          rootAs="label"
           className="field-group"
         >
           <input
@@ -289,7 +289,7 @@ export function CourseFormModal({
           />
         </FormField>
 
-        <FormField label="Color" labelAs="span" className="field-group">
+        <FormField label="Color" labelAs="span" bare className="field-group">
           <div className="uni-color-swatches">
             {CALENDAR_COLOR_PALETTE.map((hex) => (
               <button
@@ -310,7 +310,7 @@ export function CourseFormModal({
         <FormField
           htmlFor="uni-course-description"
           label="Description (optional)"
-          labelAs="span"
+          rootAs="label"
           className="field-group"
         >
           <textarea

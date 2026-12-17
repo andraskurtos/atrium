@@ -3,7 +3,7 @@ import {
   readStoredBoolean,
   writeStoredBoolean,
   type BooleanStorage,
-} from '../lib/persistedBoolean.ts';
+} from './persistedBoolean.ts';
 
 export interface UsePersistedBooleanOptions {
   /** Skip reading the stored value on mount; toggles still persist. */

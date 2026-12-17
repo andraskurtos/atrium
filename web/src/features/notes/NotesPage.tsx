@@ -18,9 +18,9 @@ import {
   uploadAttachment,
   type UploadAttachmentOptions,
 } from './attachmentsClient';
-import { useFileDropUpload } from '../../shared/hooks/useFileDropUpload';
+import { useFileDropUpload } from './useFileDropUpload';
 import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
-import { usePersistedBoolean } from '../../shared/hooks/usePersistedBoolean';
+import { usePersistedBoolean } from './usePersistedBoolean';
 import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
 import { InlineConfirm } from '../../shared/components/InlineConfirm';
 import { createKeyedTaskQueue } from './keyedTaskQueue';

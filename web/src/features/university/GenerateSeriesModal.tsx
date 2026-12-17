@@ -145,7 +145,7 @@ export function GenerateSeriesModal({
           <FormField
             htmlFor="uni-series-prefix"
             label="Title prefix"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <input
@@ -162,7 +162,7 @@ export function GenerateSeriesModal({
           <FormField
             htmlFor="uni-series-start-num"
             label="Start #"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <input
@@ -181,7 +181,7 @@ export function GenerateSeriesModal({
           <FormField
             htmlFor="uni-series-count"
             label="Number of sessions (1–52)"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <input
@@ -199,7 +199,7 @@ export function GenerateSeriesModal({
           <FormField
             htmlFor="uni-series-interval"
             label="Every N weeks"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <input
@@ -228,7 +228,7 @@ export function GenerateSeriesModal({
           <FormField
             htmlFor="uni-series-start-date"
             label="First date"
-            labelAs="span"
+            rootAs="label"
             className="field-group"
           >
             <input
@@ -246,7 +246,7 @@ export function GenerateSeriesModal({
               <FormField
                 htmlFor="uni-series-start-time"
                 label="Start time"
-                labelAs="span"
+                rootAs="label"
                 className="field-group"
               >
                 <TimeInput
@@ -262,7 +262,7 @@ export function GenerateSeriesModal({
               <FormField
                 htmlFor="uni-series-end-time"
                 label="End time"
-                labelAs="span"
+                rootAs="label"
                 className="field-group"
               >
                 <TimeInput
@@ -281,7 +281,7 @@ export function GenerateSeriesModal({
         <FormField
           htmlFor="uni-series-location"
           label="Location (optional)"
-          labelAs="span"
+          rootAs="label"
           className="field-group"
         >
           <input
@@ -298,7 +298,7 @@ export function GenerateSeriesModal({
         <FormField
           htmlFor="uni-series-default-theme"
           label="Default theme (optional)"
-          labelAs="span"
+          rootAs="label"
           className="field-group"
         >
           <input
