@@ -135,7 +135,7 @@ test('Task 2: MobileActionSheet and Quiz modals use native <dialog> with closedb
   assert.doesNotMatch(sheetSrc, /role="dialog"|aria-modal/);
   assert.match(sheetSrc, /confirmLabel/);
 
-  const genSrc = readWebFile('src/features/study/QuizGeneratorModal.tsx');
+  const genSrc = readWebFile('src/features/study/StudyGeneratorModal.tsx');
   assert.match(genSrc, /<dialog\b/);
   assert.match(genSrc, /useNativeDialog\(/);
   assert.doesNotMatch(genSrc, /className="modal-backdrop"|role="dialog"|aria-modal/);
