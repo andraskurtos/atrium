@@ -43,12 +43,13 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 
 - **Backend:** `api/Atrium.Api/Calendar/` (`CalendarEndpoints.cs`, `CalendarContracts.cs`, `IcsParser.cs`, `RRuleExpander.cs`)
 - **Entities:** `api/Atrium.Api/Data/Entities/Calendar/` (`UserCalendar`, `CalendarEvent`)
-- **Frontend:** `web/src/features/calendar/` (`CalendarCard.tsx`, `calendarClient.ts`), `web/src/types/calendar.ts`, `web/src/styles/calendar.css`
+- **Frontend:** `web/src/features/calendar/` (`CalendarCard.tsx`, `CalendarMonthGrid.tsx`, `CalendarExpandedShell.tsx`, `calendarGridHelpers.ts`, `calendarClient.ts`), `web/src/types/calendar.ts`, `web/src/styles/calendar.css`
 
 **Key mechanics:**
 - Multiple user calendars (`Personal` created lazily on first access; dedicated `university` module calendar).
 - RFC 5545 `RRULE` expansion (`RRuleExpander`) with single-occurrence overrides (`recurrence_master_id`, `recurrence_original_start_at`) and soft-deleted single occurrences (`is_recurrence_exception_deleted`), supporting `scope=single|series` edits/deletes.
 - Idempotent `.ics` import (matched by `external_uid`) and `.ics` export.
+- Shared month grid & expanded shell: `calendarGridHelpers.ts` owns grid building and month shifting; `CalendarMonthGrid.tsx` (compact/expanded variants with a render prop) and `CalendarExpandedShell.tsx` (month nav + expanded dialog header) are imported by `UniversityCalendarCard`, while agenda renderers stay feature-specific.
 
 ---
 
