@@ -118,6 +118,20 @@ export function formatExamReadinessSummary(
   return `${examTiming} · ${readiness.belowTargetCount} ${itemWord} below ${readiness.targetMasteryPercent}% target${unassessedSuffix}`;
 }
 
+export function sanitizeExternalUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Returns true only when the mobile Uni | Learn top switcher should be shown.
  */
