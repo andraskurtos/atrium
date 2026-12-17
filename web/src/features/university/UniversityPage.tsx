@@ -4,7 +4,6 @@ import {
   useRef,
   useState,
   type ChangeEvent,
-  type FormEvent,
 } from 'react';
 import { formatShortDate, parseDateKey, toDateKey } from '../../data/mockData';
 import {
@@ -14,15 +13,10 @@ import {
   uploadAttachment,
 } from '../notes/attachmentsClient';
 import {
-  allDayDatesToIsoRange,
   CALENDAR_COLOR_PALETTE,
-  dateToKey,
-  localDateTimeToIso,
 } from '../calendar/calendarClient';
-import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
 import { useScopedLoad } from '../../shared/hooks/useScopedLoad';
 import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
-import { DialogHeader } from '../../shared/components/DialogHeader';
 import { InlineConfirm } from '../../shared/components/InlineConfirm';
 import { listLearnSessions } from '../learning/learnClient';
 import {
@@ -35,12 +29,16 @@ import {
   getCourseExamReadiness,
 } from '../learning/learningClient';
 import { ExamScopeModal } from './ExamScopeModal';
+import { CourseFormModal } from './CourseFormModal';
+import { ActivityFormModal } from './ActivityFormModal';
+import { ItemFormModal } from './ItemFormModal';
+import { GenerateSeriesModal } from './GenerateSeriesModal';
+import { ATTENDANCE_STATUSES } from './universityFormHelpers';
 import {
   buildPreExamReviewPrompt,
   formatExamReadinessSummary,
 } from '../learning/learningHelpers';
 import {
-  defaultRequiredForSignature,
   formatAttendanceCompact,
   formatGradeNumber,
   formatItemGradeLabel,
@@ -48,7 +46,6 @@ import {
   getActivityDescriptor,
   getActivityDisplayTitle,
   getAttendanceStatusLabel,
-  UNIVERSITY_ACTIVITY_TYPES,
   type CreateActivityInput,
   type CreateActivityItemInput,
   type CreateCourseInput,
@@ -81,11 +78,9 @@ import type {
   StudyGuideJob,
   ThemePreference,
   UniversityActivityItem,
-  UniversityActivityType,
   UniversityAttendanceStatus,
   UniversityCourse,
   UniversityCourseActivity,
-  UniversityCourseStatus,
   UniversityExplainerDetail,
   UniversityExplainerSummary,
   UniversityFlashcardDeckSummary,
@@ -100,7 +95,6 @@ import { FlashcardGeneratorModal } from '../study/FlashcardGeneratorModal';
 import { ItemGradeModal } from './ItemGradeModal';
 import { MobileActionSheet, type ActionSheetItem } from '../../shared/components/MobileActionSheet';
 import { QuizGeneratorModal } from '../study/QuizGeneratorModal';
-import { TimeInput } from '../../shared/components/TimeInput';
 import { UniversityCalendarCard } from './UniversityCalendarCard';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import {
@@ -118,7 +112,6 @@ import {
 } from '../../shared/components/Icons';
 import { errorMessage } from '../../shared/lib/errorMessage';
 import { useBusyIds } from '../../shared/hooks/useBusyIds';
-import { useSubmitAction } from '../../shared/hooks/useSubmitAction';
 
 interface UniversityPageProps {
   todayKey: string;
@@ -228,77 +221,6 @@ interface UniversityPageProps {
   onStartLearn?: (scope: LearnScope, title?: string, autoPrompt?: string) => void;
   onOpenLearnSession?: (sessionId: string) => void;
   onAnnounce?: (message: string) => void;
-}
-
-const ATTENDANCE_STATUSES: readonly UniversityAttendanceStatus[] = [
-  'pending',
-  'attended',
-  'missed',
-  'excused',
-];
-
-function pad2(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
-function addMinutesToTime(timeHHMM: string, minutesToAdd: number): string {
-  const [h, m] = timeHHMM.split(':').map(Number);
-  const total = ((h || 0) * 60 + (m || 0) + minutesToAdd) % (24 * 60);
-  const nextH = Math.floor(total / 60);
-  const nextM = total % 60;
-  return `${pad2(nextH)}:${pad2(nextM)}`;
-}
-
-function itemScheduleToForm(
-  item: UniversityActivityItem,
-  fallbackDateKey: string,
-): {
-  hasSchedule: boolean;
-  isAllDay: boolean;
-  startDate: string;
-  startTime: string;
-  endDate: string;
-  endTime: string;
-  location: string;
-} {
-  if (!item.startAt) {
-    return {
-      hasSchedule: false,
-      isAllDay: false,
-      startDate: fallbackDateKey,
-      startTime: '10:00',
-      endDate: fallbackDateKey,
-      endTime: '11:30',
-      location: item.location ?? '',
-    };
-  }
-  const start = new Date(item.startAt);
-  const end = new Date(item.endAt ?? item.startAt);
-  if (item.isAllDay) {
-    const startDate = item.startAt.slice(0, 10);
-    const incEnd = new Date(
-      Math.max(start.getTime(), end.getTime() - 86_400_000),
-    );
-    const endDate = `${incEnd.getUTCFullYear()}-${pad2(incEnd.getUTCMonth() + 1)}-${pad2(incEnd.getUTCDate())}`;
-    return {
-      hasSchedule: true,
-      isAllDay: true,
-      startDate,
-      startTime: '10:00',
-      endDate,
-      endTime: '11:30',
-      location: item.location ?? '',
-    };
-  }
-  return {
-    hasSchedule: true,
-    isAllDay: false,
-    startDate: dateToKey(start),
-    startTime: `${pad2(start.getHours())}:${pad2(start.getMinutes())}`,
-    endDate: dateToKey(end),
-    endTime: `${pad2(end.getHours())}:${pad2(end.getMinutes())}`,
-    location: item.location ?? '',
-  };
 }
 
 function renderAttendanceProgress(
@@ -714,29 +636,20 @@ export function UniversityPage({
     run: runBusyAction,
   } = useBusyIds();
 
-  // Course modal state
-  const [courseModalOpen, setCourseModalOpen] = useState(false);
-  const [editingCourse, setEditingCourse] = useState<UniversityCourse | null>(
-    null,
-  );
-  const [courseName, setCourseName] = useState('');
-  const [courseCode, setCourseCode] = useState('');
-  const [courseSemester, setCourseSemester] = useState('');
-  const [courseInstructor, setCourseInstructor] = useState('');
-  const [courseCredits, setCourseCredits] = useState('');
-  const [courseTargetMastery, setCourseTargetMastery] = useState('');
-  const [courseColor, setCourseColor] = useState<string>(
-    CALENDAR_COLOR_PALETTE[2],
-  );
-  const [courseStatus, setCourseStatus] =
-    useState<UniversityCourseStatus>('active');
-  const [courseDescription, setCourseDescription] = useState('');
-  const {
-    saving: courseSaving,
-    error: courseError,
-    setError: setCourseError,
-    run: runCourseSubmit,
-  } = useSubmitAction();
+  // Form modal open-target state
+  const [courseModalTarget, setCourseModalTarget] = useState<{
+    course: UniversityCourse | null;
+  } | null>(null);
+  const [activityModalTarget, setActivityModalTarget] = useState<{
+    activity: UniversityCourseActivity | null;
+  } | null>(null);
+  const [itemModalTarget, setItemModalTarget] = useState<{
+    activity: UniversityCourseActivity;
+    item: UniversityActivityItem | null;
+  } | null>(null);
+  const [seriesModalTarget, setSeriesModalTarget] = useState<{
+    activity: UniversityCourseActivity;
+  } | null>(null);
 
   // Pre-exam readiness state
   const [examReadiness, setExamReadiness] = useState<CourseExamReadiness | null>(
@@ -753,101 +666,6 @@ export function UniversityPage({
     item: UniversityActivityItem;
     activity: UniversityCourseActivity;
   } | null>(null);
-
-  // Activity modal state
-  const [activityModalOpen, setActivityModalOpen] = useState(false);
-  const [editingActivity, setEditingActivity] =
-    useState<UniversityCourseActivity | null>(null);
-  const [actType, setActType] = useState<UniversityActivityType>('lecture');
-  const [actTitle, setActTitle] = useState('');
-  const [actLocation, setActLocation] = useState('');
-  const [actDescription, setActDescription] = useState('');
-  const [actMinCount, setActMinCount] = useState('');
-  const [actMinPercent, setActMinPercent] = useState('');
-  const [actPlannedTotal, setActPlannedTotal] = useState('');
-  const [actRequiredForSignature, setActRequiredForSignature] = useState(true);
-  const [actDefaultPassingGrade, setActDefaultPassingGrade] = useState('');
-  const {
-    saving: actSaving,
-    error: actError,
-    setError: setActError,
-    run: runActSubmit,
-  } = useSubmitAction();
-
-  // Item modal state
-  const [itemModalOpen, setItemModalOpen] = useState(false);
-  const [itemTargetActivity, setItemTargetActivity] =
-    useState<UniversityCourseActivity | null>(null);
-  const [editingItem, setEditingItem] = useState<UniversityActivityItem | null>(
-    null,
-  );
-  const [itemTitle, setItemTitle] = useState('');
-  const [itemTheme, setItemTheme] = useState('');
-  const [itemNotes, setItemNotes] = useState('');
-  const [itemSequence, setItemSequence] = useState('');
-  const [itemStatus, setItemStatus] =
-    useState<UniversityAttendanceStatus>('pending');
-  const [itemGradeMode, setItemGradeMode] = useState<'percent' | 'score'>('percent');
-  const [itemGradePercent, setItemGradePercent] = useState('');
-  const [itemGradeScore, setItemGradeScore] = useState('');
-  const [itemGradeMaxScore, setItemGradeMaxScore] = useState('');
-  const [itemPassingGrade, setItemPassingGrade] = useState('');
-  const [itemSignatureOverride, setItemSignatureOverride] = useState<'inherit' | 'yes' | 'no'>('inherit');
-  const [itemHasSchedule, setItemHasSchedule] = useState(false);
-  const [itemIsAllDay, setItemIsAllDay] = useState(false);
-  const [itemStartDate, setItemStartDate] = useState(selectedDateKey);
-  const [itemStartTime, setItemStartTime] = useState('10:00');
-  const [itemEndDate, setItemEndDate] = useState(selectedDateKey);
-  const [itemEndTime, setItemEndTime] = useState('11:30');
-  const [itemLocation, setItemLocation] = useState('');
-  const {
-    saving: itemSaving,
-    error: itemError,
-    setError: setItemError,
-    run: runItemSubmit,
-  } = useSubmitAction();
-
-  // Series modal state
-  const [seriesModalOpen, setSeriesModalOpen] = useState(false);
-  const [seriesTargetActivity, setSeriesTargetActivity] =
-    useState<UniversityCourseActivity | null>(null);
-  const [seriesPrefix, setSeriesPrefix] = useState('');
-  const [seriesStartNum, setSeriesStartNum] = useState('1');
-  const [seriesCount, setSeriesCount] = useState('12');
-  const [seriesIntervalWeeks, setSeriesIntervalWeeks] = useState('1');
-  const [seriesIsAllDay, setSeriesIsAllDay] = useState(false);
-  const [seriesStartDate, setSeriesStartDate] = useState(selectedDateKey);
-  const [seriesStartTime, setSeriesStartTime] = useState('10:00');
-  const [seriesEndTime, setSeriesEndTime] = useState('11:30');
-  const [seriesLocation, setSeriesLocation] = useState('');
-  const [seriesDefaultTheme, setSeriesDefaultTheme] = useState('');
-  const {
-    saving: seriesSaving,
-    error: seriesError,
-    setError: setSeriesError,
-    run: runSeriesSubmit,
-  } = useSubmitAction();
-
-  const { dialogRef: courseDialogRef, dialogProps: courseDialogProps } =
-    useNativeDialog({
-      isOpen: courseModalOpen,
-      onClose: () => setCourseModalOpen(false),
-    });
-  const { dialogRef: activityDialogRef, dialogProps: activityDialogProps } =
-    useNativeDialog({
-      isOpen: activityModalOpen,
-      onClose: () => setActivityModalOpen(false),
-    });
-  const { dialogRef: itemDialogRef, dialogProps: itemDialogProps } =
-    useNativeDialog({
-      isOpen: itemModalOpen,
-      onClose: () => setItemModalOpen(false),
-    });
-  const { dialogRef: seriesDialogRef, dialogProps: seriesDialogProps } =
-    useNativeDialog({
-      isOpen: seriesModalOpen,
-      onClose: () => setSeriesModalOpen(false),
-    });
 
   useEffect(() => {
     if (initialCourseId) {
@@ -1125,541 +943,38 @@ export function UniversityPage({
 
   // Open Course Modal
   const openCreateCourse = () => {
-    setEditingCourse(null);
-    setCourseName('');
-    setCourseCode('');
-    setCourseSemester(
-      semesterFilter !== 'all' && semesterFilter !== '__unassigned__'
-        ? semesterFilter
-        : '',
-    );
-    setCourseInstructor('');
-    setCourseCredits('');
-    setCourseTargetMastery('');
-    setCourseColor(
-      CALENDAR_COLOR_PALETTE[courses.length % CALENDAR_COLOR_PALETTE.length],
-    );
-    setCourseStatus('active');
-    setCourseDescription('');
-    setCourseError(null);
-    setCourseModalOpen(true);
+    setCourseModalTarget({ course: null });
   };
 
   const openEditCourse = (course: UniversityCourse) => {
-    setEditingCourse(course);
-    setCourseName(course.name);
-    setCourseCode(course.code ?? '');
-    setCourseSemester(course.semester ?? '');
-    setCourseInstructor(course.instructor ?? '');
-    setCourseCredits(course.credits !== null ? String(course.credits) : '');
-    setCourseTargetMastery(
-      course.targetMasteryPercent !== undefined &&
-        course.targetMasteryPercent !== null
-        ? String(course.targetMasteryPercent)
-        : '',
-    );
-    setCourseColor(course.color);
-    setCourseStatus(course.status);
-    setCourseDescription(course.description ?? '');
-    setCourseError(null);
-    setCourseModalOpen(true);
-  };
-
-  const handleSubmitCourse = async (e: FormEvent) => {
-    e.preventDefault();
-    setCourseError(null);
-    const trimmedName = courseName.trim();
-    if (!trimmedName) {
-      setCourseError('Course name is required.');
-      return;
-    }
-
-    let parsedCredits: number | null = null;
-    if (courseCredits.trim()) {
-      const val = Number(courseCredits.trim());
-      if (!Number.isFinite(val) || val < 0 || val > 100) {
-        setCourseError('Credits must be a number between 0 and 100.');
-        return;
-      }
-      parsedCredits = val;
-    }
-
-    let parsedTargetMastery: number | null = null;
-    if (courseTargetMastery.trim()) {
-      const parsed = Number.parseInt(courseTargetMastery.trim(), 10);
-      if (
-        !Number.isFinite(parsed) ||
-        String(parsed) !== courseTargetMastery.trim() ||
-        parsed < 0 ||
-        parsed > 100
-      ) {
-        setCourseError(
-          'Target mastery must be a whole percentage from 0 to 100.',
-        );
-        return;
-      }
-      parsedTargetMastery = parsed;
-    }
-
-    const basePayload = {
-      name: trimmedName,
-      code: courseCode.trim() || null,
-      semester: courseSemester.trim() || null,
-      instructor: courseInstructor.trim() || null,
-      credits: parsedCredits,
-      color: courseColor,
-      status: courseStatus,
-      description: courseDescription.trim() || null,
-      targetMasteryPercent: parsedTargetMastery,
-    };
-
-    await runCourseSubmit(async () => {
-      if (editingCourse) {
-        await onUpdateCourse(editingCourse.id, {
-          ...basePayload,
-          clearTargetMasteryPercent:
-            parsedTargetMastery === null &&
-            editingCourse.targetMasteryPercent !== null &&
-            editingCourse.targetMasteryPercent !== undefined,
-        });
-      } else {
-        const created = await onCreateCourse(basePayload);
-        setSelectedCourseId(created.id);
-      }
-      setCourseModalOpen(false);
-    }, 'Could not save course.');
+    setCourseModalTarget({ course });
   };
 
   // Open Activity Modal
   const openCreateActivity = () => {
-    setEditingActivity(null);
-    setActType('lecture');
-    setActTitle('');
-    setActLocation('');
-    setActDescription('');
-    setActMinCount('');
-    setActMinPercent('');
-    setActPlannedTotal('');
-    setActRequiredForSignature(defaultRequiredForSignature('lecture'));
-    setActDefaultPassingGrade('');
-    setActError(null);
-    setActivityModalOpen(true);
+    setActivityModalTarget({ activity: null });
   };
 
   const openEditActivity = (activity: UniversityCourseActivity) => {
-    setEditingActivity(activity);
-    setActType(activity.activityType);
-    setActTitle(activity.title ?? '');
-    setActLocation(activity.defaultLocation ?? '');
-    setActDescription(activity.description ?? '');
-    setActMinCount(
-      activity.minAttendanceCount !== null
-        ? String(activity.minAttendanceCount)
-        : '',
-    );
-    setActMinPercent(
-      activity.minAttendancePercent !== null
-        ? String(activity.minAttendancePercent)
-        : '',
-    );
-    setActPlannedTotal(
-      activity.plannedTotalCount !== null
-        ? String(activity.plannedTotalCount)
-        : '',
-    );
-    setActRequiredForSignature(
-      activity.requiredForSignature ??
-        defaultRequiredForSignature(activity.activityType),
-    );
-    setActDefaultPassingGrade(
-      activity.defaultPassingGradePercent !== undefined &&
-        activity.defaultPassingGradePercent !== null
-        ? String(activity.defaultPassingGradePercent)
-        : '',
-    );
-    setActError(null);
-    setActivityModalOpen(true);
-  };
-
-  const handleSubmitActivity = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!selectedCourse) return;
-    setActError(null);
-
-    const descriptor = getActivityDescriptor(actType);
-    let minCount: number | null = null;
-    let minPercent: number | null = null;
-    let plannedTotal: number | null = null;
-    let defaultPassing: number | null = null;
-
-    if (descriptor.supportsAttendance) {
-      if (actMinCount.trim()) {
-        const parsed = Number.parseInt(actMinCount.trim(), 10);
-        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1000) {
-          setActError('Minimum attendance count must be 0–1000.');
-          return;
-        }
-        minCount = parsed;
-      }
-      if (actMinPercent.trim()) {
-        const parsed = Number(actMinPercent.trim());
-        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
-          setActError('Minimum attendance percentage must be 0–100.');
-          return;
-        }
-        minPercent = parsed;
-      }
-      if (actPlannedTotal.trim()) {
-        const parsed = Number.parseInt(actPlannedTotal.trim(), 10);
-        if (!Number.isFinite(parsed) || parsed < 1 || parsed > 1000) {
-          setActError('Planned total must be 1–1000.');
-          return;
-        }
-        plannedTotal = parsed;
-      }
-    }
-
-    if (actDefaultPassingGrade.trim()) {
-      const parsed = Number(actDefaultPassingGrade.trim());
-      if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
-        setActError('Default passing grade must be 0–100%.');
-        return;
-      }
-      defaultPassing = parsed;
-    }
-
-    await runActSubmit(async () => {
-      if (editingActivity) {
-        await onUpdateActivity(editingActivity.id, {
-          title: actTitle.trim() || null,
-          description: actDescription.trim() || null,
-          defaultLocation: actLocation.trim() || null,
-          minAttendanceCount: minCount,
-          minAttendancePercent: minPercent,
-          plannedTotalCount: plannedTotal,
-          requiredForSignature: actRequiredForSignature,
-          defaultPassingGradePercent: defaultPassing,
-        });
-      } else {
-        await onCreateActivity(selectedCourse.id, {
-          activityType: actType,
-          title: actTitle.trim() || null,
-          description: actDescription.trim() || null,
-          defaultLocation: actLocation.trim() || null,
-          minAttendanceCount: minCount,
-          minAttendancePercent: minPercent,
-          plannedTotalCount: plannedTotal,
-          requiredForSignature: actRequiredForSignature,
-          defaultPassingGradePercent: defaultPassing,
-        });
-      }
-      setActivityModalOpen(false);
-    }, 'Could not save activity.');
+    setActivityModalTarget({ activity });
   };
 
   // Open Item Modal
   const openCreateItem = (activity: UniversityCourseActivity) => {
-    const descriptor = getActivityDescriptor(activity.activityType);
-    const nextSeq =
-      activity.items.reduce(
-        (max, item) => Math.max(max, item.sequenceNumber ?? 0),
-        activity.items.length,
-      ) + 1;
-    setItemTargetActivity(activity);
-    setEditingItem(null);
-    setItemTitle(`${getActivityDisplayTitle(activity)} ${nextSeq}`);
-    setItemTheme('');
-    setItemNotes('');
-    setItemSequence(String(nextSeq));
-    setItemStatus('pending');
-    setItemGradeMode('percent');
-    setItemGradePercent('');
-    setItemGradeScore('');
-    setItemGradeMaxScore('');
-    setItemPassingGrade('');
-    setItemSignatureOverride('inherit');
-    setItemHasSchedule(false);
-    setItemIsAllDay(false);
-    setItemStartDate(selectedDateKey);
-    setItemStartTime('10:00');
-    setItemEndDate(selectedDateKey);
-    setItemEndTime(addMinutesToTime('10:00', descriptor.defaultDurationMinutes));
-    setItemLocation(activity.defaultLocation ?? '');
-    setItemError(null);
-    setItemModalOpen(true);
+    setItemModalTarget({ activity, item: null });
   };
 
   const openEditItem = (
     activity: UniversityCourseActivity,
     item: UniversityActivityItem,
   ) => {
-    const form = itemScheduleToForm(item, selectedDateKey);
-    setItemTargetActivity(activity);
-    setEditingItem(item);
-    setItemTitle(item.title);
-    setItemTheme(item.theme ?? '');
-    setItemNotes(item.notes ?? '');
-    setItemSequence(
-      item.sequenceNumber !== null ? String(item.sequenceNumber) : '',
-    );
-    setItemStatus(item.attendanceStatus);
-    if (
-      item.gradeScore !== undefined &&
-      item.gradeScore !== null &&
-      item.gradeMaxScore !== undefined &&
-      item.gradeMaxScore !== null
-    ) {
-      setItemGradeMode('score');
-      setItemGradeScore(String(item.gradeScore));
-      setItemGradeMaxScore(String(item.gradeMaxScore));
-      setItemGradePercent('');
-    } else {
-      setItemGradeMode('percent');
-      setItemGradePercent(
-        item.gradePercent !== undefined && item.gradePercent !== null
-          ? String(item.gradePercent)
-          : '',
-      );
-      setItemGradeScore('');
-      setItemGradeMaxScore('');
-    }
-    setItemPassingGrade(
-      item.passingGradePercent !== undefined && item.passingGradePercent !== null
-        ? String(item.passingGradePercent)
-        : '',
-    );
-    setItemSignatureOverride(
-      item.requiredForSignature === true
-        ? 'yes'
-        : item.requiredForSignature === false
-          ? 'no'
-          : 'inherit',
-    );
-    setItemHasSchedule(form.hasSchedule);
-    setItemIsAllDay(form.isAllDay);
-    setItemStartDate(form.startDate);
-    setItemStartTime(form.startTime);
-    setItemEndDate(form.endDate);
-    setItemEndTime(form.endTime);
-    setItemLocation(form.hasSchedule ? form.location : (activity.defaultLocation ?? ''));
-    setItemError(null);
-    setItemModalOpen(true);
-  };
-
-  const handleSubmitItem = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!itemTargetActivity) return;
-    setItemError(null);
-
-    const trimmedTitle = itemTitle.trim();
-    if (!trimmedTitle) {
-      setItemError('Title is required.');
-      return;
-    }
-
-    let seqNum: number | null = null;
-    if (itemSequence.trim()) {
-      const parsed = Number.parseInt(itemSequence.trim(), 10);
-      if (!Number.isFinite(parsed) || parsed < 0 || parsed > 10_000) {
-        setItemError('Number must be 0–10000.');
-        return;
-      }
-      seqNum = parsed;
-    }
-
-    let gradePercentVal: number | null = null;
-    let gradeScoreVal: number | null = null;
-    let gradeMaxScoreVal: number | null = null;
-    if (itemGradeMode === 'percent') {
-      if (itemGradePercent.trim()) {
-        const parsed = Number(itemGradePercent.trim());
-        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1000) {
-          setItemError('Grade percentage must be 0–1000.');
-          return;
-        }
-        gradePercentVal = parsed;
-      }
-    } else if (itemGradeScore.trim() || itemGradeMaxScore.trim()) {
-      const s = Number(itemGradeScore.trim());
-      const m = Number(itemGradeMaxScore.trim());
-      if (
-        !itemGradeScore.trim() ||
-        !itemGradeMaxScore.trim() ||
-        !Number.isFinite(s) ||
-        !Number.isFinite(m) ||
-        s < 0 ||
-        s > 999999.99 ||
-        m <= 0 ||
-        m > 999999.99
-      ) {
-        setItemError('Enter valid score (0–999999.99) and max score (> 0, ≤ 999999.99).');
-        return;
-      }
-      gradeScoreVal = s;
-      gradeMaxScoreVal = m;
-    }
-
-    let passingGradeVal: number | null = null;
-    if (itemPassingGrade.trim()) {
-      const parsed = Number(itemPassingGrade.trim());
-      if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
-        setItemError('Passing grade must be 0–100%.');
-        return;
-      }
-      passingGradeVal = parsed;
-    }
-
-    const requiredForSigVal =
-      itemSignatureOverride === 'inherit'
-        ? null
-        : itemSignatureOverride === 'yes';
-
-    let schedule: CreateActivityItemInput['schedule'] = null;
-    if (itemHasSchedule) {
-      if (itemIsAllDay) {
-        const { startAt, endAt } = allDayDatesToIsoRange(
-          itemStartDate,
-          itemEndDate || itemStartDate,
-        );
-        schedule = {
-          startAt,
-          endAt,
-          isAllDay: true,
-          location: itemLocation.trim() || null,
-        };
-      } else {
-        const startIso = localDateTimeToIso(itemStartDate, itemStartTime);
-        const endIso = localDateTimeToIso(
-          itemEndDate || itemStartDate,
-          itemEndTime,
-        );
-        if (new Date(endIso).getTime() < new Date(startIso).getTime()) {
-          setItemError('End time must be on or after start time.');
-          return;
-        }
-        schedule = {
-          startAt: startIso,
-          endAt: endIso,
-          isAllDay: false,
-          location: itemLocation.trim() || null,
-        };
-      }
-    }
-
-    await runItemSubmit(async () => {
-      if (editingItem) {
-        await onUpdateItem(editingItem.id, {
-          title: trimmedTitle,
-          theme: itemTheme.trim() || null,
-          notes: itemNotes.trim() || null,
-          sequenceNumber: seqNum,
-          attendanceStatus: itemStatus,
-          schedule,
-          removeCalendarEvent: !itemHasSchedule && !!editingItem.calendarEventId,
-          gradePercent: gradePercentVal,
-          gradeScore: gradeScoreVal,
-          gradeMaxScore: gradeMaxScoreVal,
-          passingGradePercent: passingGradeVal,
-          requiredForSignature: requiredForSigVal,
-        });
-      } else {
-        await onCreateItem(itemTargetActivity.id, {
-          title: trimmedTitle,
-          theme: itemTheme.trim() || null,
-          notes: itemNotes.trim() || null,
-          sequenceNumber: seqNum,
-          attendanceStatus: itemStatus,
-          schedule,
-          gradePercent: gradePercentVal,
-          gradeScore: gradeScoreVal,
-          gradeMaxScore: gradeMaxScoreVal,
-          passingGradePercent: passingGradeVal,
-          requiredForSignature: requiredForSigVal,
-        });
-      }
-      setItemModalOpen(false);
-    }, 'Could not save item.');
+    setItemModalTarget({ activity, item });
   };
 
   // Open Series Modal
   const openGenerateSeries = (activity: UniversityCourseActivity) => {
-    const descriptor = getActivityDescriptor(activity.activityType);
-    const nextSeq =
-      activity.items.reduce(
-        (max, item) => Math.max(max, item.sequenceNumber ?? 0),
-        activity.items.length,
-      ) + 1;
-    setSeriesTargetActivity(activity);
-    setSeriesPrefix(getActivityDisplayTitle(activity));
-    setSeriesStartNum(String(nextSeq));
-    setSeriesCount(
-      activity.plannedTotalCount
-        ? String(Math.max(1, activity.plannedTotalCount - activity.items.length))
-        : '12',
-    );
-    setSeriesIntervalWeeks('1');
-    setSeriesIsAllDay(false);
-    setSeriesStartDate(selectedDateKey);
-    setSeriesStartTime('10:00');
-    setSeriesEndTime(
-      addMinutesToTime('10:00', descriptor.defaultDurationMinutes),
-    );
-    setSeriesLocation(activity.defaultLocation ?? '');
-    setSeriesDefaultTheme('');
-    setSeriesError(null);
-    setSeriesModalOpen(true);
+    setSeriesModalTarget({ activity });
   };
-
-  const handleSubmitSeries = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!seriesTargetActivity) return;
-    setSeriesError(null);
-
-    const count = Number.parseInt(seriesCount, 10);
-    const intervalWeeks = Number.parseInt(seriesIntervalWeeks, 10);
-    const startNumber = Number.parseInt(seriesStartNum, 10);
-    if (!Number.isFinite(count) || count < 1 || count > 52) {
-      setSeriesError('Session count must be between 1 and 52.');
-      return;
-    }
-    if (!Number.isFinite(intervalWeeks) || intervalWeeks < 1 || intervalWeeks > 8) {
-      setSeriesError('Repeat interval must be between 1 and 8 weeks.');
-      return;
-    }
-
-    let startAt: string;
-    let endAt: string;
-    if (seriesIsAllDay) {
-      const range = allDayDatesToIsoRange(seriesStartDate, seriesStartDate);
-      startAt = range.startAt;
-      endAt = range.endAt;
-    } else {
-      startAt = localDateTimeToIso(seriesStartDate, seriesStartTime);
-      endAt = localDateTimeToIso(seriesStartDate, seriesEndTime);
-      if (new Date(endAt).getTime() < new Date(startAt).getTime()) {
-        setSeriesError('End time must be on or after start time.');
-        return;
-      }
-    }
-
-    await runSeriesSubmit(async () => {
-      await onGenerateSeries(seriesTargetActivity.id, {
-        startAt,
-        endAt,
-        count,
-        intervalWeeks,
-        titlePrefix: seriesPrefix.trim() || null,
-        startNumber: Number.isFinite(startNumber) ? startNumber : 1,
-        isAllDay: seriesIsAllDay,
-        location: seriesLocation.trim() || null,
-        defaultTheme: seriesDefaultTheme.trim() || null,
-      });
-      setSeriesModalOpen(false);
-    }, 'Could not generate series.');
-  };
-
-  const actSupportsAttendance =
-    getActivityDescriptor(actType).supportsAttendance;
 
   const mobileSheetSpec: {
     title: string;
@@ -4008,861 +3323,64 @@ export function UniversityPage({
         />
       </aside>
 
-      {/* Course Create / Edit Modal */}
-      <dialog
-        ref={courseDialogRef}
-        className="atrium-dialog"
-        aria-labelledby="uni-course-dialog-title"
-        {...courseDialogProps}
-      >
-        <DialogHeader
-          titleId="uni-course-dialog-title"
-          kicker="University Course"
-          title={editingCourse ? 'Edit course' : 'New course'}
-          onClose={() => setCourseModalOpen(false)}
-          closeLabel="Close dialog"
-          closeButtonClassName="btn btn-ghost btn-icon"
-        />
-
-        <form className="uni-form" onSubmit={handleSubmitCourse}>
-          <label className="field-group">
-            <span className="field-label">Course name *</span>
-            <input
-              type="text"
-              className="input-control"
-              value={courseName}
-              onChange={(e) => setCourseName(e.target.value)}
-              placeholder="e.g. Algorithms & Data Structures"
-              maxLength={140}
-              required
-            />
-          </label>
-
-          <div className="uni-form-grid-2">
-            <label className="field-group">
-              <span className="field-label">Course code (optional)</span>
-              <input
-                type="text"
-                className="input-control"
-                value={courseCode}
-                onChange={(e) => setCourseCode(e.target.value)}
-                placeholder="e.g. CS-201"
-                maxLength={32}
-              />
-            </label>
-
-            <label className="field-group">
-              <span className="field-label">Semester / Term (optional)</span>
-              <input
-                type="text"
-                list="uni-semester-suggestions"
-                className="input-control"
-                value={courseSemester}
-                onChange={(e) => setCourseSemester(e.target.value)}
-                placeholder="e.g. 2026/27 Fall"
-                maxLength={64}
-              />
-              <datalist id="uni-semester-suggestions">
-                {semesters.map((s) => (
-                  <option key={s} value={s} />
-                ))}
-              </datalist>
-            </label>
-          </div>
-
-          <div className="uni-form-grid-3">
-            <label className="field-group">
-              <span className="field-label">Instructor (optional)</span>
-              <input
-                type="text"
-                className="input-control"
-                value={courseInstructor}
-                onChange={(e) => setCourseInstructor(e.target.value)}
-                placeholder="Prof. Name"
-                maxLength={120}
-              />
-            </label>
-
-            <label className="field-group">
-              <span className="field-label">Credits (optional)</span>
-              <input
-                type="number"
-                step="0.5"
-                min="0"
-                max="100"
-                className="input-control mono-num"
-                value={courseCredits}
-                onChange={(e) => setCourseCredits(e.target.value)}
-                placeholder="5"
-              />
-            </label>
-
-            <label className="field-group">
-              <span className="field-label">Status</span>
-              <select
-                className="input-control"
-                value={courseStatus}
-                onChange={(e) =>
-                  setCourseStatus(e.target.value as UniversityCourseStatus)
-                }
-              >
-                <option value="active">Active</option>
-                <option value="completed">Completed</option>
-                <option value="archived">Archived</option>
-              </select>
-            </label>
-          </div>
-
-          <label className="field-group">
-            <span className="field-label">
-              Target mastery % (optional, defaults to 80%)
-            </span>
-            <input
-              type="number"
-              min="0"
-              max="100"
-              step="1"
-              className="input-control mono-num"
-              value={courseTargetMastery}
-              onChange={(e) => setCourseTargetMastery(e.target.value)}
-              placeholder="80"
-            />
-          </label>
-
-          <div className="field-group">
-            <span className="field-label">Color</span>
-            <div className="uni-color-swatches">
-              {CALENDAR_COLOR_PALETTE.map((hex) => (
-                <button
-                  key={hex}
-                  type="button"
-                  className={`uni-color-swatch ${
-                    courseColor.toLowerCase() === hex ? 'is-selected' : ''
-                  }`}
-                  style={{ backgroundColor: hex }}
-                  aria-label={`Select color ${hex}`}
-                  aria-pressed={courseColor.toLowerCase() === hex}
-                  onClick={() => setCourseColor(hex)}
-                />
-              ))}
-            </div>
-          </div>
-
-          <label className="field-group">
-            <span className="field-label">Description (optional)</span>
-            <textarea
-              className="input-control uni-textarea"
-              rows={3}
-              value={courseDescription}
-              onChange={(e) => setCourseDescription(e.target.value)}
-              placeholder="Course notes, grading policy, syllabus overview, links…"
-            />
-          </label>
-
-          {courseError && (
-            <p className="form-error" role="alert">
-              {courseError}
-            </p>
-          )}
-
-          <div className="uni-dialog-footer">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setCourseModalOpen(false)}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={courseSaving}
-            >
-              {courseSaving
-                ? 'Saving…'
-                : editingCourse
-                  ? 'Save changes'
-                  : 'Create course'}
-            </button>
-          </div>
-        </form>
-      </dialog>
-
-      {/* Activity Create / Edit Modal */}
-      <dialog
-        ref={activityDialogRef}
-        className="atrium-dialog"
-        aria-labelledby="uni-activity-dialog-title"
-        {...activityDialogProps}
-      >
-        <DialogHeader
-          titleId="uni-activity-dialog-title"
-          kicker="Course Activity"
-          title={editingActivity ? 'Edit activity' : 'Add activity'}
-          onClose={() => setActivityModalOpen(false)}
-          closeLabel="Close dialog"
-          closeButtonClassName="btn btn-ghost btn-icon"
-        />
-
-        <form className="uni-form" onSubmit={handleSubmitActivity}>
-          <label className="field-group">
-            <span className="field-label">Activity type</span>
-            <select
-              className="input-control"
-              value={actType}
-              disabled={editingActivity !== null}
-              onChange={(e) => {
-                const nextType = e.target.value as UniversityActivityType;
-                setActType(nextType);
-                if (!editingActivity) {
-                  setActRequiredForSignature(defaultRequiredForSignature(nextType));
-                }
-              }}
-            >
-              {UNIVERSITY_ACTIVITY_TYPES.map((t) => (
-                <option key={t.type} value={t.type}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div className="uni-form-grid-2">
-            <label className="field-group">
-              <span className="field-label">Custom title (optional)</span>
-              <input
-                type="text"
-                className="input-control"
-                value={actTitle}
-                onChange={(e) => setActTitle(e.target.value)}
-                placeholder={getActivityDescriptor(actType).label}
-                maxLength={120}
-              />
-            </label>
-
-            <label className="field-group">
-              <span className="field-label">Default location (optional)</span>
-              <input
-                type="text"
-                className="input-control"
-                value={actLocation}
-                onChange={(e) => setActLocation(e.target.value)}
-                placeholder="e.g. Building Q, Room 102"
-                maxLength={280}
-              />
-            </label>
-          </div>
-
-          <label className="field-group">
-            <span className="field-label">Description (optional)</span>
-            <textarea
-              className="input-control uni-textarea"
-              rows={2}
-              value={actDescription}
-              onChange={(e) => setActDescription(e.target.value)}
-              placeholder="Requirements, submission rules, materials…"
-            />
-          </label>
-
-          {actSupportsAttendance && (
-            <fieldset className="uni-fieldset">
-              <legend className="kicker">
-                Attendance / Completion Minimum (Optional)
-              </legend>
-              <p className="meta-text">
-                Leave blank if this activity has no attendance requirement yet.
-              </p>
-              <div className="uni-form-grid-3">
-                <label className="field-group">
-                  <span className="field-label">Min count</span>
-                  <input
-                    type="number"
-                    min="0"
-                    max="1000"
-                    className="input-control mono-num"
-                    value={actMinCount}
-                    onChange={(e) => setActMinCount(e.target.value)}
-                    placeholder="e.g. 10"
-                  />
-                </label>
-
-                <label className="field-group">
-                  <span className="field-label">Min rate (%)</span>
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.5"
-                    className="input-control mono-num"
-                    value={actMinPercent}
-                    onChange={(e) => setActMinPercent(e.target.value)}
-                    placeholder="e.g. 70"
-                  />
-                </label>
-
-                <label className="field-group">
-                  <span className="field-label">Planned total</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="1000"
-                    className="input-control mono-num"
-                    value={actPlannedTotal}
-                    onChange={(e) => setActPlannedTotal(e.target.value)}
-                    placeholder="e.g. 14"
-                  />
-                </label>
-              </div>
-            </fieldset>
-          )}
-
-          <fieldset className="uni-fieldset">
-            <legend className="kicker">Signature &amp; Passing Grade</legend>
-            <label className="uni-checkbox-label">
-              <input
-                type="checkbox"
-                checked={actRequiredForSignature}
-                onChange={(e) => setActRequiredForSignature(e.target.checked)}
-              />
-              <span>Required for signature (all except Exam by default)</span>
-            </label>
-            <label className="field-group">
-              <span className="field-label">
-                Default passing grade % (optional, defaults to 40%)
-              </span>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                step="any"
-                className="input-control mono-num"
-                value={actDefaultPassingGrade}
-                onChange={(e) => setActDefaultPassingGrade(e.target.value)}
-                placeholder="40"
-              />
-            </label>
-          </fieldset>
-
-          {actError && (
-            <p className="form-error" role="alert">
-              {actError}
-            </p>
-          )}
-
-          <div className="uni-dialog-footer">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setActivityModalOpen(false)}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={actSaving}
-            >
-              {actSaving
-                ? 'Saving…'
-                : editingActivity
-                  ? 'Save activity'
-                  : 'Add activity'}
-            </button>
-          </div>
-        </form>
-      </dialog>
-
-      {/* Item Create / Edit Modal */}
-      <dialog
-        ref={itemDialogRef}
-        className="atrium-dialog"
-        aria-labelledby="uni-item-dialog-title"
-        {...itemDialogProps}
-      >
-        <DialogHeader
-          titleId="uni-item-dialog-title"
-          kicker={
-            itemTargetActivity
-              ? getActivityDisplayTitle(itemTargetActivity)
-              : 'Activity Item'
+      {courseModalTarget && (
+        <CourseFormModal
+          course={courseModalTarget.course}
+          semesters={semesters}
+          defaultSemester={
+            semesterFilter !== 'all' && semesterFilter !== '__unassigned__'
+              ? semesterFilter
+              : ''
           }
-          title={editingItem ? 'Edit item' : 'Add item'}
-          onClose={() => setItemModalOpen(false)}
-          closeLabel="Close dialog"
-          closeButtonClassName="btn btn-ghost btn-icon"
+          defaultColor={
+            CALENDAR_COLOR_PALETTE[
+              courses.length % CALENDAR_COLOR_PALETTE.length
+            ]
+          }
+          onCreateCourse={onCreateCourse}
+          onUpdateCourse={onUpdateCourse}
+          onClose={() => setCourseModalTarget(null)}
+          onSaved={({ course: savedCourse, created }) => {
+            if (created) setSelectedCourseId(savedCourse.id);
+            setCourseModalTarget(null);
+          }}
         />
+      )}
 
-        <form className="uni-form" onSubmit={handleSubmitItem}>
-          <div className="uni-form-grid-title-seq">
-            <label className="field-group">
-              <span className="field-label">Title *</span>
-              <input
-                type="text"
-                className="input-control"
-                value={itemTitle}
-                onChange={(e) => setItemTitle(e.target.value)}
-                placeholder="e.g. Lecture 3 or Homework 1"
-                maxLength={200}
-                required
-              />
-            </label>
-
-            <label className="field-group">
-              <span className="field-label"># (optional)</span>
-              <input
-                type="number"
-                min="0"
-                max="10000"
-                className="input-control mono-num"
-                value={itemSequence}
-                onChange={(e) => setItemSequence(e.target.value)}
-                placeholder="1"
-              />
-            </label>
-          </div>
-
-          <label className="field-group">
-            <span className="field-label">
-              Theme / Topic description (optional)
-            </span>
-            <textarea
-              className="input-control uni-textarea"
-              rows={2}
-              value={itemTheme}
-              onChange={(e) => setItemTheme(e.target.value)}
-              placeholder="Topic covered in this lecture, homework brief, exam chapters…"
-            />
-          </label>
-
-          <div className="uni-form-grid-2">
-            <label className="field-group">
-              <span className="field-label">Attendance / Status</span>
-              <select
-                className="input-control"
-                value={itemStatus}
-                onChange={(e) =>
-                  setItemStatus(e.target.value as UniversityAttendanceStatus)
-                }
-              >
-                {ATTENDANCE_STATUSES.map((st) => (
-                  <option key={st} value={st}>
-                    {getAttendanceStatusLabel(
-                      st,
-                      itemTargetActivity?.activityType ?? 'lecture',
-                    )}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="field-group">
-              <span className="field-label">Notes (optional)</span>
-              <input
-                type="text"
-                className="input-control"
-                value={itemNotes}
-                onChange={(e) => setItemNotes(e.target.value)}
-                placeholder="Prep checklist, reminders…"
-              />
-            </label>
-          </div>
-
-          <fieldset className="uni-fieldset">
-            <legend className="kicker">Grade &amp; Signature (Optional)</legend>
-            <SegmentedToggle
-              value={itemGradeMode}
-              onChange={setItemGradeMode}
-              ariaLabel="Item grade input mode"
-              options={[
-                { id: 'percent', label: 'Percentage (%)' },
-                { id: 'score', label: 'Score / Max' },
-              ]}
-            />
-
-            {itemGradeMode === 'percent' ? (
-              <label className="field-group">
-                <span className="field-label">Grade (%)</span>
-                <input
-                  type="number"
-                  min="0"
-                  max="1000"
-                  step="any"
-                  className="input-control mono-num"
-                  value={itemGradePercent}
-                  onChange={(e) => setItemGradePercent(e.target.value)}
-                  placeholder="e.g. 75"
-                />
-              </label>
-            ) : (
-              <div className="uni-form-grid-2">
-                <label className="field-group">
-                  <span className="field-label">Score</span>
-                  <input
-                    type="number"
-                    min="0"
-                    max="999999.99"
-                    step="any"
-                    className="input-control mono-num"
-                    value={itemGradeScore}
-                    onChange={(e) => setItemGradeScore(e.target.value)}
-                    placeholder="e.g. 18"
-                  />
-                </label>
-                <label className="field-group">
-                  <span className="field-label">Max score</span>
-                  <input
-                    type="number"
-                    min="0.01"
-                    max="999999.99"
-                    step="any"
-                    className="input-control mono-num"
-                    value={itemGradeMaxScore}
-                    onChange={(e) => setItemGradeMaxScore(e.target.value)}
-                    placeholder="e.g. 25"
-                  />
-                </label>
-              </div>
-            )}
-
-            <div className="uni-form-grid-2">
-              <label className="field-group">
-                <span className="field-label">
-                  Passing grade % (default{' '}
-                  {itemTargetActivity?.defaultPassingGradePercent ?? 40}%)
-                </span>
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="any"
-                  className="input-control mono-num"
-                  value={itemPassingGrade}
-                  onChange={(e) => setItemPassingGrade(e.target.value)}
-                  placeholder={String(
-                    itemTargetActivity?.defaultPassingGradePercent ?? 40,
-                  )}
-                />
-              </label>
-
-              <label className="field-group">
-                <span className="field-label">Required for signature</span>
-                <select
-                  className="input-control"
-                  value={itemSignatureOverride}
-                  onChange={(e) =>
-                    setItemSignatureOverride(
-                      e.target.value as 'inherit' | 'yes' | 'no',
-                    )
-                  }
-                >
-                  <option value="inherit">
-                    Default (
-                    {(itemTargetActivity?.requiredForSignature ??
-                      itemTargetActivity?.activityType !== 'exam')
-                      ? 'Required'
-                      : 'Not required'}
-                    )
-                  </option>
-                  <option value="yes">Required</option>
-                  <option value="no">Not required</option>
-                </select>
-              </label>
-            </div>
-          </fieldset>
-
-          <fieldset className="uni-fieldset">
-            <label className="uni-checkbox-label">
-              <input
-                type="checkbox"
-                checked={itemHasSchedule}
-                onChange={(e) => setItemHasSchedule(e.target.checked)}
-              />
-              <span>Tie to University Calendar event</span>
-            </label>
-
-            {itemHasSchedule && (
-              <div className="uni-schedule-fields">
-                <label className="uni-checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={itemIsAllDay}
-                    onChange={(e) => setItemIsAllDay(e.target.checked)}
-                  />
-                  <span>All-day event / deadline</span>
-                </label>
-
-                <div className="uni-form-grid-2">
-                  <label className="field-group">
-                    <span className="field-label">Start date</span>
-                    <input
-                      type="date"
-                      className="input-control mono-num"
-                      value={itemStartDate}
-                      onChange={(e) => {
-                        setItemStartDate(e.target.value);
-                        if (itemEndDate < e.target.value) {
-                          setItemEndDate(e.target.value);
-                        }
-                      }}
-                      required
-                    />
-                  </label>
-
-                  {!itemIsAllDay && (
-                    <label className="field-group">
-                      <span className="field-label">Start time</span>
-                      <TimeInput
-                        className="input-control mono-num"
-                        timeFormat={timeFormat}
-                        value={itemStartTime}
-                        onChange={setItemStartTime}
-                        required
-                      />
-                    </label>
-                  )}
-                </div>
-
-                <div className="uni-form-grid-2">
-                  <label className="field-group">
-                    <span className="field-label">End date</span>
-                    <input
-                      type="date"
-                      className="input-control mono-num"
-                      value={itemEndDate}
-                      onChange={(e) => setItemEndDate(e.target.value)}
-                      required
-                    />
-                  </label>
-
-                  {!itemIsAllDay && (
-                    <label className="field-group">
-                      <span className="field-label">End time</span>
-                      <TimeInput
-                        className="input-control mono-num"
-                        timeFormat={timeFormat}
-                        value={itemEndTime}
-                        onChange={setItemEndTime}
-                        required
-                      />
-                    </label>
-                  )}
-                </div>
-
-                <label className="field-group">
-                  <span className="field-label">Location (optional)</span>
-                  <input
-                    type="text"
-                    className="input-control"
-                    value={itemLocation}
-                    onChange={(e) => setItemLocation(e.target.value)}
-                    placeholder="Room / building / link"
-                    maxLength={280}
-                  />
-                </label>
-              </div>
-            )}
-          </fieldset>
-
-          {itemError && (
-            <p className="form-error" role="alert">
-              {itemError}
-            </p>
-          )}
-
-          <div className="uni-dialog-footer">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setItemModalOpen(false)}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={itemSaving}
-            >
-              {itemSaving
-                ? 'Saving…'
-                : editingItem
-                  ? 'Save changes'
-                  : 'Add item'}
-            </button>
-          </div>
-        </form>
-      </dialog>
-
-      {/* Generate Weekly Series Modal */}
-      <dialog
-        ref={seriesDialogRef}
-        className="atrium-dialog"
-        aria-labelledby="uni-series-dialog-title"
-        {...seriesDialogProps}
-      >
-        <DialogHeader
-          titleId="uni-series-dialog-title"
-          kicker="Bulk Schedule Generator"
-          title="Generate weekly series"
-          onClose={() => setSeriesModalOpen(false)}
-          closeLabel="Close dialog"
-          closeButtonClassName="btn btn-ghost btn-icon"
+      {activityModalTarget && (
+        <ActivityFormModal
+          courseId={selectedCourse?.id ?? null}
+          activity={activityModalTarget.activity}
+          onCreateActivity={onCreateActivity}
+          onUpdateActivity={onUpdateActivity}
+          onClose={() => setActivityModalTarget(null)}
+          onSaved={() => setActivityModalTarget(null)}
         />
+      )}
 
-        <form className="uni-form" onSubmit={handleSubmitSeries}>
-          <p className="meta-text">
-            Creates individual linked sessions in the University calendar so
-            each week can have its own topic/theme and attendance status.
-          </p>
+      {itemModalTarget && (
+        <ItemFormModal
+          activity={itemModalTarget.activity}
+          item={itemModalTarget.item}
+          selectedDateKey={selectedDateKey}
+          timeFormat={timeFormat}
+          onCreateItem={onCreateItem}
+          onUpdateItem={onUpdateItem}
+          onClose={() => setItemModalTarget(null)}
+          onSaved={() => setItemModalTarget(null)}
+        />
+      )}
 
-          <div className="uni-form-grid-title-seq">
-            <label className="field-group">
-              <span className="field-label">Title prefix</span>
-              <input
-                type="text"
-                className="input-control"
-                value={seriesPrefix}
-                onChange={(e) => setSeriesPrefix(e.target.value)}
-                placeholder="Lecture"
-                maxLength={140}
-              />
-            </label>
-
-            <label className="field-group">
-              <span className="field-label">Start #</span>
-              <input
-                type="number"
-                min="0"
-                max="10000"
-                className="input-control mono-num"
-                value={seriesStartNum}
-                onChange={(e) => setSeriesStartNum(e.target.value)}
-              />
-            </label>
-          </div>
-
-          <div className="uni-form-grid-2">
-            <label className="field-group">
-              <span className="field-label">Number of sessions (1–52)</span>
-              <input
-                type="number"
-                min="1"
-                max="52"
-                className="input-control mono-num"
-                value={seriesCount}
-                onChange={(e) => setSeriesCount(e.target.value)}
-                required
-              />
-            </label>
-
-            <label className="field-group">
-              <span className="field-label">Every N weeks</span>
-              <input
-                type="number"
-                min="1"
-                max="8"
-                className="input-control mono-num"
-                value={seriesIntervalWeeks}
-                onChange={(e) => setSeriesIntervalWeeks(e.target.value)}
-                required
-              />
-            </label>
-          </div>
-
-          <label className="uni-checkbox-label">
-            <input
-              type="checkbox"
-              checked={seriesIsAllDay}
-              onChange={(e) => setSeriesIsAllDay(e.target.checked)}
-            />
-            <span>All-day deadlines</span>
-          </label>
-
-          <div className="uni-form-grid-3">
-            <label className="field-group">
-              <span className="field-label">First date</span>
-              <input
-                type="date"
-                className="input-control mono-num"
-                value={seriesStartDate}
-                onChange={(e) => setSeriesStartDate(e.target.value)}
-                required
-              />
-            </label>
-
-            {!seriesIsAllDay && (
-              <>
-                <label className="field-group">
-                  <span className="field-label">Start time</span>
-                  <TimeInput
-                    className="input-control mono-num"
-                    timeFormat={timeFormat}
-                    value={seriesStartTime}
-                    onChange={setSeriesStartTime}
-                    required
-                  />
-                </label>
-
-                <label className="field-group">
-                  <span className="field-label">End time</span>
-                  <TimeInput
-                    className="input-control mono-num"
-                    timeFormat={timeFormat}
-                    value={seriesEndTime}
-                    onChange={setSeriesEndTime}
-                    required
-                  />
-                </label>
-              </>
-            )}
-          </div>
-
-          <label className="field-group">
-            <span className="field-label">Location (optional)</span>
-            <input
-              type="text"
-              className="input-control"
-              value={seriesLocation}
-              onChange={(e) => setSeriesLocation(e.target.value)}
-              placeholder="Room / building"
-              maxLength={280}
-            />
-          </label>
-
-          <label className="field-group">
-            <span className="field-label">Default theme (optional)</span>
-            <input
-              type="text"
-              className="input-control"
-              value={seriesDefaultTheme}
-              onChange={(e) => setSeriesDefaultTheme(e.target.value)}
-              placeholder="You can customize each week's theme individually afterward"
-            />
-          </label>
-
-          {seriesError && (
-            <p className="form-error" role="alert">
-              {seriesError}
-            </p>
-          )}
-
-          <div className="uni-dialog-footer">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setSeriesModalOpen(false)}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={seriesSaving}
-            >
-              {seriesSaving ? 'Generating…' : 'Generate sessions'}
-            </button>
-          </div>
-        </form>
-      </dialog>
+      {seriesModalTarget && (
+        <GenerateSeriesModal
+          activity={seriesModalTarget.activity}
+          selectedDateKey={selectedDateKey}
+          timeFormat={timeFormat}
+          onGenerateSeries={onGenerateSeries}
+          onClose={() => setSeriesModalTarget(null)}
+          onSaved={() => setSeriesModalTarget(null)}
+        />
+      )}
 
       <QuizGeneratorModal
         isOpen={Boolean(quizGenTarget)}

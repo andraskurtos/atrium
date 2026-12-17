@@ -32,12 +32,18 @@ test('save/delete handlers migrate onto the shared action hooks', () => {
   const learning = readSrc('features/learning/LearningPage.tsx');
   for (const src of [university, learning]) {
     assert.match(src, /useBusyIds\(/);
-    assert.match(src, /useSubmitAction\(/);
     assert.doesNotMatch(src, /busyActionIds\[|busyId ===|setBusyId\(/);
   }
   for (const rel of [
+    'features/university/ActivityFormModal.tsx',
+    'features/university/CourseFormModal.tsx',
     'features/university/CourseGradingModal.tsx',
+    'features/university/GenerateSeriesModal.tsx',
+    'features/university/ItemFormModal.tsx',
     'features/university/ItemGradeModal.tsx',
+    'features/learning/CurriculumFormModal.tsx',
+    'features/learning/ModuleFormModal.tsx',
+    'features/learning/TopicFormModal.tsx',
   ]) {
     const src = readSrc(rel);
     assert.match(src, /useSubmitAction\(/);
