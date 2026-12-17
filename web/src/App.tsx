@@ -4111,6 +4111,7 @@ export function App() {
         defaultVisionModelId={aiConfig?.defaultVisionModelId ?? null}
         theme={theme}
         desktopChatMode={effectiveDesktopChatMode}
+        onSelectDesktopChatMode={handleSelectDesktopChatMode}
         voiceConfig={voiceConfig}
         autoPrompt={activeLearnAutoPrompt}
         onConsumeAutoPrompt={() => setActiveLearnAutoPrompt(null)}

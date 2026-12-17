@@ -22,9 +22,11 @@ import {
   getQuickRepliesForStage,
   hasInFlightPageGeneration,
   isPageGenerating,
+  applyLearnChatShortcut,
   resolveLearnFooterAction,
   resolveLearnPagePlaceholderView,
   resolveLearnQuizCardState,
+  resolveLearnWorkspaceChatLayout,
   shouldShowFullStudyPlanPreview,
 } from '../src/features/learning/learnHelpers.ts';
 import {
@@ -37,6 +39,7 @@ import {
   readingRemarkPlugins,
   readingUrlTransform,
 } from '../src/features/notes/markdownReading.ts';
+import { SplitPane, SplitView } from '../src/shared/components/SplitView.ts';
 import { readCombinedStyles } from './helpers/readStyles.mjs';
 
 test('getLearnStageIndex maps all 6 Learn harness stages cleanly', () => {
@@ -783,4 +786,152 @@ test('Finding 7: createReadingMarkdownComponents routes standalone plots through
     'utf8',
   );
   assert.match(wsSource, /renderImage:\s*\(\{\s*src,\s*alt\s*\}\)\s*=>\s*\(\s*<MarkdownAttachmentImage/);
+});
+
+const learnRightPaneFixture = (layout) => {
+  const pane =
+    layout.rightPaneOccupant === 'scratchpad'
+      ? createElement(
+          SplitPane,
+          { title: 'Scratchpad', onClose: () => {} },
+          createElement('div', { className: 'learn-scratchpad-drawer' }, 'Scratchpad body'),
+        )
+      : layout.rightPaneOccupant === 'chat'
+        ? createElement(
+            'section',
+            { className: 'learn-chat-pane', 'aria-label': 'Tutor Q&A' },
+            'Tutor QA body',
+          )
+        : null;
+  return renderToStaticMarkup(
+    createElement(
+      SplitView,
+      {
+        pane,
+        side: 'right',
+        className: layout.isTextbookFullWidth
+          ? 'learn-ws-split is-textbook-full-width'
+          : 'learn-ws-split',
+      },
+      createElement(
+        'section',
+        { className: 'learn-textbook-pane' },
+        'Textbook body',
+      ),
+    ),
+  );
+};
+
+test('SSR: Learn workspace right-pane occupant keeps a single SplitView slot for Sidecar chat and Scratchpad', () => {
+  const defaultSidecar = resolveLearnWorkspaceChatLayout({
+    desktopChatMode: 'sidecar',
+  });
+  const defaultHtml = learnRightPaneFixture(defaultSidecar);
+  assert.match(defaultHtml, /class="split-view is-split learn-ws-split"/);
+  assert.match(defaultHtml, /data-split-side="right"/);
+  assert.match(defaultHtml, /class="learn-chat-pane"/);
+  assert.match(defaultHtml, />Tutor QA body</);
+  assert.doesNotMatch(defaultHtml, /split-pane/);
+  assert.ok(defaultHtml.indexOf('Textbook body') < defaultHtml.indexOf('Tutor QA body'));
+
+  const withScratchpad = resolveLearnWorkspaceChatLayout({
+    desktopChatMode: 'sidecar',
+    isScratchpadOpen: true,
+  });
+  assert.equal(withScratchpad.rightPaneOccupant, 'scratchpad');
+  const scratchpadHtml = learnRightPaneFixture(withScratchpad);
+  assert.match(scratchpadHtml, /class="split-view is-split learn-ws-split"/);
+  assert.match(scratchpadHtml, /class="split-pane"/);
+  assert.match(scratchpadHtml, /class="split-pane-name"[^>]*>Scratchpad</);
+  assert.match(scratchpadHtml, /split-pane-close-desktop/);
+  assert.match(scratchpadHtml, />Scratchpad body</);
+  assert.doesNotMatch(scratchpadHtml, /learn-chat-pane/);
+  assert.ok(scratchpadHtml.indexOf('Textbook body') < scratchpadHtml.indexOf('Scratchpad body'));
+
+  // Closing the Scratchpad restores the chat Sidecar when chat was open.
+  const restored = resolveLearnWorkspaceChatLayout({
+    desktopChatMode: 'sidecar',
+    isSidecarOpen: true,
+    isScratchpadOpen: false,
+  });
+  assert.equal(restored.rightPaneOccupant, 'chat');
+  assert.match(learnRightPaneFixture(restored), /class="learn-chat-pane"/);
+
+  // Both closed: textbook takes full width with no split pane.
+  const bothClosed = resolveLearnWorkspaceChatLayout({
+    desktopChatMode: 'sidecar',
+    isSidecarOpen: false,
+    isScratchpadOpen: false,
+  });
+  const fullWidthHtml = learnRightPaneFixture(bothClosed);
+  assert.match(fullWidthHtml, /class="split-view learn-ws-split is-textbook-full-width"/);
+  assert.doesNotMatch(fullWidthHtml, /is-split/);
+  assert.doesNotMatch(fullWidthHtml, /learn-chat-pane/);
+  assert.doesNotMatch(fullWidthHtml, /split-pane/);
+
+  // Spotlight is a floating overlay: the right split slot is free for Scratchpad
+  // and the textbook is full width when Scratchpad is closed.
+  const spotlightOpen = resolveLearnWorkspaceChatLayout({
+    desktopChatMode: 'spotlight',
+    isSpotlightOpen: true,
+  });
+  assert.equal(spotlightOpen.isChatVisible, true);
+  assert.equal(spotlightOpen.rightPaneOccupant, null);
+  assert.equal(spotlightOpen.isTextbookFullWidth, true);
+
+  // Mobile ignores Spotlight/scratchpad split and keeps the Sidecar Tutor Q&A pane.
+  const mobile = resolveLearnWorkspaceChatLayout({
+    desktopChatMode: 'spotlight',
+    isMobile: true,
+    isSpotlightOpen: true,
+    isScratchpadOpen: true,
+  });
+  const mobileHtml = learnRightPaneFixture(mobile);
+  assert.match(mobileHtml, /class="split-view is-split learn-ws-split"/);
+  assert.match(mobileHtml, /class="learn-chat-pane"/);
+  assert.doesNotMatch(mobileHtml, /is-spotlight-open/);
+  assert.doesNotMatch(mobileHtml, /learn-scratchpad-drawer/);
+});
+
+test('Learn workspace source guard: shared SplitView/SplitPane right pane, mode persistence, and no above-split drawer', () => {
+  const __dirname = dirname(fileURLToPath(import.meta.url));
+  const learnWs = readFileSync(
+    resolve(__dirname, '..', 'src', 'features', 'learning', 'LearnWorkspace.tsx'),
+    'utf8',
+  );
+  const appTsx = readFileSync(resolve(__dirname, '..', 'src', 'App.tsx'), 'utf8');
+
+  assert.match(
+    learnWs,
+    /import \{ SplitPane, SplitView \} from '\.\.\/\.\.\/shared\/components\/SplitView';/,
+  );
+  assert.match(learnWs, /<SplitView\b/);
+  assert.match(learnWs, /<SplitPane\b/);
+  assert.match(learnWs, /pane=\{rightPaneNode\}/);
+  assert.match(learnWs, /className="learn-scratchpad-pane"/);
+  assert.match(learnWs, /rightPaneOccupant === 'scratchpad'/);
+  assert.match(learnWs, /rightPaneOccupant === 'chat'/);
+  assert.match(learnWs, /applyLearnChatShortcut\(/);
+  assert.match(learnWs, /onSelectDesktopChatMode\?\.\(transition\.desktopChatMode\)/);
+  assert.doesNotMatch(learnWs, /<aside className="learn-scratchpad-drawer"/);
+  const splitViewTag = learnWs.match(/<SplitView[\s\S]*?>/)?.[0] ?? '';
+  assert.ok(splitViewTag, 'LearnWorkspace must render SplitView');
+  assert.doesNotMatch(splitViewTag, /data-mobile-pane|data-chat-mode/);
+  assert.match(
+    appTsx,
+    /<LearnWorkspace[\s\S]*?onSelectDesktopChatMode=\{handleSelectDesktopChatMode\}/,
+  );
+
+  const css = readCombinedStyles(
+    resolve(__dirname, '..', 'src', 'styles.css'),
+  );
+  assert.match(css, /\.learn-ws-body\s*\{[^}]*display:\s*flex/s);
+  assert.match(css, /\.learn-ws-split\.is-textbook-full-width/);
+  assert.match(css, /\.learn-ws-body\[data-chat-mode='sidecar'\]\s+\.learn-chat-pane/);
+  assert.match(css, /\.learn-ws-body\[data-mobile-pane='textbook'\]\s+\.learn-chat-pane/);
+  assert.match(css, /\.learn-ws-body\[data-mobile-pane='chat'\]\s+\.learn-textbook-pane/);
+  assert.match(css, /\.learn-scratchpad-pane\s+\.split-pane-body\s*\{[^}]*overflow:\s*hidden/s);
+  assert.doesNotMatch(css, /\.learn-ws-split\[data-chat-mode/);
+  // The old fixed-height above-split drawer must be gone; the shared SplitPane owns chrome.
+  assert.doesNotMatch(css, /\.learn-scratchpad-drawer\s*\{[^}]*height:\s*min\(46dvh/s);
 });

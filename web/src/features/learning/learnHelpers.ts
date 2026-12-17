@@ -660,26 +660,128 @@ export function buildLearnScopeFromTarget(target: {
   }
 }
 
+export type LearnRightPaneOccupant = 'chat' | 'scratchpad' | null;
+
+export interface LearnWorkspaceChatLayoutInput {
+  desktopChatMode: DesktopChatMode;
+  isMobile?: boolean;
+  isSidecarOpen?: boolean;
+  isSpotlightOpen?: boolean;
+  isScratchpadOpen?: boolean;
+}
+
 export interface LearnWorkspaceChatLayout {
+  effectiveMode: DesktopChatMode;
+  isMobile: boolean;
+  isSidecarMode: boolean;
   isSpotlightMode: boolean;
+  isSidecarOpen: boolean;
+  isSpotlightOpen: boolean;
   isChatVisible: boolean;
+  rightPaneOccupant: LearnRightPaneOccupant;
   isTextbookFullWidth: boolean;
 }
 
 export function resolveLearnWorkspaceChatLayout(
-  desktopChatMode: DesktopChatMode,
-  isSpotlightChatOpen: boolean,
+  input: LearnWorkspaceChatLayoutInput,
 ): LearnWorkspaceChatLayout {
-  if (desktopChatMode === 'spotlight') {
+  const isMobile = input.isMobile ?? false;
+  const effectiveMode = isMobile ? 'sidecar' : input.desktopChatMode;
+  const isSidecarOpen = input.isSidecarOpen ?? true;
+  const isSpotlightOpen = input.isSpotlightOpen ?? false;
+  const isScratchpadOpen = input.isScratchpadOpen ?? false;
+
+  if (isMobile) {
     return {
+      effectiveMode: 'sidecar',
+      isMobile: true,
+      isSidecarMode: true,
+      isSpotlightMode: false,
+      isSidecarOpen: true,
+      isSpotlightOpen: false,
+      isChatVisible: true,
+      rightPaneOccupant: 'chat',
+      isTextbookFullWidth: false,
+    };
+  }
+
+  if (effectiveMode === 'spotlight') {
+    const rightPaneOccupant: LearnRightPaneOccupant = isScratchpadOpen
+      ? 'scratchpad'
+      : null;
+    return {
+      effectiveMode,
+      isMobile: false,
+      isSidecarMode: false,
       isSpotlightMode: true,
-      isChatVisible: isSpotlightChatOpen,
-      isTextbookFullWidth: !isSpotlightChatOpen,
+      isSidecarOpen,
+      isSpotlightOpen,
+      isChatVisible: isSpotlightOpen,
+      rightPaneOccupant,
+      isTextbookFullWidth: rightPaneOccupant === null,
+    };
+  }
+
+  const rightPaneOccupant: LearnRightPaneOccupant = isScratchpadOpen
+    ? 'scratchpad'
+    : isSidecarOpen
+      ? 'chat'
+      : null;
+  return {
+    effectiveMode,
+    isMobile: false,
+    isSidecarMode: true,
+    isSpotlightMode: false,
+    isSidecarOpen,
+    isSpotlightOpen: false,
+    isChatVisible: isSidecarOpen,
+    rightPaneOccupant,
+    isTextbookFullWidth: rightPaneOccupant === null,
+  };
+}
+
+export interface LearnChatShortcutState {
+  desktopChatMode: DesktopChatMode;
+  isSidecarOpen: boolean;
+  isSpotlightOpen: boolean;
+}
+
+export interface LearnChatShortcutTransition extends LearnChatShortcutState {
+  persistDesktopChatMode: boolean;
+}
+
+export function applyLearnChatShortcut(
+  state: LearnChatShortcutState,
+  shortcutMode: 'sidecar' | 'spotlight',
+): LearnChatShortcutTransition {
+  if (shortcutMode === 'sidecar') {
+    if (state.desktopChatMode === 'sidecar') {
+      return {
+        desktopChatMode: 'sidecar',
+        isSidecarOpen: !state.isSidecarOpen,
+        isSpotlightOpen: false,
+        persistDesktopChatMode: false,
+      };
+    }
+    return {
+      desktopChatMode: 'sidecar',
+      isSidecarOpen: true,
+      isSpotlightOpen: false,
+      persistDesktopChatMode: true,
+    };
+  }
+
+  if (state.desktopChatMode === 'spotlight') {
+    return {
+      ...state,
+      isSpotlightOpen: !state.isSpotlightOpen,
+      persistDesktopChatMode: false,
     };
   }
   return {
-    isSpotlightMode: false,
-    isChatVisible: true,
-    isTextbookFullWidth: false,
+    desktopChatMode: 'spotlight',
+    isSidecarOpen: state.isSidecarOpen,
+    isSpotlightOpen: true,
+    persistDesktopChatMode: true,
   };
 }
