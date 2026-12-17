@@ -332,6 +332,38 @@
   flex-wrap: wrap;
 }
 
+.learn-ws-mobile-bar {
+  display: none;
+}
+
+.learn-ws-mobile-title-group,
+.learn-ws-mobile-actions,
+.learn-mobile-sheet-body,
+.learn-mobile-sheet-section,
+.learn-mobile-sheet-chip-row {
+  display: flex;
+}
+
+.learn-mobile-sheet-body {
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.learn-mobile-sheet-section {
+  flex-direction: column;
+  gap: 4px;
+}
+
+.learn-mobile-sheet-chip-row {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.learn-mobile-sheet-body .learn-ws-model-select {
+  width: 100%;
+  max-width: none;
+}
+
 .learn-ws-model-select {
   max-width: 180px;
   padding: 4px 8px;
@@ -955,12 +987,87 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .learn-ws-header-center {
+  .learn-ws-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: var(--space-1) var(--space-2);
+  }
+
+  .learn-ws-header-left,
+  .learn-ws-header-center,
+  .learn-ws-header-right {
     display: none;
+  }
+
+  .learn-ws-header .learn-goal-pill,
+  .learn-ws-header .learn-ws-source-chips {
+    display: none;
+  }
+
+  .learn-ws-mobile-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .learn-ws-mobile-back {
+    flex-shrink: 0;
+    gap: 2px;
+    padding-inline: 6px;
+  }
+
+  .learn-ws-mobile-title-group {
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .learn-ws-mobile-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
+    font-size: 0.95rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .learn-ws-mobile-stage-badge {
+    padding: 1px 6px;
+    font-size: 0.66rem;
+  }
+
+  .learn-ws-mobile-actions {
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .learn-ws-mobile-plan-btn {
+    width: auto;
+    padding: 0 7px;
+    gap: 3px;
+  }
+
+  .learn-ws-mobile-plan-count {
+    font-size: 0.66rem;
+    line-height: 1;
   }
 
   .learn-mobile-switcher {
     display: grid;
+    width: 100%;
+    margin: 0;
+    padding: 3px;
+  }
+
+  .learn-mobile-switcher .seg-toggle-btn {
+    padding: 3px 10px;
+    font-size: 0.82rem;
   }
 
   .learn-ws-split {

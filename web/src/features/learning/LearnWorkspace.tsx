@@ -119,7 +119,9 @@ import {
   StopIcon,
 } from '../../shared/components/Icons';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
+import { MobileActionSheet, type ActionSheetItem } from '../../shared/components/MobileActionSheet';
 import { SplitPane, SplitView } from '../../shared/components/SplitView';
+import { LearnMobileHeader } from './LearnMobileHeader';
 import { InlineExplainerFrame } from '../study/InlineExplainerFrame';
 import { InkCanvas } from '../notes/InkCanvas';
 import { MarkdownAttachmentImage } from '../notes/MarkdownAttachmentImage';
@@ -268,6 +270,7 @@ export function LearnWorkspace({
   } | null>(null);
 
   const [scratchpadOpen, setScratchpadOpen] = useState(false);
+  const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const [scratchpadDoc, setScratchpadDoc] = useState<InkDocument>(() =>
     createEmptyInkDocument('dots', 'landscape'),
   );
@@ -1554,6 +1557,13 @@ export function LearnWorkspace({
     ? buildLearnScopeSummary(session.scope, session.sourceLabels)
     : [];
   const stageIndex = session ? getLearnStageIndex(session.stage) : 0;
+  const goalPillLabel = session?.goalKind
+    ? session.goalKind === 'recall'
+      ? `Recall${session.examFormat === 'detailed_answer' ? ' · Detailed' : ' · MCQ'}${session.targetMasteryPercent ? ` · ${session.targetMasteryPercent}%` : ''}`
+      : session.goalKind === 'deepen'
+        ? 'Deepen'
+        : 'Custom'
+    : null;
   const quizCard = session ? resolveLearnQuizCardState(session) : null;
   const quickReplies = session
     ? getQuickRepliesForStage(
@@ -1891,6 +1901,40 @@ export function LearnWorkspace({
   const showSpotlightOverlay =
     chatLayout.isSpotlightMode && chatLayout.isChatVisible;
 
+  const learnMobileSheetActions: ActionSheetItem[] = [];
+  if (session && session.scope.allowWebSearch) {
+    learnMobileSheetActions.push({
+      id: 'learn-mobile-web-search',
+      label: enableWebSearch ? 'Web search on' : 'Web search off',
+      description: 'Toggle web search for this turn',
+      badge: enableWebSearch ? 'On' : 'Off',
+      disabled: streaming,
+      keepOpen: true,
+      onSelect: () => setEnableWebSearch((prev) => !prev),
+    });
+  }
+  if (
+    !chatLayout.isMobile &&
+    (chatLayout.isSidecarMode || chatLayout.isSpotlightMode)
+  ) {
+    learnMobileSheetActions.push({
+      id: 'learn-mobile-tutor-qa',
+      label: chatLayout.isSpotlightMode
+        ? 'Tutor Q&A Spotlight'
+        : 'Tutor Q&A Sidecar',
+      description: chatLayout.isChatVisible ? 'Hide Tutor Q&A' : 'Show Tutor Q&A',
+      badge: chatLayout.isChatVisible ? 'Open' : 'Closed',
+      keepOpen: true,
+      onSelect: () => {
+        if (chatLayout.isSpotlightMode) {
+          setSpotlightChatOpen((prev) => !prev);
+        } else {
+          setSidecarOpen((prev) => !prev);
+        }
+      },
+    });
+  }
+
   return (
     <div
       className="learn-ws-overlay"
@@ -1899,6 +1943,24 @@ export function LearnWorkspace({
     >
       {/* Top Header */}
       <header className="learn-ws-header">
+        <LearnMobileHeader
+          title={session?.title ?? 'Loading Learn Session…'}
+          stageLabel={session ? formatLearnStageLabel(session.stage) : null}
+          sessionReady={Boolean(session)}
+          hasPages={Boolean(session && session.pages.length > 0)}
+          scratchpadOpen={scratchpadOpen}
+          planDrawerOpen={planDrawerOpen}
+          completedPages={
+            session
+              ? session.pages.filter((p) => p.status === 'completed').length
+              : 0
+          }
+          totalPages={session ? session.pages.length : 0}
+          onClose={onClose}
+          onToggleScratchpad={() => setScratchpadOpen((prev) => !prev)}
+          onTogglePlan={() => setPlanDrawerOpen((prev) => !prev)}
+          onOpenOverflow={() => setMobileActionsOpen(true)}
+        />
         <div className="learn-ws-header-left">
           <button
             type="button"
@@ -1920,14 +1982,8 @@ export function LearnWorkspace({
                   {formatLearnStageLabel(session.stage)}
                 </span>
               )}
-              {session?.goalKind && (
-                <span className="learn-goal-pill">
-                  {session.goalKind === 'recall'
-                    ? `Recall${session.examFormat === 'detailed_answer' ? ' · Detailed' : ' · MCQ'}${session.targetMasteryPercent ? ` · ${session.targetMasteryPercent}%` : ''}`
-                    : session.goalKind === 'deepen'
-                      ? 'Deepen'
-                      : 'Custom'}
-                </span>
+              {goalPillLabel && (
+                <span className="learn-goal-pill">{goalPillLabel}</span>
               )}
             </div>
             {sourceChips.length > 0 && (
@@ -2046,6 +2102,34 @@ export function LearnWorkspace({
             </button>
           )}
         </div>
+
+        {/* Mobile Pane Toggle (row 2 of compact mobile header) */}
+        <SegmentedToggle
+          value={mobilePane}
+          ariaLabel="Textbook or tutor pane"
+          columns={2}
+          groupRole="tablist"
+          optionRole="tab"
+          className="learn-mobile-switcher"
+          onChange={(next) => {
+            setMobilePane(next);
+            if (next === 'textbook') setUnreadTextbookUpdate(false);
+          }}
+          options={[
+            {
+              id: 'textbook',
+              label: (
+                <>
+                  <span>Textbook</span>
+                  {unreadTextbookUpdate && mobilePane !== 'textbook' && (
+                    <span className="learn-unread-dot" aria-label="Updated" />
+                  )}
+                </>
+              ),
+            },
+            { id: 'chat', label: 'Tutor Q&A' },
+          ]}
+        />
       </header>
 
       {/* Collapsible Study Plan Drawer */}
@@ -2105,34 +2189,6 @@ export function LearnWorkspace({
           </ol>
         </aside>
       )}
-
-      {/* Mobile Pane Toggle */}
-      <SegmentedToggle
-        value={mobilePane}
-        ariaLabel="Textbook or tutor pane"
-        columns={2}
-        groupRole="tablist"
-        optionRole="tab"
-        className="learn-mobile-switcher"
-        onChange={(next) => {
-          setMobilePane(next);
-          if (next === 'textbook') setUnreadTextbookUpdate(false);
-        }}
-        options={[
-          {
-            id: 'textbook',
-            label: (
-              <>
-                <span>Textbook</span>
-                {unreadTextbookUpdate && mobilePane !== 'textbook' && (
-                  <span className="learn-unread-dot" aria-label="Updated" />
-                )}
-              </>
-            ),
-          },
-          { id: 'chat', label: 'Tutor Q&A' },
-        ]}
-      />
 
       {/* Main Split Body */}
       {loadingSession && !session ? (
@@ -2823,6 +2879,67 @@ export function LearnWorkspace({
           )}
         </div>
       </dialog>
+
+      <MobileActionSheet
+        isOpen={mobileActionsOpen}
+        title="Session options"
+        subtitle={session?.title}
+        actions={learnMobileSheetActions}
+        onClose={() => setMobileActionsOpen(false)}
+      >
+        {session && (
+          <div className="learn-mobile-sheet-body">
+            {models.length > 0 && (
+              <div className="form-field">
+                <label
+                  className="field-label"
+                  htmlFor="learn-mobile-model-select"
+                >
+                  Model
+                </label>
+                <select
+                  id="learn-mobile-model-select"
+                  className="input learn-ws-model-select"
+                  value={selectedModelId ?? ''}
+                  onChange={(e) => onSelectModel(e.target.value || null)}
+                  aria-label="AI model"
+                  disabled={streaming}
+                >
+                  <option value="">
+                    Default ({visionActiveModel?.displayName ?? 'Auto'})
+                  </option>
+                  {models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.displayName}
+                      {m.supportsVision ? ' (vision)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {goalPillLabel && (
+              <div className="learn-mobile-sheet-section">
+                <span className="kicker">Goal</span>
+                <div className="learn-mobile-sheet-chip-row">
+                  <span className="learn-goal-pill">{goalPillLabel}</span>
+                </div>
+              </div>
+            )}
+            {sourceChips.length > 0 && (
+              <div className="learn-mobile-sheet-section">
+                <span className="kicker">Sources</span>
+                <div className="learn-ws-source-chips">
+                  {sourceChips.map((chip) => (
+                    <span key={chip} className="learn-source-chip">
+                      {chip}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </MobileActionSheet>
     </div>
   );
 }
