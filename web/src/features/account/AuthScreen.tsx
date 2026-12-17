@@ -8,10 +8,12 @@ import {
 } from './authClient';
 import type { ApiState, ThemePreference } from '../../types/atrium';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
+import { FormField } from '../../shared/components/FormField';
+import { FormFooter } from '../../shared/components/FormFooter';
+import { FormGrid } from '../../shared/components/FormGrid';
+import { SecretField } from '../../shared/components/SecretField';
 import {
   ArrowRightIcon,
-  EyeIcon,
-  EyeOffIcon,
   MoonIcon,
   ShieldIcon,
   SunIcon,
@@ -205,10 +207,7 @@ export function AuthScreen({
 
           <form className="settings-form auth-form" onSubmit={handleSubmit}>
             {mode === 'invite' && (
-              <div className="form-field">
-                <label className="field-label" htmlFor="auth-invite-code">
-                  Invite code
-                </label>
+              <FormField htmlFor="auth-invite-code" label="Invite code">
                 <input
                   id="auth-invite-code"
                   type="text"
@@ -219,14 +218,11 @@ export function AuthScreen({
                   autoComplete="off"
                   required
                 />
-              </div>
+              </FormField>
             )}
 
             {mode === 'login' ? (
-              <div className="form-field">
-                <label className="field-label" htmlFor="auth-identifier">
-                  Username or email
-                </label>
+              <FormField htmlFor="auth-identifier" label="Username or email">
                 <input
                   id="auth-identifier"
                   type="text"
@@ -237,14 +233,11 @@ export function AuthScreen({
                   autoComplete="username"
                   required
                 />
-              </div>
+              </FormField>
             ) : (
               <>
-                <div className="form-grid-2">
-                  <div className="form-field">
-                    <label className="field-label" htmlFor="auth-display-name">
-                      Display name
-                    </label>
+                <FormGrid>
+                  <FormField htmlFor="auth-display-name" label="Display name">
                     <input
                       id="auth-display-name"
                       type="text"
@@ -256,12 +249,9 @@ export function AuthScreen({
                       maxLength={50}
                       required
                     />
-                  </div>
+                  </FormField>
 
-                  <div className="form-field">
-                    <label className="field-label" htmlFor="auth-username">
-                      Username
-                    </label>
+                  <FormField htmlFor="auth-username" label="Username">
                     <div className="input-prefix-wrap">
                       <span className="input-prefix mono-num" aria-hidden="true">
                         @
@@ -277,13 +267,10 @@ export function AuthScreen({
                         required
                       />
                     </div>
-                  </div>
-                </div>
+                  </FormField>
+                </FormGrid>
 
-                <div className="form-field">
-                  <label className="field-label" htmlFor="auth-email">
-                    Email address
-                  </label>
+                <FormField htmlFor="auth-email" label="Email address">
                   <input
                     id="auth-email"
                     type="email"
@@ -294,55 +281,38 @@ export function AuthScreen({
                     autoComplete="email"
                     required
                   />
-                </div>
+                </FormField>
               </>
             )}
 
-            <div className="form-field">
-              <div className="field-label-row">
-                <label className="field-label" htmlFor="auth-password">
-                  Password
-                </label>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-xs"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                >
-                  {showPassword ? <EyeOffIcon /> : <EyeIcon />}
-                  <span>{showPassword ? 'Hide' : 'Show'}</span>
-                </button>
-              </div>
-              <input
-                id="auth-password"
-                type={showPassword ? 'text' : 'password'}
-                className="input"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                placeholder={
-                  mode === 'login' ? 'Enter your password' : 'Minimum 12 characters'
-                }
-                required
-              />
-            </div>
+            <SecretField
+              id="auth-password"
+              label="Password"
+              value={password}
+              onChange={setPassword}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              placeholder={
+                mode === 'login' ? 'Enter your password' : 'Minimum 12 characters'
+              }
+              showToggleText
+              visible={showPassword}
+              onVisibleChange={setShowPassword}
+              required
+            />
 
             {mode !== 'login' && (
               <>
-                <div className="form-field">
-                  <label className="field-label" htmlFor="auth-confirm-password">
-                    Confirm password
-                  </label>
-                  <input
-                    id="auth-confirm-password"
-                    type={showPassword ? 'text' : 'password'}
-                    className="input"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    autoComplete="new-password"
-                    placeholder="Repeat password"
-                    required
-                  />
-                </div>
+                <SecretField
+                  id="auth-confirm-password"
+                  label="Confirm password"
+                  value={confirmPassword}
+                  onChange={setConfirmPassword}
+                  autoComplete="new-password"
+                  placeholder="Repeat password"
+                  showToggle={false}
+                  visible={showPassword}
+                  required
+                />
 
                 <ul className="password-rules" aria-label="Password requirements">
                   <li className={hasMinLength ? 'is-met' : ''}>
@@ -379,30 +349,37 @@ export function AuthScreen({
               </p>
             )}
 
-            <div className="form-footer auth-form-footer">
-              <span className="status-inline meta-text auth-security-note">
-                <ShieldIcon className="meta-icon" />
-                <span>HttpOnly rotating sessions</span>
-              </span>
-
-              <button
-                id="auth-submit-btn"
-                type="submit"
-                className="btn btn-primary auth-submit-btn"
-                disabled={submitting}
-              >
-                <span>
-                  {submitting
-                    ? 'Working…'
-                    : mode === 'setup'
+            <FormFooter
+              className="auth-form-footer"
+              hintClassName="status-inline auth-security-note"
+              hint={
+                <>
+                  <ShieldIcon className="meta-icon" />
+                  <span>HttpOnly rotating sessions</span>
+                </>
+              }
+              submitId="auth-submit-btn"
+              submitClassName="btn btn-primary auth-submit-btn"
+              saving={submitting}
+              savingLabel={
+                <>
+                  <span>Working…</span>
+                  <ArrowRightIcon />
+                </>
+              }
+              submitLabel={
+                <>
+                  <span>
+                    {mode === 'setup'
                       ? 'Create Owner Account'
                       : mode === 'invite'
                         ? 'Create Account'
                         : 'Sign In'}
-                </span>
-                <ArrowRightIcon />
-              </button>
-            </div>
+                  </span>
+                  <ArrowRightIcon />
+                </>
+              }
+            />
           </form>
 
           <div className="welcome-footer auth-footer">
