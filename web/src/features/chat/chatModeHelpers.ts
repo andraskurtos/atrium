@@ -57,8 +57,8 @@ export function resolveDesktopChatShortcut(
   if (!(event.metaKey || event.ctrlKey)) return null;
   if (event.key.toLowerCase() !== 'j') return null;
 
-  if (!event.shiftKey && !event.altKey) return 'spotlight';
-  if (event.shiftKey && !event.altKey) return 'sidecar';
+  if (!event.shiftKey && !event.altKey) return 'sidecar';
+  if (event.shiftKey && !event.altKey) return 'spotlight';
   if (!event.shiftKey && event.altKey) return 'studio';
   return null;
 }

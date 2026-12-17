@@ -265,7 +265,7 @@ export function TopBar({
               onClick={onToggleChat}
               aria-pressed={isChatOpen}
               aria-label="Toggle AI Assistant"
-              title="Toggle AI Assistant (⌘J / ⌘⇧J)"
+              title="Toggle AI Assistant (⌘J Sidecar / ⌘⇧J Spotlight)"
             >
               <span className="topbar-ai-spark" aria-hidden="true">✦</span>
               <span className="topbar-chat-label">AI</span>

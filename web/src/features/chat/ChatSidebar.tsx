@@ -331,7 +331,7 @@ export function ChatSidebar({
             {resolvedMode === 'studio'
               ? 'Full-Focus Studio'
               : resolvedMode === 'spotlight'
-                ? 'Spotlight · ⌘J'
+                ? 'Spotlight · ⌘⇧J'
                 : 'Sidecar'}
           </span>
         </div>
@@ -387,12 +387,12 @@ export function ChatSidebar({
               {
                 id: 'spotlight',
                 label: 'Spotlight',
-                title: 'Floating Spotlight (⌘J / Ctrl+J)',
+                title: 'Floating Spotlight (⌘⇧J / Ctrl+Shift+J)',
               },
               {
                 id: 'sidecar',
                 label: 'Sidecar',
-                title: 'Split Sidecar (⌘⇧J / Ctrl+Shift+J)',
+                title: 'Split Sidecar (⌘J / Ctrl+J)',
               },
               {
                 id: 'studio',

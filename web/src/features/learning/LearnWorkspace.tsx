@@ -14,6 +14,7 @@ import { formatRelativeTime } from '../../shared/lib/dateTime';
 import { uploadChatAttachment } from '../chat/chatClient';
 import { ChatComposer } from '../chat/ChatComposer';
 import { ChatMessageBubble } from '../chat/ChatMessageBubble';
+import { resolveDesktopChatShortcut } from '../chat/chatModeHelpers';
 import {
   MAX_CHAT_ATTACHMENTS,
   MAX_CHAT_ATTACHMENTS_ERROR,
@@ -197,12 +198,7 @@ export function LearnWorkspace({
       return;
     }
     const handleSpotlightShortcut = (event: globalThis.KeyboardEvent) => {
-      if (
-        (event.metaKey || event.ctrlKey) &&
-        !event.shiftKey &&
-        !event.altKey &&
-        event.key.toLowerCase() === 'j'
-      ) {
+      if (resolveDesktopChatShortcut(event) === 'spotlight') {
         event.preventDefault();
         event.stopPropagation();
         setSpotlightChatOpen((prev) => !prev);
@@ -1504,10 +1500,10 @@ export function LearnWorkspace({
               className={`chat-tool-chip ${chatLayout.isChatVisible ? 'is-active' : ''}`}
               onClick={() => setSpotlightChatOpen((prev) => !prev)}
               aria-pressed={chatLayout.isChatVisible}
-              title="Toggle Tutor Q&A panel (⌘J)"
+              title="Toggle Tutor Q&A panel (⌘⇧J)"
             >
               <ChatIcon width={13} height={13} />
-              Tutor Q&amp;A <kbd className="mono-num">⌘J</kbd>
+              Tutor Q&amp;A <kbd className="mono-num">⌘⇧J</kbd>
             </button>
           )}
 
