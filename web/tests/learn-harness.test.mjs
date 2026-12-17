@@ -1092,3 +1092,30 @@ test('Learn workspace source guard: shared SplitView/SplitPane right pane, mode 
   // The old fixed-height above-split drawer must be gone; the shared SplitPane owns chrome.
   assert.doesNotMatch(css, /\.learn-scratchpad-drawer\s*\{[^}]*height:\s*min\(46dvh/s);
 });
+
+test('Learn workspace Tutor Q&A and textbook hide scrollbars and sidecar chat opens with the original sidecar animation', () => {
+  const __dirname = dirname(fileURLToPath(import.meta.url));
+  const css = readCombinedStyles(
+    resolve(__dirname, '..', 'src', 'styles.css'),
+  );
+
+  const scrollbarRule = css.slice(
+    css.indexOf('.learn-textbook-scroll,\n.learn-chat-messages'),
+    css.indexOf('.learn-textbook-scroll,\n.learn-chat-messages') + 160,
+  );
+  assert.ok(scrollbarRule.includes('scrollbar-width: none;'));
+  assert.ok(
+    css.includes(
+      '.learn-textbook-scroll::-webkit-scrollbar,\n.learn-chat-messages::-webkit-scrollbar {',
+    ),
+  );
+  assert.ok(css.includes("animation: chat-sidecar-in 260ms var(--ease-spring) both;"));
+  assert.ok(
+    css.includes(
+      ".learn-ws-body[data-chat-mode='sidecar'] .learn-chat-pane {\n    animation: chat-sidecar-in 260ms var(--ease-spring) both;",
+    ),
+  );
+  assert.ok(css.includes('@keyframes chat-sidecar-in'));
+  assert.ok(css.includes('translateX(36px) scale(0.985)'));
+  assert.ok(css.includes('translateX(0) scale(1)'));
+});
