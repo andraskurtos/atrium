@@ -39,6 +39,7 @@ import {
   EyeIcon,
   EyeOffIcon,
   KeyIcon,
+  LogOutIcon,
   PlusIcon,
   ShieldIcon,
   UploadIcon,
@@ -2311,6 +2312,16 @@ export function AccountPage({
               </h2>
               <p className="meta-text mono-num">@{profile.username}</p>
             </div>
+            <button
+              id="account-signout-btn"
+              type="button"
+              className="btn btn-ghost btn-icon account-signout-btn"
+              onClick={onSignOut}
+              aria-label="Sign out of this device"
+              title="Sign out of this device"
+            >
+              <LogOutIcon width={16} height={16} />
+            </button>
           </div>
 
           <dl className="account-meta-list">
@@ -2331,15 +2342,6 @@ export function AccountPage({
               <dd className="account-meta-val mono-num">{agentTokens.length} active</dd>
             </div>
           </dl>
-
-          <button
-            id="account-signout-btn"
-            type="button"
-            className="btn btn-secondary btn-compact"
-            onClick={onSignOut}
-          >
-            Sign out of this device
-          </button>
         </section>
 
         <section className="card" aria-labelledby="sessions-heading">

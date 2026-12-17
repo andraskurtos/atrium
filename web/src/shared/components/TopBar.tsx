@@ -6,6 +6,7 @@ import {
   ArrowLeftIcon,
   GraduationCapIcon,
   LearningIcon,
+  LogOutIcon,
   MoonIcon,
   NoteIcon,
   SearchIcon,
@@ -324,10 +325,12 @@ export function TopBar({
           <button
             id="topbar-signout-btn"
             type="button"
-            className="btn btn-ghost btn-compact topbar-welcome-link"
+            className="btn btn-ghost btn-icon topbar-signout-btn"
             onClick={onSignOut}
+            aria-label="Sign out of Atrium"
+            title="Sign out of Atrium"
           >
-            Sign out
+            <LogOutIcon width={16} height={16} />
           </button>
         </nav>
       </div>

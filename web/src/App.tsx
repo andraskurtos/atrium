@@ -8,7 +8,7 @@ import {
   useState,
 } from 'react';
 import { AccountPage } from './features/account/AccountPage';
-import { AuthScreen } from './features/account/AuthScreen';
+import { AuthLoadingBadge, AuthScreen } from './features/account/AuthScreen';
 import { CalendarCard } from './features/calendar/CalendarCard';
 import { ChatSidebar } from './features/chat/ChatSidebar';
 import {
@@ -3183,14 +3183,7 @@ export function App() {
   };
 
   if (authBooting) {
-    return (
-      <main className="auth-loading-shell" role="status" aria-live="polite">
-        <div className="card auth-loading-card">
-          <img src="/icon.svg" alt="" width={40} height={40} className="welcome-mark" />
-          <p className="meta-text">Connecting to your Atrium instance…</p>
-        </div>
-      </main>
-    );
+    return <AuthLoadingBadge />;
   }
 
   if (!profile) {

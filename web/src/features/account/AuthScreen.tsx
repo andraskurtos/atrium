@@ -7,6 +7,7 @@ import {
   type AuthSessionPayload,
 } from './authClient';
 import type { ApiState, ThemePreference } from '../../types/atrium';
+import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import {
   ArrowRightIcon,
   EyeIcon,
@@ -140,13 +141,16 @@ export function AuthScreen({
         : 'Sign in with your username or email to access your private Focus Stream.';
 
   return (
-    <div className="welcome-shell">
-      <header className="welcome-topbar">
-        <span className="kicker">ATRIUM · PRIVATE INSTANCE</span>
+    <div className="welcome-shell auth-shell">
+      <header className="welcome-topbar auth-topbar">
+        <span className="auth-instance-badge">
+          <span className="status-dot" data-state={apiState} aria-hidden="true" />
+          <span className="kicker">ATRIUM · PRIVATE INSTANCE</span>
+        </span>
         <button
           id="auth-theme-toggle"
           type="button"
-          className="btn btn-ghost btn-compact"
+          className="btn btn-secondary btn-compact auth-theme-toggle"
           onClick={onCycleTheme}
           aria-label={`Color theme: ${themeLabel}. Click to cycle.`}
         >
@@ -155,17 +159,19 @@ export function AuthScreen({
         </button>
       </header>
 
-      <main className="welcome-main">
+      <main className="welcome-main auth-main">
         <section className="card auth-card" aria-labelledby="auth-heading">
-          <div className="welcome-brand">
-            <img
-              className="welcome-mark"
-              src="/icon.svg"
-              alt="Atrium emblem"
-              width={48}
-              height={48}
-            />
-            <div>
+          <div className="welcome-brand auth-brand">
+            <span className="auth-mark-tile">
+              <img
+                className="welcome-mark"
+                src="/icon.svg"
+                alt="Atrium emblem"
+                width={34}
+                height={34}
+              />
+            </span>
+            <div className="auth-brand-copy">
               <p className="kicker">
                 {mode === 'setup'
                   ? 'FIRST-RUN OWNER SETUP'
@@ -173,15 +179,31 @@ export function AuthScreen({
                     ? 'INVITE-ONLY ACCESS'
                     : 'AUTHENTICATION'}
               </p>
-              <h1 id="auth-heading" className="page-title">
+              <h1 id="auth-heading" className="page-title auth-title">
                 {heading}
               </h1>
             </div>
           </div>
 
-          <p className="welcome-lead">{lead}</p>
+          {initialized && mode !== 'setup' && (
+            <SegmentedToggle<'login' | 'invite'>
+              value={mode === 'invite' ? 'invite' : 'login'}
+              onChange={(next) => switchMode(next)}
+              ariaLabel="Authentication mode"
+              className="auth-mode-switch"
+              columns={2}
+              groupRole="tablist"
+              optionRole="tab"
+              options={[
+                { id: 'login', label: 'Sign in' },
+                { id: 'invite', label: 'Invite code' },
+              ]}
+            />
+          )}
 
-          <form className="settings-form" onSubmit={handleSubmit}>
+          <p className="welcome-lead auth-lead">{lead}</p>
+
+          <form className="settings-form auth-form" onSubmit={handleSubmit}>
             {mode === 'invite' && (
               <div className="form-field">
                 <label className="field-label" htmlFor="auth-invite-code">
@@ -357,8 +379,8 @@ export function AuthScreen({
               </p>
             )}
 
-            <div className="form-footer">
-              <span className="status-inline meta-text">
+            <div className="form-footer auth-form-footer">
+              <span className="status-inline meta-text auth-security-note">
                 <ShieldIcon className="meta-icon" />
                 <span>HttpOnly rotating sessions</span>
               </span>
@@ -366,7 +388,7 @@ export function AuthScreen({
               <button
                 id="auth-submit-btn"
                 type="submit"
-                className="btn btn-primary"
+                className="btn btn-primary auth-submit-btn"
                 disabled={submitting}
               >
                 <span>
@@ -383,26 +405,47 @@ export function AuthScreen({
             </div>
           </form>
 
-          <div className="welcome-footer">
-            <div className="status-inline" role="status" aria-live="polite">
+          <div className="welcome-footer auth-footer">
+            <div className="status-inline auth-footer-status" role="status" aria-live="polite">
               <span className="status-dot" data-state={apiState} aria-hidden="true" />
               <span className="meta-text">{apiLabel}</span>
             </div>
-
-            {initialized && (
-              <button
-                id="auth-switch-mode-btn"
-                type="button"
-                className="btn btn-ghost btn-compact"
-                onClick={() => switchMode(mode === 'invite' ? 'login' : 'invite')}
-              >
-                {mode === 'invite' ? 'Back to Sign In' : 'Have an invite code?'}
-              </button>
-            )}
+            <span className="auth-footer-note meta-text">
+              <ShieldIcon className="meta-icon" />
+              <span>Self-hosted · private by default</span>
+            </span>
           </div>
         </section>
       </main>
     </div>
+  );
+}
+
+export function AuthLoadingBadge() {
+  return (
+    <main className="auth-loading-shell" role="status" aria-live="polite">
+      <div className="auth-loading-badge">
+        <span className="auth-loading-mark">
+          <img
+            className="welcome-mark"
+            src="/icon.svg"
+            alt=""
+            width={30}
+            height={30}
+          />
+        </span>
+        <div className="auth-loading-copy">
+          <span className="kicker">ATRIUM · PRIVATE INSTANCE</span>
+          <p className="auth-loading-title">Signing in to your Atrium</p>
+          <p className="meta-text">Connecting to your private instance…</p>
+        </div>
+        <span className="auth-loading-dots" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </span>
+      </div>
+    </main>
   );
 }
 
