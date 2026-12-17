@@ -836,6 +836,36 @@
   flex-shrink: 0;
 }
 
+/* Typography: enforce the configured Botanical Paper font stack everywhere */
+.university-page-container,
+.university-page-container button,
+.university-page-container input,
+.university-page-container select,
+.university-page-container textarea,
+.university-page-container option {
+  font-family: var(--font-body);
+}
+
+.university-page-container h1,
+.university-page-container h2,
+.university-page-container h3,
+.university-page-container h4,
+.university-page-container .page-title,
+.university-page-container .card-title,
+.university-page-container .dialog-title,
+.university-page-container .uni-course-name,
+.university-page-container .uni-detail-title {
+  font-family: var(--font-display);
+}
+
+.university-page-container .mono-num,
+.university-page-container code,
+.university-page-container pre,
+.university-page-container .uni-grade-badge,
+.university-page-container .uni-equation-preview code {
+  font-family: var(--font-mono);
+}
+
 /* Floating header card (mirrors the dashboard's bento header card) */
 .stream-header.uni-page-header {
   padding: 20px 24px;
