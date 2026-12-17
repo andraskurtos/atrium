@@ -1,54 +1,74 @@
-/* Atrium Design System Tokens — Warm Tactile Swiss ("Atelier") */
+/* Atrium Design System Tokens — Botanical Paper (ADR 0003) */
 
 :root {
   color-scheme: light dark;
 
-  /* Raw palette tokens — Light Mode (Warm Linen) & Dark Mode (Warm Obsidian) */
-  --bg-light: #f6f3ed;
-  --bg-dark: #141311;
+  /* Tier 1 raw palette — Light Mode (Alabaster) & Dark Mode (Deep Moss Charcoal) */
+  --bg-light: #f7f7f5;
+  --bg-dark: #111312;
+  --surface-rail-light: #f0f1ed;
+  --surface-rail-dark: #161917;
   --surface-light: #ffffff;
-  --surface-dark: #1d1b18;
-  --surface-subtle-light: #faf8f4;
-  --surface-subtle-dark: #24211d;
-  --surface-muted-light: #f1ece2;
-  --surface-muted-dark: #2a2621;
-  --border-light: #e5dfd5;
-  --border-dark: #2f2b25;
-  --border-strong-light: #d2c9bc;
-  --border-strong-dark: #433d35;
-  --text-light: #1c1917;
-  --text-dark: #f3efe6;
-  --text-muted-light: #6b645c;
-  --text-muted-dark: #a39b8f;
-  --text-faint-light: #8f877d;
-  --text-faint-dark: #756e64;
-  --accent-light: #c25438;
-  --accent-dark: #e07a5f;
-  --accent-hover-light: #a8442b;
-  --accent-hover-dark: #e98d74;
+  --surface-dark: #1a1e1c;
+  --surface-subtle-light: #f9faf8;
+  --surface-subtle-dark: #202522;
+  --surface-muted-light: #f0f1ed;
+  --surface-muted-dark: #161917;
+  --border-light: rgba(17, 22, 20, 0.075);
+  --border-dark: rgba(255, 255, 255, 0.08);
+  --border-strong-light: rgba(17, 22, 20, 0.15);
+  --border-strong-dark: rgba(255, 255, 255, 0.16);
+  --text-light: #111614;
+  --text-dark: #eef2ef;
+  --text-muted-light: #5a635e;
+  --text-muted-dark: #9aa69f;
+  --text-faint-light: #8a948e;
+  --text-faint-dark: #66726b;
+  --accent-light: #2d5a43;
+  --accent-dark: #52a87b;
   --accent-fg-light: #ffffff;
-  --accent-fg-dark: #141311;
-  --accent-soft-light: #f4e6e1;
-  --accent-soft-dark: rgba(224, 122, 95, 0.16);
-  --accent-soft-text-light: #9a3c25;
-  --accent-soft-text-dark: #f2a48d;
-  --ok-light: #2f6f55;
-  --ok-dark: #68b08f;
+  --accent-fg-dark: #0b140f;
+  --live-light: #15803d;
+  --live-dark: #4ade80;
+  --ok-light: #15803d;
+  --ok-dark: #4ade80;
   --warn-light: #b4691e;
   --warn-dark: #e5a95c;
   --danger-light: #b83227;
   --danger-dark: #e86a5e;
-  --scrim-light: rgba(28, 25, 23, 0.35);
+  --scrim-light: rgba(17, 22, 20, 0.35);
   --scrim-dark: rgba(0, 0, 0, 0.6);
 
   /* Elevation shadows */
-  --shadow-card-light: 0 1px 2px rgba(28, 25, 23, 0.04), 0 4px 12px rgba(28, 25, 23, 0.03);
-  --shadow-card-dark: 0 1px 3px rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.25);
-  --shadow-soft-light: 0 1px 2px rgba(28, 25, 23, 0.04);
+  --shadow-card-light: 0 1px 2px rgba(15, 20, 18, 0.04), 0 8px 24px -6px rgba(15, 20, 18, 0.05);
+  --shadow-card-dark: 0 2px 6px rgba(0, 0, 0, 0.28), 0 12px 28px -8px rgba(0, 0, 0, 0.45);
+  --shadow-card-hover-light: 0 4px 12px rgba(15, 20, 18, 0.06), 0 14px 32px -8px rgba(15, 20, 18, 0.08);
+  --shadow-card-hover-dark: 0 4px 14px rgba(0, 0, 0, 0.36), 0 16px 36px -8px rgba(0, 0, 0, 0.55);
+  --shadow-soft-light: 0 1px 2px rgba(15, 20, 18, 0.04);
   --shadow-soft-dark: none;
 
-  /* Semantic tokens — Light default + fallback for browsers without light-dark() */
+  /* Code syntax highlighting palette */
+  --syn-keyword-light: #9a3412;
+  --syn-string-light: #15803d;
+  --syn-comment-light: #6b7280;
+  --syn-number-light: #b45309;
+  --syn-type-light: #1d4ed8;
+  --syn-func-light: #6d28d9;
+  --syn-prop-light: #0f766e;
+  --syn-operator-light: #52525b;
+
+  --syn-keyword-dark: #f28b66;
+  --syn-string-dark: #86efac;
+  --syn-comment-dark: #8c857d;
+  --syn-number-dark: #fbbf24;
+  --syn-type-dark: #93c5fd;
+  --syn-func-dark: #c4b5fd;
+  --syn-prop-dark: #5eead4;
+  --syn-operator-dark: #a8a29e;
+
+  /* Tier 1 semantic tokens — Light default + fallback for browsers without light-dark() */
   --bg: var(--bg-light);
+  --surface-rail: var(--surface-rail-light);
   --surface: var(--surface-light);
   --surface-subtle: var(--surface-subtle-light);
   --surface-muted: var(--surface-muted-light);
@@ -58,21 +78,38 @@
   --text-muted: var(--text-muted-light);
   --text-faint: var(--text-faint-light);
   --accent: var(--accent-light);
-  --accent-hover: var(--accent-hover-light);
   --accent-fg: var(--accent-fg-light);
-  --accent-soft: var(--accent-soft-light);
-  --accent-soft-text: var(--accent-soft-text-light);
+  --live: var(--live-light);
   --ok: var(--ok-light);
   --warn: var(--warn-light);
   --danger: var(--danger-light);
   --scrim: var(--scrim-light);
   --shadow-card: var(--shadow-card-light);
+  --shadow-card-hover: var(--shadow-card-hover-light);
   --shadow-soft: var(--shadow-soft-light);
 
-  /* Typography */
-  --font-display: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif;
-  --font-body: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
-  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+  --syn-keyword: var(--syn-keyword-light);
+  --syn-string: var(--syn-string-light);
+  --syn-comment: var(--syn-comment-light);
+  --syn-number: var(--syn-number-light);
+  --syn-type: var(--syn-type-light);
+  --syn-func: var(--syn-func-light);
+  --syn-prop: var(--syn-prop-light);
+  --syn-operator: var(--syn-operator-light);
+
+  /* Tier 2 derived tints (color-mix() — automatically adapt to any Tier 1 override) */
+  --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
+  --accent-hover: color-mix(in srgb, var(--accent) 88%, var(--text));
+  --accent-soft-text: var(--accent);
+  --live-soft: color-mix(in srgb, var(--live) 15%, transparent);
+  --ok-soft: color-mix(in srgb, var(--ok) 12%, transparent);
+  --warn-soft: color-mix(in srgb, var(--warn) 12%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 12%, transparent);
+
+  /* Typography (self-hosted Outfit + Inter + IBM Plex Mono) */
+  --font-display: 'Outfit', 'Outfit Variable', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: 'Inter', 'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
 
   /* Spacing scale (4px base) */
   --space-1: 0.25rem;
@@ -85,14 +122,18 @@
 
   /* Border radii */
   --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-rail: 20px;
   --radius-pill: 9999px;
 
   /* Motion */
-  --ease-tactile: cubic-bezier(0.2, 0, 0, 1);
-  --duration-fast: 140ms;
-  --duration-base: 180ms;
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 160ms;
+  --dur-enter: 380ms;
+  --ease-tactile: var(--ease-spring);
+  --duration-fast: var(--dur-fast);
+  --duration-base: 220ms;
 
   accent-color: var(--accent);
   font-family: var(--font-body);
@@ -103,6 +144,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     --bg: var(--bg-dark);
+    --surface-rail: var(--surface-rail-dark);
     --surface: var(--surface-dark);
     --surface-subtle: var(--surface-subtle-dark);
     --surface-muted: var(--surface-muted-dark);
@@ -112,16 +154,23 @@
     --text-muted: var(--text-muted-dark);
     --text-faint: var(--text-faint-dark);
     --accent: var(--accent-dark);
-    --accent-hover: var(--accent-hover-dark);
     --accent-fg: var(--accent-fg-dark);
-    --accent-soft: var(--accent-soft-dark);
-    --accent-soft-text: var(--accent-soft-text-dark);
+    --live: var(--live-dark);
     --ok: var(--ok-dark);
     --warn: var(--warn-dark);
     --danger: var(--danger-dark);
     --scrim: var(--scrim-dark);
     --shadow-card: var(--shadow-card-dark);
+    --shadow-card-hover: var(--shadow-card-hover-dark);
     --shadow-soft: var(--shadow-soft-dark);
+    --syn-keyword: var(--syn-keyword-dark);
+    --syn-string: var(--syn-string-dark);
+    --syn-comment: var(--syn-comment-dark);
+    --syn-number: var(--syn-number-dark);
+    --syn-type: var(--syn-type-dark);
+    --syn-func: var(--syn-func-dark);
+    --syn-prop: var(--syn-prop-dark);
+    --syn-operator: var(--syn-operator-dark);
   }
 }
 
@@ -129,6 +178,7 @@
 :root[data-theme='light'] {
   color-scheme: light;
   --bg: var(--bg-light);
+  --surface-rail: var(--surface-rail-light);
   --surface: var(--surface-light);
   --surface-subtle: var(--surface-subtle-light);
   --surface-muted: var(--surface-muted-light);
@@ -138,21 +188,29 @@
   --text-muted: var(--text-muted-light);
   --text-faint: var(--text-faint-light);
   --accent: var(--accent-light);
-  --accent-hover: var(--accent-hover-light);
   --accent-fg: var(--accent-fg-light);
-  --accent-soft: var(--accent-soft-light);
-  --accent-soft-text: var(--accent-soft-text-light);
+  --live: var(--live-light);
   --ok: var(--ok-light);
   --warn: var(--warn-light);
   --danger: var(--danger-light);
   --scrim: var(--scrim-light);
   --shadow-card: var(--shadow-card-light);
+  --shadow-card-hover: var(--shadow-card-hover-light);
   --shadow-soft: var(--shadow-soft-light);
+  --syn-keyword: var(--syn-keyword-light);
+  --syn-string: var(--syn-string-light);
+  --syn-comment: var(--syn-comment-light);
+  --syn-number: var(--syn-number-light);
+  --syn-type: var(--syn-type-light);
+  --syn-func: var(--syn-func-light);
+  --syn-prop: var(--syn-prop-light);
+  --syn-operator: var(--syn-operator-light);
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
   --bg: var(--bg-dark);
+  --surface-rail: var(--surface-rail-dark);
   --surface: var(--surface-dark);
   --surface-subtle: var(--surface-subtle-dark);
   --surface-muted: var(--surface-muted-dark);
@@ -162,21 +220,29 @@
   --text-muted: var(--text-muted-dark);
   --text-faint: var(--text-faint-dark);
   --accent: var(--accent-dark);
-  --accent-hover: var(--accent-hover-dark);
   --accent-fg: var(--accent-fg-dark);
-  --accent-soft: var(--accent-soft-dark);
-  --accent-soft-text: var(--accent-soft-text-dark);
+  --live: var(--live-dark);
   --ok: var(--ok-dark);
   --warn: var(--warn-dark);
   --danger: var(--danger-dark);
   --scrim: var(--scrim-dark);
   --shadow-card: var(--shadow-card-dark);
+  --shadow-card-hover: var(--shadow-card-hover-dark);
   --shadow-soft: var(--shadow-soft-dark);
+  --syn-keyword: var(--syn-keyword-dark);
+  --syn-string: var(--syn-string-dark);
+  --syn-comment: var(--syn-comment-dark);
+  --syn-number: var(--syn-number-dark);
+  --syn-type: var(--syn-type-dark);
+  --syn-func: var(--syn-func-dark);
+  --syn-prop: var(--syn-prop-dark);
+  --syn-operator: var(--syn-operator-dark);
 }
 
 @supports (color: light-dark(white, black)) {
   :root {
     --bg: light-dark(var(--bg-light), var(--bg-dark));
+    --surface-rail: light-dark(var(--surface-rail-light), var(--surface-rail-dark));
     --surface: light-dark(var(--surface-light), var(--surface-dark));
     --surface-subtle: light-dark(var(--surface-subtle-light), var(--surface-subtle-dark));
     --surface-muted: light-dark(var(--surface-muted-light), var(--surface-muted-dark));
@@ -186,13 +252,19 @@
     --text-muted: light-dark(var(--text-muted-light), var(--text-muted-dark));
     --text-faint: light-dark(var(--text-faint-light), var(--text-faint-dark));
     --accent: light-dark(var(--accent-light), var(--accent-dark));
-    --accent-hover: light-dark(var(--accent-hover-light), var(--accent-hover-dark));
     --accent-fg: light-dark(var(--accent-fg-light), var(--accent-fg-dark));
-    --accent-soft: light-dark(var(--accent-soft-light), var(--accent-soft-dark));
-    --accent-soft-text: light-dark(var(--accent-soft-text-light), var(--accent-soft-text-dark));
+    --live: light-dark(var(--live-light), var(--live-dark));
     --ok: light-dark(var(--ok-light), var(--ok-dark));
     --warn: light-dark(var(--warn-light), var(--warn-dark));
     --danger: light-dark(var(--danger-light), var(--danger-dark));
     --scrim: light-dark(var(--scrim-light), var(--scrim-dark));
+    --syn-keyword: light-dark(var(--syn-keyword-light), var(--syn-keyword-dark));
+    --syn-string: light-dark(var(--syn-string-light), var(--syn-string-dark));
+    --syn-comment: light-dark(var(--syn-comment-light), var(--syn-comment-dark));
+    --syn-number: light-dark(var(--syn-number-light), var(--syn-number-dark));
+    --syn-type: light-dark(var(--syn-type-light), var(--syn-type-dark));
+    --syn-func: light-dark(var(--syn-func-light), var(--syn-func-dark));
+    --syn-prop: light-dark(var(--syn-prop-light), var(--syn-prop-dark));
+    --syn-operator: light-dark(var(--syn-operator-light), var(--syn-operator-dark));
   }
 }

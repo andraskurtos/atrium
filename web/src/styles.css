@@ -1,4 +1,4 @@
-/* Atrium Stylesheet Manifest — Warm Tactile Swiss ("Atelier")
+/* Atrium Stylesheet Manifest — Botanical Paper
  * Split by feature domain to minimize agent/developer context load.
  * Cascade order is intentional: keep mobile-guard.css LAST so 16px anti-zoom
  * overrides always win after component rules on mobile viewports.

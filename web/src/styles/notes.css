@@ -654,7 +654,7 @@
   background-color: var(--surface);
   color: var(--accent);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  box-shadow: var(--shadow-soft);
 }
 
 .notes-tree-folder-row.is-drop-target {
@@ -975,13 +975,13 @@
 }
 
 .cm-find-match {
-  background-color: rgba(217, 155, 38, 0.28);
+  background-color: color-mix(in srgb, var(--warn) 28%, transparent);
   border-radius: 2px;
 }
 
 .cm-find-match-active {
-  background-color: rgba(217, 155, 38, 0.65);
-  outline: 1px solid #b7791f;
+  background-color: color-mix(in srgb, var(--warn) 65%, transparent);
+  outline: 1px solid var(--warn);
   border-radius: 2px;
 }
 
@@ -1240,7 +1240,7 @@
   margin-bottom: var(--space-4);
   border-radius: var(--radius-md);
   border: 1px solid var(--danger);
-  background-color: rgba(196, 69, 54, 0.08);
+  background-color: var(--danger-soft);
   font-size: 0.875rem;
 }
 
@@ -1470,28 +1470,7 @@
   max-width: 120px;
 }
 
-/* Syntax highlighting tokens (light & dark themes) */
-:root {
-  --syn-keyword: #9a3412;
-  --syn-string: #15803d;
-  --syn-comment: #6b7280;
-  --syn-number: #b45309;
-  --syn-type: #1d4ed8;
-  --syn-func: #6d28d9;
-  --syn-prop: #0f766e;
-  --syn-operator: #52525b;
-}
-
-[data-theme='dark'] {
-  --syn-keyword: #f28b66;
-  --syn-string: #86efac;
-  --syn-comment: #8c857d;
-  --syn-number: #fbbf24;
-  --syn-type: #93c5fd;
-  --syn-func: #c4b5fd;
-  --syn-prop: #5eead4;
-  --syn-operator: #a8a29e;
-}
+/* Syntax highlighting tokens are defined in tokens.css */
 
 /* Live Preview fenced code blocks */
 .cm-md-codeblock {
