@@ -59,6 +59,21 @@
   pointer-events: none;
 }
 
+/* Mask scrolled content behind the floating card's top/side gaps and soften the lower edge */
+.topbar::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -18px 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    var(--bg) 0,
+    var(--bg) calc(100% - 18px),
+    transparent 100%
+  );
+}
+
 .topbar-inner {
   pointer-events: auto;
   width: 100%;
@@ -163,6 +178,10 @@
     padding: env(safe-area-inset-top) 0 0;
     background-color: var(--bg);
     border-bottom: 1px solid var(--border);
+  }
+
+  .topbar::before {
+    display: none;
   }
 
   .topbar-inner {

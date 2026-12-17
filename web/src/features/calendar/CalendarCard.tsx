@@ -51,6 +51,7 @@ import type {
   UserCalendar,
 } from '../../types/atrium';
 import {
+  CalendarIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CloseIcon,
@@ -1368,14 +1369,19 @@ export function CalendarCard({
           if (isExpandedOpen) onToggleExpanded(false);
         }}
       >
-        <div className="dialog-header">
-          <div>
-            <p className="kicker">CALENDARS &amp; SCHEDULE</p>
-            <h2 id="calendar-modal-title" className="dialog-title">
-              {formatMonthYear(viewMonthDate)}
-            </h2>
+        <div className="dialog-header calendar-dialog-header">
+          <div className="calendar-dialog-title">
+            <span className="calendar-dialog-mark" aria-hidden="true">
+              <CalendarIcon width={18} height={18} />
+            </span>
+            <div>
+              <p className="kicker">CALENDARS &amp; SCHEDULE</p>
+              <h2 id="calendar-modal-title" className="dialog-title">
+                {formatMonthYear(viewMonthDate)}
+              </h2>
+            </div>
           </div>
-          <div className="dialog-header-actions">
+          <div className="dialog-header-actions calendar-dialog-actions">
             <button
               id="calendar-modal-import-btn"
               type="button"
