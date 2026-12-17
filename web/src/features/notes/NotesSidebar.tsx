@@ -38,6 +38,21 @@ import {
   UploadIcon,
 } from '../../shared/components/Icons';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
+import { SidebarSection } from './NotesSidebarSection';
+import {
+  TreeBranch,
+  TreeOccurrenceLabel,
+  TreeQuickActionButton,
+  TreeRow,
+  TreeRowLabel,
+  treeNoteIndent,
+} from './NotesTreeRow';
+import {
+  expandTreeNode,
+  isTreeNodeExpanded,
+  toggleTreeNode,
+  type NotesTreeExpandedNodes,
+} from './notesTreeExpand';
 
 const SHOW_UNI_KEY = 'atrium.notes.sidebar.showUni';
 const SHOW_LEARNING_KEY = 'atrium.notes.sidebar.showLearning';
@@ -168,7 +183,7 @@ export function NotesSidebar({
   );
   const [sectionsMenuOpen, setSectionsMenuOpen] = useState(false);
   const sectionsMenuRef = useRef<HTMLDivElement | null>(null);
-  const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>({});
+  const [expandedNodes, setExpandedNodes] = useState<NotesTreeExpandedNodes>({});
   const [creatingFolderParent, setCreatingFolderParent] = useState<
     string | null | undefined
   >(undefined);
@@ -195,43 +210,42 @@ export function NotesSidebar({
     | null
   >(null);
 
+  const isNodeExpanded = (key: string, defaultOpen = true): boolean =>
+    isTreeNodeExpanded(expandedNodes, key, defaultOpen);
+
+  const expandNode = (key: string) => {
+    setExpandedNodes((prev) => expandTreeNode(prev, key));
+  };
+
+  const toggleExpand = (key: string, defaultOpen = true) => {
+    setExpandedNodes((prev) => toggleTreeNode(prev, key, defaultOpen));
+  };
+
   const handleTopNewNote = () => {
     if (!selectedContainer) {
       void onCreateNote(null);
       return;
     }
     if (selectedContainer.kind === 'folder') {
-      setExpandedNodes((prev) => ({ ...prev, [selectedContainer.folderId]: true }));
+      expandNode(selectedContainer.folderId);
       void onCreateNote(selectedContainer.folderId);
     } else if (selectedContainer.kind === 'course') {
-      setExpandedNodes((prev) => ({
-        ...prev,
-        [`uni:course:${selectedContainer.courseId}`]: true,
-      }));
+      expandNode(`uni:course:${selectedContainer.courseId}`);
       void onCreateCourseNote(selectedContainer.courseId);
     } else if (selectedContainer.kind === 'university_item') {
-      setExpandedNodes((prev) => ({
-        ...prev,
-        [`uni:item:${selectedContainer.itemId}`]: true,
-      }));
+      expandNode(`uni:item:${selectedContainer.itemId}`);
       void onCreateUniversityItemNote(selectedContainer.itemId);
     } else if (
       selectedContainer.kind === 'learning_curriculum' &&
       onCreateLearningCurriculumNote
     ) {
-      setExpandedNodes((prev) => ({
-        ...prev,
-        [`learn:curr:${selectedContainer.curriculumId}`]: true,
-      }));
+      expandNode(`learn:curr:${selectedContainer.curriculumId}`);
       void onCreateLearningCurriculumNote(selectedContainer.curriculumId);
     } else if (
       selectedContainer.kind === 'learning_topic' &&
       onCreateLearningTopicNote
     ) {
-      setExpandedNodes((prev) => ({
-        ...prev,
-        [`learn:topic:${selectedContainer.topicId}`]: true,
-      }));
+      expandNode(`learn:topic:${selectedContainer.topicId}`);
       void onCreateLearningTopicNote(selectedContainer.topicId);
     } else {
       void onCreateNote(null);
@@ -374,16 +388,6 @@ export function NotesSidebar({
     return map;
   }, [notes]);
 
-  const isNodeExpanded = (key: string, defaultOpen = true): boolean =>
-    expandedNodes[key] ?? defaultOpen;
-
-  const toggleExpand = (key: string, defaultOpen = true) => {
-    setExpandedNodes((prev) => ({
-      ...prev,
-      [key]: !(prev[key] ?? defaultOpen),
-    }));
-  };
-
   const handleCreateFolderSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const trimmed = newFolderName.trim();
@@ -395,7 +399,7 @@ export function NotesSidebar({
       setNewFolderName('');
       setCreatingFolderParent(undefined);
       if (parentId) {
-        setExpandedNodes((prev) => ({ ...prev, [parentId]: true }));
+        expandNode(parentId);
       }
     } finally {
       setBusyId(null);
@@ -501,7 +505,7 @@ export function NotesSidebar({
     if (!note || note.folderId === targetFolderId) return;
 
     if (targetFolderId) {
-      setExpandedNodes((prev) => ({ ...prev, [targetFolderId]: true }));
+      expandNode(targetFolderId);
     }
     void onMoveNoteToFolder(noteId, targetFolderId);
   };
@@ -557,7 +561,7 @@ export function NotesSidebar({
         <button
           type="button"
           className="notes-tree-note notes-tree-artifact"
-          style={{ paddingLeft: `${12 + depth * 12}px` }}
+          style={{ paddingLeft: treeNoteIndent(depth) }}
           onClick={() =>
             isPdf
               ? onViewPdf(artifact)
@@ -608,7 +612,7 @@ export function NotesSidebar({
         draggingNoteId === note.id ? 'is-dragging' : ''
       }`}
       {...fileDropProps(`note:${note.id}`, ownerForNote(note))}
-      style={{ paddingLeft: `${12 + depth * 12}px` }}
+      style={{ paddingLeft: treeNoteIndent(depth) }}
       onClick={(e) => {
         if (e.shiftKey) {
           onOpenNoteSplit(note.id);
@@ -658,159 +662,150 @@ export function NotesSidebar({
       selectedContainer.folderId === folder.id;
 
     return (
-      <div key={folder.id} className="notes-tree-branch">
-        <div
-          className={`notes-tree-folder-row ${isDropTarget ? 'is-drop-target' : ''} ${
-            isContainerSelected ? 'is-selected-container' : ''
-          }`}
-          style={{ paddingLeft: `${8 + depth * 12}px` }}
-          onDragOver={(e) => handleFolderDragOver(e, folder.id)}
-          onDragLeave={() => {
-            if (dropTargetFolderId === folder.id) setDropTargetFolderId(null);
+      <TreeBranch key={folder.id}>
+        <TreeRow
+          indent={depth}
+          expanded={isExpanded}
+          onToggle={() => toggleExpand(folder.id, true)}
+          toggleLabel={
+            isExpanded ? `Collapse ${folder.name}` : `Expand ${folder.name}`
+          }
+          selected={isContainerSelected}
+          dropTarget={isDropTarget}
+          dropProps={{
+            onDragOver: (e) => handleFolderDragOver(e, folder.id),
+            onDragLeave: () => {
+              if (dropTargetFolderId === folder.id) setDropTargetFolderId(null);
+            },
+            onDrop: (e) => handleFolderDrop(e, folder.id),
           }}
-          onDrop={(e) => handleFolderDrop(e, folder.id)}
-        >
-          <button
-            type="button"
-            className={`notes-tree-chevron ${isExpanded ? 'is-expanded' : ''}`}
-            aria-label={
-              isExpanded ? `Collapse ${folder.name}` : `Expand ${folder.name}`
-            }
-            onClick={() => toggleExpand(folder.id, true)}
-          >
-            <ChevronRightIcon />
-          </button>
-
-          {isRenaming ? (
-            <input
-              type="text"
-              className="input notes-tree-rename-input"
-              value={renameDraft}
-              maxLength={120}
-              autoFocus
-              aria-label="Rename folder"
-              onChange={(e) => setRenameDraft(e.target.value)}
-              onBlur={() => void handleRenameSubmit(folder)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void handleRenameSubmit(folder);
-                } else if (e.key === 'Escape') {
-                  e.preventDefault();
-                  setRenamingFolderId(null);
+          label={
+            isRenaming ? (
+              <input
+                type="text"
+                className="input notes-tree-rename-input"
+                value={renameDraft}
+                maxLength={120}
+                autoFocus
+                aria-label="Rename folder"
+                onChange={(e) => setRenameDraft(e.target.value)}
+                onBlur={() => void handleRenameSubmit(folder)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleRenameSubmit(folder);
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setRenamingFolderId(null);
+                  }
+                }}
+              />
+            ) : (
+              <TreeRowLabel
+                onClick={() => {
+                  setSelectedContainer({
+                    kind: 'folder',
+                    folderId: folder.id,
+                    label: folder.name,
+                  });
+                  toggleExpand(folder.id, true);
+                }}
+                onDoubleClick={() => {
+                  setRenamingFolderId(folder.id);
+                  setRenameDraft(folder.name);
+                }}
+                title={`${folder.name} (double-click to rename)`}
+              >
+                <span>{folder.name}</span>
+                {!folder.effectiveAllowAgentRead && (
+                  <span
+                    className="notes-tree-agent-hidden"
+                    title="Hidden from AI agents"
+                  >
+                    <EyeOffIcon />
+                  </span>
+                )}
+              </TreeRowLabel>
+            )
+          }
+          actions={
+            <>
+              <TreeQuickActionButton
+                title={`New note in ${folder.name}`}
+                disabled={busyId === folder.id}
+                onClick={() => {
+                  expandNode(folder.id);
+                  void onCreateNote(folder.id);
+                }}
+              >
+                <PlusIcon />
+              </TreeQuickActionButton>
+              <TreeQuickActionButton
+                title={`New subfolder in ${folder.name}`}
+                className="btn btn-ghost btn-xs"
+                disabled={busyId === folder.id}
+                onClick={() => {
+                  expandNode(folder.id);
+                  setCreatingFolderParent(folder.id);
+                  setNewFolderName('');
+                }}
+              >
+                +Sub
+              </TreeQuickActionButton>
+              <TreeQuickActionButton
+                title={
+                  folder.allowAgentRead
+                    ? 'AI agents can read this folder (click to hide)'
+                    : 'Hidden from AI agents (click to allow)'
                 }
-              }}
-            />
-          ) : (
-            <button
-              type="button"
-              className="notes-tree-folder-name"
-              onClick={() => {
-                setSelectedContainer({
-                  kind: 'folder',
-                  folderId: folder.id,
-                  label: folder.name,
-                });
-                toggleExpand(folder.id, true);
-              }}
-              onDoubleClick={() => {
-                setRenamingFolderId(folder.id);
-                setRenameDraft(folder.name);
-              }}
-              title={`${folder.name} (double-click to rename)`}
-            >
-              <span>{folder.name}</span>
-              {!folder.effectiveAllowAgentRead && (
-                <span
-                  className="notes-tree-agent-hidden"
-                  title="Hidden from AI agents"
-                >
-                  <EyeOffIcon />
-                </span>
-              )}
-            </button>
-          )}
-
-          <div className="notes-tree-folder-actions">
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon-sm"
-              title={`New note in ${folder.name}`}
-              aria-label={`New note in ${folder.name}`}
-              disabled={busyId === folder.id}
-              onClick={() => {
-                setExpandedNodes((prev) => ({ ...prev, [folder.id]: true }));
-                void onCreateNote(folder.id);
-              }}
-            >
-              <PlusIcon />
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-xs"
-              title={`New subfolder in ${folder.name}`}
-              aria-label={`New subfolder in ${folder.name}`}
-              disabled={busyId === folder.id}
-              onClick={() => {
-                setExpandedNodes((prev) => ({ ...prev, [folder.id]: true }));
-                setCreatingFolderParent(folder.id);
-                setNewFolderName('');
-              }}
-            >
-              +Sub
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon-sm"
-              title={
-                folder.allowAgentRead
-                  ? 'AI agents can read this folder (click to hide)'
-                  : 'Hidden from AI agents (click to allow)'
-              }
-              aria-label={`Toggle AI agent access for ${folder.name}`}
-              disabled={busyId === folder.id}
-              onClick={() => {
-                setBusyId(folder.id);
-                void onToggleFolderAgent(folder).finally(() => setBusyId(null));
-              }}
-            >
-              {folder.allowAgentRead ? <EyeIcon /> : <EyeOffIcon />}
-            </button>
-            <select
-              className="notes-folder-sync-select"
-              value={folder.syncToKnowledgeGraph === null ? '' : String(folder.syncToKnowledgeGraph)}
-              title={`Knowledge Map sync for ${folder.name}`}
-              aria-label={`Knowledge Map sync for ${folder.name}`}
-              disabled={busyId === folder.id || !folder.effectiveAllowAgentRead}
-              onChange={(e) => {
-                const v = e.target.value;
-                setBusyId(folder.id);
-                void onUpdateFolderSync(
-                  folder,
-                  v === '' ? null : v === 'true',
-                ).finally(() => setBusyId(null));
-              }}
-            >
-              <option value="">Inherit</option>
-              <option value="true">Sync</option>
-              <option value="false">Exclude</option>
-            </select>
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon-sm"
-              title={`Delete ${folder.name}`}
-              aria-label={`Delete ${folder.name}`}
-              disabled={busyId === folder.id}
-              onClick={() =>
-                setConfirmDeleteFolderId((prev) =>
-                  prev === folder.id ? null : folder.id,
-                )
-              }
-            >
-              <CloseIcon />
-            </button>
-          </div>
-        </div>
+                ariaLabel={`Toggle AI agent access for ${folder.name}`}
+                disabled={busyId === folder.id}
+                onClick={() => {
+                  setBusyId(folder.id);
+                  void onToggleFolderAgent(folder).finally(() =>
+                    setBusyId(null),
+                  );
+                }}
+              >
+                {folder.allowAgentRead ? <EyeIcon /> : <EyeOffIcon />}
+              </TreeQuickActionButton>
+              <select
+                className="notes-folder-sync-select"
+                value={
+                  folder.syncToKnowledgeGraph === null
+                    ? ''
+                    : String(folder.syncToKnowledgeGraph)
+                }
+                title={`Knowledge Map sync for ${folder.name}`}
+                aria-label={`Knowledge Map sync for ${folder.name}`}
+                disabled={busyId === folder.id || !folder.effectiveAllowAgentRead}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setBusyId(folder.id);
+                  void onUpdateFolderSync(
+                    folder,
+                    v === '' ? null : v === 'true',
+                  ).finally(() => setBusyId(null));
+                }}
+              >
+                <option value="">Inherit</option>
+                <option value="true">Sync</option>
+                <option value="false">Exclude</option>
+              </select>
+              <TreeQuickActionButton
+                title={`Delete ${folder.name}`}
+                disabled={busyId === folder.id}
+                onClick={() =>
+                  setConfirmDeleteFolderId((prev) =>
+                    prev === folder.id ? null : folder.id,
+                  )
+                }
+              >
+                <CloseIcon />
+              </TreeQuickActionButton>
+            </>
+          }
+        />
 
         {isConfirmingDelete && (
           <div className="notes-tree-confirm-bar">
@@ -844,7 +839,7 @@ export function NotesSidebar({
             {childNotes.map((note) => renderNoteButton(note, depth + 1, true))}
           </div>
         )}
-      </div>
+      </TreeBranch>
     );
   };
 
@@ -910,10 +905,7 @@ export function NotesSidebar({
                       ? selectedContainer.folderId
                       : null;
                   if (targetFolderId) {
-                    setExpandedNodes((prev) => ({
-                      ...prev,
-                      [targetFolderId]: true,
-                    }));
+                    expandNode(targetFolderId);
                   }
                   void onCreateHandwrittenNote(targetFolderId);
                 }}
@@ -1176,139 +1168,85 @@ export function NotesSidebar({
           ) : (
             <div className="notes-sections-stack">
               {/* General Section */}
-              <section className="notes-sidebar-section">
-                <button
-                  type="button"
-                  className="notes-sidebar-section-header"
-                  onClick={() => toggleExpand('section:general', true)}
-                  aria-expanded={isNodeExpanded('section:general', true)}
-                >
-                  <ChevronRightIcon
-                    className={`notes-tree-chevron ${
-                      isNodeExpanded('section:general', true)
-                        ? 'is-expanded'
-                        : ''
-                    }`}
-                  />
-                  <span>General</span>
-                </button>
-
-                {isNodeExpanded('section:general', true) && (
-                  <div className="notes-tree-list">
-                    {folders.length === 0 && notes.length === 0 ? (
-                      <p className="meta-text empty-state">
-                        No notes yet. Create your first note above.
-                      </p>
-                    ) : (
-                      <>
-                        {rootFolders.map((folder) =>
-                          renderFolderBranch(folder, 0),
-                        )}
-                        {rootNotes.map((note) =>
-                          renderNoteButton(note, 0, true),
-                        )}
-                        {draggingNote && draggingNote.folderId !== null && (
-                          <div
-                            className={`notes-root-drop-zone ${
-                              dropTargetFolderId === 'root'
-                                ? 'is-drop-target'
-                                : ''
-                            }`}
-                            onDragOver={(e) => handleFolderDragOver(e, 'root')}
-                            onDragLeave={() => {
-                              if (dropTargetFolderId === 'root') {
-                                setDropTargetFolderId(null);
-                              }
-                            }}
-                            onDrop={(e) => handleFolderDrop(e, null)}
-                          >
-                            Drop here to move to Unfiled
-                          </div>
-                        )}
-                      </>
+              <SidebarSection
+                title="General"
+                expanded={isNodeExpanded('section:general', true)}
+                onToggle={() => toggleExpand('section:general', true)}
+              >
+                {folders.length === 0 && notes.length === 0 ? (
+                  <p className="meta-text empty-state">
+                    No notes yet. Create your first note above.
+                  </p>
+                ) : (
+                  <>
+                    {rootFolders.map((folder) => renderFolderBranch(folder, 0))}
+                    {rootNotes.map((note) => renderNoteButton(note, 0, true))}
+                    {draggingNote && draggingNote.folderId !== null && (
+                      <div
+                        className={`notes-root-drop-zone ${
+                          dropTargetFolderId === 'root' ? 'is-drop-target' : ''
+                        }`}
+                        onDragOver={(e) => handleFolderDragOver(e, 'root')}
+                        onDragLeave={() => {
+                          if (dropTargetFolderId === 'root') {
+                            setDropTargetFolderId(null);
+                          }
+                        }}
+                        onDrop={(e) => handleFolderDrop(e, null)}
+                      >
+                        Drop here to move to Unfiled
+                      </div>
                     )}
-                  </div>
+                  </>
                 )}
-              </section>
+              </SidebarSection>
 
               {/* General Interactive Explainers Section */}
               {generalExplainers.length > 0 && onOpenExplainer && (
-                <section className="notes-sidebar-section">
-                  <button
-                    type="button"
-                    className="notes-sidebar-section-header"
-                    onClick={() => toggleExpand('section:explainers', true)}
-                    aria-expanded={isNodeExpanded('section:explainers', true)}
-                  >
-                    <ChevronRightIcon
-                      className={`notes-tree-chevron ${
-                        isNodeExpanded('section:explainers', true)
-                          ? 'is-expanded'
-                          : ''
-                      }`}
-                    />
-                    <span>Interactive Explainers</span>
-                    <span className="meta-text mono-num">
-                      {generalExplainers.length}
-                    </span>
-                  </button>
-
-                  {isNodeExpanded('section:explainers', true) && (
-                    <div className="notes-tree-list">
-                      {generalExplainers.map((explainer) => (
-                        <button
-                          key={explainer.id}
-                          type="button"
-                          className="notes-tree-note-btn notes-explainer-row"
-                          onClick={() => {
-                            onOpenExplainer(explainer.id);
-                            onCloseMobile();
-                          }}
-                          title={
-                            explainer.description ??
-                            `Open interactive explainer (v${explainer.version})`
-                          }
-                        >
-                          <span className="notes-tree-note-title">
-                            <SparklesIcon
-                              width={13}
-                              height={13}
-                              className="notes-inline-icon"
-                            />
-                            {explainer.title}
-                          </span>
-                          <span className="meta-text mono-num">
-                            v{explainer.version}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </section>
+                <SidebarSection
+                  title="Interactive Explainers"
+                  expanded={isNodeExpanded('section:explainers', true)}
+                  onToggle={() => toggleExpand('section:explainers', true)}
+                  count={generalExplainers.length}
+                >
+                  {generalExplainers.map((explainer) => (
+                    <button
+                      key={explainer.id}
+                      type="button"
+                      className="notes-tree-note-btn notes-explainer-row"
+                      onClick={() => {
+                        onOpenExplainer(explainer.id);
+                        onCloseMobile();
+                      }}
+                      title={
+                        explainer.description ??
+                        `Open interactive explainer (v${explainer.version})`
+                      }
+                    >
+                      <span className="notes-tree-note-title">
+                        <SparklesIcon
+                          width={13}
+                          height={13}
+                          className="notes-inline-icon"
+                        />
+                        {explainer.title}
+                      </span>
+                      <span className="meta-text mono-num">
+                        v{explainer.version}
+                      </span>
+                    </button>
+                  ))}
+                </SidebarSection>
               )}
 
               {/* University Section */}
               {showUni && (
-                <section className="notes-sidebar-section">
-                  <button
-                    type="button"
-                    className="notes-sidebar-section-header"
-                    onClick={() => toggleExpand('section:university', true)}
-                    aria-expanded={isNodeExpanded('section:university', true)}
-                  >
-                    <ChevronRightIcon
-                      className={`notes-tree-chevron ${
-                        isNodeExpanded('section:university', true)
-                          ? 'is-expanded'
-                          : ''
-                      }`}
-                    />
-                    <span>University</span>
-                  </button>
-
-                  {isNodeExpanded('section:university', true) && (
-                    <div className="notes-tree-list">
-                      {university.length === 0 ? (
+                <SidebarSection
+                  title="University"
+                  expanded={isNodeExpanded('section:university', true)}
+                  onToggle={() => toggleExpand('section:university', true)}
+                >
+                  {university.length === 0 ? (
                         <p className="meta-text empty-state">
                           No university courses yet.
                         </p>
@@ -1317,117 +1255,93 @@ export function NotesSidebar({
                           const semKey = `uni:sem:${sem.semester}`;
                           const semOpen = isNodeExpanded(semKey, true);
                           return (
-                            <div key={semKey} className="notes-tree-branch">
-                              <div
-                                className="notes-tree-folder-row"
-                                style={{ paddingLeft: '8px' }}
-                              >
-                                <button
-                                  type="button"
-                                  className={`notes-tree-chevron ${semOpen ? 'is-expanded' : ''}`}
-                                  onClick={() => toggleExpand(semKey, true)}
-                                  aria-label={`Toggle ${sem.semester}`}
-                                >
-                                  <ChevronRightIcon />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="notes-tree-folder-name"
-                                  onClick={() => toggleExpand(semKey, true)}
-                                >
-                                  <span>{sem.semester}</span>
-                                </button>
-                              </div>
+                            <TreeBranch key={semKey}>
+                              <TreeRow
+                                expanded={semOpen}
+                                onToggle={() => toggleExpand(semKey, true)}
+                                toggleLabel={`Toggle ${sem.semester}`}
+                                label={
+                                  <TreeRowLabel
+                                    onClick={() => toggleExpand(semKey, true)}
+                                  >
+                                    <span>{sem.semester}</span>
+                                  </TreeRowLabel>
+                                }
+                              />
 
                               {semOpen &&
                                 sem.courses.map((course) => {
                                   const cKey = `uni:course:${course.id}`;
                                   const cOpen = isNodeExpanded(cKey, false);
+                                  const isCourseSelected =
+                                    selectedContainer?.kind === 'course' &&
+                                    selectedContainer.courseId === course.id;
                                   return (
-                                    <div key={cKey} className="notes-tree-branch">
-                                      <div
-                                        className={`notes-tree-folder-row ${
-                                          selectedContainer?.kind === 'course' &&
-                                          selectedContainer.courseId === course.id
-                                            ? 'is-selected-container'
-                                            : ''
-                                        }`}
-                                        style={{ paddingLeft: '20px' }}
-                                        {...fileDropProps(`course:${course.id}`, { universityCourseId: course.id })}
-                                      >
-                                        <button
-                                          type="button"
-                                          className={`notes-tree-chevron ${cOpen ? 'is-expanded' : ''}`}
-                                          onClick={() =>
-                                            toggleExpand(cKey, false)
-                                          }
-                                          aria-label={`Toggle ${course.name}`}
-                                        >
-                                          <ChevronRightIcon />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className="notes-tree-folder-name"
-                                          onClick={() => {
-                                            setSelectedContainer({
-                                              kind: 'course',
-                                              courseId: course.id,
-                                              label: course.name,
-                                            });
-                                            toggleExpand(cKey, false);
-                                          }}
-                                          title={course.name}
-                                        >
-                                          <span
-                                            className="notes-course-dot"
-                                            style={{
-                                              backgroundColor: course.color,
-                                            }}
-                                            aria-hidden="true"
-                                          />
-                                          <span>
-                                            {course.code
-                                              ? `${course.code} · ${course.name}`
-                                              : course.name}
-                                          </span>
-                                        </button>
-                                        <div className="notes-tree-folder-actions">
-                                          <button
-                                            type="button"
-                                            className="btn btn-ghost btn-icon-sm"
-                                            title={`New course note in ${course.name}`}
-                                            aria-label={`New course note in ${course.name}`}
+                                    <TreeBranch key={cKey}>
+                                      <TreeRow
+                                        indent={1}
+                                        expanded={cOpen}
+                                        onToggle={() => toggleExpand(cKey, false)}
+                                        toggleLabel={`Toggle ${course.name}`}
+                                        selected={isCourseSelected}
+                                        dropProps={fileDropProps(
+                                          `course:${course.id}`,
+                                          { universityCourseId: course.id },
+                                        )}
+                                        label={
+                                          <TreeRowLabel
                                             onClick={() => {
-                                              setExpandedNodes((prev) => ({
-                                                ...prev,
-                                                [cKey]: true,
-                                              }));
-                                              void onCreateCourseNote(
-                                                course.id,
-                                              );
-                                            }}
-                                          >
-                                            <PlusIcon />
-                                          </button>
-                                          <button
-                                            type="button"
-                                            className="btn btn-ghost btn-icon-sm"
-                                            title={`Upload course artifact to ${course.name}`}
-                                            aria-label={`Upload course artifact to ${course.name}`}
-                                            onClick={() => {
-                                              setExpandedNodes((prev) => ({
-                                                ...prev,
-                                                [cKey]: true,
-                                              }));
-                                              triggerArtifactUpload({
-                                                universityCourseId: course.id,
+                                              setSelectedContainer({
+                                                kind: 'course',
+                                                courseId: course.id,
+                                                label: course.name,
                                               });
+                                              toggleExpand(cKey, false);
                                             }}
+                                            title={course.name}
                                           >
-                                            <UploadIcon />
-                                          </button>
-                                        </div>
-                                      </div>
+                                            <span
+                                              className="notes-course-dot"
+                                              style={{
+                                                backgroundColor: course.color,
+                                              }}
+                                              aria-hidden="true"
+                                            />
+                                            <span>
+                                              {course.code
+                                                ? `${course.code} · ${course.name}`
+                                                : course.name}
+                                            </span>
+                                          </TreeRowLabel>
+                                        }
+                                        actions={
+                                          <>
+                                            <TreeQuickActionButton
+                                              title={`New course note in ${course.name}`}
+                                              onClick={() => {
+                                                expandNode(cKey);
+                                                void onCreateCourseNote(
+                                                  course.id,
+                                                );
+                                              }}
+                                            >
+                                              <PlusIcon />
+                                            </TreeQuickActionButton>
+                                            <TreeQuickActionButton
+                                              title={`Upload course artifact to ${course.name}`}
+                                              onClick={() => {
+                                                expandNode(cKey);
+                                                triggerArtifactUpload({
+                                                  universityCourseId:
+                                                    course.id,
+                                                });
+                                              }}
+                                            >
+                                              <UploadIcon />
+                                            </TreeQuickActionButton>
+                                          </>
+                                        }
+                                      />
 
                                       {cOpen && (
                                         <div className="notes-tree-children">
@@ -1444,36 +1358,24 @@ export function NotesSidebar({
                                               false,
                                             );
                                             return (
-                                              <div
-                                                key={aKey}
-                                                className="notes-tree-branch"
-                                              >
-                                                <div
-                                                  className="notes-tree-folder-row"
-                                                  style={{
-                                                    paddingLeft: '32px',
-                                                  }}
-                                                >
-                                                  <button
-                                                    type="button"
-                                                    className={`notes-tree-chevron ${aOpen ? 'is-expanded' : ''}`}
-                                                    onClick={() =>
-                                                      toggleExpand(aKey, false)
-                                                    }
-                                                    aria-label={`Toggle ${act.title}`}
-                                                  >
-                                                    <ChevronRightIcon />
-                                                  </button>
-                                                  <button
-                                                    type="button"
-                                                    className="notes-tree-folder-name"
-                                                    onClick={() =>
-                                                      toggleExpand(aKey, false)
-                                                    }
-                                                  >
-                                                    <span>{act.title}</span>
-                                                  </button>
-                                                </div>
+                                              <TreeBranch key={aKey}>
+                                                <TreeRow
+                                                  indent={2}
+                                                  expanded={aOpen}
+                                                  onToggle={() =>
+                                                    toggleExpand(aKey, false)
+                                                  }
+                                                  toggleLabel={`Toggle ${act.title}`}
+                                                  label={
+                                                    <TreeRowLabel
+                                                      onClick={() =>
+                                                        toggleExpand(aKey, false)
+                                                      }
+                                                    >
+                                                      <span>{act.title}</span>
+                                                    </TreeRowLabel>
+                                                  }
+                                                />
 
                                                 {aOpen &&
                                                   act.items.map((item) => {
@@ -1499,64 +1401,26 @@ export function NotesSidebar({
                                                       selectedContainer.itemId ===
                                                         item.id;
                                                     return (
-                                                      <div
-                                                        key={iKey}
-                                                        className="notes-tree-branch"
-                                                      >
-                                                        <div
-                                                          className={`notes-tree-folder-row ${
+                                                      <TreeBranch key={iKey}>
+                                                        <TreeRow
+                                                          indent={3}
+                                                          expanded={iOpen}
+                                                          onToggle={() =>
+                                                            toggleExpand(iKey, false)
+                                                          }
+                                                          toggleLabel={`Toggle ${item.title}`}
+                                                          selected={
                                                             isItemContainerSelected
-                                                              ? 'is-selected-container'
-                                                              : ''
-                                                          }`}
-                                                          style={{
-                                                            paddingLeft: '44px',
-                                                          }}
-                                                          {...fileDropProps(`item:${item.id}`, { universityActivityItemId: item.id })}
-                                                        >
-                                                          <button
-                                                            type="button"
-                                                            className={`notes-tree-chevron ${iOpen ? 'is-expanded' : ''}`}
-                                                            onClick={() =>
-                                                              toggleExpand(
-                                                                iKey,
-                                                                false,
-                                                              )
-                                                            }
-                                                            aria-label={`Toggle ${item.title}`}
-                                                          >
-                                                            <ChevronRightIcon />
-                                                          </button>
-                                                          <button
-                                                            type="button"
-                                                            className="notes-tree-folder-name"
-                                                            onClick={() => {
-                                                              setSelectedContainer(
-                                                                {
-                                                                  kind: 'university_item',
-                                                                  itemId:
-                                                                    item.id,
-                                                                  label:
-                                                                    item.title,
-                                                                },
-                                                              );
-                                                              toggleExpand(
-                                                                iKey,
-                                                                false,
-                                                              );
-                                                            }}
-                                                            title={`${item.title} (${itemNotes.length} notes, ${item.artifacts.length} files)`}
-                                                          >
-                                                            <span>
-                                                              {item.title}
-                                                            </span>
-                                                          </button>
-                                                          <div className="notes-tree-folder-actions">
-                                                            <button
-                                                              type="button"
-                                                              className="btn btn-ghost btn-icon-sm"
-                                                              title={`New note in ${item.title}`}
-                                                              aria-label={`New note in ${item.title}`}
+                                                          }
+                                                          dropProps={fileDropProps(
+                                                            `item:${item.id}`,
+                                                            {
+                                                              universityActivityItemId:
+                                                                item.id,
+                                                            },
+                                                          )}
+                                                          label={
+                                                            <TreeRowLabel
                                                               onClick={() => {
                                                                 setSelectedContainer(
                                                                   {
@@ -1567,43 +1431,57 @@ export function NotesSidebar({
                                                                       item.title,
                                                                   },
                                                                 );
-                                                                setExpandedNodes(
-                                                                  (prev) => ({
-                                                                    ...prev,
-                                                                    [iKey]: true,
-                                                                  }),
-                                                                );
-                                                                void onCreateUniversityItemNote(
-                                                                  item.id,
+                                                                toggleExpand(
+                                                                  iKey,
+                                                                  false,
                                                                 );
                                                               }}
+                                                              title={`${item.title} (${itemNotes.length} notes, ${item.artifacts.length} files)`}
                                                             >
-                                                              <PlusIcon />
-                                                            </button>
-                                                            <button
-                                                              type="button"
-                                                              className="btn btn-ghost btn-icon-sm"
-                                                              title={`Upload artifact to ${item.title}`}
-                                                              aria-label={`Upload artifact to ${item.title}`}
-                                                              onClick={() => {
-                                                                setExpandedNodes(
-                                                                  (prev) => ({
-                                                                    ...prev,
-                                                                    [iKey]: true,
-                                                                  }),
-                                                                );
-                                                                triggerArtifactUpload(
-                                                                  {
-                                                                    universityActivityItemId:
-                                                                      item.id,
-                                                                  },
-                                                                );
-                                                              }}
-                                                            >
-                                                              <UploadIcon />
-                                                            </button>
-                                                          </div>
-                                                        </div>
+                                                              <span>
+                                                                {item.title}
+                                                              </span>
+                                                            </TreeRowLabel>
+                                                          }
+                                                          actions={
+                                                            <>
+                                                              <TreeQuickActionButton
+                                                                title={`New note in ${item.title}`}
+                                                                onClick={() => {
+                                                                  setSelectedContainer(
+                                                                    {
+                                                                      kind: 'university_item',
+                                                                      itemId:
+                                                                        item.id,
+                                                                      label:
+                                                                        item.title,
+                                                                    },
+                                                                  );
+                                                                  expandNode(iKey);
+                                                                  void onCreateUniversityItemNote(
+                                                                    item.id,
+                                                                  );
+                                                                }}
+                                                              >
+                                                                <PlusIcon />
+                                                              </TreeQuickActionButton>
+                                                              <TreeQuickActionButton
+                                                                title={`Upload artifact to ${item.title}`}
+                                                                onClick={() => {
+                                                                  expandNode(iKey);
+                                                                  triggerArtifactUpload(
+                                                                    {
+                                                                      universityActivityItemId:
+                                                                        item.id,
+                                                                    },
+                                                                  );
+                                                                }}
+                                                              >
+                                                                <UploadIcon />
+                                                              </TreeQuickActionButton>
+                                                            </>
+                                                          }
+                                                        />
                                                         {iOpen && hasChildren && (
                                                           <div className="notes-tree-children">
                                                             {itemNotes.map(
@@ -1623,48 +1501,32 @@ export function NotesSidebar({
                                                             )}
                                                           </div>
                                                         )}
-                                                      </div>
+                                                      </TreeBranch>
                                                     );
                                                   })}
-                                              </div>
+                                              </TreeBranch>
                                             );
                                           })}
                                         </div>
                                       )}
-                                    </div>
+                                    </TreeBranch>
                                   );
                                 })}
-                            </div>
+                            </TreeBranch>
                           );
                         })
                       )}
-                    </div>
-                  )}
-                </section>
+                </SidebarSection>
               )}
 
               {/* Structured Learning Section */}
               {showLearning && (
-                <section className="notes-sidebar-section">
-                  <button
-                    type="button"
-                    className="notes-sidebar-section-header"
-                    onClick={() => toggleExpand('section:learning', true)}
-                    aria-expanded={isNodeExpanded('section:learning', true)}
-                  >
-                    <ChevronRightIcon
-                      className={`notes-tree-chevron ${
-                        isNodeExpanded('section:learning', true)
-                          ? 'is-expanded'
-                          : ''
-                      }`}
-                    />
-                    <span>Structured Learning</span>
-                  </button>
-
-                  {isNodeExpanded('section:learning', true) && (
-                    <div className="notes-tree-list">
-                      {learningCurriculums.length === 0 ? (
+                <SidebarSection
+                  title="Structured Learning"
+                  expanded={isNodeExpanded('section:learning', true)}
+                  onToggle={() => toggleExpand('section:learning', true)}
+                >
+                  {learningCurriculums.length === 0 ? (
                         <p className="meta-text empty-state">
                           No learning curriculums yet.
                         </p>
@@ -1676,85 +1538,65 @@ export function NotesSidebar({
                             selectedContainer?.kind === 'learning_curriculum' &&
                             selectedContainer.curriculumId === curr.id;
                           return (
-                            <div key={cKey} className="notes-tree-branch">
-                              <div
-                                className={`notes-tree-folder-row ${
-                                  isCurrSelected ? 'is-selected-container' : ''
-                                }`}
-                                style={{ paddingLeft: '8px' }}
-                                {...fileDropProps(`learn-curr:${curr.id}`, {
-                                  learningCurriculumId: curr.id,
-                                })}
-                              >
-                                <button
-                                  type="button"
-                                  className={`notes-tree-chevron ${
-                                    cOpen ? 'is-expanded' : ''
-                                  }`}
-                                  onClick={() => toggleExpand(cKey, false)}
-                                  aria-label={`Toggle ${curr.title}`}
-                                >
-                                  <ChevronRightIcon />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="notes-tree-folder-name"
-                                  onClick={() => {
-                                    setSelectedContainer({
-                                      kind: 'learning_curriculum',
-                                      curriculumId: curr.id,
-                                      label: curr.title,
-                                    });
-                                    toggleExpand(cKey, false);
-                                  }}
-                                  title={curr.title}
-                                >
-                                  <span
-                                    className="notes-course-dot"
-                                    style={{ backgroundColor: curr.color }}
-                                    aria-hidden="true"
-                                  />
-                                  <span>{curr.title}</span>
-                                </button>
-                                <div className="notes-tree-folder-actions">
-                                  {onCreateLearningCurriculumNote && (
-                                    <button
-                                      type="button"
-                                      className="btn btn-ghost btn-icon-sm"
-                                      title={`New note in ${curr.title}`}
-                                      aria-label={`New note in ${curr.title}`}
+                            <TreeBranch key={cKey}>
+                              <TreeRow
+                                expanded={cOpen}
+                                onToggle={() => toggleExpand(cKey, false)}
+                                toggleLabel={`Toggle ${curr.title}`}
+                                selected={isCurrSelected}
+                                dropProps={fileDropProps(
+                                  `learn-curr:${curr.id}`,
+                                  { learningCurriculumId: curr.id },
+                                )}
+                                label={
+                                  <TreeRowLabel
+                                    onClick={() => {
+                                      setSelectedContainer({
+                                        kind: 'learning_curriculum',
+                                        curriculumId: curr.id,
+                                        label: curr.title,
+                                      });
+                                      toggleExpand(cKey, false);
+                                    }}
+                                    title={curr.title}
+                                  >
+                                    <span
+                                      className="notes-course-dot"
+                                      style={{ backgroundColor: curr.color }}
+                                      aria-hidden="true"
+                                    />
+                                    <span>{curr.title}</span>
+                                  </TreeRowLabel>
+                                }
+                                actions={
+                                  <>
+                                    {onCreateLearningCurriculumNote && (
+                                      <TreeQuickActionButton
+                                        title={`New note in ${curr.title}`}
+                                        onClick={() => {
+                                          expandNode(cKey);
+                                          void onCreateLearningCurriculumNote(
+                                            curr.id,
+                                          );
+                                        }}
+                                      >
+                                        <PlusIcon />
+                                      </TreeQuickActionButton>
+                                    )}
+                                    <TreeQuickActionButton
+                                      title={`Upload file to ${curr.title}`}
                                       onClick={() => {
-                                        setExpandedNodes((prev) => ({
-                                          ...prev,
-                                          [cKey]: true,
-                                        }));
-                                        void onCreateLearningCurriculumNote(
-                                          curr.id,
-                                        );
+                                        expandNode(cKey);
+                                        triggerArtifactUpload({
+                                          learningCurriculumId: curr.id,
+                                        });
                                       }}
                                     >
-                                      <PlusIcon />
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost btn-icon-sm"
-                                    title={`Upload file to ${curr.title}`}
-                                    aria-label={`Upload file to ${curr.title}`}
-                                    onClick={() => {
-                                      setExpandedNodes((prev) => ({
-                                        ...prev,
-                                        [cKey]: true,
-                                      }));
-                                      triggerArtifactUpload({
-                                        learningCurriculumId: curr.id,
-                                      });
-                                    }}
-                                  >
-                                    <UploadIcon />
-                                  </button>
-                                </div>
-                              </div>
+                                      <UploadIcon />
+                                    </TreeQuickActionButton>
+                                  </>
+                                }
+                              />
 
                               {cOpen && (
                                 <div className="notes-tree-children">
@@ -1768,36 +1610,24 @@ export function NotesSidebar({
                                     const mKey = `learn:mod:${mod.id}`;
                                     const mOpen = isNodeExpanded(mKey, false);
                                     return (
-                                      <div
-                                        key={mKey}
-                                        className="notes-tree-branch"
-                                      >
-                                        <div
-                                          className="notes-tree-folder-row"
-                                          style={{ paddingLeft: '20px' }}
-                                        >
-                                          <button
-                                            type="button"
-                                            className={`notes-tree-chevron ${
-                                              mOpen ? 'is-expanded' : ''
-                                            }`}
-                                            onClick={() =>
-                                              toggleExpand(mKey, false)
-                                            }
-                                            aria-label={`Toggle ${mod.title}`}
-                                          >
-                                            <ChevronRightIcon />
-                                          </button>
-                                          <button
-                                            type="button"
-                                            className="notes-tree-folder-name"
-                                            onClick={() =>
-                                              toggleExpand(mKey, false)
-                                            }
-                                          >
-                                            <span>{mod.title}</span>
-                                          </button>
-                                        </div>
+                                      <TreeBranch key={mKey}>
+                                        <TreeRow
+                                          indent={1}
+                                          expanded={mOpen}
+                                          onToggle={() =>
+                                            toggleExpand(mKey, false)
+                                          }
+                                          toggleLabel={`Toggle ${mod.title}`}
+                                          label={
+                                            <TreeRowLabel
+                                              onClick={() =>
+                                                toggleExpand(mKey, false)
+                                              }
+                                            >
+                                              <span>{mod.title}</span>
+                                            </TreeRowLabel>
+                                          }
+                                        />
 
                                         {mOpen &&
                                           mod.topics.map((topic) => {
@@ -1815,102 +1645,81 @@ export function NotesSidebar({
                                               selectedContainer.topicId ===
                                                 topic.id;
                                             return (
-                                              <div
-                                                key={tKey}
-                                                className="notes-tree-branch"
-                                              >
-                                                <div
-                                                  className={`notes-tree-folder-row ${
-                                                    isTopicSelected
-                                                      ? 'is-selected-container'
-                                                      : ''
-                                                  }`}
-                                                  style={{
-                                                    paddingLeft: '32px',
-                                                  }}
-                                                  {...fileDropProps(
+                                              <TreeBranch key={tKey}>
+                                                <TreeRow
+                                                  indent={2}
+                                                  expanded={tOpen}
+                                                  onToggle={() =>
+                                                    toggleExpand(tKey, false)
+                                                  }
+                                                  toggleLabel={`Toggle ${topic.title}`}
+                                                  selected={isTopicSelected}
+                                                  dropProps={fileDropProps(
                                                     `learn-topic:${topic.id}`,
                                                     {
-                                                      learningTopicId: topic.id,
+                                                      learningTopicId:
+                                                        topic.id,
                                                     },
                                                   )}
-                                                >
-                                                  <button
-                                                    type="button"
-                                                    className={`notes-tree-chevron ${
-                                                      tOpen ? 'is-expanded' : ''
-                                                    }`}
-                                                    onClick={() =>
-                                                      toggleExpand(tKey, false)
-                                                    }
-                                                    aria-label={`Toggle ${topic.title}`}
-                                                  >
-                                                    <ChevronRightIcon />
-                                                  </button>
-                                                  <button
-                                                    type="button"
-                                                    className="notes-tree-folder-name"
-                                                    onClick={() => {
-                                                      setSelectedContainer({
-                                                        kind: 'learning_topic',
-                                                        topicId: topic.id,
-                                                        label: topic.title,
-                                                      });
-                                                      toggleExpand(tKey, false);
-                                                    }}
-                                                    title={`${topic.title} (${topic.notes.length} notes, ${topic.artifacts.length} files)`}
-                                                  >
-                                                    <span>{topic.title}</span>
-                                                  </button>
-                                                  <div className="notes-tree-folder-actions">
-                                                    {onCreateLearningTopicNote && (
-                                                      <button
-                                                        type="button"
-                                                        className="btn btn-ghost btn-icon-sm"
-                                                        title={`New note in ${topic.title}`}
-                                                        aria-label={`New note in ${topic.title}`}
+                                                  label={
+                                                    <TreeRowLabel
+                                                      onClick={() => {
+                                                        setSelectedContainer({
+                                                          kind: 'learning_topic',
+                                                          topicId: topic.id,
+                                                          label: topic.title,
+                                                        });
+                                                        toggleExpand(
+                                                          tKey,
+                                                          false,
+                                                        );
+                                                      }}
+                                                      title={`${topic.title} (${topic.notes.length} notes, ${topic.artifacts.length} files)`}
+                                                    >
+                                                      <span>{topic.title}</span>
+                                                    </TreeRowLabel>
+                                                  }
+                                                  actions={
+                                                    <>
+                                                      {onCreateLearningTopicNote && (
+                                                        <TreeQuickActionButton
+                                                          title={`New note in ${topic.title}`}
+                                                          onClick={() => {
+                                                            setSelectedContainer(
+                                                              {
+                                                                kind: 'learning_topic',
+                                                                topicId:
+                                                                  topic.id,
+                                                                label:
+                                                                  topic.title,
+                                                              },
+                                                            );
+                                                            expandNode(tKey);
+                                                            void onCreateLearningTopicNote(
+                                                              topic.id,
+                                                            );
+                                                          }}
+                                                        >
+                                                          <PlusIcon />
+                                                        </TreeQuickActionButton>
+                                                      )}
+                                                      <TreeQuickActionButton
+                                                        title={`Upload file to ${topic.title}`}
                                                         onClick={() => {
-                                                          setSelectedContainer({
-                                                            kind: 'learning_topic',
-                                                            topicId: topic.id,
-                                                            label: topic.title,
-                                                          });
-                                                          setExpandedNodes(
-                                                            (prev) => ({
-                                                              ...prev,
-                                                              [tKey]: true,
-                                                            }),
-                                                          );
-                                                          void onCreateLearningTopicNote(
-                                                            topic.id,
+                                                          expandNode(tKey);
+                                                          triggerArtifactUpload(
+                                                            {
+                                                              learningTopicId:
+                                                                topic.id,
+                                                            },
                                                           );
                                                         }}
                                                       >
-                                                        <PlusIcon />
-                                                      </button>
-                                                    )}
-                                                    <button
-                                                      type="button"
-                                                      className="btn btn-ghost btn-icon-sm"
-                                                      title={`Upload file to ${topic.title}`}
-                                                      aria-label={`Upload file to ${topic.title}`}
-                                                      onClick={() => {
-                                                        setExpandedNodes(
-                                                          (prev) => ({
-                                                            ...prev,
-                                                            [tKey]: true,
-                                                          }),
-                                                        );
-                                                        triggerArtifactUpload({
-                                                          learningTopicId:
-                                                            topic.id,
-                                                        });
-                                                      }}
-                                                    >
-                                                      <UploadIcon />
-                                                    </button>
-                                                  </div>
-                                                </div>
+                                                        <UploadIcon />
+                                                      </TreeQuickActionButton>
+                                                    </>
+                                                  }
+                                                />
 
                                                 {tOpen && hasChildren && (
                                                   <div className="notes-tree-children">
@@ -1930,45 +1739,29 @@ export function NotesSidebar({
                                                     )}
                                                   </div>
                                                 )}
-                                              </div>
+                                              </TreeBranch>
                                             );
                                           })}
-                                      </div>
+                                      </TreeBranch>
                                     );
                                   })}
                                 </div>
                               )}
-                            </div>
+                            </TreeBranch>
                           );
                         })
                       )}
-                    </div>
-                  )}
-                </section>
+                </SidebarSection>
               )}
 
               {/* Events Section */}
               {showEvents && (
-                <section className="notes-sidebar-section">
-                  <button
-                    type="button"
-                    className="notes-sidebar-section-header"
-                    onClick={() => toggleExpand('section:events', true)}
-                    aria-expanded={isNodeExpanded('section:events', true)}
-                  >
-                    <ChevronRightIcon
-                      className={`notes-tree-chevron ${
-                        isNodeExpanded('section:events', true)
-                          ? 'is-expanded'
-                          : ''
-                      }`}
-                    />
-                    <span>Events</span>
-                  </button>
-
-                  {isNodeExpanded('section:events', true) && (
-                    <div className="notes-tree-list">
-                      {events.length === 0 ? (
+                <SidebarSection
+                  title="Events"
+                  expanded={isNodeExpanded('section:events', true)}
+                  onToggle={() => toggleExpand('section:events', true)}
+                >
+                  {events.length === 0 ? (
                         <p className="meta-text empty-state">
                           No event notes yet. Open a note from any calendar
                           event to see it here.
@@ -1986,27 +1779,19 @@ export function NotesSidebar({
                             return renderNoteButton(evt.sharedNote, 0, false);
                           }
                           return (
-                            <div key={eKey} className="notes-tree-branch">
-                              <div
-                                className="notes-tree-folder-row"
-                                style={{ paddingLeft: '8px' }}
-                              >
-                                <button
-                                  type="button"
-                                  className={`notes-tree-chevron ${eOpen ? 'is-expanded' : ''}`}
-                                  onClick={() => toggleExpand(eKey, true)}
-                                  aria-label={`Toggle ${evt.title}`}
-                                >
-                                  <ChevronRightIcon />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="notes-tree-folder-name"
-                                  onClick={() => toggleExpand(eKey, true)}
-                                >
-                                  <span>{evt.title}</span>
-                                </button>
-                              </div>
+                            <TreeBranch key={eKey}>
+                              <TreeRow
+                                expanded={eOpen}
+                                onToggle={() => toggleExpand(eKey, true)}
+                                toggleLabel={`Toggle ${evt.title}`}
+                                label={
+                                  <TreeRowLabel
+                                    onClick={() => toggleExpand(eKey, true)}
+                                  >
+                                    <span>{evt.title}</span>
+                                  </TreeRowLabel>
+                                }
+                              />
 
                               {eOpen && (
                                 <div className="notes-tree-children">
@@ -2016,104 +1801,64 @@ export function NotesSidebar({
                                     renderArtifactButton(a, 1),
                                   )}
                                   {evt.occurrences.map((occ) => (
-                                    <div
-                                      key={occ.occurrenceStartAt}
-                                      className="notes-tree-branch"
-                                    >
+                                    <TreeBranch key={occ.occurrenceStartAt}>
                                       {occ.note ? (
                                         renderNoteButton(occ.note, 1, false)
                                       ) : (
-                                        <div
-                                          className="meta-text notes-tree-occ-label"
-                                          style={{ paddingLeft: '24px' }}
-                                        >
+                                        <TreeOccurrenceLabel>
                                           {formatShortOccurrenceDate(
                                             occ.occurrenceStartAt,
                                           )}
-                                        </div>
+                                        </TreeOccurrenceLabel>
                                       )}
                                       {occ.artifacts.map((a) =>
                                         renderArtifactButton(a, 2),
                                       )}
-                                    </div>
+                                    </TreeBranch>
                                   ))}
                                 </div>
                               )}
-                            </div>
+                            </TreeBranch>
                           );
                         })
                       )}
-                    </div>
-                  )}
-                </section>
+                </SidebarSection>
               )}
 
               {/* Daily Section */}
               {showDaily && (
-                <section className="notes-sidebar-section">
-                  <button
-                    type="button"
-                    className="notes-sidebar-section-header"
-                    onClick={() => toggleExpand('section:daily', true)}
-                    aria-expanded={isNodeExpanded('section:daily', true)}
-                  >
-                    <ChevronRightIcon
-                      className={`notes-tree-chevron ${
-                        isNodeExpanded('section:daily', true)
-                          ? 'is-expanded'
-                          : ''
-                      }`}
-                    />
-                    <span>Daily</span>
-                  </button>
-
-                  {isNodeExpanded('section:daily', true) && (
-                    <div className="notes-tree-list">
-                      {daily.length === 0 ? (
+                <SidebarSection
+                  title="Daily"
+                  expanded={isNodeExpanded('section:daily', true)}
+                  onToggle={() => toggleExpand('section:daily', true)}
+                >
+                  {daily.length === 0 ? (
                         <p className="meta-text empty-state">
                           No daily notes yet.
                         </p>
                       ) : (
                         daily.map((note) => renderNoteButton(note, 0, false))
                       )}
-                    </div>
-                  )}
-                </section>
+                </SidebarSection>
               )}
 
               {/* Recipes Section */}
               {showRecipes && (
-                <section className="notes-sidebar-section">
-                  <div className="notes-sidebar-section-header-row">
-                    <button
-                      type="button"
-                      className="notes-sidebar-section-header"
-                      onClick={() => toggleExpand('section:recipes', true)}
-                      aria-expanded={isNodeExpanded('section:recipes', true)}
-                    >
-                      <ChevronRightIcon
-                        className={`notes-tree-chevron ${
-                          isNodeExpanded('section:recipes', true)
-                            ? 'is-expanded'
-                            : ''
-                        }`}
-                      />
-                      <span>Recipes</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-icon-sm notes-section-add-btn"
+                <SidebarSection
+                  title="Recipes"
+                  expanded={isNodeExpanded('section:recipes', true)}
+                  onToggle={() => toggleExpand('section:recipes', true)}
+                  headerAction={
+                    <TreeQuickActionButton
                       title="New recipe"
-                      aria-label="New recipe"
+                      className="btn btn-ghost btn-icon-sm notes-section-add-btn"
                       onClick={() => void onCreateRecipe()}
                     >
                       <PlusIcon />
-                    </button>
-                  </div>
-
-                  {isNodeExpanded('section:recipes', true) && (
-                    <div className="notes-tree-list">
-                      {recipes.length === 0 ? (
+                    </TreeQuickActionButton>
+                  }
+                >
+                  {recipes.length === 0 ? (
                         <p className="meta-text empty-state">
                           No recipes yet.
                         </p>
@@ -2125,7 +1870,7 @@ export function NotesSidebar({
                               key={recipe.id}
                               type="button"
                               className={`notes-tree-note ${isSelected ? 'is-selected' : ''}`}
-                              style={{ paddingLeft: '12px' }}
+                              style={{ paddingLeft: treeNoteIndent(0) }}
                               onClick={(e) => {
                                 if (e.shiftKey) {
                                   onOpenNoteSplit(recipe.noteId);
@@ -2160,9 +1905,7 @@ export function NotesSidebar({
                           );
                         })
                       )}
-                    </div>
-                  )}
-                </section>
+                </SidebarSection>
               )}
             </div>
           )}
