@@ -132,6 +132,8 @@ export function KnowledgeMapView({
   selectedIdRef.current = selectedId;
   const themeColorsRef = useRef<Record<string, string>>({});
   const renderRef = useRef<(() => void) | null>(null);
+  const fitCameraRef = useRef<((updateZoomState?: boolean) => void) | null>(null);
+  const autoFitRef = useRef(true);
   const pointerStateRef = useRef<
     | { kind: 'idle' }
     | { kind: 'panning'; startX: number; startY: number; camX: number; camY: number }
@@ -193,6 +195,8 @@ export function KnowledgeMapView({
   }, [snapshot]);
 
   // ResizeObserver: HiDPI canvas sizing.
+  // Re-run when the graph surface mounts: the first render is a loading/error
+  // placeholder, so `containerRef.current` is null until the snapshot arrives.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -202,13 +206,14 @@ export function KnowledgeMapView({
     observer.observe(container);
     setCanvasSize({ width: container.clientWidth, height: container.clientHeight });
     return () => observer.disconnect();
-  }, []);
+  }, [loading, snapshot]);
 
   // d3-force simulation + canvas rendering.
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
     if (!canvas || !container || viewMode !== 'map') return;
+    if (canvasSize.width <= 0 || canvasSize.height <= 0) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -246,17 +251,46 @@ export function KnowledgeMapView({
         'link',
         forceLink<SimNode, { source: string; target: string }>(simEdges)
           .id((d) => d.id)
-          .distance(110)
+          .distance(90)
           .strength(0.5),
       )
-      .force('charge', forceManyBody<SimNode>().strength(-320))
+      .force('charge', forceManyBody<SimNode>().strength(-140))
       .force('center', forceCenter<SimNode>(centerX, centerY))
       .force(
         'collide',
         forceCollide<SimNode>().radius(
-          (d) => computeConceptNodeRadius(degree.get(d.id) ?? 0, exposure.get(d.id) ?? 0) + 8,
+          (d) => computeConceptNodeRadius(degree.get(d.id) ?? 0, exposure.get(d.id) ?? 0) + 6,
         ),
       );
+
+    const fitCamera = (updateZoomState = true) => {
+      if (simNodes.length === 0) return;
+      let minX = Number.POSITIVE_INFINITY;
+      let maxX = Number.NEGATIVE_INFINITY;
+      let minY = Number.POSITIVE_INFINITY;
+      let maxY = Number.NEGATIVE_INFINITY;
+      for (const n of simNodes) {
+        const r = computeConceptNodeRadius(degree.get(n.id) ?? 0, exposure.get(n.id) ?? 0) + 24;
+        minX = Math.min(minX, n.x - r);
+        maxX = Math.max(maxX, n.x + r);
+        minY = Math.min(minY, n.y - r);
+        maxY = Math.max(maxY, n.y + r);
+      }
+      const pad = 32;
+      const width = Math.max(1, maxX - minX + pad * 2);
+      const height = Math.max(1, maxY - minY + pad * 2);
+      const k = Math.min(1.5, Math.max(0.08, Math.min(canvasSize.width / width, canvasSize.height / height)));
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      cameraRef.current = {
+        x: canvasSize.width / 2 - cx * k,
+        y: canvasSize.height / 2 - cy * k,
+        k,
+      };
+      if (updateZoomState) setZoom(k);
+    };
+    fitCameraRef.current = fitCamera;
+    autoFitRef.current = true;
 
     const drawArrowhead = (
       fromX: number,
@@ -385,7 +419,19 @@ export function KnowledgeMapView({
     };
 
     renderRef.current = render;
-    sim.on('tick', render);
+    const handleTick = () => {
+      if (autoFitRef.current) fitCamera(false);
+      render();
+    };
+    sim.on('tick', handleTick);
+    sim.on('end', () => {
+      if (autoFitRef.current) {
+        fitCamera(true);
+        render();
+      }
+    });
+    fitCamera(true);
+    render();
 
     const getSimNode = (id: string) => simNodes.find((n) => n.id === id);
 
@@ -395,6 +441,7 @@ export function KnowledgeMapView({
     };
 
     const onPointerDown = (ev: PointerEvent) => {
+      autoFitRef.current = false;
       const rect = canvas.getBoundingClientRect();
       const sx = ev.clientX - rect.left;
       const sy = ev.clientY - rect.top;
@@ -475,6 +522,7 @@ export function KnowledgeMapView({
 
     const onWheel = (ev: WheelEvent) => {
       ev.preventDefault();
+      autoFitRef.current = false;
       const rect = canvas.getBoundingClientRect();
       const sx = ev.clientX - rect.left;
       const sy = ev.clientY - rect.top;
@@ -497,6 +545,7 @@ export function KnowledgeMapView({
     return () => {
       sim.stop();
       renderRef.current = null;
+      fitCameraRef.current = null;
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
@@ -525,6 +574,7 @@ export function KnowledgeMapView({
     if (exists) {
       const prev = positionsRef.current.get(initialConceptId);
       if (prev) {
+        autoFitRef.current = false;
         cameraRef.current = { x: canvasSize.width / 2 - prev.x, y: canvasSize.height / 2 - prev.y, k: 1 };
       }
       void selectConcept(initialConceptId);
@@ -543,12 +593,18 @@ export function KnowledgeMapView({
   }, [selectedId]);
 
   const resetCamera = () => {
-    cameraRef.current = { x: 0, y: 0, k: 1 };
-    setZoom(1);
+    autoFitRef.current = true;
+    if (fitCameraRef.current) {
+      fitCameraRef.current(true);
+    } else {
+      cameraRef.current = { x: 0, y: 0, k: 1 };
+      setZoom(1);
+    }
     renderRef.current?.();
   };
 
   const zoomBy = (factor: number) => {
+    autoFitRef.current = false;
     const cam = cameraRef.current;
     const newK = Math.min(4, Math.max(0.2, cam.k * factor));
     const cx = canvasSize.width / 2;
