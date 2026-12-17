@@ -118,6 +118,7 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
   - 6-stage state machine: `intake` → `diagnostic` → `planning` → `teaching` → `verifying` → `completed`.
   - Multi-source scope filtering (`LearnScopeFilter`: courses, activity items, curriculums, topics, freeform topic, optional web search) — isolates chat threads from regular `ChatSidebar`.
   - Split-view interactive textbook pages (`learn_pages`) with highlight-to-ask side Q&A, hydrated Personal Knowledge Graph analogy pills, verified citations (`LearnCitationSanitizer` repairs broken Markdown links, strips hallucinated/empty note citations, and tracks web page citations), optional `readAloudScript` narration, inline diagnostic/verification quizzes, save-to-reference-note, and stylus scratchpad drawer with Vision Tutor snapshot upload. Its tutor composer reuses `chat/useChatAttachments` and `chat/ChatComposer` (learn variant) without adopting the chat model picker or context toggles.
+  - Invisible system-triggered page generation (`page_generation` Learn event kind): the Learn stream endpoint validates and persists `page_generation` on both the synthetic user prompt and assistant reply, exposes it in session message DTOs, and rejects unknown kinds; Tutor Q&A filters `page_generation` messages in both page-scoped and all-messages views (including reloads and optimistic turns) while user-typed turns, side questions, and quick-reply chips remain visible and hidden turns stay persisted for tutor context.
 
 ---
 

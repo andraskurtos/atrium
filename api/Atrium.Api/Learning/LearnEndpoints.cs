@@ -31,6 +31,7 @@ public static class LearnEndpoints
         LearnConstants.EventStageTransition,
         LearnConstants.EventSideQuestion,
         LearnConstants.EventCheckIn,
+        LearnConstants.EventPageGeneration,
     };
 
     public static void MapLearnEndpoints(this IEndpointRouteBuilder app)
@@ -447,6 +448,7 @@ public static class LearnEndpoints
                     ? JsonSerializer.Serialize(summary.Citations, JsonOptions)
                     : null,
                 LearnPageIndex = assistantPageIndex,
+                LearnEventKind = eventKind,
                 CreatedAt = replyTime,
             });
             session.ChatThread.UpdatedAt = replyTime;
@@ -474,7 +476,7 @@ public static class LearnEndpoints
         if (pageMessages.Count == 0) return null;
 
         var userOrQa = pageMessages
-            .Where(m => m.Role == "user")
+            .Where(m => m.Role == "user" && m.LearnEventKind != LearnConstants.EventPageGeneration)
             .TakeLast(6)
             .ToList();
         if (userOrQa.Count == 0) return null;

@@ -216,6 +216,7 @@ export function LearnWorkspace({
   const [showAllMessages, setShowAllMessages] = useState(false);
 
   const [streaming, setStreaming] = useState(false);
+  const [streamingHiddenTurn, setStreamingHiddenTurn] = useState(false);
   const [statusText, setStatusText] = useState<string | null>(null);
   const [streamingReplyText, setStreamingReplyText] = useState('');
   const [streamingReasoning, setStreamingReasoning] = useState('');
@@ -690,6 +691,7 @@ export function LearnWorkspace({
       );
 
       setStreaming(true);
+      setStreamingHiddenTurn(options?.eventKind === 'page_generation');
       setStatusText('Thinking…');
       setStreamingReplyText('');
       setStreamingReasoning('');
@@ -816,6 +818,7 @@ export function LearnWorkspace({
       } finally {
         abortRef.current = null;
         setStreaming(false);
+        setStreamingHiddenTurn(false);
         setStatusText(null);
         setStreamingReplyText('');
         setStreamingReasoning('');
@@ -1069,7 +1072,7 @@ export function LearnWorkspace({
       );
       void runStreamTurn(prompt, {
         pageIndex: activePageIndex,
-        eventKind: 'stage_transition',
+        eventKind: 'page_generation',
         advanceToPageIndex: nextIdx,
       });
     }
@@ -1904,7 +1907,7 @@ export function LearnWorkspace({
                               : `Generate textbook Page ${targetIdx + 1}: "${activePage?.title ?? ''}" now!`,
                             {
                               pageIndex: targetIdx,
-                              eventKind: 'stage_transition',
+                              eventKind: 'page_generation',
                             },
                           );
                         }}
@@ -2382,7 +2385,7 @@ export function LearnWorkspace({
                 />
               ))}
 
-              {streaming && (
+              {streaming && !streamingHiddenTurn && (
                 <ChatMessageBubble
                   id="learn-streaming"
                   role="assistant"

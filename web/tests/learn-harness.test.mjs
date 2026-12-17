@@ -113,6 +113,87 @@ test('filterMessagesForLearnPage scopes messages to activePageIndex when showAll
   );
 });
 
+test('filterMessagesForLearnPage hides page_generation messages in page and all scopes while keeping regular messages visible', () => {
+  const messages = [
+    { id: 'm0', role: 'user', content: 'Goal', learnPageIndex: null, learnEventKind: null },
+    { id: 'pg-user', role: 'user', content: 'Generate Page 1.', learnPageIndex: 0, learnEventKind: 'page_generation' },
+    { id: 'pg-assistant', role: 'assistant', content: 'Published.', learnPageIndex: 0, learnEventKind: 'page_generation' },
+    { id: 'm1', role: 'user', content: 'Side Q on 0', learnPageIndex: 0, learnEventKind: 'side_question' },
+    { id: 'm2', role: 'assistant', content: 'Tutor reply', learnPageIndex: 0, learnEventKind: 'side_question' },
+    { id: 'pg-user-1', role: 'user', content: 'Generate Page 2.', learnPageIndex: 1, learnEventKind: 'page_generation' },
+    { id: 'm3', role: 'user', content: 'Side Q on 1', learnPageIndex: 1, learnEventKind: 'side_question' },
+  ];
+
+  assert.deepEqual(
+    filterMessagesForLearnPage(messages, 0, false).map((m) => m.id),
+    ['m1', 'm2'],
+  );
+  assert.deepEqual(
+    filterMessagesForLearnPage(messages, 1, false).map((m) => m.id),
+    ['m3'],
+  );
+  assert.deepEqual(
+    filterMessagesForLearnPage(messages, 1, true).map((m) => m.id),
+    ['m0', 'm1', 'm2', 'm3'],
+  );
+  assert.deepEqual(
+    filterMessagesForLearnPage(messages, null, false).map((m) => m.id),
+    ['m0', 'm1', 'm2', 'm3'],
+  );
+});
+
+test('page_generation messages are excluded from Tutor Q&A SSR output in page and all scopes', () => {
+  const messages = [
+    { id: 'visible', role: 'user', content: 'My side question', learnPageIndex: 0, learnEventKind: 'side_question' },
+    { id: 'hidden-user', role: 'user', content: 'Generate Page 1.', learnPageIndex: 0, learnEventKind: 'page_generation' },
+    { id: 'hidden-assistant', role: 'assistant', content: 'Synthetic page reply', learnPageIndex: 0, learnEventKind: 'page_generation' },
+  ];
+
+  for (const showAll of [false, true]) {
+    const visible = filterMessagesForLearnPage(messages, 0, showAll);
+    const html = renderToStaticMarkup(
+      createElement(
+        'div',
+        null,
+        visible.map((m) => createElement('p', { key: m.id }, m.content)),
+      ),
+    );
+    assert.match(html, /My side question/);
+    assert.doesNotMatch(html, /Generate Page 1\./);
+    assert.doesNotMatch(html, /Synthetic page reply/);
+  }
+});
+
+test('quick replies never use page_generation so learner-chosen turns remain visible', () => {
+  for (const stage of ['intake', 'diagnostic', 'planning', 'teaching', 'verifying', 'completed']) {
+    const replies = getQuickRepliesForStage(stage, 'recall', 'mcq');
+    assert.ok(replies.every((r) => r.eventKind !== 'page_generation'));
+  }
+});
+
+test('LearnWorkspace uses page_generation for system-triggered page-generation actions', () => {
+  const __dirname = dirname(fileURLToPath(import.meta.url));
+  const wsSource = readFileSync(
+    resolve(__dirname, '..', 'src', 'features', 'learning', 'LearnWorkspace.tsx'),
+    'utf8',
+  );
+  assert.ok((wsSource.match(/eventKind: 'page_generation'/g) ?? []).length >= 2);
+  assert.match(wsSource, /Approve the study plan and generate Page 1 now!/);
+});
+
+test('buildNextPageAdvancePrompt excludes page_generation messages from learner questions', () => {
+  const prompt = buildNextPageAdvancePrompt(
+    { pageIndex: 0, title: 'BFS Foundations' },
+    { pageIndex: 1, title: 'DFS & Recursion', objective: 'Master call-stack traversal.' },
+    [
+      { role: 'user', content: 'Generate Page 1.', learnPageIndex: 0, learnEventKind: 'page_generation' },
+      { role: 'user', content: 'Why does BFS use a queue?', learnPageIndex: 0, learnEventKind: 'side_question' },
+    ],
+  );
+  assert.ok(prompt.includes('Why does BFS use a queue?'));
+  assert.ok(!prompt.includes('Generate Page 1.'));
+});
+
 test('formatQuotedSelection collapses whitespace, clamps >240 chars, and produces a Markdown blockquote', () => {
   assert.equal(formatQuotedSelection('   hello\n   world  \t! '), '> "hello world !"\n\n');
   assert.equal(formatQuotedSelection('   '), '');
