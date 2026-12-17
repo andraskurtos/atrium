@@ -21,14 +21,14 @@
   font-weight: 500;
   cursor: pointer;
   transition:
-    background-color var(--duration-fast) var(--ease-tactile),
-    border-color var(--duration-fast) var(--ease-tactile),
-    opacity var(--duration-fast) var(--ease-tactile);
+    background-color var(--dur-fast) var(--ease-spring),
+    border-color var(--dur-fast) var(--ease-spring),
+    opacity var(--dur-fast) var(--ease-spring);
 }
 
 .calendar-filter-chip:hover {
   border-color: var(--border-strong);
-  background-color: var(--surface-muted);
+  background-color: var(--surface-rail);
 }
 
 .calendar-filter-chip.is-hidden {
@@ -74,6 +74,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
+  font-family: var(--font-display);
+  letter-spacing: -0.015em;
 }
 
 .inline-event-meta-row {
@@ -152,7 +154,7 @@
   border-radius: var(--radius-pill);
   font-size: 0.68rem;
   font-weight: 600;
-  background-color: color-mix(in srgb, var(--warn) 16%, transparent);
+  background-color: var(--warn-soft);
   color: var(--warn);
 }
 
@@ -163,7 +165,7 @@
   border-radius: var(--radius-pill);
   font-size: 0.66rem;
   font-weight: 500;
-  background-color: var(--surface-muted);
+  background-color: var(--surface-rail);
   color: var(--text-muted);
 }
 
@@ -232,7 +234,7 @@
 
 .recurrence-day-btn {
   padding: 4px 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   border: 1px solid var(--border);
   background-color: var(--surface-subtle);
   color: var(--text-muted);
@@ -240,9 +242,9 @@
   font-weight: 600;
   cursor: pointer;
   transition:
-    background-color var(--duration-fast) var(--ease-tactile),
-    border-color var(--duration-fast) var(--ease-tactile),
-    color var(--duration-fast) var(--ease-tactile);
+    background-color var(--dur-fast) var(--ease-spring),
+    border-color var(--dur-fast) var(--ease-spring),
+    color var(--dur-fast) var(--ease-spring);
 }
 
 .recurrence-day-btn.is-active {
@@ -274,6 +276,7 @@
   width: min(96vw, 980px);
   max-height: 92dvh;
   padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-lg);
 }
 
 .calendar-dialog[open] {
@@ -316,7 +319,7 @@
   align-items: center;
   gap: 8px;
   padding: 3px 8px 3px 10px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   border: 1px solid var(--border);
   background-color: var(--surface);
 }
@@ -443,6 +446,8 @@
   min-width: 20px;
   height: 20px;
   font-size: 0.72rem;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .calendar-modal-cell-events {
