@@ -41,9 +41,13 @@ export function QuickCapture({
       : `Schedule an event for ${selectedDateLabel}…`;
 
   return (
-    <section className="card composer-card" aria-label="Quick capture">
-      <form className="composer-form" onSubmit={handleSubmit}>
-        <div className="composer-modes" role="radiogroup" aria-label="Capture type">
+    <section className="composer-pill" aria-label="Quick capture">
+      <form className="composer-pill-form" onSubmit={handleSubmit}>
+        <div
+          className="composer-segmented"
+          role="radiogroup"
+          aria-label="Capture type"
+        >
           {(['task', 'event'] as const).map((option) => (
             <button
               key={option}
@@ -51,18 +55,15 @@ export function QuickCapture({
               type="button"
               role="radio"
               aria-checked={kind === option}
-              className={`mode-chip ${kind === option ? 'is-active' : ''}`}
+              className={`composer-seg-btn ${kind === option ? 'is-active' : ''}`}
               onClick={() => setKind(option)}
             >
               {option === 'task' ? 'Task' : 'Event'}
             </button>
           ))}
-          <span className="composer-date-hint meta-text">
-            for {selectedDateLabel}
-          </span>
         </div>
 
-        <div className="composer-input-row">
+        <div className="composer-pill-input-wrap">
           <label className="sr-only" htmlFor="quick-capture-input">
             Quick capture
           </label>
@@ -70,7 +71,7 @@ export function QuickCapture({
             ref={inputRef}
             id="quick-capture-input"
             type="text"
-            className="input composer-input"
+            className="composer-pill-input"
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder={placeholder}
@@ -91,10 +92,26 @@ export function QuickCapture({
           <button
             id="quick-capture-submit"
             type="submit"
-            className="btn btn-primary"
+            className="composer-send-btn"
             disabled={!text.trim()}
+            aria-label={kind === 'task' ? 'Add task' : 'Schedule event'}
+            title={kind === 'task' ? 'Add task' : 'Schedule event'}
           >
-            Capture
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M8 12.5V3.5M8 3.5L4 7.5M8 3.5L12 7.5"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
           </button>
         </div>
       </form>
