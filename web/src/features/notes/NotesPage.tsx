@@ -16,10 +16,11 @@ import {
   invalidateSketchPreviewCache,
   isPdfAttachment,
   listAttachments,
+  resolveAttachmentOwnerForNote,
   uploadAttachment,
-  type AttachmentFilter,
   type UploadAttachmentOptions,
 } from './attachmentsClient';
+import { createKeyedTaskQueue } from './keyedTaskQueue';
 import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
 import {
   createEmptyInkDocument,
@@ -185,33 +186,6 @@ interface NotesPageProps {
     errorContext?: string,
   ) => void;
   onAnnounce: (message: string) => void;
-}
-
-function getArtifactOwnerForNote(
-  note: NoteDetail,
-): { filter: AttachmentFilter; upload: Omit<UploadAttachmentOptions, 'kind'> } {
-  if (note.universityActivityItemId) {
-    return {
-      filter: { universityActivityItemId: note.universityActivityItemId },
-      upload: { universityActivityItemId: note.universityActivityItemId },
-    };
-  }
-  if (note.calendarEventId) {
-    return {
-      filter: {
-        calendarEventId: note.calendarEventId,
-        occurrenceStartAt: note.calendarOccurrenceStartAt ?? null,
-      },
-      upload: {
-        calendarEventId: note.calendarEventId,
-        calendarOccurrenceStartAt: note.calendarOccurrenceStartAt ?? null,
-      },
-    };
-  }
-  return {
-    filter: { noteId: note.id },
-    upload: { noteId: note.id },
-  };
 }
 
 function replaceSketchPreviewVersion(
@@ -469,7 +443,7 @@ export function NotesPage({
     doc: InkDocument;
     title: string;
   } | null>(null);
-  const pendingSketchSavesRef = useRef<Map<string, Promise<void>>>(new Map());
+  const [sketchTaskQueue] = useState(createKeyedTaskQueue);
   const loadedHandwrittenSketchIdRef = useRef<string | null>(null);
   const handwrittenDocRef = useRef<InkDocument>(handwrittenDoc);
   handwrittenDocRef.current = handwrittenDoc;
@@ -518,7 +492,7 @@ export function NotesPage({
   const editSeqRef = useRef(0);
   const saveTimerRef = useRef<number | null>(null);
   const loadSeqRef = useRef(0);
-  const pendingSavesRef = useRef<Map<string, Promise<void>>>(new Map());
+  const [noteTaskQueue] = useState(createKeyedTaskQueue);
   const latestVersionByNoteRef = useRef<Map<string, number>>(new Map());
 
   modeRef.current = mode;
@@ -572,20 +546,9 @@ export function NotesPage({
   }, [activeNote?.id, activeNote?.linkKind, activeNote?.version]);
 
   const enqueueNoteTask = useCallback(
-    (noteId: string, task: () => Promise<void>): Promise<void> => {
-      const prev = pendingSavesRef.current.get(noteId) ?? Promise.resolve();
-      const next = prev
-        .catch(() => undefined)
-        .then(task);
-      pendingSavesRef.current.set(noteId, next);
-      void next.finally(() => {
-        if (pendingSavesRef.current.get(noteId) === next) {
-          pendingSavesRef.current.delete(noteId);
-        }
-      });
-      return next;
-    },
-    [],
+    (noteId: string, task: () => Promise<void>): Promise<void> =>
+      noteTaskQueue.enqueue(noteId, task),
+    [noteTaskQueue],
   );
 
   const persistNote = useCallback(
@@ -699,37 +662,23 @@ export function NotesPage({
         const dirtySketch = handwrittenDirtyRef.current;
         if (dirtySketch) {
           handwrittenDirtyRef.current = null;
-          const prev =
-            pendingSketchSavesRef.current.get(dirtySketch.sketchId) ??
-            Promise.resolve();
-          const task = prev
-            .catch(() => undefined)
-            .then(async () => {
-              const page =
-                dirtySketch.doc.pages[dirtySketch.doc.activePageIndex] ??
-                dirtySketch.doc.pages[0];
-              let previewPngBase64: string | null = null;
-              if (page) {
-                const blob = await exportInkPageToPngBlob(page);
-                previewPngBase64 = await blobToBase64(blob);
-              }
-              await updateNoteSketch(dirtySketch.sketchId, {
-                title: dirtySketch.title.trim() || 'Sketch',
-                strokeJson: serializeInkDocument(dirtySketch.doc),
-                previewPngBase64,
-                pageCount: dirtySketch.doc.pages.length,
-              });
-              invalidateSketchPreviewCache(dirtySketch.sketchId);
-            });
-          const tracked = task.finally(() => {
-            if (
-              pendingSketchSavesRef.current.get(dirtySketch.sketchId) ===
-              tracked
-            ) {
-              pendingSketchSavesRef.current.delete(dirtySketch.sketchId);
+          void sketchTaskQueue.enqueue(dirtySketch.sketchId, async () => {
+            const page =
+              dirtySketch.doc.pages[dirtySketch.doc.activePageIndex] ??
+              dirtySketch.doc.pages[0];
+            let previewPngBase64: string | null = null;
+            if (page) {
+              const blob = await exportInkPageToPngBlob(page);
+              previewPngBase64 = await blobToBase64(blob);
             }
+            await updateNoteSketch(dirtySketch.sketchId, {
+              title: dirtySketch.title.trim() || 'Sketch',
+              strokeJson: serializeInkDocument(dirtySketch.doc),
+              previewPngBase64,
+              pageCount: dirtySketch.doc.pages.length,
+            });
+            invalidateSketchPreviewCache(dirtySketch.sketchId);
           });
-          pendingSketchSavesRef.current.set(dirtySketch.sketchId, tracked);
         }
       }
 
@@ -744,9 +693,8 @@ export function NotesPage({
       setNoteLoading(true);
 
       try {
-        const pending = pendingSavesRef.current.get(noteId);
-        if (pending) {
-          await pending.catch(() => undefined);
+        if (noteTaskQueue.hasPending(noteId)) {
+          await noteTaskQueue.waitFor(noteId);
         }
         if (seq !== loadSeqRef.current) return;
 
@@ -773,7 +721,7 @@ export function NotesPage({
         }
       }
     },
-    [flushCurrentNote, onAnnounce],
+    [flushCurrentNote, noteTaskQueue, onAnnounce, sketchTaskQueue],
   );
 
   const switchMode = useCallback(
@@ -1208,7 +1156,7 @@ export function NotesPage({
       return;
     }
     try {
-      const { filter } = getArtifactOwnerForNote(note);
+      const { filter } = resolveAttachmentOwnerForNote(note);
       const list = await listAttachments(filter);
       if (activeNoteRef.current?.id === note.id) {
         setNoteArtifacts(list);
@@ -1588,7 +1536,7 @@ export function NotesPage({
     if (!file || !note) return;
     setUploadingArtifact(true);
     try {
-      const { upload } = getArtifactOwnerForNote(note);
+      const { upload } = resolveAttachmentOwnerForNote(note);
       await uploadAttachment(file, { kind: 'artifact', ...upload });
       await refreshActiveArtifacts(note);
       await refreshTree();
@@ -1674,19 +1622,9 @@ export function NotesPage({
   };
 
   const enqueueSketchSave = useCallback(
-    (sketchId: string, task: () => Promise<void>) => {
-      const prev =
-        pendingSketchSavesRef.current.get(sketchId) ?? Promise.resolve();
-      const next = prev.catch(() => undefined).then(task);
-      const tracked = next.finally(() => {
-        if (pendingSketchSavesRef.current.get(sketchId) === tracked) {
-          pendingSketchSavesRef.current.delete(sketchId);
-        }
-      });
-      pendingSketchSavesRef.current.set(sketchId, tracked);
-      return tracked;
-    },
-    [],
+    (sketchId: string, task: () => Promise<void>) =>
+      sketchTaskQueue.enqueue(sketchId, task),
+    [sketchTaskQueue],
   );
 
   const clearPendingHandwrittenSketch = useCallback(() => {
@@ -1796,9 +1734,8 @@ export function NotesPage({
 
     void (async () => {
       try {
-        const pending = pendingSketchSavesRef.current.get(sketchId);
-        if (pending) {
-          await pending.catch(() => undefined);
+        if (sketchTaskQueue.hasPending(sketchId)) {
+          await sketchTaskQueue.waitFor(sketchId);
         }
         if (cancelled) return;
         const sketch = await getNoteSketch(sketchId);
@@ -1833,6 +1770,7 @@ export function NotesPage({
     activePrimarySketchId,
     flushHandwrittenSketch,
     onAnnounce,
+    sketchTaskQueue,
   ]);
 
   const handleHandwrittenDocChange = useCallback(
@@ -2531,7 +2469,7 @@ export function NotesPage({
     void (async () => {
       setUploadingArtifact(true);
       try {
-        const { upload } = getArtifactOwnerForNote(note);
+        const { upload } = resolveAttachmentOwnerForNote(note);
         for (const file of files) {
           await uploadAttachment(file, { kind: 'artifact', ...upload });
         }

@@ -1,8 +1,33 @@
 import type {
   NoteSketch,
   TranscribeHandwritingResponse,
-} from '../../types/atrium';
-import { apiFetch } from '../account/authClient';
+} from '../../types/atrium.ts';
+import { apiFetch } from '../account/authClient.ts';
+
+export interface SketchPayloadInput {
+  title?: string | null;
+  strokeJson: string;
+  previewPngBase64?: string | null;
+  pageCount?: number;
+}
+
+export interface SketchPayload {
+  title: string | null;
+  strokeJson: string;
+  previewPngBase64: string | null;
+  pageCount: number;
+}
+
+export function normalizeSketchPayload(
+  input: SketchPayloadInput,
+): SketchPayload {
+  return {
+    title: input.title ?? null,
+    strokeJson: input.strokeJson,
+    previewPngBase64: input.previewPngBase64 ?? null,
+    pageCount: input.pageCount ?? 1,
+  };
+}
 
 export async function createNoteSketch(input: {
   noteId?: string | null;
@@ -17,10 +42,7 @@ export async function createNoteSketch(input: {
     body: JSON.stringify({
       noteId: input.noteId ?? null,
       learnSessionId: input.learnSessionId ?? null,
-      title: input.title ?? null,
-      strokeJson: input.strokeJson,
-      previewPngBase64: input.previewPngBase64 ?? null,
-      pageCount: input.pageCount ?? 1,
+      ...normalizeSketchPayload(input),
     }),
   });
 }
@@ -45,12 +67,7 @@ export async function updateNoteSketch(
     `/api/notes/sketches/${encodeURIComponent(id)}`,
     {
       method: 'PUT',
-      body: JSON.stringify({
-        title: input.title ?? null,
-        strokeJson: input.strokeJson,
-        previewPngBase64: input.previewPngBase64 ?? null,
-        pageCount: input.pageCount ?? 1,
-      }),
+      body: JSON.stringify(normalizeSketchPayload(input)),
     },
   );
 }
@@ -84,12 +101,7 @@ export async function saveLearnScratchpad(
     `/api/learn/sessions/${encodeURIComponent(sessionId)}/scratchpad`,
     {
       method: 'PUT',
-      body: JSON.stringify({
-        title: input.title ?? null,
-        strokeJson: input.strokeJson,
-        previewPngBase64: input.previewPngBase64 ?? null,
-        pageCount: input.pageCount ?? 1,
-      }),
+      body: JSON.stringify(normalizeSketchPayload(input)),
     },
   );
 }

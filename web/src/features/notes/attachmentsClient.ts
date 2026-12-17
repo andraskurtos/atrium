@@ -31,6 +31,45 @@ export interface AttachmentFilter {
   occurrenceStartAt?: string | null;
 }
 
+export interface AttachmentOwnerNote {
+  id: string;
+  universityActivityItemId?: string | null;
+  calendarEventId?: string | null;
+  calendarOccurrenceStartAt?: string | null;
+}
+
+export interface ResolvedAttachmentOwner {
+  filter: AttachmentFilter;
+  upload: Omit<UploadAttachmentOptions, 'kind'>;
+}
+
+export function resolveAttachmentOwnerForNote(
+  note: AttachmentOwnerNote,
+): ResolvedAttachmentOwner {
+  if (note.universityActivityItemId) {
+    return {
+      filter: { universityActivityItemId: note.universityActivityItemId },
+      upload: { universityActivityItemId: note.universityActivityItemId },
+    };
+  }
+  if (note.calendarEventId) {
+    return {
+      filter: {
+        calendarEventId: note.calendarEventId,
+        occurrenceStartAt: note.calendarOccurrenceStartAt ?? null,
+      },
+      upload: {
+        calendarEventId: note.calendarEventId,
+        calendarOccurrenceStartAt: note.calendarOccurrenceStartAt ?? null,
+      },
+    };
+  }
+  return {
+    filter: { noteId: note.id },
+    upload: { noteId: note.id },
+  };
+}
+
 export function isInternalAttachmentUrl(url: string): boolean {
   const trimmed = url.trim();
   return (
