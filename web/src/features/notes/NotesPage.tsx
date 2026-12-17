@@ -5,9 +5,7 @@ import {
   useRef,
   useState,
   type ChangeEvent,
-  type DragEvent,
 } from 'react';
-import ReactMarkdown from 'react-markdown';
 import {
   deleteAttachment,
   downloadAttachment,
@@ -16,11 +14,16 @@ import {
   invalidateSketchPreviewCache,
   isPdfAttachment,
   listAttachments,
+  resolveAttachmentOwnerForNote,
   uploadAttachment,
-  type AttachmentFilter,
   type UploadAttachmentOptions,
 } from './attachmentsClient';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useFileDropUpload } from './useFileDropUpload';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { usePersistedBoolean } from './usePersistedBoolean';
+import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
+import { InlineConfirm } from '../../shared/components/InlineConfirm';
+import { createKeyedTaskQueue } from './keyedTaskQueue';
 import {
   createEmptyInkDocument,
   exportInkPageToPngBlob,
@@ -54,17 +57,12 @@ import {
   toggleBold,
   toggleItalic,
 } from './markdownCommands';
-import {
-  createReadingMarkdownComponents,
-  readingRehypePlugins,
-  readingRemarkPlugins,
-  readingUrlTransform,
-} from './markdownReading';
+import { createReadingMarkdownComponents } from './markdownReading';
+import { ReadingMarkdown } from './ReadingMarkdown';
 import {
   countWordsAndChars,
   DEFAULT_SAMPLE_NOTE,
   loadNotesDraft,
-  normalizeBlockMathFences,
 } from './markdownUtils';
 import {
   extractNoteCitations,
@@ -145,6 +143,7 @@ import { NoteSourcesFooter } from './NoteSourcesFooter';
 import { ReadAloudScriptPanel } from './ReadAloudScriptPanel';
 import { RecipeIngredientsPanel } from './RecipeIngredientsPanel';
 import { NoteReadPane, PdfViewerPane } from './SplitPanes';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 type SplitPaneState =
   | {
@@ -187,33 +186,6 @@ interface NotesPageProps {
   onAnnounce: (message: string) => void;
 }
 
-function getArtifactOwnerForNote(
-  note: NoteDetail,
-): { filter: AttachmentFilter; upload: Omit<UploadAttachmentOptions, 'kind'> } {
-  if (note.universityActivityItemId) {
-    return {
-      filter: { universityActivityItemId: note.universityActivityItemId },
-      upload: { universityActivityItemId: note.universityActivityItemId },
-    };
-  }
-  if (note.calendarEventId) {
-    return {
-      filter: {
-        calendarEventId: note.calendarEventId,
-        occurrenceStartAt: note.calendarOccurrenceStartAt ?? null,
-      },
-      upload: {
-        calendarEventId: note.calendarEventId,
-        calendarOccurrenceStartAt: note.calendarOccurrenceStartAt ?? null,
-      },
-    };
-  }
-  return {
-    filter: { noteId: note.id },
-    upload: { noteId: note.id },
-  };
-}
-
 function replaceSketchPreviewVersion(
   content: string,
   sketchId: string,
@@ -250,26 +222,6 @@ function insertTranscriptBelowSketchImage(
     : `${before}\n\n${cleanTranscript}\n`;
 }
 
-function readInitialSidebarOpen(): boolean {
-  if (typeof window === 'undefined') return true;
-  if (window.innerWidth < 768) return false;
-  try {
-    const raw = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
-    return raw === null ? true : raw === 'true';
-  } catch {
-    return true;
-  }
-}
-
-function readInitialToolbarCollapsed(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    return window.localStorage.getItem(TOOLBAR_COLLAPSED_STORAGE_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
 export function NotesPage({
   userId,
   initialTarget = null,
@@ -282,21 +234,17 @@ export function NotesPage({
   onIterateExplainerInChat,
   onAnnounce,
 }: NotesPageProps) {
-  const [sidebarOpen, setSidebarOpen] = useState<boolean>(readInitialSidebarOpen);
-  const [toolbarCollapsed, setToolbarCollapsed] = useState<boolean>(
-    readInitialToolbarCollapsed,
+  const mobileInitialSidebar =
+    typeof window !== 'undefined' && window.innerWidth < 768;
+  const [sidebarOpen, toggleSidebar, setSidebarOpen] = usePersistedBoolean(
+    SIDEBAR_STORAGE_KEY,
+    !mobileInitialSidebar,
+    { ignoreStoredValue: mobileInitialSidebar },
   );
-  const toggleToolbarCollapsed = () => {
-    setToolbarCollapsed((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(TOOLBAR_COLLAPSED_STORAGE_KEY, String(next));
-      } catch {
-        // Ignore storage errors in restricted contexts
-      }
-      return next;
-    });
-  };
+  const [toolbarCollapsed, toggleToolbarCollapsed] = usePersistedBoolean(
+    TOOLBAR_COLLAPSED_STORAGE_KEY,
+    false,
+  );
   const [folders, setFolders] = useState<NoteFolder[]>([]);
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [generalExplainers, setGeneralExplainers] = useState<
@@ -358,7 +306,7 @@ export function NotesPage({
     } catch (err) {
       if (explainerRequestIdRef.current !== reqId) return;
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not load explainer',
+        errorMessage(err, 'Could not load explainer'),
       );
     } finally {
       if (explainerRequestIdRef.current === reqId) {
@@ -395,7 +343,7 @@ export function NotesPage({
       onAnnounce(`Restored v${version} as v${updated.version}`);
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not restore revision',
+        errorMessage(err, 'Could not restore revision'),
       );
     }
   };
@@ -408,7 +356,7 @@ export function NotesPage({
       onAnnounce('Explainer deleted');
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not delete explainer',
+        errorMessage(err, 'Could not delete explainer'),
       );
     }
   };
@@ -426,7 +374,7 @@ export function NotesPage({
   const [treeLoading, setTreeLoading] = useState(true);
   const [noteArtifacts, setNoteArtifacts] = useState<AttachmentSummary[]>([]);
   const [uploadingArtifact, setUploadingArtifact] = useState(false);
-  const [canvasFileDrag, setCanvasFileDrag] = useState(false);
+  const { activeKey: activeFileDropKey, getDropProps } = useFileDropUpload();
   const [splitPane, setSplitPane] = useState<SplitPaneState>(null);
   const [splitSide, setSplitSide] = useState<'left' | 'right'>('right');
   const inlineImageInputRef = useRef<HTMLInputElement | null>(null);
@@ -444,7 +392,6 @@ export function NotesPage({
   const [transcribingSketchId, setTranscribingSketchId] = useState<string | null>(
     null,
   );
-  const sketchModalDialogRef = useRef<HTMLDialogElement | null>(null);
   const sketchModalExportPngRef = useRef<(() => Promise<Blob>) | null>(null);
 
   // Full-page handwritten note workspace state
@@ -469,7 +416,7 @@ export function NotesPage({
     doc: InkDocument;
     title: string;
   } | null>(null);
-  const pendingSketchSavesRef = useRef<Map<string, Promise<void>>>(new Map());
+  const [sketchTaskQueue] = useState(createKeyedTaskQueue);
   const loadedHandwrittenSketchIdRef = useRef<string | null>(null);
   const handwrittenDocRef = useRef<InkDocument>(handwrittenDoc);
   handwrittenDocRef.current = handwrittenDoc;
@@ -503,7 +450,8 @@ export function NotesPage({
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflictNote, setConflictNote] = useState<NoteDetail | null>(null);
-  const [confirmDeleteNote, setConfirmDeleteNote] = useState(false);
+  const noteDeleteConfirm = useConfirmTarget<string>();
+  const cancelNoteDelete = noteDeleteConfirm.cancel;
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
 
   const editorRef = useRef<MarkdownEditorHandle | null>(null);
@@ -518,7 +466,7 @@ export function NotesPage({
   const editSeqRef = useRef(0);
   const saveTimerRef = useRef<number | null>(null);
   const loadSeqRef = useRef(0);
-  const pendingSavesRef = useRef<Map<string, Promise<void>>>(new Map());
+  const [noteTaskQueue] = useState(createKeyedTaskQueue);
   const latestVersionByNoteRef = useRef<Map<string, number>>(new Map());
 
   modeRef.current = mode;
@@ -572,20 +520,9 @@ export function NotesPage({
   }, [activeNote?.id, activeNote?.linkKind, activeNote?.version]);
 
   const enqueueNoteTask = useCallback(
-    (noteId: string, task: () => Promise<void>): Promise<void> => {
-      const prev = pendingSavesRef.current.get(noteId) ?? Promise.resolve();
-      const next = prev
-        .catch(() => undefined)
-        .then(task);
-      pendingSavesRef.current.set(noteId, next);
-      void next.finally(() => {
-        if (pendingSavesRef.current.get(noteId) === next) {
-          pendingSavesRef.current.delete(noteId);
-        }
-      });
-      return next;
-    },
-    [],
+    (noteId: string, task: () => Promise<void>): Promise<void> =>
+      noteTaskQueue.enqueue(noteId, task),
+    [noteTaskQueue],
   );
 
   const persistNote = useCallback(
@@ -645,7 +582,7 @@ export function NotesPage({
           if (selectedNoteIdRef.current === noteId && trackUiState) {
             setSaveState('error');
             setSaveError(
-              err instanceof Error ? err.message : 'Could not save note.',
+              errorMessage(err, 'Could not save note.'),
             );
           } else {
             onAnnounce('Could not save note changes');
@@ -686,7 +623,7 @@ export function NotesPage({
     if (typeof window !== 'undefined' && window.innerWidth < 768) {
       setSidebarOpen(false);
     }
-  }, []);
+  }, [setSidebarOpen]);
 
   const openNote = useCallback(
     async (noteId: string) => {
@@ -699,43 +636,29 @@ export function NotesPage({
         const dirtySketch = handwrittenDirtyRef.current;
         if (dirtySketch) {
           handwrittenDirtyRef.current = null;
-          const prev =
-            pendingSketchSavesRef.current.get(dirtySketch.sketchId) ??
-            Promise.resolve();
-          const task = prev
-            .catch(() => undefined)
-            .then(async () => {
-              const page =
-                dirtySketch.doc.pages[dirtySketch.doc.activePageIndex] ??
-                dirtySketch.doc.pages[0];
-              let previewPngBase64: string | null = null;
-              if (page) {
-                const blob = await exportInkPageToPngBlob(page);
-                previewPngBase64 = await blobToBase64(blob);
-              }
-              await updateNoteSketch(dirtySketch.sketchId, {
-                title: dirtySketch.title.trim() || 'Sketch',
-                strokeJson: serializeInkDocument(dirtySketch.doc),
-                previewPngBase64,
-                pageCount: dirtySketch.doc.pages.length,
-              });
-              invalidateSketchPreviewCache(dirtySketch.sketchId);
-            });
-          const tracked = task.finally(() => {
-            if (
-              pendingSketchSavesRef.current.get(dirtySketch.sketchId) ===
-              tracked
-            ) {
-              pendingSketchSavesRef.current.delete(dirtySketch.sketchId);
+          void sketchTaskQueue.enqueue(dirtySketch.sketchId, async () => {
+            const page =
+              dirtySketch.doc.pages[dirtySketch.doc.activePageIndex] ??
+              dirtySketch.doc.pages[0];
+            let previewPngBase64: string | null = null;
+            if (page) {
+              const blob = await exportInkPageToPngBlob(page);
+              previewPngBase64 = await blobToBase64(blob);
             }
+            await updateNoteSketch(dirtySketch.sketchId, {
+              title: dirtySketch.title.trim() || 'Sketch',
+              strokeJson: serializeInkDocument(dirtySketch.doc),
+              previewPngBase64,
+              pageCount: dirtySketch.doc.pages.length,
+            });
+            invalidateSketchPreviewCache(dirtySketch.sketchId);
           });
-          pendingSketchSavesRef.current.set(dirtySketch.sketchId, tracked);
         }
       }
 
       const seq = ++loadSeqRef.current;
       setSelectedNoteId(noteId);
-      setConfirmDeleteNote(false);
+      cancelNoteDelete();
       closeMobileSidebar();
       setConflictNote(null);
       conflictRef.current = false;
@@ -744,9 +667,8 @@ export function NotesPage({
       setNoteLoading(true);
 
       try {
-        const pending = pendingSavesRef.current.get(noteId);
-        if (pending) {
-          await pending.catch(() => undefined);
+        if (noteTaskQueue.hasPending(noteId)) {
+          await noteTaskQueue.waitFor(noteId);
         }
         if (seq !== loadSeqRef.current) return;
 
@@ -766,14 +688,14 @@ export function NotesPage({
       } catch (err) {
         if (seq !== loadSeqRef.current) return;
         setSelectedNoteId(activeNoteRef.current?.id ?? null);
-        onAnnounce(err instanceof Error ? err.message : 'Could not load note');
+        onAnnounce(errorMessage(err, 'Could not load note'));
       } finally {
         if (seq === loadSeqRef.current) {
           setNoteLoading(false);
         }
       }
     },
-    [flushCurrentNote, onAnnounce],
+    [flushCurrentNote, noteTaskQueue, onAnnounce, sketchTaskQueue, cancelNoteDelete],
   );
 
   const switchMode = useCallback(
@@ -1035,7 +957,7 @@ export function NotesPage({
         onAnnounce(`Created note "${created.title}"`);
       } catch (err) {
         onAnnounce(
-          err instanceof Error ? err.message : 'Could not create linked note',
+          errorMessage(err, 'Could not create linked note'),
         );
       } finally {
         pendingWikilinkCreatesRef.current.delete(createKey);
@@ -1178,7 +1100,7 @@ export function NotesPage({
       } catch (err) {
         if (!cancelled) {
           onAnnounce(
-            err instanceof Error ? err.message : 'Could not open linked note',
+            errorMessage(err, 'Could not open linked note'),
           );
         }
       } finally {
@@ -1208,7 +1130,7 @@ export function NotesPage({
       return;
     }
     try {
-      const { filter } = getArtifactOwnerForNote(note);
+      const { filter } = resolveAttachmentOwnerForNote(note);
       const list = await listAttachments(filter);
       if (activeNoteRef.current?.id === note.id) {
         setNoteArtifacts(list);
@@ -1303,18 +1225,6 @@ export function NotesPage({
       window.clearTimeout(timer);
     };
   }, [selectedTags, searchMode, searchQuery, searchRefreshTick]);
-
-  const toggleSidebar = useCallback(() => {
-    setSidebarOpen((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
-  }, []);
 
   // Keyboard shortcuts: Cmd/Ctrl+E (Reading toggle), Cmd/Ctrl+\ (Sidebar), Cmd/Ctrl+F (Find), Ctrl+H / Cmd+Alt+F (Replace)
   useEffect(() => {
@@ -1477,7 +1387,7 @@ export function NotesPage({
       onAnnounce('Created course note');
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not create course note',
+        errorMessage(err, 'Could not create course note'),
       );
     }
   };
@@ -1502,7 +1412,7 @@ export function NotesPage({
       onAnnounce('Created curriculum note');
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not create curriculum note',
+        errorMessage(err, 'Could not create curriculum note'),
       );
     }
   };
@@ -1525,7 +1435,7 @@ export function NotesPage({
       onAnnounce('Created topic note');
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not create topic note',
+        errorMessage(err, 'Could not create topic note'),
       );
     }
   };
@@ -1543,7 +1453,7 @@ export function NotesPage({
       onAnnounce(`Uploaded "${file.name}"`);
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not upload artifact',
+        errorMessage(err, 'Could not upload artifact'),
       );
     }
   };
@@ -1563,7 +1473,7 @@ export function NotesPage({
         return { url: uploaded.url, alt };
       } catch (err) {
         onAnnounce(
-          err instanceof Error ? err.message : 'Could not upload image',
+          errorMessage(err, 'Could not upload image'),
         );
         return null;
       }
@@ -1588,14 +1498,14 @@ export function NotesPage({
     if (!file || !note) return;
     setUploadingArtifact(true);
     try {
-      const { upload } = getArtifactOwnerForNote(note);
+      const { upload } = resolveAttachmentOwnerForNote(note);
       await uploadAttachment(file, { kind: 'artifact', ...upload });
       await refreshActiveArtifacts(note);
       await refreshTree();
       onAnnounce(`Attached "${file.name}"`);
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not attach file',
+        errorMessage(err, 'Could not attach file'),
       );
     } finally {
       setUploadingArtifact(false);
@@ -1610,7 +1520,7 @@ export function NotesPage({
       onAnnounce(`Removed "${artifact.fileName}"`);
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not delete attachment',
+        errorMessage(err, 'Could not delete attachment'),
       );
     }
   };
@@ -1647,7 +1557,7 @@ export function NotesPage({
       closeMobileSidebar();
       onAnnounce(`Created note "${created.title}"`);
     } catch (err) {
-      onAnnounce(err instanceof Error ? err.message : 'Could not create note');
+      onAnnounce(errorMessage(err, 'Could not create note'));
     }
   };
 
@@ -1668,25 +1578,15 @@ export function NotesPage({
       onAnnounce(`Created handwritten note "${created.title}"`);
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not create handwritten note',
+        errorMessage(err, 'Could not create handwritten note'),
       );
     }
   };
 
   const enqueueSketchSave = useCallback(
-    (sketchId: string, task: () => Promise<void>) => {
-      const prev =
-        pendingSketchSavesRef.current.get(sketchId) ?? Promise.resolve();
-      const next = prev.catch(() => undefined).then(task);
-      const tracked = next.finally(() => {
-        if (pendingSketchSavesRef.current.get(sketchId) === tracked) {
-          pendingSketchSavesRef.current.delete(sketchId);
-        }
-      });
-      pendingSketchSavesRef.current.set(sketchId, tracked);
-      return tracked;
-    },
-    [],
+    (sketchId: string, task: () => Promise<void>) =>
+      sketchTaskQueue.enqueue(sketchId, task),
+    [sketchTaskQueue],
   );
 
   const clearPendingHandwrittenSketch = useCallback(() => {
@@ -1727,9 +1627,7 @@ export function NotesPage({
             setHandwrittenSketchSaveState('error');
           }
           onAnnounce(
-            err instanceof Error
-              ? err.message
-              : 'Could not save handwritten sketch',
+            errorMessage(err, 'Could not save handwritten sketch'),
           );
         }
       });
@@ -1796,9 +1694,8 @@ export function NotesPage({
 
     void (async () => {
       try {
-        const pending = pendingSketchSavesRef.current.get(sketchId);
-        if (pending) {
-          await pending.catch(() => undefined);
+        if (sketchTaskQueue.hasPending(sketchId)) {
+          await sketchTaskQueue.waitFor(sketchId);
         }
         if (cancelled) return;
         const sketch = await getNoteSketch(sketchId);
@@ -1814,9 +1711,7 @@ export function NotesPage({
         setHandwrittenDoc(fallback);
         handwrittenDocRef.current = fallback;
         onAnnounce(
-          err instanceof Error
-            ? err.message
-            : 'Could not load handwritten note',
+          errorMessage(err, 'Could not load handwritten note'),
         );
       } finally {
         if (!cancelled) setHandwrittenLoading(false);
@@ -1833,6 +1728,7 @@ export function NotesPage({
     activePrimarySketchId,
     flushHandwrittenSketch,
     onAnnounce,
+    sketchTaskQueue,
   ]);
 
   const handleHandwrittenDocChange = useCallback(
@@ -1903,7 +1799,7 @@ export function NotesPage({
       onAnnounce(msg);
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : 'Handwriting transcription failed.';
+        errorMessage(err, 'Handwriting transcription failed.');
       if (activeNoteRef.current?.id === targetNoteId) {
         setSaveError(msg);
       }
@@ -1919,21 +1815,13 @@ export function NotesPage({
     setSketchModalError(null);
   }, []);
 
-  useEffect(() => {
-    const dialog = sketchModalDialogRef.current;
-    if (!dialog) return;
-    return attachClosedByFallback(dialog, closeSketchModal);
-  }, [closeSketchModal]);
-
-  useEffect(() => {
-    const dialog = sketchModalDialogRef.current;
-    if (!dialog) return;
-    if (sketchModalOpen && !dialog.open) {
-      dialog.showModal();
-    } else if (!sketchModalOpen && dialog.open) {
-      dialog.close();
-    }
-  }, [sketchModalOpen]);
+  const {
+    dialogRef: sketchModalDialogRef,
+    dialogProps: sketchModalDialogProps,
+  } = useNativeDialog({
+    isOpen: sketchModalOpen,
+    onClose: closeSketchModal,
+  });
 
   const handleOpenInsertSketch = useCallback(() => {
     setEditingSketchId(null);
@@ -1960,7 +1848,7 @@ export function NotesPage({
         setSketchModalOpen(true);
       } catch (err) {
         onAnnounce(
-          err instanceof Error ? err.message : 'Could not load sketch',
+          errorMessage(err, 'Could not load sketch'),
         );
       }
     },
@@ -2033,7 +1921,7 @@ export function NotesPage({
       closeSketchModal();
     } catch (err) {
       setSketchModalError(
-        err instanceof Error ? err.message : 'Could not save sketch.',
+        errorMessage(err, 'Could not save sketch.'),
       );
     } finally {
       setSketchModalSaving(false);
@@ -2071,9 +1959,7 @@ export function NotesPage({
         onAnnounce(`Transcribed with ${res.modelDisplayName}`);
       } catch (err) {
         const msg =
-          err instanceof Error
-            ? err.message
-            : 'Could not transcribe sketch.';
+          errorMessage(err, 'Could not transcribe sketch.');
         if (activeNoteRef.current?.id === targetNoteId) {
           setSaveError(msg);
         }
@@ -2113,7 +1999,7 @@ export function NotesPage({
       closeMobileSidebar();
       onAnnounce(`Created note "${created.title}"`);
     } catch (err) {
-      onAnnounce(err instanceof Error ? err.message : 'Could not create lecture note');
+      onAnnounce(errorMessage(err, 'Could not create lecture note'));
     }
   };
 
@@ -2124,7 +2010,7 @@ export function NotesPage({
     dirtyRef.current = false;
     try {
       await deleteNote(activeNote.id);
-      setConfirmDeleteNote(false);
+      noteDeleteConfirm.cancel();
       const nextTree = await refreshTree();
       if (nextTree.notes.length > 0) {
         await openNote(nextTree.notes[0].id);
@@ -2136,7 +2022,7 @@ export function NotesPage({
       }
       onAnnounce('Deleted note');
     } catch (err) {
-      onAnnounce(err instanceof Error ? err.message : 'Could not delete note');
+      onAnnounce(errorMessage(err, 'Could not delete note'));
     }
   };
 
@@ -2164,7 +2050,7 @@ export function NotesPage({
           : 'Unfiled';
         onAnnounce(`Moved "${updated.title}" to ${targetName}`);
       } catch (err) {
-        onAnnounce(err instanceof Error ? err.message : 'Could not move note');
+        onAnnounce(errorMessage(err, 'Could not move note'));
       }
     });
   };
@@ -2259,7 +2145,7 @@ export function NotesPage({
         );
       } catch (err) {
         onAnnounce(
-          err instanceof Error ? err.message : 'Could not update agent access',
+          errorMessage(err, 'Could not update agent access'),
         );
       }
     });
@@ -2289,9 +2175,7 @@ export function NotesPage({
         );
       } catch (err) {
         onAnnounce(
-          err instanceof Error
-            ? err.message
-            : 'Could not update Knowledge Map sync',
+          errorMessage(err, 'Could not update Knowledge Map sync'),
         );
       }
     });
@@ -2343,9 +2227,7 @@ export function NotesPage({
           );
         } catch (err) {
           onAnnounce(
-            err instanceof Error
-              ? err.message
-              : 'Could not update read aloud script',
+            errorMessage(err, 'Could not update read aloud script'),
           );
         }
       });
@@ -2364,7 +2246,7 @@ export function NotesPage({
       onAnnounce(`Created folder "${name}"`);
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not create folder',
+        errorMessage(err, 'Could not create folder'),
       );
     }
   };
@@ -2376,7 +2258,7 @@ export function NotesPage({
       onAnnounce(`Renamed folder to "${name}"`);
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not rename folder',
+        errorMessage(err, 'Could not rename folder'),
       );
     }
   };
@@ -2399,7 +2281,7 @@ export function NotesPage({
       );
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not update folder access',
+        errorMessage(err, 'Could not update folder access'),
       );
     }
   };
@@ -2420,7 +2302,7 @@ export function NotesPage({
       );
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not update folder sync',
+        errorMessage(err, 'Could not update folder sync'),
       );
     }
   };
@@ -2453,7 +2335,7 @@ export function NotesPage({
       onAnnounce(`Deleted folder "${folder.name}"`);
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not delete folder',
+        errorMessage(err, 'Could not delete folder'),
       );
     }
   };
@@ -2501,56 +2383,45 @@ export function NotesPage({
     );
   };
 
-  const handleCanvasDragOver = (e: DragEvent<HTMLElement>) => {
-    if (!e.dataTransfer.types.includes('Files') || !activeNoteRef.current) {
-      return;
-    }
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
-    setCanvasFileDrag(true);
-  };
-
-  const handleCanvasDragLeave = (e: DragEvent<HTMLElement>) => {
-    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-      setCanvasFileDrag(false);
-    }
-  };
-
-  const handleCanvasDrop = (e: DragEvent<HTMLElement>) => {
-    setCanvasFileDrag(false);
-    const note = activeNoteRef.current;
-    if (!note || e.dataTransfer.files.length === 0) return;
-    e.preventDefault();
-    // In edit modes the editor already embeds dropped images inline.
-    const files = Array.from(e.dataTransfer.files).filter(
-      (f) =>
-        modeRef.current === 'reading' ||
-        !/^image\/(png|jpeg|webp|gif)$/i.test(f.type),
-    );
-    if (files.length === 0) return;
-    void (async () => {
-      setUploadingArtifact(true);
-      try {
-        const { upload } = getArtifactOwnerForNote(note);
-        for (const file of files) {
-          await uploadAttachment(file, { kind: 'artifact', ...upload });
+  const canvasDropProps = getDropProps('canvas', {
+    canDrop: () => Boolean(activeNoteRef.current),
+    stopPropagation: false,
+    ignoreNestedDragLeave: true,
+    clearOnDrop: true,
+    dataFileDrop: false,
+    filterFiles: (files) =>
+      files.filter(
+        (f) =>
+          modeRef.current === 'reading' ||
+          !/^image\/(png|jpeg|webp|gif)$/i.test(f.type),
+      ),
+    onUpload: (files) => {
+      const note = activeNoteRef.current;
+      if (!note) return;
+      void (async () => {
+        setUploadingArtifact(true);
+        try {
+          const { upload } = resolveAttachmentOwnerForNote(note);
+          for (const file of files) {
+            await uploadAttachment(file, { kind: 'artifact', ...upload });
+          }
+          await refreshActiveArtifacts(note);
+          await refreshTree();
+          onAnnounce(
+            files.length === 1
+              ? `Attached "${files[0].name}"`
+              : `Attached ${files.length} files`,
+          );
+        } catch (err) {
+          onAnnounce(
+            errorMessage(err, 'Could not attach file'),
+          );
+        } finally {
+          setUploadingArtifact(false);
         }
-        await refreshActiveArtifacts(note);
-        await refreshTree();
-        onAnnounce(
-          files.length === 1
-            ? `Attached "${files[0].name}"`
-            : `Attached ${files.length} files`,
-        );
-      } catch (err) {
-        onAnnounce(
-          err instanceof Error ? err.message : 'Could not attach file',
-        );
-      } finally {
-        setUploadingArtifact(false);
-      }
-    })();
-  };
+      })();
+    },
+  });
 
   const splitOptions = useMemo(() => {
     const noteOpts: Array<{ id: string; label: string }> = [];
@@ -2703,9 +2574,10 @@ export function NotesPage({
         closeMobileSidebar();
       } catch (err) {
         if (citationReqIdRef.current !== reqId) return;
+        const detail = errorMessage(err, '');
         onAnnounce(
-          err instanceof Error
-            ? `Could not open cited PDF: ${err.message}`
+          detail
+            ? `Could not open cited PDF: ${detail}`
             : 'Could not open cited PDF',
         );
       }
@@ -3426,28 +3298,18 @@ export function NotesPage({
                 </button>
 
                 <div className="notes-desktop-only">
-                  {confirmDeleteNote ? (
-                    <div className="uni-inline-confirm">
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-xs"
-                        onClick={() => void handleDeleteCurrentNote()}
-                      >
-                        Delete
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-xs"
-                        onClick={() => setConfirmDeleteNote(false)}
-                      >
-                        Cancel
-                      </button>
-                    </div>
+                  {noteDeleteConfirm.isConfirming(activeNote.id) ? (
+                    <InlineConfirm
+                      className="uni-inline-confirm"
+                      confirmLabel="Delete"
+                      onCancel={noteDeleteConfirm.cancel}
+                      onConfirm={() => void handleDeleteCurrentNote()}
+                    />
                   ) : (
                     <button
                       type="button"
                       className="btn btn-ghost btn-xs uni-danger-text"
-                      onClick={() => setConfirmDeleteNote(true)}
+                      onClick={() => noteDeleteConfirm.request(activeNote.id)}
                     >
                       Delete
                     </button>
@@ -3544,7 +3406,7 @@ export function NotesPage({
               await openNote(created.noteId);
             } catch (err) {
               setSaveError(
-                err instanceof Error ? err.message : 'Could not create recipe',
+                errorMessage(err, 'Could not create recipe'),
               );
             }
           }}
@@ -3559,10 +3421,8 @@ export function NotesPage({
 
         {splitPane && splitSide === 'left' && splitPaneNode}
 
-        <div className={`notes-canvas-scroll ${canvasFileDrag ? 'is-file-drag' : ''}`}
-          onDragOver={handleCanvasDragOver}
-          onDragLeave={handleCanvasDragLeave}
-          onDrop={handleCanvasDrop}
+        <div className={`notes-canvas-scroll ${activeFileDropKey === 'canvas' ? 'is-file-drag' : ''}`}
+          {...canvasDropProps}
         >
           <div className="notes-canvas">
             {saveState === 'conflict' && conflictNote && (
@@ -3810,14 +3670,10 @@ export function NotesPage({
 
                       {readingBody.trim().length > 0 && (
                         <div className="notes-handwritten-transcript-preview notes-reading-prose">
-                          <ReactMarkdown
-                            remarkPlugins={readingRemarkPlugins}
-                            rehypePlugins={readingRehypePlugins}
+                          <ReadingMarkdown
+                            content={readingBody}
                             components={readingComponents}
-                            urlTransform={readingUrlTransform}
-                          >
-                            {normalizeBlockMathFences(readingBody)}
-                          </ReactMarkdown>
+                          />
                         </div>
                       )}
                     </aside>
@@ -4136,14 +3992,10 @@ export function NotesPage({
                         to start writing.
                       </p>
                     ) : (
-                      <ReactMarkdown
-                        remarkPlugins={readingRemarkPlugins}
-                        rehypePlugins={readingRehypePlugins}
+                      <ReadingMarkdown
+                        content={readingBody}
                         components={readingComponents}
-                        urlTransform={readingUrlTransform}
-                      >
-                        {normalizeBlockMathFences(readingBody)}
-                      </ReactMarkdown>
+                      />
                     )}
                   </article>
                 )}
@@ -4267,12 +4119,7 @@ export function NotesPage({
         ref={sketchModalDialogRef}
         className="atrium-dialog ink-modal-dialog"
         aria-label={editingSketchId ? 'Edit Sketch' : 'Insert Sketch'}
-        onCancel={(e) => {
-          e.preventDefault();
-          closeSketchModal();
-        }}
-        onClose={closeSketchModal}
-        {...({ closedby: 'any' } as Record<string, string>)}
+        {...sketchModalDialogProps}
       >
         <div className="dialog-header">
           <div className="ink-modal-title-group">

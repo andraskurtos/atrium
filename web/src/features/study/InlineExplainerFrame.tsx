@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
 import { buildExplainerSrcDoc } from './explainerShell';
 import type { ThemePreference } from '../../types/atrium';
 import { CloseIcon } from '../../shared/components/Icons';
@@ -24,11 +24,14 @@ export function InlineExplainerFrame({
 }: InlineExplainerFrameProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const expandedIframeRef = useRef<HTMLIFrameElement | null>(null);
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
 
   const [height, setHeight] = useState(280);
   const [resetNonce, setResetNonce] = useState(0);
   const [expanded, setExpanded] = useState(false);
+  const { dialogRef, dialogProps } = useNativeDialog({
+    isOpen: expanded,
+    onClose: () => setExpanded(false),
+  });
 
   const initialThemeRef = useRef<ThemePreference>(theme);
   initialThemeRef.current = theme;
@@ -76,22 +79,6 @@ export function InlineExplainerFrame({
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
   }, [isFullscreen, isStreaming]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (expanded && !dialog.open) {
-      dialog.showModal();
-    } else if (!expanded && dialog.open) {
-      dialog.close();
-    }
-  }, [expanded]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || !expanded) return;
-    return attachClosedByFallback(dialog, () => setExpanded(false));
-  }, [expanded]);
 
   if (isStreaming) {
     return (
@@ -181,14 +168,7 @@ export function InlineExplainerFrame({
         ref={dialogRef}
         className="atrium-dialog explainer-viewer-modal"
         aria-label="Expanded interactive visual"
-        {...({ closedby: 'any' } as Record<string, string>)}
-        onCancel={(e) => {
-          e.preventDefault();
-          setExpanded(false);
-        }}
-        onClose={() => {
-          if (expanded) setExpanded(false);
-        }}
+        {...dialogProps}
       >
         {expanded && (
           <div className="explainer-viewer-shell">

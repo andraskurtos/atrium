@@ -6,6 +6,7 @@ import type {
   UserCalendar,
 } from '../../types/atrium';
 import { apiFetch, authenticatedRawFetch } from '../account/authClient';
+import { formatClockTime, utcDateToKey } from '../../shared/lib/dateTime';
 
 export const CALENDAR_COLOR_PALETTE = [
   '#c25438', // Terracotta
@@ -213,14 +214,6 @@ export function dateToKey(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-/** Format a UTC Date into YYYY-MM-DD */
-function utcDateToKey(date: Date): string {
-  const year = date.getUTCFullYear();
-  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(date.getUTCDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
 /** Convert local YYYY-MM-DD + HH:MM into UTC ISO-8601 string */
 export function localDateTimeToIso(dateKey: string, timeHHMM: string): string {
   const [year, month, day] = dateKey.split('-').map(Number);
@@ -274,30 +267,6 @@ export function eventToFormFields(evt: CalendarEvent): {
   };
 }
 
-/** Check if an event occurs on the given local YYYY-MM-DD date key */
-export function eventOccursOnDateKey(evt: CalendarEvent, dateKey: string): boolean {
-  if (evt.isAllDay) {
-    const startKey = evt.startAt.slice(0, 10);
-    const endDate = new Date(evt.endAt);
-    const inclusiveEndDate = new Date(
-      Math.max(new Date(evt.startAt).getTime(), endDate.getTime() - 86_400_000),
-    );
-    const endKey = utcDateToKey(inclusiveEndDate);
-    return dateKey >= startKey && dateKey <= endKey;
-  }
-
-  const [year, month, day] = dateKey.split('-').map(Number);
-  const dayStartMs = new Date(year, month - 1, day, 0, 0, 0, 0).getTime();
-  const dayEndMs = new Date(year, month - 1, day + 1, 0, 0, 0, 0).getTime();
-  const evtStartMs = new Date(evt.startAt).getTime();
-  const evtEndMs = new Date(evt.endAt).getTime();
-
-  if (evtStartMs === evtEndMs) {
-    return evtStartMs >= dayStartMs && evtStartMs < dayEndMs;
-  }
-  return evtStartMs < dayEndMs && evtEndMs > dayStartMs;
-}
-
 /** Stable unique key for an event or expanded recurring occurrence */
 export function eventInstanceKey(evt: CalendarEvent): string {
   return `${evt.id}:${evt.occurrenceStartAt ?? evt.startAt}`;
@@ -325,13 +294,7 @@ export function formatEventTimeLabels(
 
   const start = new Date(evt.startAt);
   const end = new Date(evt.endAt);
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: timeFormat === '12h',
-  });
-
-  const primary = formatter.format(start);
+  const primary = formatClockTime(evt.startAt, timeFormat);
   const diffMinutes = Math.max(0, Math.round((end.getTime() - start.getTime()) / 60_000));
   if (diffMinutes === 0) {
     return { primary, secondary: '0m' };

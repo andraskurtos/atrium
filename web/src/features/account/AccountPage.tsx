@@ -12,13 +12,20 @@ import {
   updateAiProvider,
   updateAiSharing,
 } from '../chat/aiConfigClient';
-import { ApiError, formatRelativeTime, type CreateInvitePayload } from './authClient';
+import { type CreateInvitePayload } from './authClient';
+import { formatRelativeTime } from '../../shared/lib/dateTime';
 import { getVoiceConfig } from '../chat/voiceClient';
 import {
   getKnowledgeGraphSettings,
   updateKnowledgeGraphSettings,
 } from '../learning/knowledgeGraphClient';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
+import { FormField } from '../../shared/components/FormField';
+import { FormFooter } from '../../shared/components/FormFooter';
+import { FormGrid } from '../../shared/components/FormGrid';
+import { SecretField } from '../../shared/components/SecretField';
+import { PasswordRules } from './PasswordRules';
+import { evaluatePasswordRules } from './passwordRules';
 import type {
   AccountPreferences,
   AgentToken,
@@ -40,8 +47,6 @@ import {
   CloseIcon,
   CopyIcon,
   DownloadIcon,
-  EyeIcon,
-  EyeOffIcon,
   KeyIcon,
   LogOutIcon,
   PlusIcon,
@@ -50,6 +55,7 @@ import {
 } from '../../shared/components/Icons';
 import { LocalStatusCard } from '../dashboard/LocalStatusCard';
 import { VoiceSettingsCard } from '../chat/VoiceSettingsCard';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 interface AccountPageProps {
   profile: UserProfile;
@@ -224,7 +230,6 @@ export function AccountPage({
   const [providerBaseUrl, setProviderBaseUrl] = useState('');
   const [providerApiKey, setProviderApiKey] = useState('');
   const [clearProviderKey, setClearProviderKey] = useState(false);
-  const [showProviderKey, setShowProviderKey] = useState(false);
   const [savingAiSettings, setSavingAiSettings] = useState(false);
   const [aiSettingsError, setAiSettingsError] = useState('');
 
@@ -249,7 +254,6 @@ export function AccountPage({
   );
   const [webSearchUrl, setWebSearchUrl] = useState<string>(aiConfig?.webSearch.url ?? '');
   const [webSearchApiKey, setWebSearchApiKey] = useState('');
-  const [showWebSearchKey, setShowWebSearchKey] = useState(false);
 
   useEffect(() => {
     if (!aiConfig) return;
@@ -309,7 +313,7 @@ export function AccountPage({
       await refreshAiConfig();
     } catch (err) {
       setAiSettingsError(
-        err instanceof ApiError ? err.message : 'Failed to save AI provider.',
+        errorMessage(err, 'Failed to save AI provider.'),
       );
     } finally {
       setSavingAiSettings(false);
@@ -325,7 +329,7 @@ export function AccountPage({
       onAnnounce(`Removed provider ${provider.name}`);
     } catch (err) {
       setAiSettingsError(
-        err instanceof ApiError ? err.message : 'Failed to remove provider.',
+        errorMessage(err, 'Failed to remove provider.'),
       );
     } finally {
       setSavingAiSettings(false);
@@ -346,7 +350,7 @@ export function AccountPage({
       }
     } catch (err) {
       setAiSettingsError(
-        err instanceof ApiError ? err.message : 'Could not fetch models from provider.',
+        errorMessage(err, 'Could not fetch models from provider.'),
       );
     } finally {
       setDiscoveringProviderId(null);
@@ -372,7 +376,7 @@ export function AccountPage({
       onAnnounce('Model added');
     } catch (err) {
       setAiSettingsError(
-        err instanceof ApiError ? err.message : 'Failed to add model.',
+        errorMessage(err, 'Failed to add model.'),
       );
     } finally {
       setSavingAiSettings(false);
@@ -392,7 +396,7 @@ export function AccountPage({
       await refreshAiConfig();
     } catch (err) {
       setAiSettingsError(
-        err instanceof ApiError ? err.message : 'Failed to update model.',
+        errorMessage(err, 'Failed to update model.'),
       );
     } finally {
       setSavingAiSettings(false);
@@ -408,7 +412,7 @@ export function AccountPage({
       onAnnounce(`Removed model ${model.displayName}`);
     } catch (err) {
       setAiSettingsError(
-        err instanceof ApiError ? err.message : 'Failed to delete model.',
+        errorMessage(err, 'Failed to delete model.'),
       );
     } finally {
       setSavingAiSettings(false);
@@ -447,7 +451,7 @@ export function AccountPage({
       );
     } catch (err) {
       setAiSettingsError(
-        err instanceof ApiError ? err.message : 'Failed to update household AI sharing.',
+        errorMessage(err, 'Failed to update household AI sharing.'),
       );
     } finally {
       setSavingAiSettings(false);
@@ -473,7 +477,7 @@ export function AccountPage({
       );
     } catch (err) {
       setAiSettingsError(
-        err instanceof ApiError ? err.message : 'Failed to switch AI API source.',
+        errorMessage(err, 'Failed to switch AI API source.'),
       );
     } finally {
       setSavingAiSettings(false);
@@ -498,7 +502,7 @@ export function AccountPage({
       onAnnounce('Default AI models saved');
     } catch (err) {
       setDefaultsAiError(
-        err instanceof ApiError ? err.message : 'Failed to save AI defaults.',
+        errorMessage(err, 'Failed to save AI defaults.'),
       );
     } finally {
       setSavingAiSettings(false);
@@ -530,7 +534,7 @@ export function AccountPage({
       );
     } catch (err) {
       setAiSettingsError(
-        err instanceof ApiError ? err.message : 'Failed to save AI defaults.',
+        errorMessage(err, 'Failed to save AI defaults.'),
       );
     } finally {
       setSavingAiSettings(false);
@@ -578,13 +582,7 @@ export function AccountPage({
     bio !== profile.bio ||
     timezone !== profile.timezone;
 
-  const hasMinLength = newPassword.length >= 12;
-  const hasMixedChars =
-    /[a-z]/.test(newPassword) &&
-    /[A-Z]/.test(newPassword) &&
-    /[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(newPassword);
-  const passwordsMatch =
-    newPassword.length > 0 && newPassword === confirmPassword;
+  const passwordRules = evaluatePasswordRules(newPassword, confirmPassword);
 
   const handleAvatarChange = (event: ChangeEvent<HTMLInputElement>) => {
     setAvatarError('');
@@ -614,7 +612,7 @@ export function AccountPage({
           });
           onAnnounce('Profile photo updated');
         } catch (err: unknown) {
-          setAvatarError(err instanceof ApiError ? err.message : 'Could not upload avatar.');
+          setAvatarError(errorMessage(err, 'Could not upload avatar.'));
         }
       }
     };
@@ -635,7 +633,7 @@ export function AccountPage({
       });
       onAnnounce('Profile photo removed');
     } catch (err: unknown) {
-      setAvatarError(err instanceof ApiError ? err.message : 'Could not remove avatar.');
+      setAvatarError(errorMessage(err, 'Could not remove avatar.'));
     }
   };
 
@@ -669,7 +667,7 @@ export function AccountPage({
       });
       onAnnounce('Account profile saved');
     } catch (err: unknown) {
-      setProfileError(err instanceof ApiError ? err.message : 'Could not save profile.');
+      setProfileError(errorMessage(err, 'Could not save profile.'));
     } finally {
       setSavingProfile(false);
     }
@@ -683,13 +681,13 @@ export function AccountPage({
       setPasswordError('Enter your current password to continue.');
       return;
     }
-    if (!hasMinLength || !hasMixedChars) {
+    if (!passwordRules.hasMinLength || !passwordRules.hasMixedChars) {
       setPasswordError(
         'Use at least 12 characters with uppercase, lowercase, and a number or symbol.',
       );
       return;
     }
-    if (!passwordsMatch) {
+    if (!passwordRules.passwordsMatch) {
       setPasswordError('New password and confirmation do not match.');
       return;
     }
@@ -702,7 +700,7 @@ export function AccountPage({
       setConfirmPassword('');
       onAnnounce('Password updated and other sessions signed out');
     } catch (err: unknown) {
-      setPasswordError(err instanceof ApiError ? err.message : 'Could not update password.');
+      setPasswordError(errorMessage(err, 'Could not update password.'));
     } finally {
       setSavingPassword(false);
     }
@@ -727,7 +725,7 @@ export function AccountPage({
       setNewTokenName('');
       setShowTokenForm(false);
     } catch (err: unknown) {
-      setTokenError(err instanceof ApiError ? err.message : 'Could not create token.');
+      setTokenError(errorMessage(err, 'Could not create token.'));
     }
   };
 
@@ -740,7 +738,7 @@ export function AccountPage({
       setInviteLabel('');
       setShowInviteForm(false);
     } catch (err: unknown) {
-      setHouseholdError(err instanceof ApiError ? err.message : 'Could not create invite.');
+      setHouseholdError(errorMessage(err, 'Could not create invite.'));
     }
   };
 
@@ -779,9 +777,7 @@ export function AccountPage({
     } catch (err) {
       setGraphAutoExtract(previous);
       onAnnounce(
-        err instanceof ApiError
-          ? err.message
-          : 'Could not save Knowledge Map default',
+        errorMessage(err, 'Could not save Knowledge Map default'),
       );
     } finally {
       setSavingGraphAutoExtract(false);
@@ -893,11 +889,8 @@ export function AccountPage({
           </div>
 
           <form className="settings-form" onSubmit={handleProfileSubmit}>
-            <div className="form-grid-2">
-              <div className="form-field">
-                <label className="field-label" htmlFor="account-display-name">
-                  Display name
-                </label>
+            <FormGrid>
+              <FormField htmlFor="account-display-name" label="Display name">
                 <input
                   id="account-display-name"
                   type="text"
@@ -907,12 +900,9 @@ export function AccountPage({
                   placeholder="e.g. András"
                   maxLength={50}
                 />
-              </div>
+              </FormField>
 
-              <div className="form-field">
-                <label className="field-label" htmlFor="account-username">
-                  Username
-                </label>
+              <FormField htmlFor="account-username" label="Username">
                 <div className="input-prefix-wrap">
                   <span className="input-prefix mono-num" aria-hidden="true">
                     @
@@ -928,12 +918,9 @@ export function AccountPage({
                     required
                   />
                 </div>
-              </div>
+              </FormField>
 
-              <div className="form-field">
-                <label className="field-label" htmlFor="account-email">
-                  Email address
-                </label>
+              <FormField htmlFor="account-email" label="Email address">
                 <input
                   id="account-email"
                   type="email"
@@ -944,12 +931,9 @@ export function AccountPage({
                   autoComplete="email"
                   required
                 />
-              </div>
+              </FormField>
 
-              <div className="form-field">
-                <label className="field-label" htmlFor="account-timezone">
-                  Timezone
-                </label>
+              <FormField htmlFor="account-timezone" label="Timezone">
                 <select
                   id="account-timezone"
                   className="input"
@@ -962,13 +946,13 @@ export function AccountPage({
                     </option>
                   ))}
                 </select>
-              </div>
-            </div>
+              </FormField>
+            </FormGrid>
 
-            <div className="form-field">
-              <label className="field-label" htmlFor="account-bio">
-                Short bio / workspace role
-              </label>
+            <FormField
+              htmlFor="account-bio"
+              label="Short bio / workspace role"
+            >
               <input
                 id="account-bio"
                 type="text"
@@ -978,7 +962,7 @@ export function AccountPage({
                 placeholder="Personal workspace owner"
                 maxLength={120}
               />
-            </div>
+            </FormField>
 
             {profileError && (
               <p className="field-error" role="alert">
@@ -986,19 +970,14 @@ export function AccountPage({
               </p>
             )}
 
-            <div className="form-footer">
-              <span className="meta-text">
-                {isProfileDirty ? 'Unsaved profile changes' : 'All changes saved'}
-              </span>
-              <button
-                id="account-save-profile-btn"
-                type="submit"
-                className="btn btn-primary"
-                disabled={!isProfileDirty || savingProfile}
-              >
-                {savingProfile ? 'Saving…' : 'Save Profile'}
-              </button>
-            </div>
+            <FormFooter
+              hint={isProfileDirty ? 'Unsaved profile changes' : 'All changes saved'}
+              submitId="account-save-profile-btn"
+              submitDisabled={!isProfileDirty}
+              saving={savingProfile}
+              savingLabel="Saving…"
+              submitLabel="Save Profile"
+            />
           </form>
         </section>
         )}
@@ -1018,90 +997,48 @@ export function AccountPage({
           </div>
 
           <form className="settings-form" onSubmit={handlePasswordSubmit}>
-            <div className="form-field">
-              <div className="field-label-row">
-                <label className="field-label" htmlFor="account-current-password">
-                  Current password
-                </label>
-                <button
-                  id="account-toggle-password-visibility"
-                  type="button"
-                  className="btn btn-ghost btn-xs"
-                  onClick={() => setShowPasswords((prev) => !prev)}
-                >
-                  {showPasswords ? <EyeOffIcon /> : <EyeIcon />}
-                  <span>{showPasswords ? 'Hide' : 'Show'}</span>
-                </button>
-              </div>
-              <input
-                id="account-current-password"
-                type={showPasswords ? 'text' : 'password'}
-                className="input"
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                autoComplete="current-password"
-                placeholder="Enter current password"
+            <SecretField
+              id="account-current-password"
+              label="Current password"
+              value={currentPassword}
+              onChange={setCurrentPassword}
+              autoComplete="current-password"
+              placeholder="Enter current password"
+              toggleId="account-toggle-password-visibility"
+              showToggleText
+              visible={showPasswords}
+              onVisibleChange={setShowPasswords}
+            />
+
+            <FormGrid>
+              <SecretField
+                id="account-new-password"
+                label="New password"
+                value={newPassword}
+                onChange={setNewPassword}
+                autoComplete="new-password"
+                placeholder="Minimum 12 characters"
+                showToggle={false}
+                visible={showPasswords}
               />
-            </div>
 
-            <div className="form-grid-2">
-              <div className="form-field">
-                <label className="field-label" htmlFor="account-new-password">
-                  New password
-                </label>
-                <input
-                  id="account-new-password"
-                  type={showPasswords ? 'text' : 'password'}
-                  className="input"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  autoComplete="new-password"
-                  placeholder="Minimum 12 characters"
-                />
-              </div>
+              <SecretField
+                id="account-confirm-password"
+                label="Confirm new password"
+                value={confirmPassword}
+                onChange={setConfirmPassword}
+                autoComplete="new-password"
+                placeholder="Repeat new password"
+                showToggle={false}
+                visible={showPasswords}
+              />
+            </FormGrid>
 
-              <div className="form-field">
-                <label className="field-label" htmlFor="account-confirm-password">
-                  Confirm new password
-                </label>
-                <input
-                  id="account-confirm-password"
-                  type={showPasswords ? 'text' : 'password'}
-                  className="input"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  autoComplete="new-password"
-                  placeholder="Repeat new password"
-                />
-              </div>
-            </div>
-
-            <ul className="password-rules" aria-label="Password requirements">
-              <li className={hasMinLength ? 'is-met' : ''}>
-                <span
-                  className="status-dot"
-                  data-state={hasMinLength ? 'ok' : 'offline'}
-                  aria-hidden="true"
-                />
-                <span>At least 12 characters</span>
-              </li>
-              <li className={hasMixedChars ? 'is-met' : ''}>
-                <span
-                  className="status-dot"
-                  data-state={hasMixedChars ? 'ok' : 'offline'}
-                  aria-hidden="true"
-                />
-                <span>Uppercase, lowercase, and number or symbol</span>
-              </li>
-              <li className={passwordsMatch ? 'is-met' : ''}>
-                <span
-                  className="status-dot"
-                  data-state={passwordsMatch ? 'ok' : 'offline'}
-                  aria-hidden="true"
-                />
-                <span>Matches confirmation</span>
-              </li>
-            </ul>
+            <PasswordRules
+              hasMinLength={passwordRules.hasMinLength}
+              hasMixedChars={passwordRules.hasMixedChars}
+              passwordsMatch={passwordRules.passwordsMatch}
+            />
 
             {passwordError && (
               <p className="field-error" role="alert">
@@ -1109,19 +1046,13 @@ export function AccountPage({
               </p>
             )}
 
-            <div className="form-footer">
-              <span className="meta-text">
-                Changing your password signs out all other active sessions.
-              </span>
-              <button
-                id="account-update-password-btn"
-                type="submit"
-                className="btn btn-primary"
-                disabled={savingPassword}
-              >
-                {savingPassword ? 'Updating…' : 'Update Password'}
-              </button>
-            </div>
+            <FormFooter
+              hint="Changing your password signs out all other active sessions."
+              submitId="account-update-password-btn"
+              saving={savingPassword}
+              savingLabel="Updating…"
+              submitLabel="Update Password"
+            />
           </form>
 
           <div className="subsection-divider">
@@ -1210,11 +1141,15 @@ export function AccountPage({
                 className="card-soft token-create-form"
                 onSubmit={handleCreateInviteSubmit}
               >
-                <div className="form-grid-2">
-                  <div className="form-field">
-                    <label className="field-label" htmlFor="invite-label-input">
-                      Label <span className="text-faint">(optional)</span>
-                    </label>
+                <FormGrid>
+                  <FormField
+                    htmlFor="invite-label-input"
+                    label={
+                      <>
+                        Label <span className="text-faint">(optional)</span>
+                      </>
+                    }
+                  >
                     <input
                       id="invite-label-input"
                       type="text"
@@ -1224,11 +1159,8 @@ export function AccountPage({
                       placeholder="e.g. Partner's laptop"
                       maxLength={80}
                     />
-                  </div>
-                  <div className="form-field">
-                    <label className="field-label" htmlFor="invite-days-select">
-                      Expires in
-                    </label>
+                  </FormField>
+                  <FormField htmlFor="invite-days-select" label="Expires in">
                     <select
                       id="invite-days-select"
                       className="input"
@@ -1240,16 +1172,13 @@ export function AccountPage({
                       <option value={14}>14 days</option>
                       <option value={30}>30 days</option>
                     </select>
-                  </div>
-                </div>
-                <div className="form-footer">
-                  <span className="meta-text">
-                    Invites always create a household Member account.
-                  </span>
-                  <button type="submit" className="btn btn-primary btn-compact">
-                    Generate Invite
-                  </button>
-                </div>
+                  </FormField>
+                </FormGrid>
+                <FormFooter
+                  hint="Invites always create a household Member account."
+                  submitClassName="btn btn-primary btn-compact"
+                  submitLabel="Generate Invite"
+                />
               </form>
             )}
 
@@ -1335,8 +1264,7 @@ export function AccountPage({
           </div>
 
           <div className="preferences-stack">
-            <div className="form-field">
-              <span className="field-label">Color theme</span>
+            <FormField labelAs="span" label="Color theme">
               <SegmentedToggle
                 value={theme}
                 ariaLabel="Color theme"
@@ -1394,13 +1322,13 @@ export function AccountPage({
                   },
                 ]}
               />
-            </div>
+            </FormField>
 
-            <div className="form-grid-2">
-              <div className="form-field">
-                <label className="field-label" htmlFor="pref-week-start">
-                  Calendar week starts on
-                </label>
+            <FormGrid>
+              <FormField
+                htmlFor="pref-week-start"
+                label="Calendar week starts on"
+              >
                 <select
                   id="pref-week-start"
                   className="input"
@@ -1418,12 +1346,12 @@ export function AccountPage({
                   <option value="monday">Monday (Swiss / ISO)</option>
                   <option value="sunday">Sunday</option>
                 </select>
-              </div>
+              </FormField>
 
-              <div className="form-field">
-                <label className="field-label" htmlFor="pref-time-format">
-                  Time display format
-                </label>
+              <FormField
+                htmlFor="pref-time-format"
+                label="Time display format"
+              >
                 <select
                   id="pref-time-format"
                   className="input"
@@ -1437,8 +1365,8 @@ export function AccountPage({
                   <option value="24h">24-hour (14:30)</option>
                   <option value="12h">12-hour (2:30 PM)</option>
                 </select>
-              </div>
-            </div>
+              </FormField>
+            </FormGrid>
 
             <ul className="hairline-list">
               <li className="checklist-row">
@@ -1609,11 +1537,8 @@ export function AccountPage({
             className="settings-form ai-defaults-form"
             onSubmit={(e) => void handleSaveDefaultsAiModels(e)}
           >
-            <div className="form-grid-2">
-              <div className="form-field">
-                <label className="field-label" htmlFor="defaults-ai-model">
-                  Default Model
-                </label>
+            <FormGrid>
+              <FormField htmlFor="defaults-ai-model" label="Default Model">
                 <select
                   id="defaults-ai-model"
                   className="input"
@@ -1629,11 +1554,11 @@ export function AccountPage({
                     </option>
                   ))}
                 </select>
-              </div>
-              <div className="form-field">
-                <label className="field-label" htmlFor="defaults-ai-vision-model">
-                  Default Vision Model
-                </label>
+              </FormField>
+              <FormField
+                htmlFor="defaults-ai-vision-model"
+                label="Default Vision Model"
+              >
                 <select
                   id="defaults-ai-vision-model"
                   className="input"
@@ -1651,11 +1576,12 @@ export function AccountPage({
                       </option>
                     ))}
                 </select>
-              </div>
-              <div className="form-field">
-                <label className="field-label" htmlFor="defaults-ai-fast-model">
-                  Fast / Background Model (optional)
-                </label>
+              </FormField>
+              <FormField
+                htmlFor="defaults-ai-fast-model"
+                label="Fast / Background Model (optional)"
+                hint="Used for background Knowledge Graph extraction; falls back to Default Model when unset."
+              >
                 <select
                   id="defaults-ai-fast-model"
                   className="input"
@@ -1673,29 +1599,18 @@ export function AccountPage({
                     </option>
                   ))}
                 </select>
-                <p className="meta-text">
-                  Used for background Knowledge Graph extraction; falls back to
-                  Default Model when unset.
-                </p>
-              </div>
-            </div>
+              </FormField>
+            </FormGrid>
 
             {defaultsAiError && <p className="field-error" role="alert">{defaultsAiError}</p>}
 
-            <div className="form-footer">
-              <span className="meta-text">
-                Image attachments auto-route to your Default Vision Model when a text-only
-                model is selected.
-              </span>
-              <button
-                id="defaults-save-ai-btn"
-                type="submit"
-                className="btn btn-primary"
-                disabled={savingAiSettings}
-              >
-                {savingAiSettings ? 'Saving…' : 'Save Default Models'}
-              </button>
-            </div>
+            <FormFooter
+              hint="Image attachments auto-route to your Default Vision Model when a text-only model is selected."
+              submitId="defaults-save-ai-btn"
+              saving={savingAiSettings}
+              savingLabel="Saving…"
+              submitLabel="Save Default Models"
+            />
           </form>
         </section>
         </>
@@ -1858,11 +1773,11 @@ export function AccountPage({
                   className="card-soft ai-provider-form"
                   onSubmit={(e) => void handleSaveProvider(e)}
                 >
-                  <div className="form-grid-2">
-                    <div className="form-field">
-                      <label className="field-label" htmlFor="ai-provider-name">
-                        Provider Name
-                      </label>
+                  <FormGrid>
+                    <FormField
+                      htmlFor="ai-provider-name"
+                      label="Provider Name"
+                    >
                       <input
                         id="ai-provider-name"
                         type="text"
@@ -1873,11 +1788,8 @@ export function AccountPage({
                         maxLength={80}
                         required
                       />
-                    </div>
-                    <div className="form-field">
-                      <label className="field-label" htmlFor="ai-provider-url">
-                        Base URL
-                      </label>
+                    </FormField>
+                    <FormField htmlFor="ai-provider-url" label="Base URL">
                       <input
                         id="ai-provider-url"
                         type="url"
@@ -1888,41 +1800,32 @@ export function AccountPage({
                         maxLength={500}
                         required
                       />
-                    </div>
-                  </div>
-                  <div className="form-field">
-                    <div className="field-label-row">
-                      <label className="field-label" htmlFor="ai-provider-key">
+                    </FormField>
+                  </FormGrid>
+                  <SecretField
+                    id="ai-provider-key"
+                    label={
+                      <>
                         API Key{' '}
                         <span className="meta-text">
                           (Encrypted at rest · optional for local servers)
                         </span>
-                      </label>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-xs"
-                        onClick={() => setShowProviderKey((p) => !p)}
-                      >
-                        {showProviderKey ? <EyeOffIcon /> : <EyeIcon />}
-                        <span>{showProviderKey ? 'Hide' : 'Show'}</span>
-                      </button>
-                    </div>
-                    <input
-                      id="ai-provider-key"
-                      type={showProviderKey ? 'text' : 'password'}
-                      className="input mono-num"
-                      value={providerApiKey}
-                      onChange={(e) => {
-                        setProviderApiKey(e.target.value);
-                        setClearProviderKey(false);
-                      }}
-                      placeholder={
-                        editingProviderId
-                          ? 'Leave empty to keep existing key'
-                          : 'sk-…'
-                      }
-                      autoComplete="off"
-                    />
+                      </>
+                    }
+                    value={providerApiKey}
+                    onChange={(value) => {
+                      setProviderApiKey(value);
+                      setClearProviderKey(false);
+                    }}
+                    inputClassName="mono-num"
+                    placeholder={
+                      editingProviderId
+                        ? 'Leave empty to keep existing key'
+                        : 'sk-…'
+                    }
+                    autoComplete="off"
+                    showToggleText
+                  >
                     {editingProviderId && (
                       <label className="check-label-inline">
                         <input
@@ -1933,19 +1836,15 @@ export function AccountPage({
                         <span className="meta-text">Clear saved API key</span>
                       </label>
                     )}
-                  </div>
-                  <div className="form-footer">
-                    <span className="meta-text">
-                      OpenAI-compatible `/chat/completions` endpoint.
-                    </span>
-                    <button
-                      type="submit"
-                      className="btn btn-primary btn-xs"
-                      disabled={savingAiSettings}
-                    >
-                      {editingProviderId ? 'Update Provider' : 'Save Provider'}
-                    </button>
-                  </div>
+                  </SecretField>
+                  <FormFooter
+                    hint="OpenAI-compatible `/chat/completions` endpoint."
+                    submitClassName="btn btn-primary btn-xs"
+                    submitDisabled={savingAiSettings}
+                    submitLabel={
+                      editingProviderId ? 'Update Provider' : 'Save Provider'
+                    }
+                  />
                 </form>
               )}
 
@@ -2072,9 +1971,8 @@ export function AccountPage({
                             className="ai-model-add-form"
                             onSubmit={(e) => void handleAddModel(e, provider.id)}
                           >
-                            <div className="form-grid-2">
-                              <div className="form-field">
-                                <label className="field-label">Model ID</label>
+                            <FormGrid>
+                              <FormField label="Model ID">
                                 <input
                                   type="text"
                                   className="input mono-num"
@@ -2091,9 +1989,8 @@ export function AccountPage({
                                     ))}
                                   </datalist>
                                 )}
-                              </div>
-                              <div className="form-field">
-                                <label className="field-label">Display Name (optional)</label>
+                              </FormField>
+                              <FormField label="Display Name (optional)">
                                 <input
                                   type="text"
                                   className="input"
@@ -2101,9 +1998,13 @@ export function AccountPage({
                                   onChange={(e) => setNewModelDisplayName(e.target.value)}
                                   placeholder="Defaults to Model ID"
                                 />
-                              </div>
-                            </div>
-                            <div className="form-footer">
+                              </FormField>
+                            </FormGrid>
+                            <FormFooter
+                              submitClassName="btn btn-primary btn-xs"
+                              submitDisabled={savingAiSettings}
+                              submitLabel="Add Model"
+                            >
                               <label className="check-label-inline">
                                 <input
                                   type="checkbox"
@@ -2112,14 +2013,7 @@ export function AccountPage({
                                 />
                                 <span className="meta-text">Supports vision (image inputs)</span>
                               </label>
-                              <button
-                                type="submit"
-                                className="btn btn-primary btn-xs"
-                                disabled={savingAiSettings}
-                              >
-                                Add Model
-                              </button>
-                            </div>
+                            </FormFooter>
                           </form>
                         )}
                       </div>
@@ -2135,11 +2029,8 @@ export function AccountPage({
             className="settings-form ai-defaults-form"
             onSubmit={(e) => void handleSaveAiDefaults(e, false)}
           >
-            <div className="form-grid-2">
-              <div className="form-field">
-                <label className="field-label" htmlFor="ai-default-model">
-                  Default Model
-                </label>
+            <FormGrid>
+              <FormField htmlFor="ai-default-model" label="Default Model">
                 <select
                   id="ai-default-model"
                   className="input"
@@ -2155,11 +2046,11 @@ export function AccountPage({
                     </option>
                   ))}
                 </select>
-              </div>
-              <div className="form-field">
-                <label className="field-label" htmlFor="ai-default-vision-model">
-                  Default Vision Model
-                </label>
+              </FormField>
+              <FormField
+                htmlFor="ai-default-vision-model"
+                label="Default Vision Model"
+              >
                 <select
                   id="ai-default-vision-model"
                   className="input"
@@ -2177,11 +2068,12 @@ export function AccountPage({
                       </option>
                     ))}
                 </select>
-              </div>
-              <div className="form-field">
-                <label className="field-label" htmlFor="ai-default-fast-model">
-                  Fast / Background Model (optional)
-                </label>
+              </FormField>
+              <FormField
+                htmlFor="ai-default-fast-model"
+                label="Fast / Background Model (optional)"
+                hint="Used for background Knowledge Graph extraction; falls back to Default Model when unset."
+              >
                 <select
                   id="ai-default-fast-model"
                   className="input"
@@ -2199,12 +2091,8 @@ export function AccountPage({
                     </option>
                   ))}
                 </select>
-                <p className="meta-text">
-                  Used for background Knowledge Graph extraction; falls back to
-                  Default Model when unset.
-                </p>
-              </div>
-            </div>
+              </FormField>
+            </FormGrid>
 
             {usingOwnerAiConfig ? (
               <p className="meta-text ai-shared-websearch-note">
@@ -2212,11 +2100,11 @@ export function AccountPage({
                 <strong>{formatWebSearchProviderLabel(aiConfig?.webSearch.provider)}</strong>).
               </p>
             ) : (
-              <div className="form-grid-2">
-                <div className="form-field">
-                  <label className="field-label" htmlFor="ai-web-search-provider">
-                    Web Search Provider
-                  </label>
+              <FormGrid>
+                <FormField
+                  htmlFor="ai-web-search-provider"
+                  label="Web Search Provider"
+                >
                   <select
                     id="ai-web-search-provider"
                     className="input"
@@ -2230,13 +2118,13 @@ export function AccountPage({
                     <option value="brave">Brave Search (API key)</option>
                     <option value="searxng">SearXNG (Self-hosted URL)</option>
                   </select>
-                </div>
+                </FormField>
 
                 {webSearchProvider === 'searxng' && (
-                  <div className="form-field">
-                    <label className="field-label" htmlFor="ai-web-search-url">
-                      SearXNG Base URL
-                    </label>
+                  <FormField
+                    htmlFor="ai-web-search-url"
+                    label="SearXNG Base URL"
+                  >
                     <input
                       id="ai-web-search-url"
                       type="url"
@@ -2246,73 +2134,54 @@ export function AccountPage({
                       placeholder="http://localhost:8888"
                       required
                     />
-                  </div>
+                  </FormField>
                 )}
 
                 {webSearchProvider !== 'duckduckgo' && (
-                  <div className="form-field">
-                    <div className="field-label-row">
-                      <label className="field-label" htmlFor="ai-web-search-key">
+                  <SecretField
+                    id="ai-web-search-key"
+                    label={
+                      <>
                         Search API Key{' '}
                         <span className="meta-text">
                           ({aiConfig?.webSearch.hasApiKey ? 'Saved · encrypted' : 'Optional for SearXNG'})
                         </span>
-                      </label>
-                      <div className="avatar-actions">
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-xs"
-                          onClick={() => setShowWebSearchKey((p) => !p)}
-                        >
-                          {showWebSearchKey ? <EyeOffIcon /> : <EyeIcon />}
-                        </button>
-                        {aiConfig?.webSearch.hasApiKey && (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-xs"
-                            disabled={savingAiSettings}
-                            onClick={(e) => void handleSaveAiDefaults(e, true)}
-                          >
-                            Clear
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <input
-                      id="ai-web-search-key"
-                      type={showWebSearchKey ? 'text' : 'password'}
-                      className="input mono-num"
-                      value={webSearchApiKey}
-                      onChange={(e) => setWebSearchApiKey(e.target.value)}
-                      placeholder={
-                        aiConfig?.webSearch.hasApiKey
-                          ? '•••••••• (enter new key to replace)'
-                          : 'API key'
-                      }
-                      autoComplete="off"
-                    />
-                  </div>
+                      </>
+                    }
+                    value={webSearchApiKey}
+                    onChange={setWebSearchApiKey}
+                    inputClassName="mono-num"
+                    placeholder={
+                      aiConfig?.webSearch.hasApiKey
+                        ? '•••••••• (enter new key to replace)'
+                        : 'API key'
+                    }
+                    autoComplete="off"
+                    actionsClassName="avatar-actions"
+                    clearAction={
+                      aiConfig?.webSearch.hasApiKey
+                        ? {
+                            onClick: (e) => void handleSaveAiDefaults(e, true),
+                            disabled: savingAiSettings,
+                          }
+                        : undefined
+                    }
+                  />
                 )}
-              </div>
+              </FormGrid>
             )}
 
-            <div className="form-footer">
-              <span className="meta-text">
-                Image attachments auto-route to your Default Vision Model when a text-only model is selected.
-              </span>
-              <button
-                id="account-save-ai-btn"
-                type="submit"
-                className="btn btn-primary"
-                disabled={savingAiSettings}
-              >
-                {savingAiSettings
-                  ? 'Saving…'
-                  : usingOwnerAiConfig
-                    ? 'Save Default Models'
-                    : 'Save Defaults & Search'}
-              </button>
-            </div>
+            <FormFooter
+              hint="Image attachments auto-route to your Default Vision Model when a text-only model is selected."
+              submitId="account-save-ai-btn"
+              saving={savingAiSettings}
+              savingLabel="Saving…"
+              submitLabel={
+                usingOwnerAiConfig
+                  ? 'Save Default Models'
+                  : 'Save Defaults & Search'
+              }
+            />
           </form>
         </section>
 
@@ -2388,10 +2257,7 @@ export function AccountPage({
               className="card-soft token-create-form"
               onSubmit={handleCreateTokenSubmit}
             >
-              <div className="form-field">
-                <label className="field-label" htmlFor="account-token-name">
-                  Agent / client label
-                </label>
+              <FormField htmlFor="account-token-name" label="Agent / client label">
                 <input
                   id="account-token-name"
                   type="text"
@@ -2401,10 +2267,9 @@ export function AccountPage({
                   placeholder="e.g. Claude Desktop MCP"
                   required
                 />
-              </div>
+              </FormField>
 
-              <div className="form-field">
-                <span className="field-label">Permitted scopes</span>
+              <FormField labelAs="span" label="Permitted scopes">
                 <div className="scope-chip-group">
                   {AVAILABLE_SCOPES.map((scope) => {
                     const active = selectedScopes.includes(scope);
@@ -2421,21 +2286,15 @@ export function AccountPage({
                     );
                   })}
                 </div>
-              </div>
+              </FormField>
 
-              <div className="form-footer">
-                <span className="meta-text">
-                  Tokens are hashed with SHA-256 and revocable at any time.
-                </span>
-                <button
-                  id="account-token-submit"
-                  type="submit"
-                  className="btn btn-primary btn-compact"
-                  disabled={!newTokenName.trim() || selectedScopes.length === 0}
-                >
-                  Generate Token
-                </button>
-              </div>
+              <FormFooter
+                hint="Tokens are hashed with SHA-256 and revocable at any time."
+                submitId="account-token-submit"
+                submitClassName="btn btn-primary btn-compact"
+                submitDisabled={!newTokenName.trim() || selectedScopes.length === 0}
+                submitLabel="Generate Token"
+              />
             </form>
           )}
 

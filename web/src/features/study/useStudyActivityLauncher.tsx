@@ -19,6 +19,7 @@ import {
 } from './flashcardClient';
 import { QuizPlayerModal } from './QuizPlayerModal';
 import { FlashcardPlayerModal } from './FlashcardPlayerModal';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 export interface LaunchQuizOptions {
   learnSessionId?: string | null;
@@ -92,7 +93,7 @@ export function useStudyActivityLauncher({
         setActiveQuiz(detail);
       } catch (err) {
         onAnnounce?.(
-          err instanceof Error ? err.message : 'Could not load quiz',
+          errorMessage(err, 'Could not load quiz'),
         );
       } finally {
         setLoadingQuiz(false);
@@ -110,7 +111,7 @@ export function useStudyActivityLauncher({
         setActiveDeck(detail);
       } catch (err) {
         onAnnounce?.(
-          err instanceof Error ? err.message : 'Could not load flashcard deck',
+          errorMessage(err, 'Could not load flashcard deck'),
         );
       } finally {
         setLoadingDeck(false);
@@ -189,9 +190,10 @@ export function useStudyActivityLauncher({
         deckOptions?.onMutated?.();
         return updated;
       } catch (err) {
+        const detail = errorMessage(err, '');
         onAnnounce?.(
-          err instanceof Error
-            ? `Could not save flashcard attempt: ${err.message}`
+          detail
+            ? `Could not save flashcard attempt: ${detail}`
             : 'Could not save flashcard attempt',
         );
       }
@@ -210,9 +212,10 @@ export function useStudyActivityLauncher({
         onMutated?.();
         onAnnounce?.('Flashcard deck deleted');
       } catch (err) {
+        const detail = errorMessage(err, '');
         onAnnounce?.(
-          err instanceof Error
-            ? `Could not delete flashcard deck: ${err.message}`
+          detail
+            ? `Could not delete flashcard deck: ${detail}`
             : 'Could not delete flashcard deck',
         );
       }

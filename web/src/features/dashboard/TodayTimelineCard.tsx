@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { CalendarEvent, PendingNoteTarget, UserCalendar } from '../../types/atrium';
-import { eventInstanceKey, eventOccursOnDateKey } from '../calendar/calendarClient';
+import { eventInstanceKey } from '../calendar/calendarClient';
+import { eventOccursOnDateKey, formatClockTime } from '../../shared/lib/dateTime';
 import {
   filterSelectedDayTimelineEvents,
   isTimelineEventLive,
@@ -16,16 +17,6 @@ interface TodayTimelineCardProps {
   timeFormat?: '24h' | '12h';
   onOpenCalendarExpanded: () => void;
   onOpenLinkedNote: (target: PendingNoteTarget) => void;
-}
-
-function formatEventTime(iso: string, timeFormat: '24h' | '12h'): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleTimeString([], {
-    hour: timeFormat === '12h' ? 'numeric' : '2-digit',
-    minute: '2-digit',
-    hour12: timeFormat === '12h',
-  });
 }
 
 export function TodayTimelineCard({
@@ -86,7 +77,10 @@ export function TodayTimelineCard({
             const isLive = isToday && isTimelineEventLive(evt, nowMs);
             const timeLabel = evt.isAllDay
               ? 'All day'
-              : formatEventTime(evt.startAt, timeFormat);
+              : formatClockTime(evt.startAt, timeFormat, {
+                  hour: timeFormat === '12h' ? 'numeric' : '2-digit',
+                  locale: [],
+                });
             const masterId = evt.seriesMasterId ?? evt.id;
             const occStart = evt.isRecurring
               ? evt.occurrenceStartAt ?? evt.startAt

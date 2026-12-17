@@ -12,6 +12,7 @@ import {
   CloseIcon,
   PlusIcon,
 } from '../../shared/components/Icons';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 const COMMON_UNITS = [
   'g',
@@ -245,7 +246,7 @@ export function RecipeIngredientsPanel({
         .then(setCatalog)
         .catch(() => {});
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save recipe ingredients.');
+      setError(errorMessage(err, 'Failed to save recipe ingredients.'));
     } finally {
       setSaving(false);
     }

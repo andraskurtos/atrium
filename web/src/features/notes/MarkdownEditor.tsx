@@ -28,6 +28,7 @@ import {
 import { createPortal } from 'react-dom';
 import { findFrontmatterRange } from './frontmatter';
 import { markdownFormattingKeymap } from './markdownCommands';
+import { hasOddLeadingBackslashes } from './markdownScanning';
 import {
   atriumEditorTheme,
   atriumMarkdownHighlight,
@@ -126,11 +127,7 @@ function hasUnclosedWikilinkBeforeCol(lineText: string, col: number): boolean {
       return false;
     }
     if (lineText[i] === '[' && lineText[i + 1] === '[') {
-      let backslashes = 0;
-      for (let b = i - 1; b >= 0 && lineText[b] === '\\'; b -= 1) {
-        backslashes += 1;
-      }
-      if (backslashes % 2 === 1) return false;
+      if (hasOddLeadingBackslashes(lineText, i)) return false;
       if (i > 0 && lineText[i - 1] === '!') return false;
       return true;
     }

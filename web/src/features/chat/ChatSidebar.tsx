@@ -1,18 +1,10 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type ClipboardEvent,
-  type DragEvent,
-  type FormEvent,
-  type KeyboardEvent,
-} from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { downloadAttachment } from '../notes/attachmentsClient';
-import { formatRelativeTime } from '../account/authClient';
-import { uploadChatAttachment } from './chatClient';
+import { formatRelativeTime } from '../../shared/lib/dateTime';
 import { sanitizeMarkdownUrl } from '../notes/markdownUtils';
 import { useVoice } from './useVoice';
+import { ChatComposer } from './ChatComposer';
+import { useChatAttachments } from './useChatAttachments';
 import type {
   AiModel,
   ChatAttachment,
@@ -122,10 +114,8 @@ export function ChatSidebar({
     }, 220);
     return () => window.clearTimeout(timer);
   }, [isOpen, rendered]);
-  const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
-  const [uploadingFiles, setUploadingFiles] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [isDragOver, setIsDragOver] = useState(false);
+  const chatAttachments = useChatAttachments();
+  const { pendingAttachments, uploadingFiles, isDragOver } = chatAttachments;
   const [voiceMode, setVoiceMode] = useState(false);
   const [voiceHeardBanner, setVoiceHeardBanner] = useState<string | null>(null);
   const voiceModeRef = useRef(false);
@@ -146,7 +136,6 @@ export function ChatSidebar({
   const isNearBottomRef = useRef(true);
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleMessagesScroll = () => {
     const el = messagesContainerRef.current;
@@ -285,74 +274,6 @@ export function ChatSidebar({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, isFullscreen, onClose, onToggleFullscreen]);
 
-  async function handleUploadFiles(fileList: FileList | File[]) {
-    const files = Array.from(fileList);
-    if (files.length === 0) return;
-
-    const remainingSlots = 5 - pendingAttachments.length;
-    if (remainingSlots <= 0) {
-      setUploadError('Maximum 5 attachments per message.');
-      return;
-    }
-
-    const toUpload = files.slice(0, remainingSlots);
-    setUploadError(null);
-    setUploadingFiles(true);
-    try {
-      const uploaded: ChatAttachment[] = [];
-      for (const file of toUpload) {
-        const dto = await uploadChatAttachment(file);
-        uploaded.push(dto);
-      }
-      setPendingAttachments((prev) => [...prev, ...uploaded]);
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'File upload failed.');
-    } finally {
-      setUploadingFiles(false);
-    }
-  }
-
-  function handleFileInputChange(e: ChangeEvent<HTMLInputElement>) {
-    if (e.target.files) {
-      void handleUploadFiles(e.target.files);
-    }
-    e.target.value = '';
-  }
-
-  function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
-    const items = e.clipboardData?.items;
-    if (!items) return;
-    const files: File[] = [];
-    for (let i = 0; i < items.length; i += 1) {
-      if (items[i].kind === 'file') {
-        const f = items[i].getAsFile();
-        if (f) files.push(f);
-      }
-    }
-    if (files.length > 0) {
-      e.preventDefault();
-      void handleUploadFiles(files);
-    }
-  }
-
-  function handleDragOver(e: DragEvent<HTMLElement>) {
-    e.preventDefault();
-    if (!isDragOver) setIsDragOver(true);
-  }
-
-  function handleDragLeave(e: DragEvent<HTMLElement>) {
-    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-    setIsDragOver(false);
-  }
-
-  function handleDrop(e: DragEvent<HTMLElement>) {
-    e.preventDefault();
-    setIsDragOver(false);
-    if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
-      void handleUploadFiles(e.dataTransfer.files);
-    }
-  }
-
   function submitDraft() {
     voice.stopSpeaking();
     voice.cancelListening();
@@ -363,22 +284,10 @@ export function ChatSidebar({
     const prompt = trimmed || 'Analyze the attached file(s).';
     const atts = pendingAttachments;
     setDraft('');
-    setPendingAttachments([]);
-    setUploadError(null);
+    chatAttachments.clearAttachments();
+    chatAttachments.clearUploadError();
     isNearBottomRef.current = true;
     onSend(prompt, atts);
-  }
-
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    submitDraft();
-  }
-
-  function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      submitDraft();
-    }
   }
 
   function handleCitationClick(citation: ChatCitation) {
@@ -535,9 +444,9 @@ export function ChatSidebar({
         data-chat-mode={resolvedMode}
         role="complementary"
         aria-label="Atrium AI Assistant"
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
+        onDragOver={chatAttachments.handleDragOver}
+        onDragLeave={chatAttachments.handleDragLeave}
+        onDrop={chatAttachments.handleDrop}
       >
         {isDragOver && (
           <div className="chat-drop-overlay" aria-hidden="true">
@@ -733,256 +642,124 @@ export function ChatSidebar({
               </div>
             </div>
 
-            <form className="chat-sidebar-composer" onSubmit={handleSubmit}>
-              <div className="chat-composer-inner">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  hidden
-                  accept=".ics,.pdf,.docx,.pptx,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp"
-                  onChange={handleFileInputChange}
-                />
-
-                {pendingAttachments.length > 0 && (
-                  <div className="chat-pending-attachments">
-                    {pendingAttachments.map((att) => (
-                      <span key={att.id} className="chat-attachment-chip is-pending">
-                        <span aria-hidden="true">
-                          {att.kind === 'image'
-                            ? '🖼️'
-                            : att.kind === 'ics'
-                              ? '📅'
-                              : '📎'}
-                        </span>
-                        <span className="chat-attachment-name">{att.fileName}</span>
-                        <button
-                          type="button"
-                          className="chat-attachment-remove"
-                          onClick={() =>
-                            setPendingAttachments((prev) =>
-                              prev.filter((x) => x.id !== att.id),
-                            )
-                          }
-                          aria-label={`Remove ${att.fileName}`}
-                        >
-                          ×
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                {uploadError && (
-                  <p className="field-error chat-upload-error" role="alert">
-                    {uploadError}
+            <ChatComposer
+              attachments={chatAttachments}
+              voice={voice}
+              voiceHeardBanner={voiceHeardBanner}
+              onVoiceTranscript={(t) =>
+                handleVoiceTurnTranscriptRef.current(t)
+              }
+              draft={draft}
+              onDraftChange={setDraft}
+              onSubmit={submitDraft}
+              streaming={streaming}
+              onStop={onStop}
+              accept=".ics,.pdf,.docx,.pptx,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp"
+              placeholder={
+                !isConfigured
+                  ? 'Configure AI settings in Account first…'
+                  : isCourseScoped
+                    ? `Ask about ${scope.courseLabel || 'this course'}…`
+                    : 'Ask anything, paste a syllabus link, or drop a Neptun .ics…'
+              }
+              textareaRef={inputRef}
+              isConfigured={isConfigured}
+              loadingThread={loadingThread}
+              hint={(() => {
+                const hasPendingImage = pendingAttachments.some(
+                  (a) => a.kind === 'image',
+                );
+                if (!hasPendingImage) return null;
+                const activeModel = models.find((m) => m.id === selectedModelId);
+                if (activeModel?.supportsVision) return null;
+                const visionFallback = models.find(
+                  (m) => m.id === defaultVisionModelId && m.supportsVision,
+                );
+                return (
+                  <p className="meta-text chat-vision-hint">
+                    {visionFallback
+                      ? `Images will auto-route to ${visionFallback.displayName}.`
+                      : 'No vision model configured — enable a vision model in Account → AI Assistant.'}
                   </p>
+                );
+              })()}
+            >
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon-sm chat-attach-btn"
+                disabled={!isConfigured || streaming || uploadingFiles}
+                onClick={() => chatAttachments.openFilePicker()}
+                title="Attach .ics, PDF, DOCX, PPTX, text, or image"
+                aria-label="Attach file"
+              >
+                {uploadingFiles ? (
+                  '…'
+                ) : (
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                  </svg>
                 )}
-
-                {(voice.ttsError || voice.sttError) && (
-                  <p className="field-error chat-upload-error" role="alert">
-                    {voice.ttsError || voice.sttError}
-                  </p>
-                )}
-
-                {(voice.isListening || voice.sttBusy || voiceHeardBanner) && (
-                  <div className="voice-live-banner" aria-live="polite">
-                    {voice.sttBusy ? (
-                      <span>Transcribing speech…</span>
-                    ) : voice.isListening ? (
-                      <span>
-                        <span className="voice-live-dot" aria-hidden="true" />{' '}
-                        {voice.interimText || 'Listening…'}
-                      </span>
-                    ) : (
-                      <span>Heard: &ldquo;{voiceHeardBanner}&rdquo;</span>
-                    )}
-                  </div>
-                )}
-
-                {(() => {
-                  const hasPendingImage = pendingAttachments.some(
-                    (a) => a.kind === 'image',
-                  );
-                  if (!hasPendingImage) return null;
-                  const activeModel = models.find((m) => m.id === selectedModelId);
-                  if (activeModel?.supportsVision) return null;
-                  const visionFallback = models.find(
-                    (m) => m.id === defaultVisionModelId && m.supportsVision,
-                  );
-                  return (
-                    <p className="meta-text chat-vision-hint">
-                      {visionFallback
-                        ? `Images will auto-route to ${visionFallback.displayName}.`
-                        : 'No vision model configured — enable a vision model in Account → AI Assistant.'}
-                    </p>
-                  );
-                })()}
-
-                <div className="chat-composer-pill">
-                  <textarea
-                    ref={inputRef}
-                    className="chat-composer-input"
-                    rows={1}
-                    value={draft}
-                    disabled={!isConfigured || streaming || loadingThread}
-                    onChange={(e) => {
-                      if (voice.speakingId || voice.ttsLoadingId) {
-                        voice.stopSpeaking();
-                      }
-                      setDraft(e.target.value);
-                      const el = e.currentTarget;
-                      el.style.height = 'auto';
-                      el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
-                    }}
-                    onKeyDown={handleKeyDown}
-                    onPaste={handlePaste}
-                    placeholder={
-                      !isConfigured
-                        ? 'Configure AI settings in Account first…'
-                        : isCourseScoped
-                          ? `Ask about ${scope.courseLabel || 'this course'}…`
-                          : 'Ask anything, paste a syllabus link, or drop a Neptun .ics…'
-                    }
-                  />
-                  <div className="chat-composer-footer">
-                    <div className="chat-composer-tools">
-                      <button
-                        type="button"
-                        className={`btn btn-ghost btn-icon-sm voice-dictate-btn ${
-                          voice.isListening ? 'is-recording voice-recording-pulse' : ''
-                        }`}
-                        disabled={!isConfigured || streaming || loadingThread || voice.sttBusy}
-                        aria-pressed={voice.isListening}
-                        aria-label={voice.isListening ? 'Stop dictation' : 'Dictate message'}
-                        title={voice.isListening ? 'Stop dictation' : 'Dictate with microphone'}
-                        onClick={() => {
-                          if (voice.isListening) {
-                            voice.stopListening();
-                          } else {
-                            voice.stopSpeaking();
-                            voice.startListening((t) =>
-                              handleVoiceTurnTranscriptRef.current(t),
-                            );
-                          }
-                        }}
-                      >
-                        {voice.sttBusy ? (
-                          '…'
-                        ) : voice.isListening ? (
-                          '■'
-                        ) : (
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <rect x="9" y="2" width="6" height="12" rx="3" />
-                            <path d="M5 10a7 7 0 0 0 14 0" />
-                            <line x1="12" y1="17" x2="12" y2="21" />
-                          </svg>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon-sm chat-attach-btn"
-                        disabled={!isConfigured || streaming || uploadingFiles}
-                        onClick={() => fileInputRef.current?.click()}
-                        title="Attach .ics, PDF, DOCX, PPTX, text, or image"
-                        aria-label="Attach file"
-                      >
-                        {uploadingFiles ? (
-                          '…'
-                        ) : (
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-                          </svg>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        className={`chat-mode-toggle ${enableWebSearch ? 'is-active' : ''}`}
-                        disabled={streaming}
-                        aria-pressed={enableWebSearch}
-                        onClick={onToggleWebSearch}
-                        title={
-                          enableWebSearch
-                            ? 'Web search enabled (click to disable)'
-                            : 'Web search disabled (click to enable)'
-                        }
-                      >
-                        Web
-                      </button>
-                      <button
-                        type="button"
-                        className={`chat-mode-toggle ${allowWriteTools ? 'is-active' : ''}`}
-                        disabled={streaming}
-                        aria-pressed={allowWriteTools}
-                        onClick={onToggleWriteTools}
-                        title={
-                          allowWriteTools
-                            ? 'Assistant can read and create/edit items (click for Read-only)'
-                            : 'Assistant is Read-only (click to allow Read + Write)'
-                        }
-                      >
-                        {allowWriteTools ? 'Write' : 'Read-only'}
-                      </button>
-                      {onOpenLearnPicker && (
-                        <button
-                          type="button"
-                          className="chat-mode-toggle"
-                          disabled={!isConfigured || streaming}
-                          onClick={() =>
-                            onOpenLearnPicker(
-                              scope.courseId ? { courseIds: [scope.courseId] } : undefined,
-                            )
-                          }
-                          title="Launch structured Learn Mode with split-view textbook & diagnostic check"
-                        >
-                          Learn
-                        </button>
-                      )}
-                      {models.length > 0 && (
-                        <select
-                          className="chat-model-picker"
-                          aria-label="Select AI model"
-                          value={selectedModelId ?? models[0]?.id ?? ''}
-                          disabled={streaming}
-                          onChange={(e) => onSelectModel(e.target.value)}
-                        >
-                          {models.map((m) => (
-                            <option key={m.id} value={m.id}>
-                              {m.displayName}
-                              {m.supportsVision ? ' · Vision' : ''}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </div>
-                    {streaming ? (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-xs"
-                        onClick={onStop}
-                      >
-                        Stop
-                      </button>
-                    ) : (
-                      <button
-                        type="submit"
-                        className="chat-composer-send-btn"
-                        aria-label="Send message"
-                        title="Send (Enter)"
-                        disabled={
-                          !isConfigured ||
-                          loadingThread ||
-                          uploadingFiles ||
-                          (!draft.trim() && pendingAttachments.length === 0)
-                        }
-                      >
-                        ↑
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </form>
+              </button>
+              <button
+                type="button"
+                className={`chat-mode-toggle ${enableWebSearch ? 'is-active' : ''}`}
+                disabled={streaming}
+                aria-pressed={enableWebSearch}
+                onClick={onToggleWebSearch}
+                title={
+                  enableWebSearch
+                    ? 'Web search enabled (click to disable)'
+                    : 'Web search disabled (click to enable)'
+                }
+              >
+                Web
+              </button>
+              <button
+                type="button"
+                className={`chat-mode-toggle ${allowWriteTools ? 'is-active' : ''}`}
+                disabled={streaming}
+                aria-pressed={allowWriteTools}
+                onClick={onToggleWriteTools}
+                title={
+                  allowWriteTools
+                    ? 'Assistant can read and create/edit items (click for Read-only)'
+                    : 'Assistant is Read-only (click to allow Read + Write)'
+                }
+              >
+                {allowWriteTools ? 'Write' : 'Read-only'}
+              </button>
+              {onOpenLearnPicker && (
+                <button
+                  type="button"
+                  className="chat-mode-toggle"
+                  disabled={!isConfigured || streaming}
+                  onClick={() =>
+                    onOpenLearnPicker(
+                      scope.courseId ? { courseIds: [scope.courseId] } : undefined,
+                    )
+                  }
+                  title="Launch structured Learn Mode with split-view textbook & diagnostic check"
+                >
+                  Learn
+                </button>
+              )}
+              {models.length > 0 && (
+                <select
+                  className="chat-model-picker"
+                  aria-label="Select AI model"
+                  value={selectedModelId ?? models[0]?.id ?? ''}
+                  disabled={streaming}
+                  onChange={(e) => onSelectModel(e.target.value)}
+                >
+                  {models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.displayName}
+                      {m.supportsVision ? ' · Vision' : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </ChatComposer>
           </div>
         </div>
       </aside>

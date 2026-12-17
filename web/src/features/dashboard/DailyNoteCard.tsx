@@ -13,6 +13,7 @@ import {
   type OpenWikilinkDetail,
   type WikilinkNoteEntry,
 } from '../notes/noteWikilinks';
+import { errorMessage as formatErrorMessage } from '../../shared/lib/errorMessage';
 
 const MarkdownEditor = lazy(() =>
   import('../notes/MarkdownEditor').then((m) => ({ default: m.MarkdownEditor })),
@@ -108,7 +109,7 @@ export function DailyNoteCard({
         ) {
           setSaveState('error');
           setErrorMessage(
-            err instanceof Error ? err.message : 'Could not save daily note.',
+            formatErrorMessage(err, 'Could not save daily note.'),
           );
         }
       }

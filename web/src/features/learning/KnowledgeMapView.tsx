@@ -6,7 +6,10 @@ import {
   forceManyBody,
   forceSimulation,
 } from 'd3-force';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
+import { DialogHeader } from '../../shared/components/DialogHeader';
+import { InlineConfirm } from '../../shared/components/InlineConfirm';
 import {
   buildLearnScopeFromConcept,
   computeConceptNodeRadius,
@@ -45,6 +48,7 @@ import type {
 } from '../../types/atrium';
 import { CloseIcon, GraduationCapIcon, PlusIcon } from '../../shared/components/Icons';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 const MASTERY_BANDS: MasteryBand[] = ['mastered', 'learning', 'due', 'unassessed'];
 
@@ -155,7 +159,7 @@ export function KnowledgeMapView({
       setSettings(st);
       setTombstones(tombstonesList);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load Knowledge Map.');
+      setError(errorMessage(err, 'Failed to load Knowledge Map.'));
     } finally {
       setLoading(false);
     }
@@ -821,7 +825,7 @@ function ConceptInspector({
   const [editSummary, setEditSummary] = useState(concept.summary);
   const [editOverride, setEditOverride] = useState(concept.masteryOverride?.toString() ?? '');
   const [saving, setSaving] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const conceptDeleteConfirm = useConfirmTarget<string>();
   const [mergeOpen, setMergeOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -852,7 +856,7 @@ function ConceptInspector({
       setEditing(false);
       await onMutate();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save concept.');
+      setError(errorMessage(err, 'Failed to save concept.'));
     } finally {
       setSaving(false);
     }
@@ -860,7 +864,7 @@ function ConceptInspector({
 
   const handleDelete = async () => {
     await deleteKnowledgeConcept(concept.id);
-    setConfirmDelete(false);
+    conceptDeleteConfirm.cancel();
     onClose();
     await onMutate();
   };
@@ -881,7 +885,7 @@ function ConceptInspector({
       setConnRationale('');
       await onMutate();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add connection.');
+      setError(errorMessage(err, 'Failed to add connection.'));
     }
   };
 
@@ -1058,21 +1062,26 @@ function ConceptInspector({
       )}
 
       <div className="kg-danger-zone">
-        {!confirmDelete ? (
-          <button type="button" className="btn btn-danger btn-xs" onClick={() => setConfirmDelete(true)}>
+        {!conceptDeleteConfirm.isConfirming(concept.id) ? (
+          <button
+            type="button"
+            className="btn btn-danger btn-xs"
+            onClick={() => conceptDeleteConfirm.request(concept.id)}
+          >
             Delete concept
           </button>
         ) : (
           <div className="kg-confirm-delete">
             <span className="kg-meta">Deleted concepts become tombstones and can be restored.</span>
-            <div className="kg-confirm-actions">
-              <button type="button" className="btn btn-secondary btn-xs" onClick={() => setConfirmDelete(false)}>
-                Cancel
-              </button>
-              <button type="button" className="btn btn-danger btn-xs" onClick={() => void handleDelete()}>
-                Confirm delete
-              </button>
-            </div>
+            <InlineConfirm
+              className="kg-confirm-actions"
+              confirmClassName="btn btn-danger btn-xs"
+              cancelClassName="btn btn-secondary btn-xs"
+              confirmLabel="Confirm delete"
+              cancelFirst
+              onCancel={conceptDeleteConfirm.cancel}
+              onConfirm={() => void handleDelete()}
+            />
           </div>
         )}
       </div>
@@ -1104,7 +1113,7 @@ function MergeControl({
       await mergeKnowledgeConcepts(conceptId, targetId.trim());
       await onMerged(targetId.trim());
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Merge failed.');
+      setError(errorMessage(err, 'Merge failed.'));
       setBusy(false);
     }
   };
@@ -1148,28 +1157,12 @@ function AddConceptModal({
   onClose: () => void;
   onCreate: (input: { canonicalName: string; domain?: string | null; summary?: string | null }) => Promise<void>;
 }) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const { dialogRef, dialogProps } = useNativeDialog({ isOpen: open, onClose });
   const [name, setName] = useState('');
   const [domain, setDomain] = useState('');
   const [summary, setSummary] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open) {
-      if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    return attachClosedByFallback(dialog, onClose);
-  }, [onClose]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -1187,20 +1180,26 @@ function AddConceptModal({
       setSummary('');
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create concept.');
+      setError(errorMessage(err, 'Failed to create concept.'));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <dialog ref={dialogRef} className="atrium-dialog kg-dialog" aria-labelledby="kg-add-title" {...({ closedby: 'any' } as Record<string, string>)}>
-      <div className="dialog-header">
-        <h2 id="kg-add-title" className="dialog-title">Add Concept</h2>
-        <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={onClose}>
-          <CloseIcon />
-        </button>
-      </div>
+    <dialog
+      ref={dialogRef}
+      className="atrium-dialog kg-dialog"
+      aria-labelledby="kg-add-title"
+      {...dialogProps}
+    >
+      <DialogHeader
+        titleId="kg-add-title"
+        title="Add Concept"
+        onClose={onClose}
+        closeLabel="Close"
+        closeButtonClassName="btn btn-ghost btn-icon"
+      />
       <form className="uni-form" onSubmit={submit}>
         <label className="field-group">
           <span className="field-label">Name</span>
@@ -1245,7 +1244,7 @@ function SyncSettingsModal({
   onSyncNotes: (input: { allOptedIn?: boolean }) => Promise<void>;
   onRestoreTombstone: (id: string) => Promise<void>;
 }) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const { dialogRef, dialogProps } = useNativeDialog({ isOpen: open, onClose });
   const [autoExtract, setAutoExtract] = useState(settings?.autoExtractNotesToGraph ?? false);
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -1253,22 +1252,6 @@ function SyncSettingsModal({
   useEffect(() => {
     if (settings) setAutoExtract(settings.autoExtractNotesToGraph);
   }, [settings]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open) {
-      if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    return attachClosedByFallback(dialog, onClose);
-  }, [onClose]);
 
   const toggle = async () => {
     const next = !autoExtract;
@@ -1290,13 +1273,19 @@ function SyncSettingsModal({
   };
 
   return (
-    <dialog ref={dialogRef} className="atrium-dialog kg-dialog" aria-labelledby="kg-settings-title" {...({ closedby: 'any' } as Record<string, string>)}>
-      <div className="dialog-header">
-        <h2 id="kg-settings-title" className="dialog-title">Sync &amp; Settings</h2>
-        <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={onClose}>
-          <CloseIcon />
-        </button>
-      </div>
+    <dialog
+      ref={dialogRef}
+      className="atrium-dialog kg-dialog"
+      aria-labelledby="kg-settings-title"
+      {...dialogProps}
+    >
+      <DialogHeader
+        titleId="kg-settings-title"
+        title="Sync & Settings"
+        onClose={onClose}
+        closeLabel="Close"
+        closeButtonClassName="btn btn-ghost btn-icon"
+      />
       <div className="kg-settings-body">
         <label className="kg-toggle-label">
           <input type="checkbox" checked={autoExtract} onChange={() => void toggle()} />

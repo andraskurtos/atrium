@@ -5,7 +5,6 @@ import {
   useRef,
   useState,
   type ChangeEvent,
-  type FormEvent,
 } from 'react';
 import {
   deleteAttachment,
@@ -14,7 +13,9 @@ import {
   uploadAttachment,
 } from '../notes/attachmentsClient';
 import { CALENDAR_COLOR_PALETTE } from '../calendar/calendarClient';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useScopedLoad } from '../../shared/hooks/useScopedLoad';
+import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
+import { InlineConfirm } from '../../shared/components/InlineConfirm';
 import {
   MobileActionSheet,
   type ActionSheetItem,
@@ -36,19 +37,18 @@ import {
   formatLearnStageLabel,
 } from './learnHelpers';
 import {
-  createCurriculum,
-  createLearningModule,
-  createLearningTopic,
   deleteCurriculum,
   deleteLearningModule,
   deleteLearningTopic,
   getCurriculum,
   getReviewRecommendations,
   updateCurriculum,
-  updateLearningModule,
   updateLearningTopic,
 } from './learningClient';
-import { groupTopicsByModule } from './learningHelpers';
+import {
+  groupTopicsByModule,
+  sanitizeExternalUrl,
+} from './learningHelpers';
 import { getNotesTree } from '../notes/notesClient';
 import { listQuizzes } from '../study/quizClient';
 import type {
@@ -70,7 +70,6 @@ import type {
   ReviewRecommendation,
   StudyGuideJob,
   ThemePreference,
-  TopicExternalLink,
   UniversityExplainerDetail,
   UniversityExplainerSummary,
   UniversityFlashcardDeckSummary,
@@ -84,7 +83,6 @@ import {
   ArrowLeftIcon,
   CalendarIcon,
   CardsIcon,
-  CloseIcon,
   GraduationCapIcon,
   LearningIcon,
   NoteIcon,
@@ -96,6 +94,11 @@ import {
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import { QuizGeneratorModal } from '../study/QuizGeneratorModal';
 import { KnowledgeMapView } from './KnowledgeMapView';
+import { CurriculumFormModal } from './CurriculumFormModal';
+import { ModuleFormModal } from './ModuleFormModal';
+import { TopicFormModal } from './TopicFormModal';
+import { errorMessage } from '../../shared/lib/errorMessage';
+import { useBusyIds } from '../../shared/hooks/useBusyIds';
 
 export type LearningSubTab = 'curriculums' | 'sessions' | 'graph' | 'review';
 
@@ -170,20 +173,6 @@ const CURRICULUM_STATUS_LABELS: Record<LearningCurriculumStatus, string> = {
   completed: 'Completed',
   archived: 'Archived',
 };
-
-function sanitizeExternalUrl(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      return parsed.toString();
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
 
 function getMasteryToneClass(
   effective: number | null,
@@ -327,6 +316,7 @@ export function LearningPage({
     Record<string, string>
   >({});
   const [busyQueueKey, setBusyQueueKey] = useState<string | null>(null);
+  const { isBusy: isItemBusy, run: runBusy } = useBusyIds();
 
   // Learn Sessions archive state
   const [learnSessions, setLearnSessions] = useState<LearnSessionSummary[]>([]);
@@ -335,12 +325,7 @@ export function LearningPage({
   const [sessionStageFilter, setSessionStageFilter] = useState<
     'all' | 'active' | 'completed'
   >('all');
-  const [confirmDeleteSessionId, setConfirmDeleteSessionId] = useState<
-    string | null
-  >(null);
-  const [deletingSessionId, setDeletingSessionId] = useState<string | null>(
-    null,
-  );
+  const sessionDeleteConfirm = useConfirmTarget<string>();
   const [removeGraphLinksOnDelete, setRemoveGraphLinksOnDelete] =
     useState(false);
 
@@ -353,66 +338,26 @@ export function LearningPage({
   );
 
   // Inline delete confirmations & busy state
-  const [confirmDeleteCurriculumId, setConfirmDeleteCurriculumId] = useState<
-    string | null
-  >(null);
-  const [confirmDeleteModuleId, setConfirmDeleteModuleId] = useState<
-    string | null
-  >(null);
-  const [confirmDeleteTopicId, setConfirmDeleteTopicId] = useState<
-    string | null
-  >(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const curriculumDeleteConfirm = useConfirmTarget<string>();
+  const moduleDeleteConfirm = useConfirmTarget<string>();
+  const topicDeleteConfirm = useConfirmTarget<string>();
   const [mobileSheet, setMobileSheet] = useState<{
     title: string;
     subtitle?: string;
     actions: ActionSheetItem[];
   } | null>(null);
 
-  // Curriculum modal state
-  const [curriculumModalOpen, setCurriculumModalOpen] = useState(false);
-  const [editingCurriculum, setEditingCurriculum] =
-    useState<LearningCurriculumSummary | null>(null);
-  const [currTitle, setCurrTitle] = useState('');
-  const [currGoal, setCurrGoal] = useState('');
-  const [currDescription, setCurrDescription] = useState('');
-  const [currColor, setCurrColor] = useState<string>(CALENDAR_COLOR_PALETTE[2]);
-  const [currStatus, setCurrStatus] =
-    useState<LearningCurriculumStatus>('active');
-  const [currError, setCurrError] = useState<string | null>(null);
-  const [currSaving, setCurrSaving] = useState(false);
-
-  // Module modal state
-  const [moduleModalOpen, setModuleModalOpen] = useState(false);
-  const [editingModule, setEditingModule] = useState<LearningModule | null>(
-    null,
-  );
-  const [modTitle, setModTitle] = useState('');
-  const [modDescription, setModDescription] = useState('');
-  const [modSortOrder, setModSortOrder] = useState('');
-  const [modError, setModError] = useState<string | null>(null);
-  const [modSaving, setModSaving] = useState(false);
-
-  // Topic modal state
-  const [topicModalOpen, setTopicModalOpen] = useState(false);
-  const [topicTargetModuleId, setTopicTargetModuleId] = useState<string>('');
-  const [editingTopic, setEditingTopic] = useState<LearningTopic | null>(null);
-  const [topicTitle, setTopicTitle] = useState('');
-  const [topicDescription, setTopicDescription] = useState('');
-  const [topicSortOrder, setTopicSortOrder] = useState('');
-  const [topicStatus, setTopicStatus] =
-    useState<LearningTopicStatus>('not_started');
-  const [topicTargetMastery, setTopicTargetMastery] = useState('80');
-  const [topicPrerequisiteIds, setTopicPrerequisiteIds] = useState<string[]>(
-    [],
-  );
-  const [topicLinks, setTopicLinks] = useState<TopicExternalLink[]>([]);
-  const [topicError, setTopicError] = useState<string | null>(null);
-  const [topicSaving, setTopicSaving] = useState(false);
-
-  const curriculumDialogRef = useRef<HTMLDialogElement | null>(null);
-  const moduleDialogRef = useRef<HTMLDialogElement | null>(null);
-  const topicDialogRef = useRef<HTMLDialogElement | null>(null);
+  // Form modal open-target state
+  const [curriculumModalTarget, setCurriculumModalTarget] = useState<{
+    curriculum: LearningCurriculumSummary | null;
+  } | null>(null);
+  const [moduleModalTarget, setModuleModalTarget] = useState<{
+    module: LearningModule | null;
+  } | null>(null);
+  const [topicModalTarget, setTopicModalTarget] = useState<{
+    moduleId: string;
+    topic: LearningTopic | null;
+  } | null>(null);
 
   useEffect(() => {
     if (initialCurriculumId) {
@@ -426,36 +371,6 @@ export function LearningPage({
     setActiveTab(initialTab);
   }, [initialTab]);
 
-  // Keep native dialogs synced & light-dismissible
-  useEffect(() => {
-    const sync = (dialog: HTMLDialogElement | null, open: boolean) => {
-      if (!dialog) return;
-      if (open && !dialog.open) dialog.showModal();
-      else if (!open && dialog.open) dialog.close();
-    };
-    sync(curriculumDialogRef.current, curriculumModalOpen);
-    sync(moduleDialogRef.current, moduleModalOpen);
-    sync(topicDialogRef.current, topicModalOpen);
-  }, [curriculumModalOpen, moduleModalOpen, topicModalOpen]);
-
-  useEffect(() => {
-    const dialog = curriculumDialogRef.current;
-    if (!dialog || !curriculumModalOpen) return;
-    return attachClosedByFallback(dialog, () => setCurriculumModalOpen(false));
-  }, [curriculumModalOpen]);
-
-  useEffect(() => {
-    const dialog = moduleDialogRef.current;
-    if (!dialog || !moduleModalOpen) return;
-    return attachClosedByFallback(dialog, () => setModuleModalOpen(false));
-  }, [moduleModalOpen]);
-
-  useEffect(() => {
-    const dialog = topicDialogRef.current;
-    if (!dialog || !topicModalOpen) return;
-    return attachClosedByFallback(dialog, () => setTopicModalOpen(false));
-  }, [topicModalOpen]);
-
   const loadCurriculumDetail = useCallback(async (curriculumId: string) => {
     setDetailLoading(true);
     setDetailError(null);
@@ -464,7 +379,7 @@ export function LearningPage({
       setCurriculumDetail(detail);
     } catch (err) {
       setDetailError(
-        err instanceof Error ? err.message : 'Could not load curriculum.',
+        errorMessage(err, 'Could not load curriculum.'),
       );
       setCurriculumDetail(null);
     } finally {
@@ -524,9 +439,7 @@ export function LearningPage({
       setRecommendations(list);
     } catch (err) {
       setRecommendationsError(
-        err instanceof Error
-          ? err.message
-          : 'Could not load review recommendations.',
+        errorMessage(err, 'Could not load review recommendations.'),
       );
     } finally {
       setRecommendationsLoading(false);
@@ -545,7 +458,7 @@ export function LearningPage({
       setLearnSessions(list);
     } catch (err) {
       setSessionsError(
-        err instanceof Error ? err.message : 'Could not load Learn sessions.',
+        errorMessage(err, 'Could not load Learn sessions.'),
       );
     } finally {
       setSessionsLoading(false);
@@ -570,21 +483,21 @@ export function LearningPage({
   }, [curriculumDetail, curriculums, detailError, loading, selectedCurriculumId]);
 
   // Keep open explainer live when iterated in AI chat
-  useEffect(() => {
-    const currentId = activeExplainerIdRef.current;
-    if (!currentId || explainerRefreshKey === 0) return;
-    let active = true;
-    void getUniversityExplainer(currentId)
-      .then((detail) => {
-        if (active && activeExplainerIdRef.current === currentId) {
-          setActiveExplainer(detail);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [explainerRefreshKey]);
+  useScopedLoad({
+    enabled:
+      explainerRefreshKey !== 0 && Boolean(activeExplainerIdRef.current),
+    deps: [explainerRefreshKey],
+    load: async () => {
+      const currentId = activeExplainerIdRef.current;
+      if (!currentId) return null;
+      return { currentId, detail: await getUniversityExplainer(currentId) };
+    },
+    onSuccess: (result) => {
+      if (result && activeExplainerIdRef.current === result.currentId) {
+        setActiveExplainer(result.detail);
+      }
+    },
+  });
 
   const filteredCurriculums = useMemo(() => {
     if (statusFilter === 'all') return curriculums;
@@ -596,11 +509,6 @@ export function LearningPage({
     const flatTopics = curriculumDetail.modules.flatMap((m) => m.topics);
     return groupTopicsByModule(curriculumDetail.modules, flatTopics);
   }, [curriculumDetail]);
-
-  const allCurriculumTopics = useMemo(
-    () => curriculumDetail?.modules.flatMap((m) => m.topics) ?? [],
-    [curriculumDetail],
-  );
 
   const curriculumWideQuizzes = useMemo(
     () => curriculumQuizzes.filter((q) => !q.learningTopicId),
@@ -678,20 +586,18 @@ export function LearningPage({
   };
 
   async function handleConfirmDeleteSession(sessionId: string) {
-    if (deletingSessionId) return;
-    setDeletingSessionId(sessionId);
     try {
-      await deleteLearnSession(sessionId, { removeGraphLinks: removeGraphLinksOnDelete });
-      setLearnSessions((prev) => prev.filter((s) => s.id !== sessionId));
-      setConfirmDeleteSessionId(null);
-      setRemoveGraphLinksOnDelete(false);
-      onAnnounce?.('Deleted Learn session (saved Reference Notes preserved)');
+      await runBusy(sessionId, async () => {
+        await deleteLearnSession(sessionId, { removeGraphLinks: removeGraphLinksOnDelete });
+        setLearnSessions((prev) => prev.filter((s) => s.id !== sessionId));
+        sessionDeleteConfirm.cancel();
+        setRemoveGraphLinksOnDelete(false);
+        onAnnounce?.('Deleted Learn session (saved Reference Notes preserved)');
+      });
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not delete Learn session.',
+        errorMessage(err, 'Could not delete Learn session.'),
       );
-    } finally {
-      setDeletingSessionId(null);
     }
   }
 
@@ -704,7 +610,7 @@ export function LearningPage({
       setActiveExplainer(detail);
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not load explainer',
+        errorMessage(err, 'Could not load explainer'),
       );
     } finally {
       setLoadingExplainer(false);
@@ -773,7 +679,7 @@ export function LearningPage({
       onAnnounce?.(`Uploaded "${file.name}"`);
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not upload file',
+        errorMessage(err, 'Could not upload file'),
       );
     } finally {
       setUploadingTargetId(null);
@@ -802,7 +708,7 @@ export function LearningPage({
       onAnnounce?.(`Uploaded "${file.name}"`);
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not upload file',
+        errorMessage(err, 'Could not upload file'),
       );
     } finally {
       setUploadingTargetId(null);
@@ -824,7 +730,7 @@ export function LearningPage({
       onAnnounce?.(`Removed "${art.fileName}"`);
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not remove file',
+        errorMessage(err, 'Could not remove file'),
       );
     }
   };
@@ -832,329 +738,86 @@ export function LearningPage({
   // ── Curriculum CRUD Handlers ──
 
   const openCreateCurriculum = () => {
-    setEditingCurriculum(null);
-    setCurrTitle('');
-    setCurrGoal('');
-    setCurrDescription('');
-    setCurrColor(
-      CALENDAR_COLOR_PALETTE[curriculums.length % CALENDAR_COLOR_PALETTE.length],
-    );
-    setCurrStatus('active');
-    setCurrError(null);
-    setCurriculumModalOpen(true);
+    setCurriculumModalTarget({ curriculum: null });
   };
 
   const openEditCurriculum = (curriculum: LearningCurriculumSummary) => {
-    setEditingCurriculum(curriculum);
-    setCurrTitle(curriculum.title);
-    setCurrGoal(curriculum.goal ?? '');
-    setCurrDescription(curriculum.description ?? '');
-    setCurrColor(curriculum.color);
-    setCurrStatus(curriculum.status);
-    setCurrError(null);
-    setCurriculumModalOpen(true);
-  };
-
-  const handleSubmitCurriculum = async (e: FormEvent) => {
-    e.preventDefault();
-    setCurrError(null);
-    const trimmed = currTitle.trim();
-    if (!trimmed) {
-      setCurrError('Curriculum title is required.');
-      return;
-    }
-
-    setCurrSaving(true);
-    try {
-      if (editingCurriculum) {
-        const updated = await updateCurriculum(editingCurriculum.id, {
-          title: trimmed,
-          goal: currGoal.trim() || null,
-          description: currDescription.trim() || null,
-          color: currColor,
-          status: currStatus,
-        });
-        if (selectedCurriculumId === updated.id) {
-          setCurriculumDetail(updated);
-        }
-        onAnnounce?.(`Updated "${updated.title}"`);
-      } else {
-        const created = await createCurriculum({
-          title: trimmed,
-          goal: currGoal.trim() || null,
-          description: currDescription.trim() || null,
-          color: currColor,
-          status: currStatus,
-        });
-        setSelectedCurriculumId(created.id);
-        setCurriculumDetail(created);
-        onAnnounce?.(`Created curriculum "${created.title}"`);
-      }
-      await onRefreshCurriculums();
-      setCurriculumModalOpen(false);
-    } catch (err) {
-      setCurrError(
-        err instanceof Error ? err.message : 'Could not save curriculum.',
-      );
-    } finally {
-      setCurrSaving(false);
-    }
+    setCurriculumModalTarget({ curriculum });
   };
 
   const handleQuickCurriculumStatus = async (
     curriculum: LearningCurriculumDetail,
     nextStatus: LearningCurriculumStatus,
   ) => {
-    setBusyId(curriculum.id);
     try {
-      const updated = await updateCurriculum(curriculum.id, {
-        status: nextStatus,
+      await runBusy(curriculum.id, async () => {
+        const updated = await updateCurriculum(curriculum.id, {
+          status: nextStatus,
+        });
+        setCurriculumDetail(updated);
+        await onRefreshCurriculums();
+        onAnnounce?.(`Marked "${updated.title}" as ${nextStatus}`);
       });
-      setCurriculumDetail(updated);
-      await onRefreshCurriculums();
-      onAnnounce?.(`Marked "${updated.title}" as ${nextStatus}`);
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not update status',
+        errorMessage(err, 'Could not update status'),
       );
-    } finally {
-      setBusyId(null);
     }
   };
 
   const handleConfirmDeleteCurriculum = async (curriculumId: string) => {
-    setBusyId(curriculumId);
     try {
-      await deleteCurriculum(curriculumId);
-      setConfirmDeleteCurriculumId(null);
-      setSelectedCurriculumId(null);
-      setCurriculumDetail(null);
-      await onRefreshCurriculums();
-      void loadRecommendations();
-      onAnnounce?.('Deleted curriculum');
+      await runBusy(curriculumId, async () => {
+        await deleteCurriculum(curriculumId);
+        curriculumDeleteConfirm.cancel();
+        setSelectedCurriculumId(null);
+        setCurriculumDetail(null);
+        await onRefreshCurriculums();
+        void loadRecommendations();
+        onAnnounce?.('Deleted curriculum');
+      });
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not delete curriculum',
+        errorMessage(err, 'Could not delete curriculum'),
       );
-    } finally {
-      setBusyId(null);
     }
   };
 
   // ── Module CRUD Handlers ──
 
   const openCreateModule = () => {
-    setEditingModule(null);
-    setModTitle('');
-    setModDescription('');
-    setModSortOrder(
-      curriculumDetail ? String(curriculumDetail.modules.length + 1) : '1',
-    );
-    setModError(null);
-    setModuleModalOpen(true);
+    setModuleModalTarget({ module: null });
   };
 
-  const openEditModule = (mod: LearningModule) => {
-    setEditingModule(mod);
-    setModTitle(mod.title);
-    setModDescription(mod.description ?? '');
-    setModSortOrder(String(mod.sortOrder));
-    setModError(null);
-    setModuleModalOpen(true);
-  };
-
-  const handleSubmitModule = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!curriculumDetail) return;
-    setModError(null);
-    const trimmed = modTitle.trim();
-    if (!trimmed) {
-      setModError('Module title is required.');
-      return;
-    }
-
-    let parsedOrder: number | null = null;
-    if (modSortOrder.trim()) {
-      const n = Number.parseInt(modSortOrder.trim(), 10);
-      if (!Number.isFinite(n) || n < 0 || n > 10_000) {
-        setModError('Order must be an integer between 0 and 10000.');
-        return;
-      }
-      parsedOrder = n;
-    }
-
-    setModSaving(true);
-    try {
-      if (editingModule) {
-        await updateLearningModule(editingModule.id, {
-          title: trimmed,
-          description: modDescription.trim() || null,
-          sortOrder: parsedOrder,
-        });
-        onAnnounce?.(`Updated module "${trimmed}"`);
-      } else {
-        await createLearningModule(curriculumDetail.id, {
-          title: trimmed,
-          description: modDescription.trim() || null,
-          sortOrder: parsedOrder,
-        });
-        onAnnounce?.(`Added module "${trimmed}"`);
-      }
-      await loadCurriculumDetail(curriculumDetail.id);
-      await onRefreshCurriculums();
-      setModuleModalOpen(false);
-    } catch (err) {
-      setModError(
-        err instanceof Error ? err.message : 'Could not save module.',
-      );
-    } finally {
-      setModSaving(false);
-    }
+  const openEditModule = (module: LearningModule) => {
+    setModuleModalTarget({ module });
   };
 
   const handleDeleteModule = async (moduleId: string) => {
     if (!curriculumDetail) return;
-    setBusyId(moduleId);
     try {
-      await deleteLearningModule(moduleId);
-      setConfirmDeleteModuleId(null);
-      await loadCurriculumDetail(curriculumDetail.id);
-      await onRefreshCurriculums();
-      onAnnounce?.('Deleted module');
+      await runBusy(moduleId, async () => {
+        await deleteLearningModule(moduleId);
+        moduleDeleteConfirm.cancel();
+        await loadCurriculumDetail(curriculumDetail.id);
+        await onRefreshCurriculums();
+        onAnnounce?.('Deleted module');
+      });
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not delete module',
+        errorMessage(err, 'Could not delete module'),
       );
-    } finally {
-      setBusyId(null);
     }
   };
 
   // ── Topic CRUD Handlers ──
 
   const openCreateTopic = (mod: LearningModule) => {
-    setEditingTopic(null);
-    setTopicTargetModuleId(mod.id);
-    setTopicTitle('');
-    setTopicDescription('');
-    setTopicSortOrder(String(mod.topics.length + 1));
-    setTopicStatus('not_started');
-    setTopicTargetMastery('80');
-    setTopicPrerequisiteIds([]);
-    setTopicLinks([]);
-    setTopicError(null);
-    setTopicModalOpen(true);
+    setTopicModalTarget({ moduleId: mod.id, topic: null });
   };
 
   const openEditTopic = (topic: LearningTopic) => {
-    setEditingTopic(topic);
-    setTopicTargetModuleId(topic.moduleId);
-    setTopicTitle(topic.title);
-    setTopicDescription(topic.description ?? '');
-    setTopicSortOrder(String(topic.sortOrder));
-    setTopicStatus(topic.status);
-    setTopicTargetMastery(String(topic.targetMasteryPercent));
-    setTopicPrerequisiteIds(topic.prerequisiteTopicIds ?? []);
-    setTopicLinks(
-      (topic.externalLinks ?? []).map((link) => ({
-        title: link.title,
-        url: link.url,
-      })),
-    );
-    setTopicError(null);
-    setTopicModalOpen(true);
-  };
-
-  const handleTogglePrerequisite = (topicId: string) => {
-    setTopicPrerequisiteIds((prev) =>
-      prev.includes(topicId)
-        ? prev.filter((id) => id !== topicId)
-        : [...prev, topicId],
-    );
-  };
-
-  const handleSubmitTopic = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!curriculumDetail) return;
-    setTopicError(null);
-
-    const trimmedTitle = topicTitle.trim();
-    if (!trimmedTitle) {
-      setTopicError('Topic title is required.');
-      return;
-    }
-
-    let parsedOrder: number | null = null;
-    if (topicSortOrder.trim()) {
-      const n = Number.parseInt(topicSortOrder.trim(), 10);
-      if (!Number.isFinite(n) || n < 0 || n > 10_000) {
-        setTopicError('Order must be an integer between 0 and 10000.');
-        return;
-      }
-      parsedOrder = n;
-    }
-
-    const parsedTarget = Number.parseInt(topicTargetMastery.trim() || '80', 10);
-    if (!Number.isFinite(parsedTarget) || parsedTarget < 0 || parsedTarget > 100) {
-      setTopicError('Target mastery must be between 0 and 100%.');
-      return;
-    }
-
-    const cleanedLinks: TopicExternalLink[] = [];
-    for (const row of topicLinks) {
-      const rawUrl = row.url.trim();
-      const rawTitle = row.title.trim();
-      if (!rawUrl && !rawTitle) continue;
-      const safeUrl = sanitizeExternalUrl(rawUrl);
-      if (!safeUrl) {
-        setTopicError('External links must use a valid http:// or https:// URL.');
-        return;
-      }
-      cleanedLinks.push({
-        title: rawTitle || new URL(safeUrl).hostname,
-        url: safeUrl,
-      });
-    }
-
-    setTopicSaving(true);
-    try {
-      if (editingTopic) {
-        await updateLearningTopic(editingTopic.id, {
-          title: trimmedTitle,
-          description: topicDescription.trim() || null,
-          sortOrder: parsedOrder,
-          status: topicStatus,
-          targetMasteryPercent: parsedTarget,
-          prerequisiteTopicIds: topicPrerequisiteIds,
-          externalLinks: cleanedLinks,
-          moduleId:
-            topicTargetModuleId !== editingTopic.moduleId
-              ? topicTargetModuleId
-              : undefined,
-        });
-        onAnnounce?.(`Updated topic "${trimmedTitle}"`);
-      } else {
-        await createLearningTopic(topicTargetModuleId, {
-          title: trimmedTitle,
-          description: topicDescription.trim() || null,
-          sortOrder: parsedOrder,
-          status: topicStatus,
-          targetMasteryPercent: parsedTarget,
-          prerequisiteTopicIds: topicPrerequisiteIds,
-          externalLinks: cleanedLinks,
-        });
-        onAnnounce?.(`Added topic "${trimmedTitle}"`);
-      }
-      await loadCurriculumDetail(curriculumDetail.id);
-      await onRefreshCurriculums();
-      setTopicModalOpen(false);
-    } catch (err) {
-      setTopicError(
-        err instanceof Error ? err.message : 'Could not save topic.',
-      );
-    } finally {
-      setTopicSaving(false);
-    }
+    setTopicModalTarget({ moduleId: topic.moduleId, topic });
   };
 
   const handleQuickTopicStatus = async (
@@ -1162,39 +825,37 @@ export function LearningPage({
     nextStatus: LearningTopicStatus,
   ) => {
     if (!curriculumDetail) return;
-    setBusyId(topic.id);
     try {
-      await updateLearningTopic(topic.id, { status: nextStatus });
-      await loadCurriculumDetail(curriculumDetail.id);
-      await onRefreshCurriculums();
-      onAnnounce?.(
-        `"${topic.title}" marked ${TOPIC_STATUS_LABELS[nextStatus]}`,
-      );
+      await runBusy(topic.id, async () => {
+        await updateLearningTopic(topic.id, { status: nextStatus });
+        await loadCurriculumDetail(curriculumDetail.id);
+        await onRefreshCurriculums();
+        onAnnounce?.(
+          `"${topic.title}" marked ${TOPIC_STATUS_LABELS[nextStatus]}`,
+        );
+      });
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not update topic status',
+        errorMessage(err, 'Could not update topic status'),
       );
-    } finally {
-      setBusyId(null);
     }
   };
 
   const handleDeleteTopic = async (topicId: string) => {
     if (!curriculumDetail) return;
-    setBusyId(topicId);
     try {
-      await deleteLearningTopic(topicId);
-      setConfirmDeleteTopicId(null);
-      await loadCurriculumDetail(curriculumDetail.id);
-      await onRefreshCurriculums();
-      void loadRecommendations();
-      onAnnounce?.('Deleted topic');
+      await runBusy(topicId, async () => {
+        await deleteLearningTopic(topicId);
+        topicDeleteConfirm.cancel();
+        await loadCurriculumDetail(curriculumDetail.id);
+        await onRefreshCurriculums();
+        void loadRecommendations();
+        onAnnounce?.('Deleted topic');
+      });
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not delete topic',
+        errorMessage(err, 'Could not delete topic'),
       );
-    } finally {
-      setBusyId(null);
     }
   };
 
@@ -1245,7 +906,7 @@ export function LearningPage({
               onConsumeInitialCurriculumIdRef.current?.();
               setSelectedCurriculumId(null);
               setCurriculumDetail(null);
-              setConfirmDeleteCurriculumId(null);
+              curriculumDeleteConfirm.cancel();
             }}
           >
             <ArrowLeftIcon />
@@ -1289,7 +950,7 @@ export function LearningPage({
             <button
               type="button"
               className="btn btn-secondary btn-compact study-desktop-only"
-              disabled={busyId === detail.id}
+              disabled={isItemBusy(detail.id)}
               onClick={() =>
                 void handleQuickCurriculumStatus(
                   detail,
@@ -1306,29 +967,22 @@ export function LearningPage({
             >
               Edit
             </button>
-            {confirmDeleteCurriculumId === detail.id ? (
-              <div className="study-inline-confirm study-desktop-only">
-                <button
-                  type="button"
-                  className="btn btn-danger btn-compact"
-                  disabled={busyId === detail.id}
-                  onClick={() => void handleConfirmDeleteCurriculum(detail.id)}
-                >
-                  {busyId === detail.id ? 'Deleting…' : 'Confirm delete'}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-compact"
-                  onClick={() => setConfirmDeleteCurriculumId(null)}
-                >
-                  Cancel
-                </button>
-              </div>
+            {curriculumDeleteConfirm.isConfirming(detail.id) ? (
+              <InlineConfirm
+                className="study-inline-confirm study-desktop-only"
+                confirmClassName="btn btn-danger btn-compact"
+                cancelClassName="btn btn-ghost btn-compact"
+                confirmLabel="Confirm delete"
+                busyLabel="Deleting…"
+                busy={isItemBusy(detail.id)}
+                onCancel={curriculumDeleteConfirm.cancel}
+                onConfirm={() => void handleConfirmDeleteCurriculum(detail.id)}
+              />
             ) : (
               <button
                 type="button"
                 className="btn btn-ghost btn-compact study-danger-text study-desktop-only"
-                onClick={() => setConfirmDeleteCurriculumId(detail.id)}
+                onClick={() => curriculumDeleteConfirm.request(detail.id)}
               >
                 Delete
               </button>
@@ -1351,7 +1005,7 @@ export function LearningPage({
                     id: 'toggle-status',
                     label:
                       detail.status === 'active' ? 'Mark completed' : 'Reopen',
-                    disabled: busyId === detail.id,
+                    disabled: isItemBusy(detail.id),
                     onSelect: () =>
                       void handleQuickCurriculumStatus(
                         detail,
@@ -1368,7 +1022,7 @@ export function LearningPage({
                     label: 'Delete curriculum',
                     tone: 'danger',
                     confirmLabel: 'Confirm delete',
-                    disabled: busyId === detail.id,
+                    disabled: isItemBusy(detail.id),
                     onSelect: () =>
                       void handleConfirmDeleteCurriculum(detail.id),
                   },
@@ -1812,29 +1466,22 @@ export function LearningPage({
                       >
                         Edit
                       </button>
-                      {confirmDeleteModuleId === mod.id ? (
-                        <span className="study-inline-confirm study-desktop-only">
-                          <button
-                            type="button"
-                            className="btn btn-danger btn-xs"
-                            disabled={busyId === mod.id}
-                            onClick={() => void handleDeleteModule(mod.id)}
-                          >
-                            Confirm
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-xs"
-                            onClick={() => setConfirmDeleteModuleId(null)}
-                          >
-                            Cancel
-                          </button>
-                        </span>
+                      {moduleDeleteConfirm.isConfirming(mod.id) ? (
+                        <InlineConfirm
+                          as="span"
+                          className="study-inline-confirm study-desktop-only"
+                          confirmClassName="btn btn-danger btn-xs"
+                          cancelClassName="btn btn-ghost btn-xs"
+                          confirmLabel="Confirm"
+                          busy={isItemBusy(mod.id)}
+                          onCancel={moduleDeleteConfirm.cancel}
+                          onConfirm={() => void handleDeleteModule(mod.id)}
+                        />
                       ) : (
                         <button
                           type="button"
                           className="btn btn-ghost btn-xs study-danger-text study-desktop-only"
-                          onClick={() => setConfirmDeleteModuleId(mod.id)}
+                          onClick={() => moduleDeleteConfirm.request(mod.id)}
                         >
                           Delete
                         </button>
@@ -1857,7 +1504,7 @@ export function LearningPage({
                                 label: 'Delete module',
                                 tone: 'danger',
                                 confirmLabel: 'Confirm delete',
-                                disabled: busyId === mod.id,
+                                disabled: isItemBusy(mod.id),
                                 onSelect: () => void handleDeleteModule(mod.id),
                               },
                             ],
@@ -2001,7 +1648,7 @@ export function LearningPage({
                                   aria-label={`Status for ${topic.title}`}
                                   className="input-control learn-status-select"
                                   value={topic.status}
-                                  disabled={busyId === topic.id}
+                                  disabled={isItemBusy(topic.id)}
                                   onChange={(e) =>
                                     void handleQuickTopicStatus(
                                       topic,
@@ -2022,34 +1669,25 @@ export function LearningPage({
                                 >
                                   Edit
                                 </button>
-                                {confirmDeleteTopicId === topic.id ? (
-                                  <span className="study-inline-confirm study-desktop-only">
-                                    <button
-                                      type="button"
-                                      className="btn btn-danger btn-xs"
-                                      disabled={busyId === topic.id}
-                                      onClick={() =>
-                                        void handleDeleteTopic(topic.id)
-                                      }
-                                    >
-                                      Confirm
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="btn btn-ghost btn-xs"
-                                      onClick={() =>
-                                        setConfirmDeleteTopicId(null)
-                                      }
-                                    >
-                                      Cancel
-                                    </button>
-                                  </span>
+                                {topicDeleteConfirm.isConfirming(topic.id) ? (
+                                  <InlineConfirm
+                                    as="span"
+                                    className="study-inline-confirm study-desktop-only"
+                                    confirmClassName="btn btn-danger btn-xs"
+                                    cancelClassName="btn btn-ghost btn-xs"
+                                    confirmLabel="Confirm"
+                                    busy={isItemBusy(topic.id)}
+                                    onCancel={topicDeleteConfirm.cancel}
+                                    onConfirm={() =>
+                                      void handleDeleteTopic(topic.id)
+                                    }
+                                  />
                                 ) : (
                                   <button
                                     type="button"
                                     className="btn btn-ghost btn-xs study-danger-text study-desktop-only"
                                     onClick={() =>
-                                      setConfirmDeleteTopicId(topic.id)
+                                      topicDeleteConfirm.request(topic.id)
                                     }
                                   >
                                     Delete
@@ -2073,7 +1711,7 @@ export function LearningPage({
                                           label: 'Delete topic',
                                           tone: 'danger',
                                           confirmLabel: 'Confirm delete',
-                                          disabled: busyId === topic.id,
+                                          disabled: isItemBusy(topic.id),
                                           onSelect: () =>
                                             void handleDeleteTopic(topic.id),
                                         },
@@ -2942,7 +2580,7 @@ export function LearningPage({
                     </button>
                   )}
 
-                  {confirmDeleteSessionId === sessionItem.id ? (
+                  {sessionDeleteConfirm.isConfirming(sessionItem.id) ? (
                     <div className="learn-session-delete-confirm">
                       <span className="meta-text">
                         Saved Reference Notes &amp; Quizzes remain intact.
@@ -2955,33 +2593,24 @@ export function LearningPage({
                         />
                         <span>Also remove Knowledge Map links from this session</span>
                       </label>
-                      <div className="uni-inline-confirm">
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-compact"
-                          disabled={deletingSessionId === sessionItem.id}
-                          onClick={() =>
-                            void handleConfirmDeleteSession(sessionItem.id)
-                          }
-                        >
-                          {deletingSessionId === sessionItem.id
-                            ? 'Deleting…'
-                            : 'Confirm delete'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-compact"
-                          onClick={() => setConfirmDeleteSessionId(null)}
-                        >
-                          Cancel
-                        </button>
-                      </div>
+                      <InlineConfirm
+                        className="uni-inline-confirm"
+                        confirmClassName="btn btn-danger btn-compact"
+                        cancelClassName="btn btn-ghost btn-compact"
+                        confirmLabel="Confirm delete"
+                        busyLabel="Deleting…"
+                        busy={isItemBusy(sessionItem.id)}
+                        onCancel={sessionDeleteConfirm.cancel}
+                        onConfirm={() =>
+                          void handleConfirmDeleteSession(sessionItem.id)
+                        }
+                      />
                     </div>
                   ) : (
                     <button
                       type="button"
                       className="btn btn-ghost btn-compact uni-danger-text"
-                      onClick={() => setConfirmDeleteSessionId(sessionItem.id)}
+                      onClick={() => sessionDeleteConfirm.request(sessionItem.id)}
                     >
                       Delete
                     </button>
@@ -3056,457 +2685,68 @@ export function LearningPage({
             ? renderKnowledgeMapView()
             : renderReviewQueueView()}
 
-      {/* Curriculum Create / Edit Modal */}
-      <dialog
-        ref={curriculumDialogRef}
-        className="atrium-dialog"
-        aria-labelledby="learn-curriculum-dialog-title"
-        {...({ closedby: 'any' } as Record<string, string>)}
-        onCancel={(e) => {
-          e.preventDefault();
-          setCurriculumModalOpen(false);
-        }}
-        onClose={() => setCurriculumModalOpen(false)}
-      >
-        <div className="dialog-header">
-          <div>
-            <p className="kicker">Curriculum</p>
-            <h2 id="learn-curriculum-dialog-title" className="dialog-title">
-              {editingCurriculum ? 'Edit curriculum' : 'New curriculum'}
-            </h2>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-icon-sm"
-            onClick={() => setCurriculumModalOpen(false)}
-            aria-label="Close dialog"
-          >
-            <CloseIcon />
-          </button>
-        </div>
-
-        <form className="uni-form" onSubmit={(e) => void handleSubmitCurriculum(e)}>
-          <label className="field-group">
-            <span className="field-label">Title *</span>
-            <input
-              type="text"
-              className="input-control"
-              value={currTitle}
-              onChange={(e) => setCurrTitle(e.target.value)}
-              placeholder="e.g. Distributed Systems Foundations"
-              required
-            />
-          </label>
-
-          <label className="field-group">
-            <span className="field-label">Goal (optional)</span>
-            <input
-              type="text"
-              className="input-control"
-              value={currGoal}
-              onChange={(e) => setCurrGoal(e.target.value)}
-              placeholder="e.g. Implement Raft & pass systems interviews"
-            />
-          </label>
-
-          <label className="field-group">
-            <span className="field-label">Status</span>
-            <select
-              className="input-control"
-              value={currStatus}
-              onChange={(e) =>
-                setCurrStatus(e.target.value as LearningCurriculumStatus)
+      {curriculumModalTarget && (
+        <CurriculumFormModal
+          curriculum={curriculumModalTarget.curriculum}
+          defaultColor={
+            CALENDAR_COLOR_PALETTE[
+              curriculums.length % CALENDAR_COLOR_PALETTE.length
+            ]
+          }
+          onClose={() => setCurriculumModalTarget(null)}
+          onSaved={async ({ curriculum: savedCurriculum, created }) => {
+            if (created) {
+              setSelectedCurriculumId(savedCurriculum.id);
+              setCurriculumDetail(savedCurriculum);
+              onAnnounce?.(`Created curriculum "${savedCurriculum.title}"`);
+            } else {
+              if (selectedCurriculumId === savedCurriculum.id) {
+                setCurriculumDetail(savedCurriculum);
               }
-            >
-              <option value="active">Active</option>
-              <option value="completed">Completed</option>
-              <option value="archived">Archived</option>
-            </select>
-          </label>
+              onAnnounce?.(`Updated "${savedCurriculum.title}"`);
+            }
+            await onRefreshCurriculums();
+            setCurriculumModalTarget(null);
+          }}
+        />
+      )}
 
-          <div className="field-group">
-            <span className="field-label">Accent Color</span>
-            <div className="uni-color-swatches">
-              {CALENDAR_COLOR_PALETTE.map((hex) => (
-                <button
-                  key={hex}
-                  type="button"
-                  className={`uni-color-swatch ${
-                    currColor.toLowerCase() === hex.toLowerCase()
-                      ? 'is-selected'
-                      : ''
-                  }`}
-                  style={{ backgroundColor: hex }}
-                  aria-label={`Select color ${hex}`}
-                  aria-pressed={currColor.toLowerCase() === hex.toLowerCase()}
-                  onClick={() => setCurrColor(hex)}
-                />
-              ))}
-            </div>
-          </div>
+      {moduleModalTarget && (
+        <ModuleFormModal
+          curriculum={curriculumDetail}
+          module={moduleModalTarget.module}
+          onClose={() => setModuleModalTarget(null)}
+          onSaved={async ({ title, created }) => {
+            onAnnounce?.(
+              created ? `Added module "${title}"` : `Updated module "${title}"`,
+            );
+            if (curriculumDetail) {
+              await loadCurriculumDetail(curriculumDetail.id);
+              await onRefreshCurriculums();
+            }
+            setModuleModalTarget(null);
+          }}
+        />
+      )}
 
-          <label className="field-group">
-            <span className="field-label">Description (optional)</span>
-            <textarea
-              className="input-control uni-textarea"
-              rows={3}
-              value={currDescription}
-              onChange={(e) => setCurrDescription(e.target.value)}
-              placeholder="Scope, key textbooks, or milestones…"
-            />
-          </label>
-
-          {currError && (
-            <p className="form-error" role="alert">
-              {currError}
-            </p>
-          )}
-
-          <div className="uni-dialog-footer">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setCurriculumModalOpen(false)}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={currSaving}
-            >
-              {currSaving
-                ? 'Saving…'
-                : editingCurriculum
-                  ? 'Save changes'
-                  : 'Create curriculum'}
-            </button>
-          </div>
-        </form>
-      </dialog>
-
-      {/* Module Create / Edit Modal */}
-      <dialog
-        ref={moduleDialogRef}
-        className="atrium-dialog"
-        aria-labelledby="learn-module-dialog-title"
-        {...({ closedby: 'any' } as Record<string, string>)}
-        onCancel={(e) => {
-          e.preventDefault();
-          setModuleModalOpen(false);
-        }}
-        onClose={() => setModuleModalOpen(false)}
-      >
-        <div className="dialog-header">
-          <div>
-            <p className="kicker">Module</p>
-            <h2 id="learn-module-dialog-title" className="dialog-title">
-              {editingModule ? 'Edit module' : 'Add module'}
-            </h2>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-icon-sm"
-            onClick={() => setModuleModalOpen(false)}
-            aria-label="Close dialog"
-          >
-            <CloseIcon />
-          </button>
-        </div>
-
-        <form className="uni-form" onSubmit={(e) => void handleSubmitModule(e)}>
-          <div className="form-grid-2">
-            <label className="field-group">
-              <span className="field-label">Module Title *</span>
-              <input
-                type="text"
-                className="input-control"
-                value={modTitle}
-                onChange={(e) => setModTitle(e.target.value)}
-                placeholder="e.g. Consensus & Replication"
-                required
-              />
-            </label>
-            <label className="field-group">
-              <span className="field-label">Sort Order</span>
-              <input
-                type="number"
-                min="0"
-                max="10000"
-                className="input-control mono-num"
-                value={modSortOrder}
-                onChange={(e) => setModSortOrder(e.target.value)}
-              />
-            </label>
-          </div>
-
-          <label className="field-group">
-            <span className="field-label">Description (optional)</span>
-            <textarea
-              className="input-control uni-textarea"
-              rows={3}
-              value={modDescription}
-              onChange={(e) => setModDescription(e.target.value)}
-              placeholder="What this module covers…"
-            />
-          </label>
-
-          {modError && (
-            <p className="form-error" role="alert">
-              {modError}
-            </p>
-          )}
-
-          <div className="uni-dialog-footer">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setModuleModalOpen(false)}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={modSaving}
-            >
-              {modSaving
-                ? 'Saving…'
-                : editingModule
-                  ? 'Save changes'
-                  : 'Add module'}
-            </button>
-          </div>
-        </form>
-      </dialog>
-
-      {/* Topic Create / Edit Modal */}
-      <dialog
-        ref={topicDialogRef}
-        className="atrium-dialog"
-        aria-labelledby="learn-topic-dialog-title"
-        {...({ closedby: 'any' } as Record<string, string>)}
-        onCancel={(e) => {
-          e.preventDefault();
-          setTopicModalOpen(false);
-        }}
-        onClose={() => setTopicModalOpen(false)}
-      >
-        <div className="dialog-header">
-          <div>
-            <p className="kicker">Learning Topic</p>
-            <h2 id="learn-topic-dialog-title" className="dialog-title">
-              {editingTopic ? 'Edit topic' : 'Add topic'}
-            </h2>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-icon-sm"
-            onClick={() => setTopicModalOpen(false)}
-            aria-label="Close dialog"
-          >
-            <CloseIcon />
-          </button>
-        </div>
-
-        <form className="uni-form" onSubmit={(e) => void handleSubmitTopic(e)}>
-          <label className="field-group">
-            <span className="field-label">Topic Title *</span>
-            <input
-              type="text"
-              className="input-control"
-              value={topicTitle}
-              onChange={(e) => setTopicTitle(e.target.value)}
-              placeholder="e.g. Raft Leader Election"
-              required
-            />
-          </label>
-
-          <div className="form-grid-2">
-            <label className="field-group">
-              <span className="field-label">Status</span>
-              <select
-                className="input-control"
-                value={topicStatus}
-                onChange={(e) =>
-                  setTopicStatus(e.target.value as LearningTopicStatus)
-                }
-              >
-                <option value="not_started">Not Started</option>
-                <option value="learning">Learning</option>
-                <option value="mastered">Mastered</option>
-              </select>
-            </label>
-
-            <label className="field-group">
-              <span className="field-label">Target Mastery %</span>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                className="input-control mono-num"
-                value={topicTargetMastery}
-                onChange={(e) => setTopicTargetMastery(e.target.value)}
-              />
-            </label>
-          </div>
-
-          <div className="form-grid-2">
-            <label className="field-group">
-              <span className="field-label">Sort Order</span>
-              <input
-                type="number"
-                min="0"
-                max="10000"
-                className="input-control mono-num"
-                value={topicSortOrder}
-                onChange={(e) => setTopicSortOrder(e.target.value)}
-              />
-            </label>
-
-            {editingTopic && curriculumDetail && (
-              <label className="field-group">
-                <span className="field-label">Module</span>
-                <select
-                  className="input-control"
-                  value={topicTargetModuleId}
-                  onChange={(e) => setTopicTargetModuleId(e.target.value)}
-                >
-                  {curriculumDetail.modules.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
-
-          <label className="field-group">
-            <span className="field-label">Description (optional)</span>
-            <textarea
-              className="input-control uni-textarea"
-              rows={2}
-              value={topicDescription}
-              onChange={(e) => setTopicDescription(e.target.value)}
-              placeholder="Core ideas, exercises, or mastery criteria…"
-            />
-          </label>
-
-          {allCurriculumTopics.some((t) => t.id !== editingTopic?.id) && (
-            <div className="field-group">
-              <span className="field-label">Prerequisites</span>
-              <div className="learn-prereq-checklist">
-                {allCurriculumTopics
-                  .filter((t) => t.id !== editingTopic?.id)
-                  .map((candidate) => (
-                    <label
-                      key={candidate.id}
-                      className="learn-prereq-checkbox"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={topicPrerequisiteIds.includes(candidate.id)}
-                        onChange={() =>
-                          handleTogglePrerequisite(candidate.id)
-                        }
-                      />
-                      <span>{candidate.title}</span>
-                    </label>
-                  ))}
-              </div>
-            </div>
-          )}
-
-          <div className="field-group">
-            <div className="learn-links-modal-head">
-              <span className="field-label">External Links</span>
-              <button
-                type="button"
-                className="btn btn-ghost btn-xs"
-                onClick={() =>
-                  setTopicLinks((prev) => [...prev, { title: '', url: '' }])
-                }
-              >
-                + Add link
-              </button>
-            </div>
-            {topicLinks.length > 0 && (
-              <div className="stack-xs">
-                {topicLinks.map((row, idx) => (
-                  <div key={idx} className="learn-link-editor-row">
-                    <input
-                      type="text"
-                      className="input-control"
-                      placeholder="Label"
-                      value={row.title}
-                      onChange={(e) =>
-                        setTopicLinks((prev) =>
-                          prev.map((item, i) =>
-                            i === idx ? { ...item, title: e.target.value } : item,
-                          ),
-                        )
-                      }
-                    />
-                    <input
-                      type="url"
-                      className="input-control"
-                      placeholder="https://…"
-                      value={row.url}
-                      onChange={(e) =>
-                        setTopicLinks((prev) =>
-                          prev.map((item, i) =>
-                            i === idx ? { ...item, url: e.target.value } : item,
-                          ),
-                        )
-                      }
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-icon-sm uni-danger-text"
-                      aria-label="Remove link"
-                      onClick={() =>
-                        setTopicLinks((prev) =>
-                          prev.filter((_, i) => i !== idx),
-                        )
-                      }
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {topicError && (
-            <p className="form-error" role="alert">
-              {topicError}
-            </p>
-          )}
-
-          <div className="uni-dialog-footer">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setTopicModalOpen(false)}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={topicSaving}
-            >
-              {topicSaving
-                ? 'Saving…'
-                : editingTopic
-                  ? 'Save changes'
-                  : 'Add topic'}
-            </button>
-          </div>
-        </form>
-      </dialog>
+      {topicModalTarget && (
+        <TopicFormModal
+          curriculum={curriculumDetail}
+          topic={topicModalTarget.topic}
+          targetModuleId={topicModalTarget.moduleId}
+          onClose={() => setTopicModalTarget(null)}
+          onSaved={async ({ title, created }) => {
+            onAnnounce?.(
+              created ? `Added topic "${title}"` : `Updated topic "${title}"`,
+            );
+            if (curriculumDetail) {
+              await loadCurriculumDetail(curriculumDetail.id);
+              await onRefreshCurriculums();
+            }
+            setTopicModalTarget(null);
+          }}
+        />
+      )}
 
       <QuizGeneratorModal
         isOpen={Boolean(quizGenTarget)}

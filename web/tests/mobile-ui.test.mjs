@@ -124,23 +124,25 @@ test('Task 2: isPointOutsideRect distinguishes inside/edge clicks from backdrop 
 });
 
 test('Task 2: MobileActionSheet and Quiz modals use native <dialog> with closedby="any" and no manual role="dialog"', () => {
+  const hookSrc = readWebFile('src/shared/hooks/useNativeDialog.ts');
+  assert.match(hookSrc, /showModal\(\)/);
+  assert.match(hookSrc, /closedby:\s*'any'/);
+  assert.match(hookSrc, /attachClosedByFallback/);
+
   const sheetSrc = readWebFile('src/shared/components/MobileActionSheet.tsx');
   assert.match(sheetSrc, /<dialog\b/);
-  assert.match(sheetSrc, /showModal\(\)/);
-  assert.match(sheetSrc, /closedby:\s*'any'/);
+  assert.match(sheetSrc, /useNativeDialog\(/);
   assert.doesNotMatch(sheetSrc, /role="dialog"|aria-modal/);
   assert.match(sheetSrc, /confirmLabel/);
 
-  const genSrc = readWebFile('src/features/study/QuizGeneratorModal.tsx');
+  const genSrc = readWebFile('src/features/study/StudyGeneratorModal.tsx');
   assert.match(genSrc, /<dialog\b/);
-  assert.match(genSrc, /showModal\(\)/);
-  assert.match(genSrc, /closedby:\s*'any'/);
+  assert.match(genSrc, /useNativeDialog\(/);
   assert.doesNotMatch(genSrc, /className="modal-backdrop"|role="dialog"|aria-modal/);
 
   const playerSrc = readWebFile('src/features/study/QuizPlayerModal.tsx');
   assert.match(playerSrc, /<dialog\b/);
-  assert.match(playerSrc, /showModal\(\)/);
-  assert.match(playerSrc, /closedby:\s*'any'/);
+  assert.match(playerSrc, /useNativeDialog\(/);
   assert.doesNotMatch(playerSrc, /className="modal-backdrop"|role="dialog"|aria-modal/);
 });
 
@@ -234,7 +236,7 @@ test('Task 6: ChatSidebar, CalendarCard, AccountPage, and CSS enforce mobile vie
 
   const calSrc = readWebFile('src/features/calendar/CalendarCard.tsx');
   assert.match(calSrc, /cal-mobile-toggle/);
-  assert.match(calSrc, /closedby:\s*'any'/);
+  assert.match(calSrc, /useNativeDialog\(/);
 
   const accSrc = readWebFile('src/features/account/AccountPage.tsx');
   assert.match(accSrc, /seg-label-mobile/);
@@ -362,8 +364,10 @@ test('Review Fix #7: attachClosedByFallback uses pointerdown + click and ref-sta
   assert.doesNotMatch(dismissSrc, /addEventListener\('pointerup'/);
   assert.match(dismissSrc, /event\.target\s*!==\s*dialog/);
 
+  const dialogHookSrc = readWebFile('src/shared/hooks/useNativeDialog.ts');
+  assert.match(dialogHookSrc, /onCloseRef/);
   const sheetSrc = readWebFile('src/shared/components/MobileActionSheet.tsx');
-  assert.match(sheetSrc, /onCloseRef/);
+  assert.match(sheetSrc, /useNativeDialog\(/);
 });
 
 test('Review Fix #8: Notes formatting buttons prevent mousedown focus steal so mobile keyboard stays open', () => {

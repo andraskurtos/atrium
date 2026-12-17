@@ -1,5 +1,4 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ApiError } from '../account/authClient';
 import { useVoice } from './useVoice';
 import {
   listElevenLabsVoices,
@@ -12,7 +11,11 @@ import type {
   TtsProviderKind,
   VoiceConfig,
 } from '../../types/atrium';
-import { EyeIcon, EyeOffIcon } from '../../shared/components/Icons';
+import { FormField } from '../../shared/components/FormField';
+import { FormFooter } from '../../shared/components/FormFooter';
+import { FormGrid } from '../../shared/components/FormGrid';
+import { SecretField } from '../../shared/components/SecretField';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 interface VoiceSettingsCardProps {
   voiceConfig: VoiceConfig | null;
@@ -34,7 +37,6 @@ export function VoiceSettingsCard({
     voiceConfig?.ttsBaseUrl ?? '',
   );
   const [ttsApiKey, setTtsApiKey] = useState<string>('');
-  const [showTtsKey, setShowTtsKey] = useState<boolean>(false);
   const [ttsModel, setTtsModel] = useState<string>(voiceConfig?.ttsModel ?? '');
   const [ttsVoice, setTtsVoice] = useState<string>(voiceConfig?.ttsVoice ?? '');
   const [ttsRate, setTtsRate] = useState<number>(voiceConfig?.ttsRate ?? 1.0);
@@ -46,7 +48,6 @@ export function VoiceSettingsCard({
     voiceConfig?.sttBaseUrl ?? '',
   );
   const [sttApiKey, setSttApiKey] = useState<string>('');
-  const [showSttKey, setShowSttKey] = useState<boolean>(false);
   const [sttModel, setSttModel] = useState<string>(voiceConfig?.sttModel ?? '');
   const [sttLanguage, setSttLanguage] = useState<string>(
     voiceConfig?.sttLanguage ?? '',
@@ -193,9 +194,7 @@ export function VoiceSettingsCard({
       onAnnounce(msg);
     } catch (err) {
       const message =
-        err instanceof ApiError
-          ? err.message
-          : 'Failed to save voice settings.';
+        errorMessage(err, 'Failed to save voice settings.');
       setFeedback({ kind: 'error', text: message });
     } finally {
       setSaving(false);
@@ -217,9 +216,7 @@ export function VoiceSettingsCard({
       });
     } catch (err) {
       const message =
-        err instanceof ApiError
-          ? err.message
-          : 'Could not load ElevenLabs voices. Save your API key first.';
+        errorMessage(err, 'Could not load ElevenLabs voices. Save your API key first.');
       setFeedback({ kind: 'error', text: message });
     } finally {
       setLoadingElVoices(false);
@@ -287,11 +284,8 @@ export function VoiceSettingsCard({
           <h3 className="voice-settings-subheading">Read Aloud (TTS)</h3>
 
           {!usingOwnerConfig && (
-            <div className="form-grid-2">
-              <div className="form-field">
-                <label className="field-label" htmlFor="voice-tts-provider">
-                  TTS Provider
-                </label>
+            <FormGrid>
+              <FormField htmlFor="voice-tts-provider" label="TTS Provider">
                 <select
                   id="voice-tts-provider"
                   className="input voice-settings-select"
@@ -308,13 +302,10 @@ export function VoiceSettingsCard({
                     OpenAI-Compatible (OpenAI / Kokoro / Piper)
                   </option>
                 </select>
-              </div>
+              </FormField>
 
               {ttsProvider === 'browser' && (
-                <div className="form-field">
-                  <label className="field-label" htmlFor="voice-browser-voice">
-                    Browser Voice
-                  </label>
+                <FormField htmlFor="voice-browser-voice" label="Browser Voice">
                   <select
                     id="voice-browser-voice"
                     className="input voice-settings-select"
@@ -328,59 +319,44 @@ export function VoiceSettingsCard({
                       </option>
                     ))}
                   </select>
-                </div>
+                </FormField>
               )}
 
               {ttsProvider === 'elevenlabs' && (
                 <>
-                  <div className="form-field">
-                    <div className="field-label-row">
-                      <label className="field-label" htmlFor="voice-el-key">
+                  <SecretField
+                    id="voice-el-key"
+                    label={
+                      <>
                         ElevenLabs API Key{' '}
                         <span className="meta-text">
                           ({voiceConfig?.hasTtsApiKey ? 'Configured · encrypted' : 'Required'})
                         </span>
-                      </label>
-                      <div className="avatar-actions">
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-xs"
-                          onClick={() => setShowTtsKey((p) => !p)}
-                          aria-label={showTtsKey ? 'Hide TTS API key' : 'Show TTS API key'}
-                        >
-                          {showTtsKey ? <EyeOffIcon /> : <EyeIcon />}
-                        </button>
-                        {voiceConfig?.hasTtsApiKey && (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-xs"
-                            disabled={saving}
-                            onClick={() => void saveSettings(undefined, { clearTtsApiKey: true })}
-                          >
-                            Clear
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <input
-                      id="voice-el-key"
-                      type={showTtsKey ? 'text' : 'password'}
-                      className="input mono-num voice-settings-input"
-                      value={ttsApiKey}
-                      onChange={(e) => setTtsApiKey(e.target.value)}
-                      placeholder={
-                        voiceConfig?.hasTtsApiKey
-                          ? '•••••••• (enter new key to replace)'
-                          : 'xi-api-key'
-                      }
-                      autoComplete="off"
-                    />
-                  </div>
+                      </>
+                    }
+                    value={ttsApiKey}
+                    onChange={setTtsApiKey}
+                    inputClassName="mono-num voice-settings-input"
+                    placeholder={
+                      voiceConfig?.hasTtsApiKey
+                        ? '•••••••• (enter new key to replace)'
+                        : 'xi-api-key'
+                    }
+                    autoComplete="off"
+                    toggleAriaLabel="TTS API key"
+                    actionsClassName="avatar-actions"
+                    clearAction={
+                      voiceConfig?.hasTtsApiKey
+                        ? {
+                            onClick: () =>
+                              void saveSettings(undefined, { clearTtsApiKey: true }),
+                            disabled: saving,
+                          }
+                        : undefined
+                    }
+                  />
 
-                  <div className="form-field">
-                    <label className="field-label" htmlFor="voice-el-model">
-                      Model
-                    </label>
+                  <FormField htmlFor="voice-el-model" label="Model">
                     <input
                       id="voice-el-model"
                       type="text"
@@ -389,13 +365,12 @@ export function VoiceSettingsCard({
                       onChange={(e) => setTtsModel(e.target.value)}
                       placeholder="eleven_turbo_v2_5"
                     />
-                  </div>
+                  </FormField>
 
-                  <div className="form-field">
-                    <div className="field-label-row">
-                      <label className="field-label" htmlFor="voice-el-voice">
-                        Voice ID
-                      </label>
+                  <FormField
+                    htmlFor="voice-el-voice"
+                    label="Voice ID"
+                    action={
                       <button
                         type="button"
                         className="btn btn-ghost btn-xs"
@@ -404,7 +379,8 @@ export function VoiceSettingsCard({
                       >
                         {loadingElVoices ? 'Fetching…' : 'Fetch Voices'}
                       </button>
-                    </div>
+                    }
+                  >
                     {!hasSavedElevenLabsKey && (
                       <p className="meta-text">
                         Save an ElevenLabs API key first to fetch available voices.
@@ -435,16 +411,16 @@ export function VoiceSettingsCard({
                         placeholder="e.g. 21m00Tcm4TlvDq8ikWAM"
                       />
                     )}
-                  </div>
+                  </FormField>
                 </>
               )}
 
               {ttsProvider === 'openai_compatible' && (
                 <>
-                  <div className="form-field">
-                    <label className="field-label" htmlFor="voice-tts-base-url">
-                      Base URL
-                    </label>
+                  <FormField
+                    htmlFor="voice-tts-base-url"
+                    label="Base URL"
+                  >
                     <input
                       id="voice-tts-base-url"
                       type="url"
@@ -453,56 +429,41 @@ export function VoiceSettingsCard({
                       onChange={(e) => setTtsBaseUrl(e.target.value)}
                       placeholder="https://api.openai.com/v1 or http://localhost:8880/v1"
                     />
-                  </div>
+                  </FormField>
 
-                  <div className="form-field">
-                    <div className="field-label-row">
-                      <label className="field-label" htmlFor="voice-tts-key">
+                  <SecretField
+                    id="voice-tts-key"
+                    label={
+                      <>
                         API Key{' '}
                         <span className="meta-text">
                           ({voiceConfig?.hasTtsApiKey ? 'Configured · encrypted' : 'Optional for local'})
                         </span>
-                      </label>
-                      <div className="avatar-actions">
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-xs"
-                          onClick={() => setShowTtsKey((p) => !p)}
-                          aria-label={showTtsKey ? 'Hide TTS API key' : 'Show TTS API key'}
-                        >
-                          {showTtsKey ? <EyeOffIcon /> : <EyeIcon />}
-                        </button>
-                        {voiceConfig?.hasTtsApiKey && (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-xs"
-                            disabled={saving}
-                            onClick={() => void saveSettings(undefined, { clearTtsApiKey: true })}
-                          >
-                            Clear
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <input
-                      id="voice-tts-key"
-                      type={showTtsKey ? 'text' : 'password'}
-                      className="input mono-num voice-settings-input"
-                      value={ttsApiKey}
-                      onChange={(e) => setTtsApiKey(e.target.value)}
-                      placeholder={
-                        voiceConfig?.hasTtsApiKey
-                          ? '•••••••• (enter new key to replace)'
-                          : 'Optional API key'
-                      }
-                      autoComplete="off"
-                    />
-                  </div>
+                      </>
+                    }
+                    value={ttsApiKey}
+                    onChange={setTtsApiKey}
+                    inputClassName="mono-num voice-settings-input"
+                    placeholder={
+                      voiceConfig?.hasTtsApiKey
+                        ? '•••••••• (enter new key to replace)'
+                        : 'Optional API key'
+                    }
+                    autoComplete="off"
+                    toggleAriaLabel="TTS API key"
+                    actionsClassName="avatar-actions"
+                    clearAction={
+                      voiceConfig?.hasTtsApiKey
+                        ? {
+                            onClick: () =>
+                              void saveSettings(undefined, { clearTtsApiKey: true }),
+                            disabled: saving,
+                          }
+                        : undefined
+                    }
+                  />
 
-                  <div className="form-field">
-                    <label className="field-label" htmlFor="voice-tts-model">
-                      Model
-                    </label>
+                  <FormField htmlFor="voice-tts-model" label="Model">
                     <input
                       id="voice-tts-model"
                       type="text"
@@ -511,12 +472,9 @@ export function VoiceSettingsCard({
                       onChange={(e) => setTtsModel(e.target.value)}
                       placeholder="tts-1 or kokoro"
                     />
-                  </div>
+                  </FormField>
 
-                  <div className="form-field">
-                    <label className="field-label" htmlFor="voice-tts-voice">
-                      Voice
-                    </label>
+                  <FormField htmlFor="voice-tts-voice" label="Voice">
                     <input
                       id="voice-tts-voice"
                       type="text"
@@ -525,17 +483,17 @@ export function VoiceSettingsCard({
                       onChange={(e) => setTtsVoice(e.target.value)}
                       placeholder="alloy"
                     />
-                  </div>
+                  </FormField>
                 </>
               )}
-            </div>
+            </FormGrid>
           )}
 
           {usingOwnerConfig && previewVoiceConfig.ttsProvider === 'browser' && (
-            <div className="form-field">
-              <label className="field-label" htmlFor="voice-browser-voice-shared">
-                Browser Voice
-              </label>
+            <FormField
+              htmlFor="voice-browser-voice-shared"
+              label="Browser Voice"
+            >
               <select
                 id="voice-browser-voice-shared"
                 className="input voice-settings-select"
@@ -549,14 +507,19 @@ export function VoiceSettingsCard({
                   </option>
                 ))}
               </select>
-            </div>
+            </FormField>
           )}
 
           <div className="voice-test-row">
-            <div className="form-field voice-rate-field">
-              <label className="field-label" htmlFor="voice-tts-rate">
-                Speech Speed: <strong className="mono-num">{ttsRate.toFixed(2)}x</strong>
-              </label>
+            <FormField
+              htmlFor="voice-tts-rate"
+              className="voice-rate-field"
+              label={
+                <>
+                  Speech Speed: <strong className="mono-num">{ttsRate.toFixed(2)}x</strong>
+                </>
+              }
+            >
               <input
                 id="voice-tts-rate"
                 type="range"
@@ -566,7 +529,7 @@ export function VoiceSettingsCard({
                 value={ttsRate}
                 onChange={(e) => setTtsRate(Number(e.target.value))}
               />
-            </div>
+            </FormField>
 
             <button
               type="button"
@@ -597,11 +560,8 @@ export function VoiceSettingsCard({
           <h3 className="voice-settings-subheading">Dictation (STT)</h3>
 
           {!usingOwnerConfig && (
-            <div className="form-grid-2">
-              <div className="form-field">
-                <label className="field-label" htmlFor="voice-stt-provider">
-                  STT Provider
-                </label>
+            <FormGrid>
+              <FormField htmlFor="voice-stt-provider" label="STT Provider">
                 <select
                   id="voice-stt-provider"
                   className="input voice-settings-select"
@@ -617,14 +577,14 @@ export function VoiceSettingsCard({
                     OpenAI-Compatible Whisper (OpenAI / Groq / Local)
                   </option>
                 </select>
-              </div>
+              </FormField>
 
               {sttProvider === 'openai_compatible' && (
                 <>
-                  <div className="form-field">
-                    <label className="field-label" htmlFor="voice-stt-base-url">
-                      Base URL
-                    </label>
+                  <FormField
+                    htmlFor="voice-stt-base-url"
+                    label="Base URL"
+                  >
                     <input
                       id="voice-stt-base-url"
                       type="url"
@@ -633,56 +593,41 @@ export function VoiceSettingsCard({
                       onChange={(e) => setSttBaseUrl(e.target.value)}
                       placeholder="https://api.openai.com/v1 or http://localhost:8000/v1"
                     />
-                  </div>
+                  </FormField>
 
-                  <div className="form-field">
-                    <div className="field-label-row">
-                      <label className="field-label" htmlFor="voice-stt-key">
+                  <SecretField
+                    id="voice-stt-key"
+                    label={
+                      <>
                         API Key{' '}
                         <span className="meta-text">
                           ({voiceConfig?.hasSttApiKey ? 'Configured · encrypted' : 'Optional for local'})
                         </span>
-                      </label>
-                      <div className="avatar-actions">
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-xs"
-                          onClick={() => setShowSttKey((p) => !p)}
-                          aria-label={showSttKey ? 'Hide STT API key' : 'Show STT API key'}
-                        >
-                          {showSttKey ? <EyeOffIcon /> : <EyeIcon />}
-                        </button>
-                        {voiceConfig?.hasSttApiKey && (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-xs"
-                            disabled={saving}
-                            onClick={() => void saveSettings(undefined, { clearSttApiKey: true })}
-                          >
-                            Clear
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <input
-                      id="voice-stt-key"
-                      type={showSttKey ? 'text' : 'password'}
-                      className="input mono-num voice-settings-input"
-                      value={sttApiKey}
-                      onChange={(e) => setSttApiKey(e.target.value)}
-                      placeholder={
-                        voiceConfig?.hasSttApiKey
-                          ? '•••••••• (enter new key to replace)'
-                          : 'Optional API key'
-                      }
-                      autoComplete="off"
-                    />
-                  </div>
+                      </>
+                    }
+                    value={sttApiKey}
+                    onChange={setSttApiKey}
+                    inputClassName="mono-num voice-settings-input"
+                    placeholder={
+                      voiceConfig?.hasSttApiKey
+                        ? '•••••••• (enter new key to replace)'
+                        : 'Optional API key'
+                    }
+                    autoComplete="off"
+                    toggleAriaLabel="STT API key"
+                    actionsClassName="avatar-actions"
+                    clearAction={
+                      voiceConfig?.hasSttApiKey
+                        ? {
+                            onClick: () =>
+                              void saveSettings(undefined, { clearSttApiKey: true }),
+                            disabled: saving,
+                          }
+                        : undefined
+                    }
+                  />
 
-                  <div className="form-field">
-                    <label className="field-label" htmlFor="voice-stt-model">
-                      Model
-                    </label>
+                  <FormField htmlFor="voice-stt-model" label="Model">
                     <input
                       id="voice-stt-model"
                       type="text"
@@ -691,17 +636,18 @@ export function VoiceSettingsCard({
                       onChange={(e) => setSttModel(e.target.value)}
                       placeholder="whisper-1 or whisper-large-v3-turbo"
                     />
-                  </div>
+                  </FormField>
                 </>
               )}
-            </div>
+            </FormGrid>
           )}
 
           <div className="voice-test-row">
-            <div className="form-field voice-rate-field">
-              <label className="field-label" htmlFor="voice-stt-language">
-                Language Hint (optional, blank = auto)
-              </label>
+            <FormField
+              htmlFor="voice-stt-language"
+              className="voice-rate-field"
+              label="Language Hint (optional, blank = auto)"
+            >
               <input
                 id="voice-stt-language"
                 type="text"
@@ -711,7 +657,7 @@ export function VoiceSettingsCard({
                 placeholder="en, hu, de…"
                 maxLength={24}
               />
-            </div>
+            </FormField>
 
             <button
               type="button"
@@ -745,19 +691,13 @@ export function VoiceSettingsCard({
           )}
         </div>
 
-        <div className="form-footer">
-          <span className="meta-text">
-            API keys are encrypted at rest and proxied through the Atrium server.
-          </span>
-          <button
-            id="account-save-voice-btn"
-            type="submit"
-            className="btn btn-primary"
-            disabled={saving}
-          >
-            {saving ? 'Saving…' : 'Save Voice Settings'}
-          </button>
-        </div>
+        <FormFooter
+          hint="API keys are encrypted at rest and proxied through the Atrium server."
+          submitId="account-save-voice-btn"
+          saving={saving}
+          savingLabel="Saving…"
+          submitLabel="Save Voice Settings"
+        />
       </form>
     </section>
   );

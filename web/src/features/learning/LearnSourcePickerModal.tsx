@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { ApiError } from '../account/authClient';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useScopedLoad } from '../../shared/hooks/useScopedLoad';
 import { createLearnSession } from './learnClient';
 import { getCurriculum, listCurriculums } from './learningClient';
 import { getUniversityWorkspace } from '../university/universityClient';
@@ -12,6 +12,7 @@ import type {
   UniversityCourse,
 } from '../../types/atrium';
 import { CloseIcon, GraduationCapIcon } from '../../shared/components/Icons';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 interface LearnSourcePickerModalProps {
   isOpen: boolean;
@@ -29,9 +30,7 @@ export function LearnSourcePickerModal({
   onCreated,
 }: LearnSourcePickerModalProps) {
   const titleId = useId();
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const { dialogRef, dialogProps } = useNativeDialog({ isOpen, onClose });
 
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -73,22 +72,6 @@ export function LearnSourcePickerModal({
   const [allowWebSearch, setAllowWebSearch] = useState(true);
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isOpen && !dialog.open) {
-      dialog.showModal();
-    } else if (!isOpen && dialog.open) {
-      dialog.close();
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || !isOpen) return;
-    return attachClosedByFallback(dialog, () => onCloseRef.current());
-  }, [isOpen]);
-
-  useEffect(() => {
     if (!isOpen) return;
 
     setSelectedCourseIds(new Set(initialScope?.courseIds ?? []));
@@ -99,46 +82,43 @@ export function LearnSourcePickerModal({
     setAllowWebSearch(initialScope?.allowWebSearch ?? true);
     setTitleInput(initialTitle ?? '');
     setError(null);
-
-    let active = true;
-    setLoading(true);
-    void Promise.all([
-      getUniversityWorkspace({ status: 'active' }).catch(() => null),
-      listCurriculums('active').catch(() => []),
-    ])
-      .then(([uni, curs]) => {
-        if (!active) return;
-        const courseList = uni?.courses ?? [];
-        setCourses(courseList);
-        setCurriculums(curs);
-
-        // Automatically expand courses that contain preselected items
-        const initialItems = new Set(initialScope?.activityItemIds ?? []);
-        if (initialItems.size > 0) {
-          const toExpand = new Set<string>();
-          for (const course of courseList) {
-            if (
-              course.activities.some((act) =>
-                act.items.some((it) => initialItems.has(it.id)),
-              )
-            ) {
-              toExpand.add(course.id);
-            }
-          }
-          setExpandedCourses(toExpand);
-        } else {
-          setExpandedCourses(new Set());
-        }
-        setExpandedCurriculums(new Set());
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
   }, [isOpen, initialScope, initialTitle]);
+
+  useScopedLoad({
+    enabled: isOpen,
+    deps: [isOpen, initialScope, initialTitle],
+    onStart: () => setLoading(true),
+    load: () =>
+      Promise.all([
+        getUniversityWorkspace({ status: 'active' }).catch(() => null),
+        listCurriculums('active').catch(() => []),
+      ]),
+    onSuccess: ([uni, curs]) => {
+      const courseList = uni?.courses ?? [];
+      setCourses(courseList);
+      setCurriculums(curs);
+
+      // Automatically expand courses that contain preselected items
+      const initialItems = new Set(initialScope?.activityItemIds ?? []);
+      if (initialItems.size > 0) {
+        const toExpand = new Set<string>();
+        for (const course of courseList) {
+          if (
+            course.activities.some((act) =>
+              act.items.some((it) => initialItems.has(it.id)),
+            )
+          ) {
+            toExpand.add(course.id);
+          }
+        }
+        setExpandedCourses(toExpand);
+      } else {
+        setExpandedCourses(new Set());
+      }
+      setExpandedCurriculums(new Set());
+    },
+    onSettled: () => setLoading(false),
+  });
 
   async function toggleExpandCurriculum(curriculumId: string) {
     const next = new Set(expandedCurriculums);
@@ -212,9 +192,7 @@ export function LearnSourcePickerModal({
       onCreated(detail);
     } catch (err) {
       setError(
-        err instanceof ApiError
-          ? err.message
-          : 'Could not start Learn session.',
+        errorMessage(err, 'Could not start Learn session.'),
       );
     } finally {
       setSubmitting(false);
@@ -232,8 +210,7 @@ export function LearnSourcePickerModal({
       ref={dialogRef}
       className="atrium-dialog learn-source-picker-modal"
       aria-labelledby={titleId}
-      onClose={onClose}
-      {...({ closedby: 'any' } as Record<string, string>)}
+      {...dialogProps}
     >
       <div className="learn-picker-shell">
         <div className="learn-picker-header">

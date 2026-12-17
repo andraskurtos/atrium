@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useSubmitAction } from '../../shared/hooks/useSubmitAction';
+import { DialogHeader } from '../../shared/components/DialogHeader';
 import {
   DEFAULT_HUNGARIAN_GRADE_SCALE,
   formatGradeNumber,
@@ -7,7 +9,7 @@ import {
   type UpdateCourseGradingInput,
 } from './universityClient';
 import type { GradeScaleBand, UniversityCourse } from '../../types/atrium';
-import { CloseIcon, PlusIcon } from '../../shared/components/Icons';
+import { PlusIcon } from '../../shared/components/Icons';
 
 interface CourseGradingModalProps {
   open: boolean;
@@ -38,17 +40,17 @@ export function CourseGradingModal({
   onClose,
   onSave,
 }: CourseGradingModalProps) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const { dialogRef, dialogProps } = useNativeDialog({
+    isOpen: open,
+    onClose,
+  });
 
   const [equation, setEquation] = useState('');
   const [bands, setBands] = useState<EditableBand[]>(() =>
     toEditableBands(DEFAULT_HUNGARIAN_GRADE_SCALE),
   );
   const [targetGradeLabel, setTargetGradeLabel] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { saving, error, setError, run } = useSubmitAction();
 
   useEffect(() => {
     if (!open || !course) return;
@@ -63,23 +65,7 @@ export function CourseGradingModal({
     setBands(toEditableBands(currentScale));
     setTargetGradeLabel(course.targetGradeLabel ?? '');
     setError(null);
-  }, [open, course]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open) {
-      if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    return attachClosedByFallback(dialog, () => onCloseRef.current());
-  }, [open, course]);
+  }, [open, course, setError]);
 
   if (!course) return null;
 
@@ -181,8 +167,7 @@ export function CourseGradingModal({
         )?.label ?? ''
       : '';
 
-    setSaving(true);
-    try {
+    await run(async () => {
       await onSave(course.id, {
         finalGradeEquation: trimmedEq || null,
         clearEquation: !trimmedEq,
@@ -191,13 +176,7 @@ export function CourseGradingModal({
         clearTargetGrade: !matchedTarget,
       });
       onClose();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Failed to save grading settings.',
-      );
-    } finally {
-      setSaving(false);
-    }
+    }, 'Failed to save grading settings.');
   };
 
   const sortedPreview = [...bands]
@@ -208,26 +187,17 @@ export function CourseGradingModal({
     <dialog
       ref={dialogRef}
       className="atrium-dialog uni-grading-dialog"
-      onClose={onClose}
       aria-labelledby="uni-grading-dialog-title"
-      {...({ closedby: 'any' } as Record<string, string>)}
+      {...dialogProps}
     >
-      <div className="dialog-header">
-        <div>
-          <p className="kicker">{course.code ?? course.name}</p>
-          <h2 id="uni-grading-dialog-title" className="dialog-title">
-            Course Grading &amp; Scale
-          </h2>
-        </div>
-        <button
-          type="button"
-          className="btn btn-ghost btn-icon"
-          aria-label="Close dialog"
-          onClick={onClose}
-        >
-          <CloseIcon />
-        </button>
-      </div>
+      <DialogHeader
+        titleId="uni-grading-dialog-title"
+        kicker={course.code ?? course.name}
+        title="Course Grading & Scale"
+        onClose={onClose}
+        closeLabel="Close dialog"
+        closeButtonClassName="btn btn-ghost btn-icon"
+      />
 
       <form className="uni-form" onSubmit={handleSubmit}>
         <fieldset className="uni-fieldset">

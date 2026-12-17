@@ -5,12 +5,10 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import ReactMarkdown from 'react-markdown';
-import rehypeKatex from 'rehype-katex';
-import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
-import { normalizeBlockMathFences } from '../notes/markdownUtils';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
+import { InlineConfirm } from '../../shared/components/InlineConfirm';
+import { ReadingMarkdown } from '../notes/ReadingMarkdown';
 import type {
   FlashcardItem,
   FlashcardMasteryUpdate,
@@ -47,17 +45,6 @@ function formatNextReviewTiming(nextReviewAt: string | null): string {
 const SWIPE_THRESHOLD_PX = 84;
 const TAP_DRAG_TOLERANCE_PX = 10;
 
-function FlashcardMarkdown({ content }: { content: string }) {
-  return (
-    <ReactMarkdown
-      remarkPlugins={[remarkGfm, remarkMath]}
-      rehypePlugins={[rehypeKatex]}
-    >
-      {normalizeBlockMathFences(content)}
-    </ReactMarkdown>
-  );
-}
-
 function shuffleIndices(indices: number[]): number[] {
   const copy = [...indices];
   for (let i = copy.length - 1; i > 0; i -= 1) {
@@ -74,10 +61,6 @@ export function FlashcardPlayerModal({
   onRecordAttempt,
   onDelete,
 }: FlashcardPlayerModalProps) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
   const [queue, setQueue] = useState<number[]>([]);
   const [currentPos, setCurrentPos] = useState(0);
   const [roundNumber, setRoundNumber] = useState(1);
@@ -94,7 +77,8 @@ export function FlashcardPlayerModal({
   const [savingAttempt, setSavingAttempt] = useState(false);
   const [lastMasteryUpdate, setLastMasteryUpdate] =
     useState<FlashcardMasteryUpdate | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const deckDeleteConfirm = useConfirmTarget<string>();
+  const cancelDeckDelete = deckDeleteConfirm.cancel;
 
   // Swipe gesture state
   const [dragX, setDragX] = useState(0);
@@ -110,22 +94,7 @@ export function FlashcardPlayerModal({
   const animatingRef = useRef(false);
 
   const isOpen = Boolean(deck || loading);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isOpen && !dialog.open) {
-      dialog.showModal();
-    } else if (!isOpen && dialog.open) {
-      dialog.close();
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || !isOpen) return;
-    return attachClosedByFallback(dialog, () => onCloseRef.current());
-  }, [isOpen]);
+  const { dialogRef, dialogProps } = useNativeDialog({ isOpen, onClose });
 
   const lastDeckIdRef = useRef<string | null>(null);
   const flyOutTimerRef = useRef<number | null>(null);
@@ -178,8 +147,8 @@ export function FlashcardPlayerModal({
       true,
     );
     setSwapSides(false);
-    setConfirmDelete(false);
-  }, [deck, startRound, clearFlyOutTimer]);
+    cancelDeckDelete();
+  }, [deck, startRound, clearFlyOutTimer, cancelDeckDelete]);
 
   const currentCardIndex =
     !roundFinished && currentPos < queue.length ? queue[currentPos] : null;
@@ -409,14 +378,7 @@ export function FlashcardPlayerModal({
       ref={dialogRef}
       className="atrium-dialog flashcard-player-modal"
       aria-labelledby="flashcard-player-title"
-      {...({ closedby: 'any' } as Record<string, string>)}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onClose={() => {
-        if (isOpen) onClose();
-      }}
+      {...dialogProps}
     >
       {!isOpen ? null : loading || !deck ? (
         <div className="quiz-player-loading">
@@ -460,28 +422,19 @@ export function FlashcardPlayerModal({
               >
                 Shuffle
               </button>
-              {confirmDelete ? (
-                <span className="uni-inline-confirm">
-                  <button
-                    type="button"
-                    className="btn btn-danger btn-xs"
-                    onClick={() => void onDelete(deck.id)}
-                  >
-                    Delete
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-xs"
-                    onClick={() => setConfirmDelete(false)}
-                  >
-                    Cancel
-                  </button>
-                </span>
+              {deckDeleteConfirm.isConfirming(deck.id) ? (
+                <InlineConfirm
+                  as="span"
+                  className="uni-inline-confirm"
+                  confirmLabel="Delete"
+                  onCancel={deckDeleteConfirm.cancel}
+                  onConfirm={() => void onDelete(deck.id)}
+                />
               ) : (
                 <button
                   type="button"
                   className="btn btn-ghost btn-xs uni-danger-text"
-                  onClick={() => setConfirmDelete(true)}
+                  onClick={() => deckDeleteConfirm.request(deck.id)}
                 >
                   Delete
                 </button>
@@ -672,14 +625,14 @@ export function FlashcardPlayerModal({
                           )}
                         </div>
                         <div className="flashcard-face-content">
-                          <FlashcardMarkdown content={frontContent} />
+                          <ReadingMarkdown content={frontContent} />
                         </div>
                         <div className="flashcard-face-bottom">
                           {currentCard.hint && !swapSides ? (
                             showHint ? (
                               <div className="flashcard-hint-box">
                                 <span className="kicker">Hint: </span>
-                                <FlashcardMarkdown content={currentCard.hint} />
+                                <ReadingMarkdown content={currentCard.hint} />
                               </div>
                             ) : (
                               <button
@@ -718,7 +671,7 @@ export function FlashcardPlayerModal({
                           )}
                         </div>
                         <div className="flashcard-face-content">
-                          <FlashcardMarkdown content={backContent} />
+                          <ReadingMarkdown content={backContent} />
                         </div>
                         <div className="flashcard-face-bottom">
                           {currentCard.sourceReference ? (

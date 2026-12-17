@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import rehypeKatex from 'rehype-katex';
-import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
+import { InlineConfirm } from '../../shared/components/InlineConfirm';
 import { buildQuizAttemptAnswers } from '../learning/learningHelpers';
-import { normalizeBlockMathFences } from '../notes/markdownUtils';
+import { ReadingMarkdown } from '../notes/ReadingMarkdown';
 import type {
   QuizAttemptDetail,
   QuizQuestion,
@@ -14,6 +12,7 @@ import type {
 } from '../../types/atrium';
 import { CloseIcon } from '../../shared/components/Icons';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 type QuizPlayMode = 'study' | 'exam';
 
@@ -36,17 +35,6 @@ interface QuizPlayerModalProps {
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
-function QuizMarkdown({ content }: { content: string }) {
-  return (
-    <ReactMarkdown
-      remarkPlugins={[remarkGfm, remarkMath]}
-      rehypePlugins={[rehypeKatex]}
-    >
-      {normalizeBlockMathFences(content)}
-    </ReactMarkdown>
-  );
-}
-
 export function QuizPlayerModal({
   quiz,
   loading,
@@ -56,9 +44,6 @@ export function QuizPlayerModal({
   onAttemptCompleted,
   onCreateFlashcardsFromMisses,
 }: QuizPlayerModalProps) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
   const attemptStartedAtRef = useRef<number>(Date.now());
   const activeAttemptTokenRef = useRef<number>(0);
 
@@ -78,25 +63,11 @@ export function QuizPlayerModal({
   const [missFlashcardsError, setMissFlashcardsError] = useState<string | null>(
     null,
   );
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const quizDeleteConfirm = useConfirmTarget<string>();
+  const cancelQuizDelete = quizDeleteConfirm.cancel;
 
   const isOpen = Boolean(quiz || loading);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isOpen && !dialog.open) {
-      dialog.showModal();
-    } else if (!isOpen && dialog.open) {
-      dialog.close();
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || !isOpen) return;
-    return attachClosedByFallback(dialog, () => onCloseRef.current());
-  }, [isOpen]);
+  const { dialogRef, dialogProps } = useNativeDialog({ isOpen, onClose });
 
   const quizId = quiz?.id ?? null;
   const quizRef = useRef(quiz);
@@ -121,8 +92,8 @@ export function QuizPlayerModal({
     attemptStartedAtRef.current = Date.now();
     setQuestionOrder(activeQuiz ? activeQuiz.questions.map((_, i) => i) : []);
     clearAttemptState();
-    setConfirmDelete(false);
-  }, [quizId]);
+    cancelQuizDelete();
+  }, [quizId, cancelQuizDelete]);
 
   const orderedQuestions: Array<{ origIndex: number; q: QuizQuestion }> =
     useMemo(() => {
@@ -209,7 +180,7 @@ export function QuizPlayerModal({
     } catch (err) {
       if (activeAttemptTokenRef.current !== attemptToken) return;
       setSaveError(
-        err instanceof Error ? err.message : 'Could not save quiz attempt.',
+        errorMessage(err, 'Could not save quiz attempt.'),
       );
     } finally {
       if (activeAttemptTokenRef.current === attemptToken) {
@@ -239,9 +210,7 @@ export function QuizPlayerModal({
     } catch (err) {
       if (activeAttemptTokenRef.current !== attemptToken) return;
       setMissFlashcardsError(
-        err instanceof Error
-          ? err.message
-          : 'Could not create flashcards from missed questions.',
+        errorMessage(err, 'Could not create flashcards from missed questions.'),
       );
     } finally {
       if (activeAttemptTokenRef.current === attemptToken) {
@@ -266,14 +235,7 @@ export function QuizPlayerModal({
       ref={dialogRef}
       className="atrium-dialog quiz-player-modal"
       aria-labelledby="quiz-player-title"
-      {...({ closedby: 'any' } as Record<string, string>)}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onClose={() => {
-        if (isOpen) onClose();
-      }}
+      {...dialogProps}
     >
       {!isOpen ? null : loading || !quiz ? (
         <div className="quiz-player-loading">
@@ -411,7 +373,7 @@ export function QuizPlayerModal({
                         )}
                       </div>
                       <div className="quiz-question-prompt">
-                        <QuizMarkdown content={entry.q.prompt} />
+                        <ReadingMarkdown content={entry.q.prompt} />
                       </div>
                       <ul className="quiz-review-options">
                         {entry.q.options.map((opt, optIdx) => {
@@ -432,7 +394,7 @@ export function QuizPlayerModal({
                                 {OPTION_LETTERS[optIdx] ?? optIdx + 1}
                               </span>
                               <span className="quiz-opt-body">
-                                <QuizMarkdown content={opt} />
+                                <ReadingMarkdown content={opt} />
                               </span>
                             </li>
                           );
@@ -440,7 +402,7 @@ export function QuizPlayerModal({
                       </ul>
                       <div className="quiz-explanation-box">
                         <strong>Explanation:</strong>{' '}
-                        <QuizMarkdown content={entry.q.explanation} />
+                        <ReadingMarkdown content={entry.q.explanation} />
                       </div>
                     </div>
                   );
@@ -461,7 +423,7 @@ export function QuizPlayerModal({
               </div>
 
               <div className="quiz-question-prompt">
-                <QuizMarkdown content={currentEntry.q.prompt} />
+                <ReadingMarkdown content={currentEntry.q.prompt} />
               </div>
 
               <div className="quiz-options-grid">
@@ -489,7 +451,7 @@ export function QuizPlayerModal({
                         {OPTION_LETTERS[optIdx] ?? optIdx + 1}
                       </span>
                       <span className="quiz-opt-body">
-                        <QuizMarkdown content={opt} />
+                        <ReadingMarkdown content={opt} />
                       </span>
                     </button>
                   );
@@ -509,7 +471,7 @@ export function QuizPlayerModal({
                       ? 'Correct! '
                       : `Incorrect — correct answer is ${OPTION_LETTERS[currentEntry.q.correctIndex] ?? currentEntry.q.correctIndex + 1}. `}
                   </strong>
-                  <QuizMarkdown content={currentEntry.q.explanation} />
+                  <ReadingMarkdown content={currentEntry.q.explanation} />
                 </div>
               )}
 
@@ -557,28 +519,18 @@ export function QuizPlayerModal({
                 </div>
 
                 <div>
-                  {confirmDelete ? (
-                    <div className="avatar-actions">
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-xs"
-                        onClick={() => void onDelete(quiz.id)}
-                      >
-                        Confirm delete
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-xs"
-                        onClick={() => setConfirmDelete(false)}
-                      >
-                        Cancel
-                      </button>
-                    </div>
+                  {quizDeleteConfirm.isConfirming(quiz.id) ? (
+                    <InlineConfirm
+                      className="avatar-actions"
+                      confirmLabel="Confirm delete"
+                      onCancel={quizDeleteConfirm.cancel}
+                      onConfirm={() => void onDelete(quiz.id)}
+                    />
                   ) : (
                     <button
                       type="button"
                       className="btn btn-ghost btn-xs"
-                      onClick={() => setConfirmDelete(true)}
+                      onClick={() => quizDeleteConfirm.request(quiz.id)}
                     >
                       Delete quiz
                     </button>

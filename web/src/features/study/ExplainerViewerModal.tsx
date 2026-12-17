@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
+import { InlineConfirm } from '../../shared/components/InlineConfirm';
 import { buildExplainerSrcDoc } from './explainerShell';
 import type {
   ThemePreference,
@@ -29,41 +31,24 @@ export function ExplainerViewerModal({
   onRestoreRevision,
   onDelete,
 }: ExplainerViewerModalProps) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
 
   const [resetNonce, setResetNonce] = useState(0);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [restoringVersion, setRestoringVersion] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const explainerDeleteConfirm = useConfirmTarget<string>();
+  const cancelExplainerDelete = explainerDeleteConfirm.cancel;
   const [deleting, setDeleting] = useState(false);
 
   const isOpen = Boolean(explainer || loading);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isOpen && !dialog.open) {
-      dialog.showModal();
-    } else if (!isOpen && dialog.open) {
-      dialog.close();
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || !isOpen) return;
-    return attachClosedByFallback(dialog, () => onCloseRef.current());
-  }, [isOpen]);
+  const { dialogRef, dialogProps } = useNativeDialog({ isOpen, onClose });
 
   // Reset runtime error & delete confirm when explainer or version changes
   useEffect(() => {
     setRuntimeError(null);
-    setConfirmDelete(false);
+    cancelExplainerDelete();
     setDeleting(false);
-  }, [explainer?.id, explainer?.version, resetNonce]);
+  }, [explainer?.id, explainer?.version, resetNonce, cancelExplainerDelete]);
 
   // Build srcdoc only when explainer HTML or resetNonce changes;
   // theme updates are synced live via postMessage so simulation state is preserved.
@@ -133,14 +118,7 @@ export function ExplainerViewerModal({
       ref={dialogRef}
       className="atrium-dialog explainer-viewer-modal"
       aria-labelledby="explainer-viewer-title"
-      {...({ closedby: 'any' } as Record<string, string>)}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onClose={() => {
-        if (isOpen) onClose();
-      }}
+      {...dialogProps}
     >
       {!isOpen ? null : loading || !explainer ? (
         <div className="quiz-player-loading">
@@ -199,20 +177,18 @@ export function ExplainerViewerModal({
                 Reset
               </button>
 
-              {confirmDelete ? (
-                <button
-                  type="button"
-                  className="btn btn-danger btn-xs"
-                  disabled={deleting}
-                  onClick={() => void handleConfirmDelete()}
-                >
-                  {deleting ? 'Deleting…' : 'Confirm delete'}
-                </button>
+              {explainerDeleteConfirm.isConfirming(explainer.id) ? (
+                <InlineConfirm
+                  confirmLabel="Confirm delete"
+                  busyLabel="Deleting…"
+                  busy={deleting}
+                  onConfirm={() => void handleConfirmDelete()}
+                />
               ) : (
                 <button
                   type="button"
                   className="btn btn-ghost btn-xs"
-                  onClick={() => setConfirmDelete(true)}
+                  onClick={() => explainerDeleteConfirm.request(explainer.id)}
                   title="Delete explainer"
                 >
                   Delete

@@ -8,7 +8,8 @@ Load this guide only when modifying files under `web/`. See root [`AGENTS.md`](.
 
 - **Feature-colocated code (`web/src/features/<domain>/`):** Components, API clients (`*Client.ts`), and pure domain helpers (`*Helpers.ts`, `inkEngine.ts`, etc.) live side by side in their feature folder:
   - `account/`, `calendar/`, `chat/`, `dashboard/`, `learning/`, `notes/`, `study/`, `university/`.
-- **Shared primitives (`web/src/shared/`):** Cross-app shell chrome (`TopBar`, `MobileDepthPager`, `MobileActionSheet`, `CommandPalette`, `Icons`, `TimeInput`), shared hooks (`useApiHealth`, `useTheme`, `useVisualViewport`), and shared libs (`dialogDismiss`, `mobileViewport`, `mobileDepthPager`).
+- **Shared primitives (`web/src/shared/`):** Cross-app shell chrome (`TopBar`, `MobileDepthPager`, `MobileActionSheet`, `CommandPalette`, `SegmentedToggle`, `Icons`, `TimeInput`), shared UI primitives (`DialogHeader`, `FormField`, `FormGrid`, `FormFooter`, `SecretField`, `InlineConfirm`), shared hooks (`useApiHealth`, `useTheme`, `useVisualViewport`, `useNativeDialog`, `useConfirmTarget`, `useSubmitAction`, `useBusyIds`, `useScopedLoad`), and shared libs (`dialogDismiss`, `mobileViewport`, `mobileDepthPager`, `errorMessage`, `dateTime`, `joinClasses`). Account-local password rules and notes-local persistence/drop hooks live in their feature folders.
+- **Shared-only-on-second-consumer placement rule:** Promote a module to `web/src/shared/` only when two or more domains consume it. Single-domain modules stay in their feature folder (and may be imported by sibling features). Prefer an existing shared primitive over re-implementing markup inline.
 - **Modular domain types (`web/src/types/<domain>.ts`):** Add/edit types in the matching domain file (`core.ts`, `account.ts`, `calendar.ts`, `notes.ts`, `recipes.ts`, `university.ts`, `study.ts`, `learning.ts`, `knowledgeGraph.ts`, `ai.ts`). `types/atrium.ts` is only a barrel re-export.
 - **Modular domain CSS (`web/src/styles/<domain>.css`):** `web/src/styles.css` is an ordered `@import` manifest. Always edit the domain stylesheet for your feature rather than scanning all CSS. Large feature stylesheets are split by sub-surface:
   - Notes: `notes-layout.css`, `notes-editor.css`, `notes-citations-wikilinks.css`, `ink.css`
@@ -32,7 +33,7 @@ These invariants are actively enforced by `web/tests/mobile-ui.test.mjs`, `web/t
 - **Canonical `base.css` primitives:** Reuse existing classes from `web/src/styles/base.css` instead of inventing `.panel`, `.panel-header`, or `.btn-sm` — use `.card` + `.card-header` + `.card-title`, `.btn` combined with `.btn-primary`/`.btn-secondary`/`.btn-ghost` and `.btn-compact`/`.btn-xs`, `.pill-accent`/`.pill-neutral`, `.hairline-list`, `.native-checkbox`, `.kicker`, `.row-title`, `.meta-text`, and `.mono-num`. Always inspect sibling components in the same feature folder before adding new UI.
 - **Cascade guard order:** `web/src/styles/mobile-guard.css` MUST remain the **last** `@import` in `web/src/styles.css` so mobile `font-size: 16px` anti-zoom overrides win after all component rules.
 - **No `100vw` or hardcoded bar heights:** Use `100%` and `var(--app-height)` (driven by `useVisualViewport`), never `width: 100vw` or `calc(100dvh - 53px - 58px)`.
-- **Native `<dialog>` modals & sheets:** Use `<dialog>` + `showModal()` + `closedby="any"` + `attachClosedByFallback` (`shared/lib/dialogDismiss.ts`) and sync React state in `onClose`. Do not add manual `role="dialog"` / `aria-modal` wrappers.
+- **Native `<dialog>` modals & sheets:** Drive every dialog through `useNativeDialog` (`shared/hooks/useNativeDialog.ts`), which owns `showModal()`/`close()` sync, `closedby="any"` and the `attachClosedByFallback` fallback, and use `DialogHeader` for the canonical kicker/title/close header. Keep the `<dialog>` element in the caller's JSX with its own className; custom headers stay custom. Do not add manual `role="dialog"` / `aria-modal` wrappers.
 - **Markdown & citations:** ReactMarkdown views must pass `urlTransform={readingUrlTransform}` so `atrium://` citation links are preserved and unsafe URLs remain stripped.
 - **Stylus / iPadOS InkCanvas:** Keep `drawInkStroke(visCtx, live)` direct live rendering, explicit `--text-${resolvedTheme}` / `--surface-${resolvedTheme}` tokens, and non-passive `touchstart`/`touchmove` `preventDefault` + `touch-action: none` on `.ink-viewport`.
 
@@ -42,6 +43,7 @@ These invariants are actively enforced by `web/tests/mobile-ui.test.mjs`, `web/t
 
 - **Pure-logic unit tests:** Keep complex parsing, layout, state-machine, and formatting logic in pure `.ts` modules so Node can test them directly without a browser DOM (`web/tests/*.test.mjs`).
 - **CSS test helper:** When writing CSS invariant tests in `web/tests/`, read bundled cascade order via `readCombinedStyles` (`web/tests/helpers/readStyles.mjs`).
+- **Source-guard test:** `web/tests/shared-primitives-guard.test.mjs` scans feature code to block regression to raw `showModal()` / `attachClosedByFallback`, inline `instanceof Error ? err.message` fallbacks, legacy `modal-*`/`text-input` classes, and single-domain modules placed in shared.
 - **Commands:**
   ```bash
   # Single test suite

@@ -12,6 +12,7 @@ import type {
   UpcomingDeadline,
 } from '../../types/atrium';
 import { apiFetch } from '../account/authClient';
+import { eventOccursOnDateKey, formatClockTime } from '../../shared/lib/dateTime';
 
 export const DEFAULT_PASSING_GRADE_PERCENT = 40;
 
@@ -513,27 +514,14 @@ export function universityItemOccursOnDateKey(
   dateKey: string,
 ): boolean {
   if (!item.startAt) return false;
-  const start = new Date(item.startAt);
-  const end = new Date(item.endAt ?? item.startAt);
-  if (item.isAllDay) {
-    const startKey = item.startAt.slice(0, 10);
-    const inclusiveEnd = new Date(
-      Math.max(start.getTime(), end.getTime() - 86_400_000),
-    );
-    const ey = inclusiveEnd.getUTCFullYear();
-    const em = String(inclusiveEnd.getUTCMonth() + 1).padStart(2, '0');
-    const ed = String(inclusiveEnd.getUTCDate()).padStart(2, '0');
-    const endKey = `${ey}-${em}-${ed}`;
-    return dateKey >= startKey && dateKey <= endKey;
-  }
-
-  const [year, month, day] = dateKey.split('-').map(Number);
-  const dayStartMs = new Date(year, month - 1, day, 0, 0, 0, 0).getTime();
-  const dayEndMs = new Date(year, month - 1, day + 1, 0, 0, 0, 0).getTime();
-  const sMs = start.getTime();
-  const eMs = end.getTime();
-  if (sMs === eMs) return sMs >= dayStartMs && sMs < dayEndMs;
-  return sMs < dayEndMs && eMs > dayStartMs;
+  return eventOccursOnDateKey(
+    {
+      startAt: item.startAt,
+      endAt: item.endAt ?? item.startAt,
+      isAllDay: item.isAllDay,
+    },
+    dateKey,
+  );
 }
 
 export function formatAttendanceCompact(summary: AttendanceSummary): string {
@@ -561,13 +549,7 @@ export function formatScheduledTimeLabel(
   timeFormat: '24h' | '12h' = '24h',
 ): string {
   if (isAllDay) return 'All day';
-  const start = new Date(startAt);
-  const fmt = new Intl.DateTimeFormat('en-US', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: timeFormat === '12h',
-  });
-  if (!endAt) return fmt.format(start);
-  const end = new Date(endAt);
-  return `${fmt.format(start)}–${fmt.format(end)}`;
+  const startLabel = formatClockTime(startAt, timeFormat);
+  if (!endAt) return startLabel;
+  return `${startLabel}–${formatClockTime(endAt, timeFormat)}`;
 }

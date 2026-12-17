@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useSubmitAction } from '../../shared/hooks/useSubmitAction';
+import { DialogHeader } from '../../shared/components/DialogHeader';
 import {
   DEFAULT_PASSING_GRADE_PERCENT,
   formatGradeNumber,
@@ -10,7 +12,6 @@ import type {
   UniversityActivityItem,
   UniversityCourseActivity,
 } from '../../types/atrium';
-import { CloseIcon } from '../../shared/components/Icons';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 
 interface ItemGradeModalProps {
@@ -28,9 +29,10 @@ export function ItemGradeModal({
   onClose,
   onSave,
 }: ItemGradeModalProps) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const { dialogRef, dialogProps } = useNativeDialog({
+    isOpen: open,
+    onClose,
+  });
 
   const [mode, setMode] = useState<'percent' | 'score'>('percent');
   const [gradePercent, setGradePercent] = useState('');
@@ -40,8 +42,7 @@ export function ItemGradeModal({
   const [signatureMode, setSignatureMode] = useState<'inherit' | 'yes' | 'no'>(
     'inherit',
   );
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { saving, error, setError, run } = useSubmitAction();
 
   useEffect(() => {
     if (!open || !item) return;
@@ -78,23 +79,7 @@ export function ItemGradeModal({
           : 'inherit',
     );
     setError(null);
-  }, [open, item]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open) {
-      if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    return attachClosedByFallback(dialog, () => onCloseRef.current());
-  }, [open, item, activity]);
+  }, [open, item, setError]);
 
   if (!item || !activity) return null;
 
@@ -175,54 +160,34 @@ export function ItemGradeModal({
       payload.requiredForSignature = signatureMode === 'yes';
     }
 
-    setSaving(true);
-    try {
+    await run(async () => {
       await onSave(item.id, payload);
       onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save grade.');
-    } finally {
-      setSaving(false);
-    }
+    }, 'Failed to save grade.');
   };
 
   const handleClearGrade = async () => {
-    setSaving(true);
-    setError(null);
-    try {
+    await run(async () => {
       await onSave(item.id, { clearGrade: true });
       onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to clear grade.');
-    } finally {
-      setSaving(false);
-    }
+    }, 'Failed to clear grade.');
   };
 
   return (
     <dialog
       ref={dialogRef}
       className="atrium-dialog"
-      onClose={onClose}
       aria-labelledby="uni-item-grade-dialog-title"
-      {...({ closedby: 'any' } as Record<string, string>)}
+      {...dialogProps}
     >
-      <div className="dialog-header">
-        <div>
-          <p className="kicker">{getActivityDisplayTitle(activity)}</p>
-          <h2 id="uni-item-grade-dialog-title" className="dialog-title">
-            Grade: {item.title}
-          </h2>
-        </div>
-        <button
-          type="button"
-          className="btn btn-ghost btn-icon"
-          aria-label="Close dialog"
-          onClick={onClose}
-        >
-          <CloseIcon />
-        </button>
-      </div>
+      <DialogHeader
+        titleId="uni-item-grade-dialog-title"
+        kicker={getActivityDisplayTitle(activity)}
+        title={`Grade: ${item.title}`}
+        onClose={onClose}
+        closeLabel="Close dialog"
+        closeButtonClassName="btn btn-ghost btn-icon"
+      />
 
       <form className="uni-form" onSubmit={handleSubmit}>
         <SegmentedToggle

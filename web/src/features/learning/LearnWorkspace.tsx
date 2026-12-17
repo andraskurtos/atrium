@@ -5,20 +5,22 @@ import {
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
-  type ClipboardEvent,
-  type DragEvent,
   type FormEvent,
-  type KeyboardEvent,
   type ReactNode,
 } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import { getAttachmentMeta } from '../notes/attachmentsClient';
-import { formatRelativeTime } from '../account/authClient';
+import { formatRelativeTime } from '../../shared/lib/dateTime';
 import { uploadChatAttachment } from '../chat/chatClient';
+import { ChatComposer } from '../chat/ChatComposer';
 import { ChatMessageBubble } from '../chat/ChatMessageBubble';
+import {
+  MAX_CHAT_ATTACHMENTS,
+  MAX_CHAT_ATTACHMENTS_ERROR,
+  useChatAttachments,
+} from '../chat/useChatAttachments';
 import type { DesktopChatMode } from '../../types/atrium';
-import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
 import {
   createEmptyInkDocument,
   exportInkPageToPngBlob,
@@ -92,10 +94,8 @@ import {
   ChevronLeftIcon,
   CloseIcon,
   FileTextIcon,
-  ImageIcon,
   LinkIcon,
   MicIcon,
-  PaperclipIcon,
   PencilIcon,
   PlusIcon,
   QuizIcon,
@@ -110,6 +110,7 @@ import { MarkdownAttachmentImage } from '../notes/MarkdownAttachmentImage';
 import { NoteSourcesFooter } from '../notes/NoteSourcesFooter';
 import { ReadAloudScriptPanel } from '../notes/ReadAloudScriptPanel';
 import { PdfViewerPane } from '../notes/SplitPanes';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 export interface LearnWorkspaceProps {
   isOpen: boolean;
@@ -239,12 +240,19 @@ export function LearnWorkspace({
       .reverse()
       .find((m) => m.role === 'assistant' && !m.error && m.content.trim().length > 0)
       ?.id ?? null;
-  const [pendingAttachments, setPendingAttachments] = useState<
-    ChatAttachment[]
-  >([]);
-  const [uploadingFiles, setUploadingFiles] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [isDragOver, setIsDragOver] = useState(false);
+  const chatAttachments = useChatAttachments();
+  const {
+    pendingAttachments,
+    uploadingFiles,
+    isDragOver,
+    openFilePicker,
+    clearAttachments,
+    clearUploadError,
+    appendAttachment,
+    handleDragOver,
+    handleDragLeave,
+    handleDrop,
+  } = chatAttachments;
 
   const [floatingAsk, setFloatingAsk] = useState<FloatingAskState | null>(null);
   const [pdfPreview, setPdfPreview] = useState<PdfPreviewState | null>(null);
@@ -274,7 +282,6 @@ export function LearnWorkspace({
   const abortRef = useRef<AbortController | null>(null);
   const loadSeqRef = useRef(0);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const isNearBottomRef = useRef(true);
   const textbookScrollRef = useRef<HTMLDivElement | null>(null);
@@ -291,7 +298,6 @@ export function LearnWorkspace({
   const scratchpadDirtyRef = useRef<{ sessionId: string; doc: InkDocument } | null>(null);
   const pendingScratchpadSavesRef = useRef<Map<string, Promise<void>>>(new Map());
   const scratchpadExportPngRef = useRef<(() => Promise<Blob>) | null>(null);
-  const scratchpadDialogRef = useRef<HTMLDialogElement | null>(null);
 
   const enqueueScratchpadSave = useCallback(
     (targetSessionId: string, task: () => Promise<void>) => {
@@ -337,9 +343,7 @@ export function LearnWorkspace({
           if (activeSessionIdRef.current === targetSessionId) {
             setScratchpadSaveStatus('error');
             setScratchpadError(
-              err instanceof Error
-                ? err.message
-                : 'Failed to auto-save scratchpad.',
+              errorMessage(err, 'Failed to auto-save scratchpad.'),
             );
           }
         }
@@ -395,8 +399,8 @@ export function LearnWorkspace({
     setFailedQuizSubmission(null);
     inFlightQuizAttemptIdsRef.current.clear();
     setCheckInInput('');
-    setPendingAttachments([]);
-    setUploadError(null);
+    clearAttachments();
+    clearUploadError();
     flushScratchpadSave();
     setScratchpadOpen(false);
     scratchpadLoadedSessionRef.current = null;
@@ -433,7 +437,7 @@ export function LearnWorkspace({
       .catch((err) => {
         if (seq !== loadSeqRef.current) return;
         setLoadError(
-          err instanceof Error ? err.message : 'Could not load Learn session.',
+          errorMessage(err, 'Could not load Learn session.'),
         );
       })
       .finally(() => {
@@ -453,22 +457,11 @@ export function LearnWorkspace({
     return () => mq.removeEventListener('change', sync);
   }, []);
 
-  useEffect(() => {
-    const dialog = scratchpadDialogRef.current;
-    if (!dialog) return;
-    return attachClosedByFallback(dialog, () => setScratchpadOpen(false));
-  }, []);
-
-  useEffect(() => {
-    const dialog = scratchpadDialogRef.current;
-    if (!dialog) return;
-    const shouldShow = scratchpadOpen && isMobileScratchpad;
-    if (shouldShow && !dialog.open) {
-      dialog.showModal();
-    } else if (!shouldShow && dialog.open) {
-      dialog.close();
-    }
-  }, [scratchpadOpen, isMobileScratchpad]);
+  const { dialogRef: scratchpadDialogRef, dialogProps: scratchpadDialogProps } =
+    useNativeDialog({
+      isOpen: scratchpadOpen && isMobileScratchpad,
+      onClose: () => setScratchpadOpen(false),
+    });
 
   const currentSessionId = session?.id ?? null;
 
@@ -501,7 +494,7 @@ export function LearnWorkspace({
       } catch (err) {
         if (cancelled) return;
         setScratchpadError(
-          err instanceof Error ? err.message : 'Could not load scratchpad.',
+          errorMessage(err, 'Could not load scratchpad.'),
         );
       } finally {
         if (!cancelled) setScratchpadLoading(false);
@@ -542,14 +535,14 @@ export function LearnWorkspace({
 
   const handleSendScratchpadToTutor = useCallback(async () => {
     if (!session || sendingScratchpad) return;
-    if (pendingAttachments.length >= 5) {
-      setScratchpadError('Maximum 5 attachments per message.');
+    if (pendingAttachments.length >= MAX_CHAT_ATTACHMENTS) {
+      setScratchpadError(MAX_CHAT_ATTACHMENTS_ERROR);
       return;
     }
 
     setSendingScratchpad(true);
     setScratchpadError(null);
-    setUploadError(null);
+    clearUploadError();
     try {
       const page =
         scratchpadDoc.pages[scratchpadDoc.activePageIndex] ??
@@ -559,7 +552,7 @@ export function LearnWorkspace({
         : await exportInkPageToPngBlob(page);
       const file = new File([blob], 'scratchpad.png', { type: 'image/png' });
       const uploaded = await uploadChatAttachment(file);
-      setPendingAttachments((prev) => [...prev, uploaded]);
+      appendAttachment(uploaded);
       setShowVisionChips(true);
       if (isMobileScratchpad) {
         setScratchpadOpen(false);
@@ -568,14 +561,12 @@ export function LearnWorkspace({
       window.setTimeout(() => composerRef.current?.focus(), 60);
     } catch (err) {
       setScratchpadError(
-        err instanceof Error
-          ? err.message
-          : 'Failed to attach scratchpad snapshot.',
+        errorMessage(err, 'Failed to attach scratchpad snapshot.'),
       );
     } finally {
       setSendingScratchpad(false);
     }
-  }, [session, sendingScratchpad, pendingAttachments.length, scratchpadDoc, isMobileScratchpad]);
+  }, [session, sendingScratchpad, pendingAttachments.length, scratchpadDoc, isMobileScratchpad, appendAttachment, clearUploadError]);
 
   useEffect(() => {
     if (!isOpen || !isNearBottomRef.current) return;
@@ -624,9 +615,10 @@ export function LearnWorkspace({
           jumpKey: Date.now(),
         });
       } catch (err) {
+        const detail = errorMessage(err, '');
         setPdfLoadError(
-          err instanceof Error
-            ? `Could not open cited PDF: ${err.message}`
+          detail
+            ? `Could not open cited PDF: ${detail}`
             : 'Could not open cited PDF.',
         );
       }
@@ -803,7 +795,7 @@ export function LearnWorkspace({
       } catch (err) {
         if ((err as Error).name !== 'AbortError' && !receivedStreamError) {
           const errMessage =
-            err instanceof Error ? err.message : 'Streaming turn failed.';
+            errorMessage(err, 'Streaming turn failed.');
           setSession((prev) =>
             prev
               ? {
@@ -987,9 +979,7 @@ export function LearnWorkspace({
           failureMessage =
             (err as Error).name === 'AbortError'
               ? 'Quiz result submission was stopped before completion.'
-              : err instanceof Error
-                ? err.message
-                : 'Could not submit quiz results to the tutor.';
+              : errorMessage(err, 'Could not submit quiz results to the tutor.');
         }
       } finally {
         const succeeded =
@@ -1157,8 +1147,7 @@ export function LearnWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Justification: auto-speak triggers specifically when streaming finishes on a new assistant message in Voice Mode.
   }, [isOpen, voiceMode, streaming, loadingSession, session?.id, session?.messages]);
 
-  function handleComposerSubmit(e?: FormEvent) {
-    e?.preventDefault();
+  function handleComposerSubmit() {
     voice.stopSpeaking();
     voice.cancelListening();
     const trimmed = draft.trim();
@@ -1169,25 +1158,18 @@ export function LearnWorkspace({
     const promptToSend =
       trimmed || `Please inspect the ${attached.length} attached file(s).`;
     setDraft('');
-    setPendingAttachments([]);
-    setUploadError(null);
+    clearAttachments();
+    clearUploadError();
     void runStreamTurn(promptToSend, {
       attachments: attached,
       eventKind: session?.stage === 'teaching' ? 'side_question' : null,
     });
   }
 
-  function handleComposerKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      handleComposerSubmit();
-    }
-  }
-
   function handleComposerVisionChip(prompt: string) {
     if (streaming || pendingAttachments.length === 0) return;
     const attached = pendingAttachments;
-    setPendingAttachments([]);
+    clearAttachments();
     setShowVisionChips(false);
     void runStreamTurn(prompt, {
       attachments: attached,
@@ -1207,74 +1189,6 @@ export function LearnWorkspace({
       pageIndex: activePageIndex,
       eventKind: 'check_in',
     });
-  }
-
-  async function handleUploadFiles(fileList: FileList | File[]) {
-    const files = Array.from(fileList);
-    if (files.length === 0) return;
-
-    const remaining = 5 - pendingAttachments.length;
-    if (remaining <= 0) {
-      setUploadError('Maximum 5 attachments per message.');
-      return;
-    }
-
-    setUploadError(null);
-    setUploadingFiles(true);
-    try {
-      const uploaded: ChatAttachment[] = [];
-      for (const file of files.slice(0, remaining)) {
-        uploaded.push(await uploadChatAttachment(file));
-      }
-      setPendingAttachments((prev) => [...prev, ...uploaded]);
-    } catch (err) {
-      setUploadError(
-        err instanceof Error ? err.message : 'File upload failed.',
-      );
-    } finally {
-      setUploadingFiles(false);
-    }
-  }
-
-  function handleFileInputChange(e: ChangeEvent<HTMLInputElement>) {
-    if (e.target.files) {
-      void handleUploadFiles(e.target.files);
-    }
-    e.target.value = '';
-  }
-
-  function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
-    const items = e.clipboardData?.items;
-    if (!items) return;
-    const files: File[] = [];
-    for (let i = 0; i < items.length; i += 1) {
-      if (items[i].kind === 'file') {
-        const f = items[i].getAsFile();
-        if (f) files.push(f);
-      }
-    }
-    if (files.length > 0) {
-      e.preventDefault();
-      void handleUploadFiles(files);
-    }
-  }
-
-  function handleDragOver(e: DragEvent<HTMLElement>) {
-    e.preventDefault();
-    if (!isDragOver) setIsDragOver(true);
-  }
-
-  function handleDragLeave(e: DragEvent<HTMLElement>) {
-    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-    setIsDragOver(false);
-  }
-
-  function handleDrop(e: DragEvent<HTMLElement>) {
-    e.preventDefault();
-    setIsDragOver(false);
-    if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
-      void handleUploadFiles(e.dataTransfer.files);
-    }
   }
 
   function handleTextbookSelection() {
@@ -2545,152 +2459,34 @@ export function LearnWorkspace({
                 </div>
               )}
 
-              {uploadError && (
-                <div className="chat-upload-error">{uploadError}</div>
-              )}
-
-              {(voice.ttsError || voice.sttError) && (
-                <div className="chat-upload-error" role="alert">
-                  {voice.ttsError || voice.sttError}
-                </div>
-              )}
-
-              {(voice.isListening || voice.sttBusy || voiceHeardBanner) && (
-                <div className="voice-live-banner" aria-live="polite">
-                  {voice.sttBusy ? (
-                    <span>Transcribing speech…</span>
-                  ) : voice.isListening ? (
-                    <span>
-                      <span className="voice-live-dot" aria-hidden="true" />{' '}
-                      {voice.interimText || 'Listening…'}
-                    </span>
-                  ) : (
-                    <span>Heard: &ldquo;{voiceHeardBanner}&rdquo;</span>
-                  )}
-                </div>
-              )}
-
-              {pendingAttachments.length > 0 && (
-                <div className="chat-pending-attachments">
-                  {pendingAttachments.map((att) => (
-                    <span key={att.id} className="chat-pending-chip">
-                      <span>
-                        {att.kind === 'image' ? (
-                          <ImageIcon width={13} height={13} />
-                        ) : (
-                          <PaperclipIcon width={13} height={13} />
-                        )}
-                      </span>
-                      <span className="chat-pending-name">{att.fileName}</span>
-                      <button
-                        type="button"
-                        className="chat-pending-remove"
-                        onClick={() =>
-                          setPendingAttachments((prev) =>
-                            prev.filter((a) => a.id !== att.id),
-                          )
-                        }
-                        aria-label={`Remove ${att.fileName}`}
-                      >
-                        <CloseIcon />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              <form className="learn-chat-composer chat-composer-pill" onSubmit={handleComposerSubmit}>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  hidden
-                  accept="image/*,.pdf,.docx,.pptx,.txt,.md,.csv,.json,.ics"
-                  onChange={handleFileInputChange}
-                />
-                <textarea
-                  ref={composerRef}
-                  className="chat-composer-input learn-chat-input"
-                  rows={1}
-                  value={draft}
-                  onChange={(e) => {
-                    if (voice.speakingId || voice.ttsLoadingId) {
-                      voice.stopSpeaking();
-                    }
-                    setDraft(e.target.value);
-                    const el = e.currentTarget;
-                    el.style.height = 'auto';
-                    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
-                  }}
-                  onKeyDown={handleComposerKeyDown}
-                  onPaste={handlePaste}
-                  placeholder="Ask a question about this page…"
-                  disabled={streaming}
-                />
-                <div className="chat-composer-footer">
-                  <div className="chat-composer-tools">
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-xs learn-attach-btn"
-                      onClick={() => fileInputRef.current?.click()}
-                      disabled={streaming || uploadingFiles}
-                      title="Attach image or document"
-                      aria-label="Attach image or document"
-                    >
-                      <PlusIcon />
-                    </button>
-                    <button
-                      type="button"
-                      className={`btn btn-ghost btn-xs voice-dictate-btn ${
-                        voice.isListening ? 'is-recording voice-recording-pulse' : ''
-                      }`}
-                      disabled={streaming || voice.sttBusy}
-                      aria-pressed={voice.isListening}
-                      aria-label={voice.isListening ? 'Stop dictation' : 'Dictate question'}
-                      title={voice.isListening ? 'Stop dictation' : 'Dictate with microphone'}
-                      onClick={() => {
-                        if (voice.isListening) {
-                          voice.stopListening();
-                        } else {
-                          voice.stopSpeaking();
-                          voice.startListening((t) =>
-                            handleVoiceTurnTranscriptRef.current(t),
-                          );
-                        }
-                      }}
-                    >
-                      {voice.sttBusy ? (
-                        '…'
-                      ) : voice.isListening ? (
-                        <StopIcon width={13} height={13} />
-                      ) : (
-                        <MicIcon width={13} height={13} />
-                      )}
-                    </button>
-                  </div>
-                  {streaming ? (
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-xs"
-                      onClick={abortCurrentStream}
-                    >
-                      Stop
-                    </button>
-                  ) : (
-                    <button
-                      type="submit"
-                      className="chat-composer-send-btn"
-                      aria-label="Send message"
-                      disabled={
-                        uploadingFiles ||
-                        (!draft.trim() && pendingAttachments.length === 0)
-                      }
-                    >
-                      ↑
-                    </button>
-                  )}
-                </div>
-              </form>
+              <ChatComposer
+                variant="learn"
+                attachments={chatAttachments}
+                voice={voice}
+                voiceHeardBanner={voiceHeardBanner}
+                onVoiceTranscript={(t) =>
+                  handleVoiceTurnTranscriptRef.current(t)
+                }
+                draft={draft}
+                onDraftChange={setDraft}
+                onSubmit={handleComposerSubmit}
+                streaming={streaming}
+                onStop={abortCurrentStream}
+                accept="image/*,.pdf,.docx,.pptx,.txt,.md,.csv,.json,.ics"
+                placeholder="Ask a question about this page…"
+                textareaRef={composerRef}
+              >
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-xs learn-attach-btn"
+                  onClick={() => openFilePicker()}
+                  disabled={streaming || uploadingFiles}
+                  title="Attach image or document"
+                  aria-label="Attach image or document"
+                >
+                  <PlusIcon />
+                </button>
+              </ChatComposer>
             </div>
           </section>
         </div>
@@ -2700,12 +2496,7 @@ export function LearnWorkspace({
         ref={scratchpadDialogRef}
         className="atrium-dialog ink-modal-dialog"
         aria-label="Scratchpad"
-        onCancel={(e) => {
-          e.preventDefault();
-          setScratchpadOpen(false);
-        }}
-        onClose={() => setScratchpadOpen(false)}
-        {...({ closedby: 'any' } as Record<string, string>)}
+        {...scratchpadDialogProps}
       >
         <div className="dialog-header">
           <div>

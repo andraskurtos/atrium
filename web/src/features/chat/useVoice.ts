@@ -7,6 +7,7 @@ import {
   isBrowserSpeechSynthesisSupported,
   prepareTextForSpeech,
 } from './voiceHelpers';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 interface BrowserSpeechRecognitionAlternative {
   transcript: string;
@@ -414,7 +415,7 @@ export function useVoice(voiceConfig: VoiceConfig | null): UseVoiceResult {
             return;
           }
           const message =
-            err instanceof Error ? err.message : 'Failed to synthesize speech.';
+            errorMessage(err, 'Failed to synthesize speech.');
           setTtsError(message);
           setSpeakingId(null);
           setTtsLoadingId(null);
@@ -505,7 +506,7 @@ export function useVoice(voiceConfig: VoiceConfig | null): UseVoiceResult {
           recognitionRef.current = null;
           setIsListening(false);
           setSttError(
-            err instanceof Error ? err.message : 'Could not start microphone.',
+            errorMessage(err, 'Could not start microphone.'),
           );
         }
         return;
@@ -583,7 +584,7 @@ export function useVoice(voiceConfig: VoiceConfig | null): UseVoiceResult {
                   return;
                 }
                 setSttError(
-                  err instanceof Error ? err.message : 'Audio transcription failed.',
+                  errorMessage(err, 'Audio transcription failed.'),
                 );
               })
               .finally(() => {
@@ -602,9 +603,7 @@ export function useVoice(voiceConfig: VoiceConfig | null): UseVoiceResult {
           stopMediaTracks();
           setIsListening(false);
           setSttError(
-            err instanceof Error
-              ? err.message
-              : 'Microphone access was denied.',
+            errorMessage(err, 'Microphone access was denied.'),
           );
         }
       })();
