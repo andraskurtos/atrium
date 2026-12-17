@@ -93,6 +93,8 @@ export interface ChatThreadDetail extends ChatThreadSummary {
   lastModelId?: string | null;
 }
 
+export type DesktopChatMode = 'spotlight' | 'sidecar' | 'studio';
+
 export interface ChatScope {
   courseId: string | null;
   courseLabel?: string | null;

@@ -18,14 +18,14 @@
 
 .topbar-inner {
   width: 100%;
-  max-width: 1080px;
+  max-width: 1180px;
   margin: 0 auto;
-  padding: var(--space-2) var(--space-8);
+  padding: var(--space-2) var(--space-6);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  min-height: 52px;
+  min-height: 54px;
 }
 
 .topbar-left {
@@ -39,16 +39,16 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 4px 6px 4px 2px;
+  padding: 4px 10px 4px 4px;
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   background: transparent;
   cursor: pointer;
-  transition: background-color var(--duration-fast) var(--ease-tactile);
+  transition: background-color var(--dur-fast) var(--ease-spring);
 }
 
 .brand-button:hover {
-  background-color: var(--surface-muted);
+  background-color: var(--surface-rail);
 }
 
 .brand-mark {
@@ -57,8 +57,9 @@
 
 .brand-name {
   font-family: var(--font-display);
-  font-size: 0.9375rem;
-  font-weight: 600;
+  font-size: 0.975rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
   color: var(--text);
 }
 
@@ -89,15 +90,24 @@
   gap: var(--space-2);
   font-weight: 500;
   color: var(--text-muted);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.command-trigger:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
 }
 
 .kbd {
   display: inline-flex;
   align-items: center;
-  padding: 2px 5px;
-  border-radius: 4px;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--border);
-  background-color: var(--surface-muted);
+  background-color: var(--surface-rail);
+  font-family: var(--font-mono);
   font-size: 0.6875rem;
   color: var(--text-muted);
 }
@@ -756,6 +766,10 @@
 .command-dialog {
   padding: 0;
   overflow: hidden;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  box-shadow: var(--shadow-lg);
 }
 
 .command-search-row {
@@ -764,6 +778,7 @@
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--border);
+  background-color: var(--surface);
 }
 
 .command-search-icon {
@@ -776,7 +791,8 @@
   border: none;
   background: transparent;
   color: var(--text);
-  font-size: 0.875rem;
+  font-family: var(--font-body);
+  font-size: 0.9rem;
   outline: none;
 }
 
@@ -785,7 +801,7 @@
 }
 
 .command-list {
-  max-height: 320px;
+  max-height: 340px;
   overflow-y: auto;
   padding: var(--space-2);
   display: flex;
@@ -805,11 +821,11 @@
   gap: var(--space-3);
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--duration-fast) var(--ease-tactile);
+  transition: background-color var(--dur-fast) var(--ease-spring);
 }
 
 .command-row:hover {
-  background-color: var(--surface-muted);
+  background-color: var(--surface-rail);
 }
 
 .command-row-main {

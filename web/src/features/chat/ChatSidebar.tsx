@@ -20,6 +20,7 @@ import type {
   ChatMessage,
   ChatScope,
   ChatThreadSummary,
+  DesktopChatMode,
   LearnScope,
   ThemePreference,
   VoiceConfig,
@@ -29,6 +30,7 @@ import { ChatMessageBubble } from './ChatMessageBubble';
 
 interface ChatSidebarProps {
   isOpen: boolean;
+  mode?: DesktopChatMode;
   isFullscreen: boolean;
   scope: ChatScope;
   isConfigured: boolean;
@@ -45,6 +47,7 @@ interface ChatSidebarProps {
   streaming: boolean;
   statusText: string | null;
   onClose: () => void;
+  onSelectMode?: (mode: DesktopChatMode) => void;
   onToggleFullscreen: () => void;
   onClearScope: () => void;
   onNewChat: () => void;
@@ -65,6 +68,7 @@ interface ChatSidebarProps {
 
 export function ChatSidebar({
   isOpen,
+  mode,
   isFullscreen,
   scope,
   isConfigured,
@@ -81,6 +85,7 @@ export function ChatSidebar({
   streaming,
   statusText,
   onClose,
+  onSelectMode,
   onToggleFullscreen,
   onClearScope,
   onNewChat,
@@ -378,17 +383,22 @@ export function ChatSidebar({
 
   const isCourseScoped = Boolean(scope.courseId);
 
+  const resolvedMode: DesktopChatMode = mode ?? (isFullscreen ? 'studio' : 'sidecar');
+  const isStudio = resolvedMode === 'studio';
+  const isSpotlight = resolvedMode === 'spotlight';
+
   return (
     <>
-      {!isFullscreen && (
+      {!isStudio && (
         <div
-          className="chat-sidebar-backdrop"
+          className={`chat-sidebar-backdrop ${isSpotlight ? 'is-spotlight' : 'is-sidecar'}`}
           aria-hidden="true"
           onClick={onClose}
         />
       )}
       <aside
-        className={`chat-sidebar-drawer ${isFullscreen ? 'is-fullscreen' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
+        className={`chat-sidebar-drawer chat-mode-${resolvedMode} ${isStudio ? 'is-fullscreen' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
+        data-chat-mode={resolvedMode}
         role="complementary"
         aria-label="Atrium AI Assistant"
         onDragOver={handleDragOver}
@@ -456,14 +466,53 @@ export function ChatSidebar({
                 <span>New</span>
               </button>
             )}
+            {onSelectMode && (
+              <div
+                className="chat-mode-switcher"
+                role="group"
+                aria-label="Chat layout mode"
+              >
+                <button
+                  type="button"
+                  className={`chat-mode-pill ${resolvedMode === 'spotlight' ? 'is-active' : ''}`}
+                  aria-pressed={resolvedMode === 'spotlight'}
+                  onClick={() => onSelectMode('spotlight')}
+                  title="Floating Spotlight (⌘J / Ctrl+J)"
+                >
+                  Spotlight
+                </button>
+                <button
+                  type="button"
+                  className={`chat-mode-pill ${resolvedMode === 'sidecar' ? 'is-active' : ''}`}
+                  aria-pressed={resolvedMode === 'sidecar'}
+                  onClick={() => onSelectMode('sidecar')}
+                  title="Split Sidecar (⌘⇧J / Ctrl+Shift+J)"
+                >
+                  Sidecar
+                </button>
+                <button
+                  type="button"
+                  className={`chat-mode-pill ${resolvedMode === 'studio' ? 'is-active' : ''}`}
+                  aria-pressed={resolvedMode === 'studio'}
+                  onClick={() => onSelectMode('studio')}
+                  title="Full-Focus Studio (⌘⌥J / Ctrl+Alt+J)"
+                >
+                  Studio
+                </button>
+              </div>
+            )}
             <button
               type="button"
               className="btn btn-ghost btn-xs chat-fullscreen-toggle"
               onClick={onToggleFullscreen}
-              aria-pressed={isFullscreen}
-              title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen with history'}
+              aria-pressed={isStudio}
+              title={
+                isStudio
+                  ? 'Exit Studio mode (⌘⌥J)'
+                  : 'Expand to Full-Focus Studio (⌘⌥J)'
+              }
             >
-              <span>{isFullscreen ? 'Compact' : 'Fullscreen'}</span>
+              <span>{isStudio ? 'Compact' : 'Studio'}</span>
             </button>
             <button
               type="button"
@@ -477,7 +526,7 @@ export function ChatSidebar({
           </div>
         </header>
 
-        <div className={`chat-body-layout ${isFullscreen ? 'is-fullscreen' : ''}`}>
+        <div className={`chat-body-layout ${isStudio ? 'is-fullscreen' : ''}`}>
           {(isFullscreen || mobileHistoryOpen) && (
             <nav
               className={`chat-history-rail ${mobileHistoryOpen ? 'is-mobile-open' : ''}`}
