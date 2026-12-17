@@ -1392,7 +1392,7 @@ export function LearnWorkspace({
         <div className="learn-ws-header-left">
           <button
             type="button"
-            className="btn btn-ghost btn-sm learn-ws-back-btn"
+            className="btn btn-ghost btn-compact learn-ws-back-btn"
             onClick={onClose}
             aria-label="Exit Learn Mode"
           >
@@ -1456,7 +1456,7 @@ export function LearnWorkspace({
           {session && (
             <button
               type="button"
-              className={`btn btn-sm ${scratchpadOpen ? 'btn-primary' : 'btn-outline'}`}
+              className={`btn btn-compact ${scratchpadOpen ? 'btn-primary' : 'btn-outline'}`}
               onClick={() => setScratchpadOpen((prev) => !prev)}
               aria-expanded={scratchpadOpen}
             >
@@ -1468,7 +1468,7 @@ export function LearnWorkspace({
           {session && session.pages.length > 0 && (
             <button
               type="button"
-              className={`btn btn-sm ${planDrawerOpen ? 'btn-primary' : 'btn-outline'}`}
+              className={`btn btn-compact ${planDrawerOpen ? 'btn-primary' : 'btn-outline'}`}
               onClick={() => setPlanDrawerOpen((prev) => !prev)}
               aria-expanded={planDrawerOpen}
             >
@@ -1501,7 +1501,7 @@ export function LearnWorkspace({
           {chatLayout.isSpotlightMode && (
             <button
               type="button"
-              className={`chat-tool-chip ${chatLayout.isChatVisible ? 'is-active' : ''}`}
+              className={`btn btn-xs ${chatLayout.isChatVisible ? 'btn-primary' : 'btn-outline'}`}
               onClick={() => setSpotlightChatOpen((prev) => !prev)}
               aria-pressed={chatLayout.isChatVisible}
               title="Toggle Tutor Q&A panel (⌘J)"
@@ -1514,9 +1514,10 @@ export function LearnWorkspace({
           {session?.scope.allowWebSearch && (
             <button
               type="button"
-              className={`chat-tool-chip ${enableWebSearch ? 'is-active' : ''}`}
+              className={`btn btn-xs ${enableWebSearch ? 'btn-primary' : 'btn-outline'}`}
               onClick={() => setEnableWebSearch((prev) => !prev)}
               disabled={streaming}
+              aria-pressed={enableWebSearch}
               title="Toggle web search for this turn"
             >
               <LinkIcon width={13} height={13} />
@@ -1819,7 +1820,7 @@ export function LearnWorkspace({
                   </div>
                   <button
                     type="button"
-                    className="btn btn-primary btn-sm"
+                    className="btn btn-primary btn-compact"
                     disabled={streaming}
                     onClick={() =>
                       void handleSubmitQuizResult(
@@ -2146,7 +2147,7 @@ export function LearnWorkspace({
                         />
                         <button
                           type="submit"
-                          className="btn btn-primary btn-sm"
+                          className="btn btn-primary btn-compact"
                           disabled={streaming || !checkInInput.trim()}
                         >
                           Check
@@ -2169,7 +2170,7 @@ export function LearnWorkspace({
                         <button
                           key={q.id}
                           type="button"
-                          className="btn btn-outline btn-sm"
+                          className="btn btn-outline btn-compact"
                           onClick={() => handleOpenQuiz(q.id)}
                         >
                           <QuizIcon width={13} height={13} />
@@ -2183,7 +2184,7 @@ export function LearnWorkspace({
                         <button
                           key={d.id}
                           type="button"
-                          className="btn btn-outline btn-sm"
+                          className="btn btn-outline btn-compact"
                           onClick={() => handleOpenFlashcardDeck(d.id)}
                         >
                           <CardsIcon width={13} height={13} />
@@ -2199,7 +2200,7 @@ export function LearnWorkspace({
             <footer className="learn-textbook-footer">
               <button
                 type="button"
-                className="btn btn-ghost btn-sm"
+                className="btn btn-ghost btn-compact"
                 disabled={!canGoPrev || streaming}
                 onClick={() => void handleSelectPage(activePageIndex - 1)}
               >
@@ -2210,7 +2211,7 @@ export function LearnWorkspace({
                 {session.savedReferenceNoteId ? (
                   <button
                     type="button"
-                    className="btn btn-outline btn-sm"
+                    className="btn btn-outline btn-compact"
                     onClick={() => onOpenNote(session.savedReferenceNoteId!)}
                   >
                     Open Reference Note →
@@ -2220,7 +2221,7 @@ export function LearnWorkspace({
                     session.stage === 'completed') && (
                     <button
                       type="button"
-                      className="btn btn-outline btn-sm"
+                      className="btn btn-outline btn-compact"
                       disabled={streaming}
                       onClick={() =>
                         void runStreamTurn(
@@ -2237,7 +2238,7 @@ export function LearnWorkspace({
               {session.stage === 'teaching' && hasPages && (
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
+                  className="btn btn-primary btn-compact"
                   disabled={streaming}
                   onClick={() => void handleNextPage()}
                 >
@@ -2252,7 +2253,7 @@ export function LearnWorkspace({
               {session.stage !== 'teaching' && hasNextPage && (
                 <button
                   type="button"
-                  className="btn btn-outline btn-sm"
+                  className="btn btn-outline btn-compact"
                   disabled={streaming}
                   onClick={() => void handleSelectPage(activePageIndex + 1)}
                 >
