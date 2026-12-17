@@ -10,7 +10,6 @@ import {
   formatMonthYear,
   formatShortDate,
   parseDateKey,
-  toDateKey,
 } from '../../data/mockData';
 import {
   allDayDatesToIsoRange,
@@ -52,8 +51,6 @@ import type {
 } from '../../types/atrium';
 import {
   CalendarIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
   CloseIcon,
   DownloadIcon,
   ExpandIcon,
@@ -62,6 +59,12 @@ import {
 } from '../../shared/components/Icons';
 import { TimeInput } from '../../shared/components/TimeInput';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
+import { buildMonthGrid, shiftMonth } from './calendarGridHelpers';
+import { CalendarMonthGrid } from './CalendarMonthGrid';
+import {
+  CalendarExpandedHeader,
+  CalendarMonthNav,
+} from './CalendarExpandedShell';
 
 interface CalendarCardProps {
   todayKey: string;
@@ -87,63 +90,6 @@ interface CalendarCardProps {
   onExportIcs: (calendar: UserCalendar) => Promise<void>;
   onToggleExpanded: (open: boolean) => void;
   onOpenLinkedNote?: (target: PendingNoteTarget) => void;
-}
-
-const WEEKDAYS_MON = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
-const WEEKDAYS_SUN = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-
-interface DayCell {
-  dateKey: string;
-  dayNumber: number;
-  inCurrentMonth: boolean;
-}
-
-function buildMonthGrid(
-  viewYear: number,
-  viewMonth: number,
-  weekStartsOn: 'monday' | 'sunday',
-): DayCell[] {
-  const firstOfMonth = new Date(viewYear, viewMonth, 1);
-  const rawDay = firstOfMonth.getDay();
-  const startWeekday = weekStartsOn === 'monday' ? (rawDay + 6) % 7 : rawDay;
-  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
-  const daysInPrevMonth = new Date(viewYear, viewMonth, 0).getDate();
-
-  const cells: DayCell[] = [];
-
-  for (let i = startWeekday - 1; i >= 0; i -= 1) {
-    const day = daysInPrevMonth - i;
-    const d = new Date(viewYear, viewMonth - 1, day);
-    cells.push({
-      dateKey: toDateKey(d),
-      dayNumber: day,
-      inCurrentMonth: false,
-    });
-  }
-
-  for (let day = 1; day <= daysInMonth; day += 1) {
-    const d = new Date(viewYear, viewMonth, day);
-    cells.push({
-      dateKey: toDateKey(d),
-      dayNumber: day,
-      inCurrentMonth: true,
-    });
-  }
-
-  // Always render 6 full weeks (42 cells) so month height stays consistent across 4/5/6-week months
-  const targetCells = 42;
-  let nextDay = 1;
-  while (cells.length < targetCells) {
-    const d = new Date(viewYear, viewMonth + 1, nextDay);
-    cells.push({
-      dateKey: toDateKey(d),
-      dayNumber: nextDay,
-      inCurrentMonth: false,
-    });
-    nextDay += 1;
-  }
-
-  return cells;
 }
 
 export function CalendarCard({
@@ -274,7 +220,6 @@ export function CalendarCard({
     () => buildMonthGrid(viewYear, viewMonth, weekStartsOn),
     [viewYear, viewMonth, weekStartsOn],
   );
-  const weekdays = weekStartsOn === 'monday' ? WEEKDAYS_MON : WEEKDAYS_SUN;
 
   const eventsByCellKey = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
@@ -312,10 +257,10 @@ export function CalendarCard({
   const isViewingTodayMonth =
     viewYear === todayDate.getFullYear() && viewMonth === todayDate.getMonth();
 
-  const shiftMonth = (delta: number) => {
-    const next = new Date(viewYear, viewMonth + delta, 1);
-    setViewYear(next.getFullYear());
-    setViewMonth(next.getMonth());
+  const handleShiftMonth = (delta: number) => {
+    const next = shiftMonth({ year: viewYear, month: viewMonth }, delta);
+    setViewYear(next.year);
+    setViewMonth(next.month);
   };
 
   const handleJumpToday = () => {
@@ -1131,44 +1076,37 @@ export function CalendarCard({
             {formatMonthYear(viewMonthDate)}
           </h2>
           <div className="calendar-nav">
-            {(!isViewingTodayMonth || selectedDateKey !== todayKey) && (
-              <button
-                id="calendar-today-btn"
-                type="button"
-                className="btn btn-ghost btn-xs"
-                onClick={handleJumpToday}
-              >
-                Today
-              </button>
-            )}
-            <button
-              id="calendar-prev-month"
-              type="button"
-              className="btn btn-ghost btn-icon-sm"
-              onClick={() => shiftMonth(-1)}
-              aria-label="Previous month"
-            >
-              <ChevronLeftIcon />
-            </button>
-            <button
-              id="calendar-next-month"
-              type="button"
-              className="btn btn-ghost btn-icon-sm"
-              onClick={() => shiftMonth(1)}
-              aria-label="Next month"
-            >
-              <ChevronRightIcon />
-            </button>
-            <button
-              id="calendar-expand-btn"
-              type="button"
-              className="btn btn-ghost btn-icon-sm"
-              onClick={() => onToggleExpanded(true)}
-              aria-label="Open expanded calendar manager"
-              title="Expand calendar & manage calendars"
-            >
-              <ExpandIcon />
-            </button>
+            <CalendarMonthNav
+              onPrevMonth={() => handleShiftMonth(-1)}
+              onNextMonth={() => handleShiftMonth(1)}
+              iconButtonClassName="btn btn-ghost btn-icon-sm"
+              prevButtonId="calendar-prev-month"
+              nextButtonId="calendar-next-month"
+              leading={
+                (!isViewingTodayMonth || selectedDateKey !== todayKey) ? (
+                  <button
+                    id="calendar-today-btn"
+                    type="button"
+                    className="btn btn-ghost btn-xs"
+                    onClick={handleJumpToday}
+                  >
+                    Today
+                  </button>
+                ) : undefined
+              }
+              trailing={
+                <button
+                  id="calendar-expand-btn"
+                  type="button"
+                  className="btn btn-ghost btn-icon-sm"
+                  onClick={() => onToggleExpanded(true)}
+                  aria-label="Open expanded calendar manager"
+                  title="Expand calendar & manage calendars"
+                >
+                  <ExpandIcon />
+                </button>
+              }
+            />
           </div>
         </div>
 
@@ -1229,46 +1167,28 @@ export function CalendarCard({
           </button>
         </div>
 
-        <div className="calendar-weekdays" aria-hidden="true">
-          {weekdays.map((day) => (
-            <span key={day} className="calendar-weekday">
-              {day}
-            </span>
-          ))}
-        </div>
-
-        <div
-          className="calendar-grid"
-          role="grid"
-          aria-label={formatMonthYear(viewMonthDate)}
-        >
-          {monthCells.map((cell) => {
-            const isToday = cell.dateKey === todayKey;
-            const isSelected = cell.dateKey === selectedDateKey;
-            const dayEvents = eventsByCellKey.get(cell.dateKey) ?? [];
+        <CalendarMonthGrid
+          variant="compact"
+          viewYear={viewYear}
+          viewMonth={viewMonth}
+          weekStartsOn={weekStartsOn}
+          todayKey={todayKey}
+          selectedDateKey={selectedDateKey}
+          entriesByDateKey={eventsByCellKey}
+          onSelectDate={onSelectDate}
+          gridAriaLabel={formatMonthYear(viewMonthDate)}
+          getCellAriaLabel={(cell, dayEvents) =>
+            `${formatShortDate(parseDateKey(cell.dateKey))}${
+              dayEvents.length > 0 ? `, ${dayEvents.length} events` : ''
+            }`
+          }
+          renderCellContent={(cell, dayEvents, { isToday }) => {
             const dotColors = Array.from(
               new Set(dayEvents.map((e) => e.calendarColor)),
             ).slice(0, 3);
 
             return (
-              <button
-                key={cell.dateKey}
-                type="button"
-                className={[
-                  'calendar-day',
-                  'mono-num',
-                  !cell.inCurrentMonth ? 'is-outside' : '',
-                  isToday ? 'is-today' : '',
-                  isSelected ? 'is-selected' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                aria-label={`${formatShortDate(parseDateKey(cell.dateKey))}${
-                  dayEvents.length > 0 ? `, ${dayEvents.length} events` : ''
-                }`}
-                aria-pressed={isSelected}
-                onClick={() => onSelectDate(cell.dateKey)}
-              >
+              <>
                 <span>{cell.dayNumber}</span>
                 {dotColors.length > 0 && (
                   <span className="calendar-day-dots" aria-hidden="true">
@@ -1277,16 +1197,18 @@ export function CalendarCard({
                         key={color}
                         className="calendar-day-dot-colored"
                         style={{
-                          backgroundColor: isToday ? 'var(--accent-fg)' : color,
+                          backgroundColor: isToday
+                            ? 'var(--accent-fg)'
+                            : color,
                         }}
                       />
                     ))}
                   </span>
                 )}
-              </button>
+              </>
             );
-          })}
-        </div>
+          }}
+        />
       </section>
 
       <section className="card" aria-labelledby="schedule-heading">
@@ -1345,19 +1267,28 @@ export function CalendarCard({
         aria-labelledby="calendar-modal-title"
         {...dialogProps}
       >
-        <div className="dialog-header calendar-dialog-header">
-          <div className="calendar-dialog-title">
+        <CalendarExpandedHeader
+          headerClassName="dialog-header calendar-dialog-header"
+          titleGroupClassName="calendar-dialog-title"
+          actionsClassName="dialog-header-actions calendar-dialog-actions"
+          titleId="calendar-modal-title"
+          kicker="CALENDARS & SCHEDULE"
+          title={formatMonthYear(viewMonthDate)}
+          mark={
             <span className="calendar-dialog-mark" aria-hidden="true">
               <CalendarIcon width={18} height={18} />
             </span>
-            <div>
-              <p className="kicker">CALENDARS &amp; SCHEDULE</p>
-              <h2 id="calendar-modal-title" className="dialog-title">
-                {formatMonthYear(viewMonthDate)}
-              </h2>
-            </div>
-          </div>
-          <div className="dialog-header-actions calendar-dialog-actions">
+          }
+          closeLabel="Close calendar dialog"
+          closeButtonId="calendar-modal-close"
+          iconButtonClassName="btn btn-ghost btn-icon-sm"
+          todayButtonClassName="btn btn-secondary btn-compact"
+          todayPlacement="start"
+          onClose={() => onToggleExpanded(false)}
+          onPrevMonth={() => handleShiftMonth(-1)}
+          onNextMonth={() => handleShiftMonth(1)}
+          onToday={handleJumpToday}
+          leadingActions={
             <button
               id="calendar-modal-import-btn"
               type="button"
@@ -1373,40 +1304,8 @@ export function CalendarCard({
               <UploadIcon />
               <span>Import .ics</span>
             </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-compact"
-              onClick={handleJumpToday}
-            >
-              Today
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon-sm"
-              onClick={() => shiftMonth(-1)}
-              aria-label="Previous month"
-            >
-              <ChevronLeftIcon />
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon-sm"
-              onClick={() => shiftMonth(1)}
-              aria-label="Next month"
-            >
-              <ChevronRightIcon />
-            </button>
-            <button
-              id="calendar-modal-close"
-              type="button"
-              className="btn btn-ghost btn-icon-sm"
-              onClick={() => onToggleExpanded(false)}
-              aria-label="Close calendar dialog"
-            >
-              <CloseIcon />
-            </button>
-          </div>
-        </div>
+          }
+        />
 
         {/* Multi-calendar manager & ICS import toolbar (collapsible on mobile) */}
         <button
@@ -1623,66 +1522,48 @@ export function CalendarCard({
 
         <div className="calendar-modal-layout">
           <div className="calendar-modal-month">
-            <div className="calendar-weekdays" aria-hidden="true">
-              {weekdays.map((day) => (
-                <span key={day} className="calendar-weekday">
-                  {day}
-                </span>
-              ))}
-            </div>
-
-            <div className="calendar-modal-grid">
-              {monthCells.map((cell) => {
-                const isToday = cell.dateKey === todayKey;
-                const isSelected = cell.dateKey === selectedDateKey;
-                const dayEvents = eventsByCellKey.get(cell.dateKey) ?? [];
-
-                return (
-                  <button
-                    key={cell.dateKey}
-                    type="button"
-                    className={[
-                      'calendar-modal-cell',
-                      !cell.inCurrentMonth ? 'is-outside' : '',
-                      isToday ? 'is-today' : '',
-                      isSelected ? 'is-selected' : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                    onClick={() => onSelectDate(cell.dateKey)}
-                  >
-                    <div className="calendar-modal-cell-head">
-                      <span className="calendar-modal-day-num mono-num">
-                        {cell.dayNumber}
+            <CalendarMonthGrid
+              variant="expanded"
+              viewYear={viewYear}
+              viewMonth={viewMonth}
+              weekStartsOn={weekStartsOn}
+              todayKey={todayKey}
+              selectedDateKey={selectedDateKey}
+              entriesByDateKey={eventsByCellKey}
+              onSelectDate={onSelectDate}
+              renderCellContent={(cell, dayEvents) => (
+                <>
+                  <div className="calendar-modal-cell-head">
+                    <span className="calendar-modal-day-num mono-num">
+                      {cell.dayNumber}
+                    </span>
+                    {dayEvents.length > 2 && (
+                      <span
+                        className="meta-text mono-num calendar-cell-more"
+                        title={`${dayEvents.length} events on this day`}
+                      >
+                        +{dayEvents.length - 2}
                       </span>
-                      {dayEvents.length > 2 && (
+                    )}
+                  </div>
+                  <div className="calendar-modal-cell-events">
+                    {dayEvents.slice(0, 2).map((evt) => {
+                      const labels = formatEventTimeLabels(evt, timeFormat);
+                      return (
                         <span
-                          className="meta-text mono-num calendar-cell-more"
-                          title={`${dayEvents.length} events on this day`}
+                          key={eventInstanceKey(evt)}
+                          className="calendar-cell-chip"
+                          style={{ borderLeft: `3px solid ${evt.calendarColor}` }}
+                          title={`${labels.primary} · ${evt.title} (${evt.calendarName})`}
                         >
-                          +{dayEvents.length - 2}
+                          {evt.title}
                         </span>
-                      )}
-                    </div>
-                    <div className="calendar-modal-cell-events">
-                      {dayEvents.slice(0, 2).map((evt) => {
-                        const labels = formatEventTimeLabels(evt, timeFormat);
-                        return (
-                          <span
-                            key={eventInstanceKey(evt)}
-                            className="calendar-cell-chip"
-                            style={{ borderLeft: `3px solid ${evt.calendarColor}` }}
-                            title={`${labels.primary} · ${evt.title} (${evt.calendarName})`}
-                          >
-                            {evt.title}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            />
           </div>
 
           <aside className="calendar-modal-detail">
