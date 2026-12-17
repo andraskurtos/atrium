@@ -63,6 +63,32 @@ export function resolveDesktopChatShortcut(
   return null;
 }
 
+/**
+ * Mobile has a single chat presentation: Sidecar. The persisted desktop mode
+ * is preserved as-is for desktop viewports; mobile resolves its effective mode
+ * to sidecar regardless of that stored preference.
+ */
+export function resolveEffectiveDesktopChatMode(
+  mode: DesktopChatMode,
+  isMobile: boolean,
+): DesktopChatMode {
+  return isMobile ? 'sidecar' : mode;
+}
+
+/**
+ * Resolve a chat shortcut for the active viewport. On mobile, spotlight and
+ * studio shortcuts are coerced to sidecar so float/full-focus chat can never
+ * be opened there.
+ */
+export function resolveChatShortcutForViewport(
+  event: ChatShortcutKeyEvent,
+  isMobile: boolean,
+): DesktopChatMode | null {
+  const mode = resolveDesktopChatShortcut(event);
+  if (!mode) return null;
+  return resolveEffectiveDesktopChatMode(mode, isMobile);
+}
+
 export interface DesktopChatViewState {
   isOpen: boolean;
   mode: DesktopChatMode;

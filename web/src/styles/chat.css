@@ -282,6 +282,7 @@
   justify-content: space-between;
   gap: var(--space-2);
   padding: 16px 20px 10px;
+  flex-shrink: 0;
 }
 
 .chat-sidebar-title-group {
@@ -314,6 +315,7 @@
   padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--border);
   background-color: var(--surface-muted);
+  flex-shrink: 0;
 }
 
 .chat-scope-pill {
@@ -543,6 +545,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  flex-shrink: 0;
 }
 
 .chat-composer-pill {
@@ -693,6 +696,7 @@
     right: 0;
     width: 100%;
     height: var(--app-height);
+    max-height: var(--app-height);
     z-index: 60;
     border-left: none;
     box-shadow: none;
@@ -722,6 +726,7 @@
   }
 
   .chat-sidebar-composer {
+    flex-shrink: 0;
     padding: var(--space-2) var(--space-3) max(var(--space-2), env(safe-area-inset-bottom));
   }
 

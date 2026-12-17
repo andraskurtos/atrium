@@ -14,7 +14,8 @@ import { ChatSidebar } from './features/chat/ChatSidebar';
 import {
   applyDesktopChatShortcut,
   loadDesktopChatMode,
-  resolveDesktopChatShortcut,
+  resolveChatShortcutForViewport,
+  resolveEffectiveDesktopChatMode,
   saveDesktopChatMode,
   toggleStudioMode,
 } from './features/chat/chatModeHelpers';
@@ -901,20 +902,26 @@ export function App() {
   const [chatAllowWriteTools, setChatAllowWriteTools] = useState(true);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [desktopChatMode, setDesktopChatMode] = useState(() => loadDesktopChatMode());
+  const effectiveDesktopChatMode = resolveEffectiveDesktopChatMode(
+    desktopChatMode,
+    isMobileViewport,
+  );
   const lastNonStudioChatModeRef = useRef(
     desktopChatMode === 'studio' ? 'sidecar' : desktopChatMode,
   );
   const handleSelectDesktopChatMode = useCallback(
     (nextMode: 'spotlight' | 'sidecar' | 'studio') => {
+      if (isMobileViewport) return;
       setDesktopChatMode(nextMode);
       saveDesktopChatMode(nextMode);
       if (nextMode !== 'studio') {
         lastNonStudioChatModeRef.current = nextMode;
       }
     },
-    [],
+    [isMobileViewport],
   );
   const handleToggleChatStudio = useCallback(() => {
+    if (isMobileViewport) return;
     setDesktopChatMode((prev) => {
       const next = toggleStudioMode(prev, lastNonStudioChatModeRef.current);
       saveDesktopChatMode(next);
@@ -923,16 +930,19 @@ export function App() {
       }
       return next;
     });
-  }, []);
+  }, [isMobileViewport]);
   useEffect(() => {
     const handleChatShortcut = (event: KeyboardEvent) => {
       if (activeLearnSessionId) return;
-      const chatShortcutMode = resolveDesktopChatShortcut(event);
+      const chatShortcutMode = resolveChatShortcutForViewport(
+        event,
+        isMobileViewport,
+      );
       if (!chatShortcutMode) return;
       event.preventDefault();
-      if (!profile) return;
+      if (isMobileViewport || !profile) return;
       const next = applyDesktopChatShortcut(
-        { isOpen: isChatOpen, mode: desktopChatMode },
+        { isOpen: isChatOpen, mode: effectiveDesktopChatMode },
         chatShortcutMode,
       );
       setIsChatOpen(next.isOpen);
@@ -944,7 +954,13 @@ export function App() {
     };
     window.addEventListener('keydown', handleChatShortcut);
     return () => window.removeEventListener('keydown', handleChatShortcut);
-  }, [activeLearnSessionId, desktopChatMode, isChatOpen, profile]);
+  }, [
+    activeLearnSessionId,
+    effectiveDesktopChatMode,
+    isMobileViewport,
+    isChatOpen,
+    profile,
+  ]);
   const [chatScope, setChatScope] = useState<ChatScope>({ courseId: null });
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatThreads, setChatThreads] = useState<ChatThreadSummary[]>([]);
@@ -3016,7 +3032,7 @@ export function App() {
 
   return (
     <div
-      className={`app-shell ${!isMobileViewport && isChatOpen && desktopChatMode === 'sidecar' ? 'is-chat-sidecar-open' : ''}`}
+      className={`app-shell ${!isMobileViewport && isChatOpen && effectiveDesktopChatMode === 'sidecar' ? 'is-chat-sidecar-open' : ''}`}
       data-keyboard-open={isKeyboardOpen ? 'true' : undefined}
     >
       {isMobileViewport ? (
@@ -3342,6 +3358,7 @@ export function App() {
               <ChatSidebar
                 isOpen={true}
                 mode="sidecar"
+                isMobile
                 isFullscreen={false}
                 scope={chatScope}
                 isConfigured={isAiConfigured}
@@ -4008,8 +4025,8 @@ export function App() {
 
       <ChatSidebar
         isOpen={isChatOpen}
-        mode={desktopChatMode}
-        isFullscreen={desktopChatMode === 'studio'}
+        mode={effectiveDesktopChatMode}
+        isFullscreen={effectiveDesktopChatMode === 'studio'}
         scope={chatScope}
         isConfigured={isAiConfigured}
         modelLabel={
@@ -4050,7 +4067,7 @@ export function App() {
           navigateTo('account');
         }}
         onOpenNote={(noteId) => {
-          if (desktopChatMode === 'studio' || desktopChatMode === 'spotlight') {
+          if (effectiveDesktopChatMode === 'studio' || effectiveDesktopChatMode === 'spotlight') {
             handleSelectDesktopChatMode('sidecar');
           }
           if (typeof window !== 'undefined' && window.innerWidth < 768) {
@@ -4093,7 +4110,7 @@ export function App() {
         selectedModelId={selectedChatModelId}
         defaultVisionModelId={aiConfig?.defaultVisionModelId ?? null}
         theme={theme}
-        desktopChatMode={desktopChatMode}
+        desktopChatMode={effectiveDesktopChatMode}
         voiceConfig={voiceConfig}
         autoPrompt={activeLearnAutoPrompt}
         onConsumeAutoPrompt={() => setActiveLearnAutoPrompt(null)}

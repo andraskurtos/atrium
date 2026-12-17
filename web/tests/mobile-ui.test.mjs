@@ -316,6 +316,89 @@ test('Review Fix #3: 360px Calendar dialog header, University schedule filters, 
   );
 });
 
+test('Task 90: mobile chat presentation is Sidecar-only and never persists float/studio modes', () => {
+  const appSrc = readWebFile('src/App.tsx');
+  assert.match(
+    appSrc,
+    /resolveEffectiveDesktopChatMode\(\s*desktopChatMode,\s*isMobileViewport,?\s*\)/,
+  );
+  assert.match(
+    appSrc,
+    /resolveChatShortcutForViewport\(\s*event,\s*isMobileViewport,?\s*\)/,
+  );
+  assert.match(
+    appSrc,
+    /const handleSelectDesktopChatMode = useCallback\([\s\S]{0,180}?if \(isMobileViewport\) return;/,
+  );
+  assert.match(
+    appSrc,
+    /const handleToggleChatStudio = useCallback\(\(\) => \{[\s\S]{0,120}?if \(isMobileViewport\) return;/,
+  );
+  assert.match(appSrc, /if \(isMobileViewport \|\| !profile\) return;/);
+  assert.match(
+    appSrc,
+    /<ChatSidebar\s+isOpen=\{true\}[\s\S]{0,900}?mode="sidecar"[\s\S]{0,900}?isMobile/,
+  );
+  assert.match(appSrc, /mode=\{effectiveDesktopChatMode\}/);
+  assert.match(appSrc, /isFullscreen=\{effectiveDesktopChatMode === 'studio'\}/);
+  assert.match(
+    appSrc,
+    /<LearnWorkspace[\s\S]*?desktopChatMode=\{effectiveDesktopChatMode\}/,
+  );
+
+  const sidebarSrc = readWebFile('src/features/chat/ChatSidebar.tsx');
+  assert.match(sidebarSrc, /isMobile\?: boolean;/);
+  assert.match(sidebarSrc, /resolveEffectiveDesktopChatMode\(/);
+  assert.match(sidebarSrc, /\{onSelectMode && !isMobile && \(/);
+  assert.match(sidebarSrc, /\{!onSelectMode && !isMobile && \(/);
+});
+
+test('Task 90: full-screen mobile chat drawer fills the pager card with visual-viewport flex sizing and safe-area padding', () => {
+  const pagerSrc = readWebFile('src/shared/components/MobileDepthPager.tsx');
+  assert.match(pagerSrc, /data-mobile-page=\{page\.id\}/);
+
+  const css = readWebFile('src/styles.css');
+  assert.match(
+    css,
+    /\.mobile-depth-card\.is-fullpage\[data-mobile-page='ai'\]\s*\{[^}]*overflow:\s*hidden/s,
+  );
+  assert.match(
+    css,
+    /\.mobile-depth-card\.is-fullpage \.chat-sidebar-drawer\s*\{[^}]*position:\s*static[^}]*width:\s*100%[^}]*height:\s*100%[^}]*min-height:\s*0/s,
+  );
+  assert.match(
+    css,
+    /\.chat-sidebar-header\s*\{[^}]*flex-shrink:\s*0/s,
+  );
+  assert.match(
+    css,
+    /@media\s*\(max-width:\s*767px\)[\s\S]*?\.chat-sidebar-composer\s*\{[^}]*flex-shrink:\s*0[^}]*padding:[^;]*env\(safe-area-inset-bottom\)/s,
+  );
+  assert.match(
+    css,
+    /@media\s*\(max-width:\s*767px\)[\s\S]*?\.chat-sidebar-drawer\s*\{[^}]*height:\s*var\(--app-height\)/s,
+  );
+  assert.doesNotMatch(css, /width:\s*100vw/);
+  assert.doesNotMatch(css, /\.chat-sidebar-drawer\s*\{[^}]*height:\s*\d+px/s);
+  assert.doesNotMatch(
+    css,
+    /\.chat-sidebar-drawer\s*\{[^}]*height:\s*calc\([^)]*\d+px/s,
+  );
+
+  const chatCss = readWebFile('src/styles/chat.css');
+  const pagerCss = readWebFile('src/styles/mobile-pager.css');
+  assert.doesNotMatch(chatCss, /100dvh\s*-\s*\d+px/);
+  assert.doesNotMatch(pagerCss, /100dvh\s*-\s*\d+px/);
+  assert.doesNotMatch(chatCss, /width:\s*100vw/);
+  assert.doesNotMatch(pagerCss, /width:\s*100vw/);
+});
+
+test('Task 90: mobile chat overflow regression guard rejects stale chat-sidebar pager selector', () => {
+  const pagerCss = readWebFile('src/styles/mobile-pager.css');
+  assert.doesNotMatch(pagerCss, /\.mobile-depth-card\.is-fullpage \.chat-sidebar\s*\{/);
+  assert.match(pagerCss, /\.mobile-depth-card\.is-fullpage \.chat-sidebar-drawer\s*\{/);
+});
+
 test('Review Fix #4: App closes mobile ChatSidebar when opening a cited note on narrow viewports', () => {
   const appSrc = readWebFile('src/App.tsx');
   assert.match(
