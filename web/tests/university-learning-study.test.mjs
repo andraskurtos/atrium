@@ -69,7 +69,7 @@ test('resolveLearnWorkspaceChatLayout resolves effective mode, Sidecar/Spotlight
       isSpotlightMode: false,
       isSidecarOpen: true,
       isSpotlightOpen: false,
-      isChatVisible: true,
+      isChatVisible: false,
       rightPaneOccupant: 'scratchpad',
       isTextbookFullWidth: false,
     },
@@ -296,10 +296,19 @@ test('LearnWorkspace and App wire desktopChatMode, mode-change persistence, layo
   assert.match(learnWs, /is-textbook-full-width/);
   assert.match(
     learnWs,
-    /import \{ SplitPane, SplitView \} from '\.\.\/\.\.\/shared\/components\/SplitView';/,
+    /import \{ SplitView \} from '\.\.\/\.\.\/shared\/components\/SplitView';/,
   );
   assert.match(learnWs, /<SplitView\b/);
-  assert.match(learnWs, /<SplitPane\b/);
+  assert.match(learnWs, /<LearnScratchpadPane/);
+  const scratchpadPane = readFileSync(
+    resolve(WEB_DIR, 'src/features/learning/LearnScratchpadPane.tsx'),
+    'utf8',
+  );
+  assert.match(
+    scratchpadPane,
+    /import \{ SplitPane \} from '\.\.\/\.\.\/shared\/components\/SplitView';/,
+  );
+  assert.match(scratchpadPane, /<SplitPane\b/);
   assert.match(learnWs, /pane=\{rightPaneNode\}/);
   assert.match(learnWs, /rightPaneOccupant === 'scratchpad'/);
   assert.match(learnWs, /rightPaneOccupant === 'chat'/);

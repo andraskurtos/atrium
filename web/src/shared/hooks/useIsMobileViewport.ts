@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
+import { MOBILE_VIEWPORT_MEDIA_QUERY } from '../lib/mobileViewport';
 
-const MOBILE_MEDIA_QUERY = '(max-width: 768px)';
+const MOBILE_MEDIA_QUERY = MOBILE_VIEWPORT_MEDIA_QUERY;
 
 export function useIsMobileViewport(): boolean {
   const [isMobile, setIsMobile] = useState<boolean>(() => {

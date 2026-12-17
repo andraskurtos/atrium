@@ -190,15 +190,19 @@ public static class LearnEndpoints
                 });
             }
 
+            var isPageGenerationTurn = string.Equals(
+                normalizedEventKind,
+                LearnConstants.EventPageGeneration,
+                StringComparison.Ordinal);
             string? pageQaSummary = null;
-            if (request.AdvanceToPageIndex.HasValue)
+            if (request.AdvanceToPageIndex.HasValue && !isPageGenerationTurn)
             {
                 var sourcePageIndex = request.PageIndex ?? session.CurrentPageIndex;
                 pageQaSummary = await BuildPageQaSummaryAsync(db, userId.Value, session.ChatThreadId, sourcePageIndex, ct);
                 session.CurrentPageIndex = request.AdvanceToPageIndex.Value;
             }
 
-            int? userLearnPageIndex = request.AdvanceToPageIndex.HasValue
+            int? userLearnPageIndex = request.AdvanceToPageIndex.HasValue && !isPageGenerationTurn
                 ? request.AdvanceToPageIndex.Value
                 : request.PageIndex.HasValue
                     ? request.PageIndex.Value
@@ -424,7 +428,8 @@ public static class LearnEndpoints
             supportsVision: resolvedModel.Model.SupportsVision,
             userTimezone: userTimezone,
             enableWebSearch: enableWebSearch,
-            pageQaSummary: pageQaSummary);
+            pageQaSummary: pageQaSummary,
+            eventKind: eventKind);
 
         var trimmedReply = summary.AssistantText.Trim();
         var trimmedReasoning = string.IsNullOrWhiteSpace(summary.ReasoningText) ? null : summary.ReasoningText.Trim();

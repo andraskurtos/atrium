@@ -7,6 +7,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readCombinedStyles } from './helpers/readStyles.mjs';
 import { LearnMobileHeader } from '../src/features/learning/LearnMobileHeader.ts';
+import { buildLearnMobileSheetActions } from '../src/features/learning/learnMobileSheet.ts';
+import { resolveLearnWorkspaceChatLayout } from '../src/features/learning/learnHelpers.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = resolve(__dirname, '..');
@@ -99,7 +101,41 @@ test('SSR: LearnMobileHeader hides Scratchpad and Study Plan until the session a
   assert.match(loadingHtml, /learn-ws-mobile-more/);
 });
 
-test('CSS: compact mobile header is hidden on desktop and collapses desktop header controls at <=900px', () => {
+test('buildLearnMobileSheetActions agrees with the resolved mobile layout and accurate chat visibility', () => {
+  const desktopScratchpadLayout = resolveLearnWorkspaceChatLayout({
+    desktopChatMode: 'sidecar',
+    isScratchpadOpen: true,
+  });
+  const desktopActions = buildLearnMobileSheetActions({
+    layout: desktopScratchpadLayout,
+    allowWebSearch: true,
+    enableWebSearch: true,
+    streaming: false,
+    onToggleWebSearch: () => {},
+    onToggleTutorQa: () => {},
+  });
+  const tutorAction = desktopActions.find((a) => a.id === 'learn-mobile-tutor-qa');
+  assert.ok(tutorAction);
+  assert.equal(tutorAction.badge, 'Closed');
+  assert.equal(tutorAction.description, 'Show Tutor Q&A');
+
+  const mobileLayout = resolveLearnWorkspaceChatLayout({
+    desktopChatMode: 'spotlight',
+    isMobile: true,
+  });
+  const mobileActions = buildLearnMobileSheetActions({
+    layout: mobileLayout,
+    allowWebSearch: true,
+    enableWebSearch: false,
+    streaming: false,
+    onToggleWebSearch: () => {},
+    onToggleTutorQa: () => {},
+  });
+  assert.equal(mobileActions.some((a) => a.id === 'learn-mobile-tutor-qa'), false);
+  assert.equal(mobileActions.length, 1);
+});
+
+test('CSS: compact mobile header is hidden on desktop and collapses desktop header controls at <=767px', () => {
   const css = readCombinedStyles(resolve(WEB_ROOT, 'src/styles.css'));
   const workspaceCss = readWebFile('src/styles/learning-workspace.css');
 
@@ -109,7 +145,7 @@ test('CSS: compact mobile header is hidden on desktop and collapses desktop head
     'compact mobile bar must be hidden on desktop',
   );
 
-  const mobileBlock = extractMediaBlock(css, '@media (max-width: 900px)');
+  const mobileBlock = extractMediaBlock(workspaceCss, '@media (max-width: 767px)');
   assert.match(mobileBlock, /\.learn-ws-header\s*\{[^}]*flex-direction:\s*column/s);
   assert.match(
     mobileBlock,
@@ -126,23 +162,49 @@ test('CSS: compact mobile header is hidden on desktop and collapses desktop head
   assert.match(mobileBlock, /\.learn-mobile-switcher\s*\{[^}]*width:\s*100%/s);
 
   assert.doesNotMatch(workspaceCss, /100vw/);
+  assert.doesNotMatch(workspaceCss, /max-width:\s*900px|min-width:\s*901px/);
+  assert.match(workspaceCss, /@media \(min-width: 768px\)/);
   assert.doesNotMatch(workspaceCss, /\.learn-ws-header\s*\{[^}]*height:\s*\d+px/s);
   assert.doesNotMatch(workspaceCss, /\.learn-ws-mobile-bar\s*\{[^}]*height:\s*\d+px/s);
   assert.doesNotMatch(workspaceCss, /\.learn-mobile-switcher\s*\{[^}]*height:\s*\d+px/s);
 });
 
+test('Learn mobile breakpoints align compact header, overflow actions, layout helper, and shared hook at 767px', () => {
+  const workspaceCss = readWebFile('src/styles/learning-workspace.css');
+  const mobileViewport = readWebFile('src/shared/lib/mobileViewport.ts');
+  const mobileHook = readWebFile('src/shared/hooks/useIsMobileViewport.ts');
+  const visualViewportHook = readWebFile('src/shared/hooks/useVisualViewport.ts');
+  const visualViewportCss = readWebFile('src/styles/mobile-pager.css');
+  const learnWs = readWebFile('src/features/learning/LearnWorkspace.tsx');
+
+  assert.match(mobileViewport, /MOBILE_VIEWPORT_MEDIA_QUERY = '\(max-width: 767px\)'/);
+  assert.match(mobileHook, /MOBILE_VIEWPORT_MEDIA_QUERY/);
+  assert.match(visualViewportHook, /MOBILE_VIEWPORT_MEDIA_QUERY/);
+  assert.match(visualViewportCss, /@media \(max-width: 767px\)/);
+  assert.doesNotMatch(visualViewportCss, /max-width:\s*768px/);
+  assert.match(workspaceCss, /@media \(max-width: 767px\)/);
+  assert.match(learnWs, /const isMobileViewport = useIsMobileViewport\(\);/);
+  assert.match(learnWs, /isMobile: isMobileViewport/);
+  assert.match(learnWs, /isScratchpadOpen: scratchpadOpen && !isMobileViewport/);
+  assert.doesNotMatch(learnWs, /isMobileScratchpad/);
+  assert.doesNotMatch(learnWs, /window\.matchMedia\('\(max-width: 767px\)'\)/);
+  assert.doesNotMatch(learnWs, /window\.innerWidth < (?:767|768|900)/);
+});
+
 test('Source guard: LearnWorkspace wires compact mobile header, overflow sheet controls, and slim switcher', () => {
   const ws = readWebFile('src/features/learning/LearnWorkspace.tsx');
   const mobileHeader = readWebFile('src/features/learning/LearnMobileHeader.ts');
+  const overflowSheet = readWebFile('src/features/learning/LearnMobileOverflowSheet.tsx');
+  const mobileSheet = readWebFile('src/features/learning/learnMobileSheet.ts');
 
   assert.match(ws, /import \{ LearnMobileHeader \} from '\.\/LearnMobileHeader';/);
-  assert.match(ws, /import \{ MobileActionSheet, type ActionSheetItem \} from '\.\.\/\.\.\/shared\/components\/MobileActionSheet';/);
   assert.match(ws, /<LearnMobileHeader/);
   assert.match(ws, /<LearnMobileHeader[\s\S]{0,900}?onClose=\{onClose\}/);
   assert.match(ws, /<LearnMobileHeader[\s\S]{0,1200}?onToggleScratchpad=\{\(\) => setScratchpadOpen\(\(prev\) => !prev\)\}/);
   assert.match(ws, /<LearnMobileHeader[\s\S]{0,1400}?onTogglePlan=\{\(\) => setPlanDrawerOpen\(\(prev\) => !prev\)\}/);
   assert.match(ws, /<LearnMobileHeader[\s\S]{0,1600}?onOpenOverflow=\{\(\) => setMobileActionsOpen\(true\)\}/);
   assert.match(ws, /const \[mobileActionsOpen, setMobileActionsOpen\] = useState\(false\);/);
+  assert.match(ws, /<LearnMobileOverflowSheet/);
 
   // Existing desktop header controls (tickets 89/93) remain intact.
   assert.match(ws, /className=\{`btn btn-compact \$\{scratchpadOpen \? 'btn-primary' : 'btn-outline'\}`\}/);
@@ -151,31 +213,30 @@ test('Source guard: LearnWorkspace wires compact mobile header, overflow sheet c
   assert.match(ws, /className=\{`btn btn-xs \$\{chatLayout\.isChatVisible \? 'btn-primary' : 'btn-outline'\}`\}/);
 
   // Shared primitives are reused: action sheet + segmented switcher.
-  assert.match(ws, /<MobileActionSheet[\s\S]*?isOpen=\{mobileActionsOpen\}[\s\S]*?onClose=\{\(\) => setMobileActionsOpen\(false\)\}/);
+  assert.match(overflowSheet, /import \{ MobileActionSheet \} from '\.\.\/\.\.\/shared\/components\/MobileActionSheet';/);
+  assert.match(overflowSheet, /<MobileActionSheet/);
+  assert.match(ws, /<LearnMobileOverflowSheet[\s\S]*?isOpen=\{mobileActionsOpen\}[\s\S]*?onClose=\{\(\) => setMobileActionsOpen\(false\)\}/);
   assert.match(ws, /<SegmentedToggle[\s\S]*?className="learn-mobile-switcher"/);
+  assert.match(ws, /buildLearnMobileSheetActions\(/);
 
-  const sheetTag = ws.match(/<MobileActionSheet[\s\S]*?<\/MobileActionSheet>/)?.[0] ?? '';
-  assert.ok(sheetTag, 'LearnWorkspace must render the mobile action sheet');
-  assert.match(sheetTag, /learn-mobile-sheet-body/);
-  assert.match(sheetTag, /learn-mobile-model-select/);
-  assert.match(sheetTag, /models\.map/);
-  assert.match(sheetTag, /goalPillLabel/);
-  assert.match(sheetTag, /sourceChips\.map/);
-  assert.match(sheetTag, /learn-ws-source-chips/);
-  assert.match(sheetTag, /learn-goal-pill/);
+  assert.match(overflowSheet, /learn-mobile-sheet-body/);
+  assert.match(overflowSheet, /learn-mobile-model-select/);
+  assert.match(overflowSheet, /models\.map/);
+  assert.match(overflowSheet, /goalPillLabel/);
+  assert.match(overflowSheet, /sourceChips\.map/);
+  assert.match(overflowSheet, /learn-ws-source-chips/);
+  assert.match(overflowSheet, /learn-goal-pill/);
 
-  const sheetActions = ws.match(/const learnMobileSheetActions[\s\S]*?\n  return \(/)?.[0] ?? '';
-  assert.ok(sheetActions, 'LearnWorkspace must build mobile sheet actions');
-  assert.match(sheetActions, /enableWebSearch/);
-  assert.match(sheetActions, /setEnableWebSearch/);
-  assert.match(sheetActions, /session\.scope\.allowWebSearch/);
-  assert.match(sheetActions, /chatLayout\.isSpotlightMode/);
-  assert.match(sheetActions, /setSpotlightChatOpen/);
-  assert.match(sheetActions, /setSidecarOpen/);
-  assert.match(sheetActions, /!chatLayout\.isMobile/);
+  assert.match(mobileSheet, /export function buildLearnMobileSheetActions/);
+  assert.match(mobileSheet, /input\.layout\.isMobile/);
+  assert.match(mobileSheet, /allowWebSearch/);
+  assert.match(mobileSheet, /Tutor Q&A Spotlight/);
+  assert.match(mobileSheet, /isChatVisible/);
 
   // Compact header component itself never renders goal pill or source chips.
   assert.doesNotMatch(mobileHeader, /learn-goal-pill/);
   assert.doesNotMatch(mobileHeader, /learn-source-chip/);
   assert.doesNotMatch(mobileHeader, /learn-ws-source-chips/);
+  // Only one page heading: compact mobile title is not a duplicate <h1>.
+  assert.doesNotMatch(mobileHeader, /'h1'/);
 });

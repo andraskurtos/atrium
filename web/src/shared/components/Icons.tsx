@@ -1,4 +1,5 @@
 import type { SVGProps } from 'react';
+import { createIconElement } from './iconGlyphs';
 
 type IconProps = SVGProps<SVGSVGElement>;
 
@@ -12,11 +13,7 @@ export function CalendarIcon(props: IconProps) {
 }
 
 export function ChevronLeftIcon(props: IconProps) {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
-      <path d="M9.75 3.75L5.5 8L9.75 12.25" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+  return createIconElement('chevronLeft', props);
 }
 
 export function ChevronRightIcon(props: IconProps) {
@@ -147,11 +144,7 @@ export function ExpandIcon(props: IconProps) {
 }
 
 export function ArrowLeftIcon(props: IconProps) {
-  return (
-    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
-      <path d="M12.75 8H3.25M7 4.25L3.25 8L7 11.75" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+  return createIconElement('arrowLeft', props);
 }
 
 export function UserIcon(props: IconProps) {
@@ -280,13 +273,7 @@ export function ChatIcon({ className }: IconProps) {
 }
 
 export function MoreHorizontalIcon(props: IconProps) {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
-      <circle cx="3.5" cy="8" r="1.25" fill="currentColor" />
-      <circle cx="8" cy="8" r="1.25" fill="currentColor" />
-      <circle cx="12.5" cy="8" r="1.25" fill="currentColor" />
-    </svg>
-  );
+  return createIconElement('moreHorizontal', props);
 }
 
 export function MenuIcon(props: IconProps) {
@@ -312,12 +299,7 @@ const stroke24 = {
 };
 
 export function PencilIcon(props: IconProps) {
-  return (
-    <svg {...stroke24} {...props}>
-      <path d="M12 20h9" />
-      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
-    </svg>
-  );
+  return createIconElement('pencil', props);
 }
 
 export function SparklesIcon(props: IconProps) {
@@ -376,12 +358,7 @@ export function PaperclipIcon(props: IconProps) {
 }
 
 export function CardsIcon(props: IconProps) {
-  return (
-    <svg {...stroke24} {...props}>
-      <rect x="3" y="6" width="13" height="15" rx="2" />
-      <path d="M8 3h11a2 2 0 0 1 2 2v12" />
-    </svg>
-  );
+  return createIconElement('cards', props);
 }
 
 export function QuizIcon(props: IconProps) {

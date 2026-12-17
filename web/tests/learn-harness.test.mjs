@@ -23,10 +23,14 @@ import {
   hasInFlightPageGeneration,
   isPageGenerating,
   applyLearnChatShortcut,
+  applyLearnTutorQaToggle,
+  resolveLearnChatEntryState,
   resolveLearnFooterAction,
   resolveLearnPagePlaceholderView,
+  resolveLearnPlanPreviewAction,
   resolveLearnQuizCardState,
   resolveLearnWorkspaceChatLayout,
+  shouldAppendChatErrorBubble,
   shouldShowFullStudyPlanPreview,
 } from '../src/features/learning/learnHelpers.ts';
 import {
@@ -186,14 +190,39 @@ test('quick replies never use page_generation so learner-chosen turns remain vis
   }
 });
 
-test('LearnWorkspace uses page_generation for system-triggered page-generation actions', () => {
+test('LearnWorkspace routes plan-preview and silent page generation through page_generation without chat bubbles', () => {
   const __dirname = dirname(fileURLToPath(import.meta.url));
   const wsSource = readFileSync(
     resolve(__dirname, '..', 'src', 'features', 'learning', 'LearnWorkspace.tsx'),
     'utf8',
   );
-  assert.ok((wsSource.match(/eventKind: 'page_generation'/g) ?? []).length >= 2);
+  assert.equal((wsSource.match(/eventKind: 'page_generation'/g) ?? []).length, 1);
+  assert.match(wsSource, /eventKind: 'page_generation'/);
   assert.match(wsSource, /Approve the study plan and generate Page 1 now!/);
+  assert.match(wsSource, /<LearnTutorQaPane/);
+  assert.match(wsSource, /<LearnTextbookFooter/);
+  // Plan-card Generate uses the silent page-generation path, not runStreamTurn.
+  assert.match(wsSource, /startSilentPageGeneration\(\s*planPreviewAction\.targetPageIndex/);
+  assert.match(wsSource, /shouldAppendChatErrorBubble\(/);
+  assert.doesNotMatch(wsSource, /Generate textbook Page \$\{targetIdx \+ 1\}/);
+});
+
+test('page_generation failures never append a Tutor Q&A chat error bubble', () => {
+  assert.equal(shouldAppendChatErrorBubble('page_generation'), false);
+  assert.equal(shouldAppendChatErrorBubble('side_question'), true);
+  assert.equal(shouldAppendChatErrorBubble(null), true);
+  assert.equal(shouldAppendChatErrorBubble(undefined), true);
+
+  const __dirname = dirname(fileURLToPath(import.meta.url));
+  const wsSource = readFileSync(
+    resolve(__dirname, '..', 'src', 'features', 'learning', 'LearnWorkspace.tsx'),
+    'utf8',
+  );
+  const failureFn = wsSource.match(/const handleStreamFailure =[\s\S]*?\n      \};/)?.[0] ?? '';
+  assert.ok(failureFn, 'runStreamTurn must route errors through handleStreamFailure');
+  assert.match(failureFn, /if \(!showChatErrors\)/);
+  assert.match(failureFn, /failPageGeneration\(/);
+  assert.match(failureFn, /error: true/);
 });
 
 test('buildNextPageAdvancePrompt excludes page_generation messages from learner questions', () => {
@@ -443,16 +472,56 @@ test('LearnWorkspace wires silent next-Page generation, aborts on close, and loc
     resolve(__dirname, '..', 'src', 'features', 'learning', 'LearnWorkspace.tsx'),
     'utf8',
   );
+  const footerSource = readFileSync(
+    resolve(__dirname, '..', 'src', 'features', 'learning', 'LearnTextbookFooter.tsx'),
+    'utf8',
+  );
+  const tutorPaneSource = readFileSync(
+    resolve(__dirname, '..', 'src', 'features', 'learning', 'LearnTutorQaPane.tsx'),
+    'utf8',
+  );
   assert.match(wsSource, /resolveLearnFooterAction\(/);
   assert.match(wsSource, /resolveLearnPagePlaceholderView\(/);
   assert.match(wsSource, /shouldShowFullStudyPlanPreview\(/);
   assert.match(wsSource, /hasInFlightPageGeneration\(/);
   assert.match(wsSource, /pageGenAbortRef/);
   assert.match(wsSource, /abortPageGeneration/);
-  assert.match(wsSource, /LearnFooterPageControl/);
+  assert.match(wsSource, /<LearnTextbookFooter/);
+  assert.match(footerSource, /LearnFooterPageControl/);
   assert.match(wsSource, /LearnUnpublishedPagePlaceholder/);
-  assert.match(wsSource, /<ChatComposer[\s\S]*?disabled=\{isPageGenerating\}/);
-  assert.match(wsSource, /disabled=\{qaDisabled\}/);
+  assert.match(wsSource, /<LearnTutorQaPane/);
+  assert.match(tutorPaneSource, /<ChatComposer[\s\S]*?disabled=\{isPageGenerating\}/);
+  assert.match(tutorPaneSource, /disabled=\{qaDisabled\}/);
+});
+
+test('resolveLearnPlanPreviewAction models plan-preview generate, generating, and inline failure retry states', () => {
+  const base = { stage: 'planning', pageCount: 1, activePageIndex: 0 };
+  assert.deepEqual(resolveLearnPlanPreviewAction(base), {
+    targetPageIndex: 0,
+    label: 'Approve Plan & Start Page 1',
+    disabled: false,
+    generating: false,
+    error: null,
+  });
+  const generating = resolveLearnPlanPreviewAction({
+    ...base,
+    generationState: beginPageGeneration({}, 0),
+  });
+  assert.equal(generating.generating, true);
+  assert.equal(generating.disabled, true);
+  assert.equal(generating.label, 'Generating Page 1…');
+  const failed = resolveLearnPlanPreviewAction({
+    ...base,
+    generationState: failPageGeneration({}, 0, 'Tutor offline'),
+  });
+  assert.equal(failed.generating, false);
+  assert.equal(failed.disabled, false);
+  assert.equal(failed.error, 'Tutor offline');
+  assert.equal(failed.label, 'Approve Plan & Start Page 1');
+  assert.equal(
+    resolveLearnPlanPreviewAction({ stage: 'teaching', pageCount: 1, activePageIndex: 0 }),
+    null,
+  );
 });
 
 test('formatQuotedSelection collapses whitespace, clamps >240 chars, and produces a Markdown blockquote', () => {
@@ -893,27 +962,115 @@ test('SSR: Learn workspace right-pane occupant keeps a single SplitView slot for
   assert.doesNotMatch(mobileHtml, /learn-scratchpad-drawer/);
 });
 
+test('resolveLearnChatEntryState and applyLearnTutorQaToggle keep Tutor Q&A visibility accurate at Learn session entry', () => {
+  const entry = resolveLearnChatEntryState('spotlight');
+  assert.equal(entry.desktopChatMode, 'sidecar');
+  assert.equal(entry.isSidecarOpen, true);
+  assert.equal(entry.isSpotlightOpen, false);
+  assert.equal(entry.persistedDesktopChatMode, 'spotlight');
+
+  const entryLayout = resolveLearnWorkspaceChatLayout({
+    desktopChatMode: entry.desktopChatMode,
+    isSidecarOpen: entry.isSidecarOpen,
+    isSpotlightOpen: entry.isSpotlightOpen,
+    isScratchpadOpen: false,
+  });
+  assert.equal(entryLayout.isChatVisible, true);
+  assert.equal(entryLayout.rightPaneOccupant, 'chat');
+
+  // Scratchpad occupying right pane hides chat; clicking Tutor Q&A reveals it
+  // by closing the Scratchpad instead of toggling a hidden sidecar flag.
+  const scratchpadLayout = resolveLearnWorkspaceChatLayout({
+    desktopChatMode: 'sidecar',
+    isSidecarOpen: true,
+    isSpotlightOpen: false,
+    isScratchpadOpen: true,
+  });
+  assert.equal(scratchpadLayout.isChatVisible, false);
+  assert.equal(scratchpadLayout.rightPaneOccupant, 'scratchpad');
+  assert.deepEqual(
+    applyLearnTutorQaToggle({
+      desktopChatMode: 'sidecar',
+      isSidecarOpen: true,
+      isSpotlightOpen: false,
+      isScratchpadOpen: true,
+    }),
+    {
+      desktopChatMode: 'sidecar',
+      isSidecarOpen: true,
+      isSpotlightOpen: false,
+      isScratchpadOpen: false,
+    },
+  );
+
+  // Normal sidecar toggle closes/open the docked chat when it is the occupant.
+  assert.equal(
+    applyLearnTutorQaToggle({
+      desktopChatMode: 'sidecar',
+      isSidecarOpen: true,
+      isSpotlightOpen: false,
+      isScratchpadOpen: false,
+    }).isSidecarOpen,
+    false,
+  );
+  assert.equal(
+    applyLearnTutorQaToggle({
+      desktopChatMode: 'sidecar',
+      isSidecarOpen: false,
+      isSpotlightOpen: false,
+      isScratchpadOpen: false,
+    }).isSidecarOpen,
+    true,
+  );
+
+  // Spotlight mode toggles the floating overlay independently.
+  assert.equal(
+    applyLearnTutorQaToggle({
+      desktopChatMode: 'spotlight',
+      isSidecarOpen: true,
+      isSpotlightOpen: false,
+      isScratchpadOpen: false,
+    }).isSpotlightOpen,
+    true,
+  );
+  assert.equal(
+    applyLearnTutorQaToggle({
+      desktopChatMode: 'spotlight',
+      isSidecarOpen: true,
+      isSpotlightOpen: true,
+      isScratchpadOpen: false,
+    }).isSpotlightOpen,
+    false,
+  );
+});
+
 test('Learn workspace source guard: shared SplitView/SplitPane right pane, mode persistence, and no above-split drawer', () => {
   const __dirname = dirname(fileURLToPath(import.meta.url));
-  const learnWs = readFileSync(
-    resolve(__dirname, '..', 'src', 'features', 'learning', 'LearnWorkspace.tsx'),
-    'utf8',
-  );
+  const learnDir = resolve(__dirname, '..', 'src', 'features', 'learning');
+  const learnWs = readFileSync(resolve(learnDir, 'LearnWorkspace.tsx'), 'utf8');
+  const scratchpadPane = readFileSync(resolve(learnDir, 'LearnScratchpadPane.tsx'), 'utf8');
   const appTsx = readFileSync(resolve(__dirname, '..', 'src', 'App.tsx'), 'utf8');
 
   assert.match(
     learnWs,
-    /import \{ SplitPane, SplitView \} from '\.\.\/\.\.\/shared\/components\/SplitView';/,
+    /import \{ SplitView \} from '\.\.\/\.\.\/shared\/components\/SplitView';/,
+  );
+  assert.match(
+    scratchpadPane,
+    /import \{ SplitPane \} from '\.\.\/\.\.\/shared\/components\/SplitView';/,
   );
   assert.match(learnWs, /<SplitView\b/);
-  assert.match(learnWs, /<SplitPane\b/);
+  assert.match(learnWs, /<LearnScratchpadPane/);
+  assert.match(scratchpadPane, /<SplitPane\b/);
   assert.match(learnWs, /pane=\{rightPaneNode\}/);
-  assert.match(learnWs, /className="learn-scratchpad-pane"/);
+  assert.match(scratchpadPane, /className="learn-scratchpad-pane"/);
   assert.match(learnWs, /rightPaneOccupant === 'scratchpad'/);
   assert.match(learnWs, /rightPaneOccupant === 'chat'/);
   assert.match(learnWs, /applyLearnChatShortcut\(/);
   assert.match(learnWs, /onSelectDesktopChatMode\?\.\(transition\.desktopChatMode\)/);
   assert.doesNotMatch(learnWs, /<aside className="learn-scratchpad-drawer"/);
+  assert.doesNotMatch(learnWs, /<SplitPane\b/);
+  assert.doesNotMatch(scratchpadPane, /<aside className="learn-scratchpad-drawer"/);
   const splitViewTag = learnWs.match(/<SplitView[\s\S]*?>/)?.[0] ?? '';
   assert.ok(splitViewTag, 'LearnWorkspace must render SplitView');
   assert.doesNotMatch(splitViewTag, /data-mobile-pane|data-chat-mode/);

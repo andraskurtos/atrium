@@ -612,7 +612,8 @@ public sealed class LearnHarnessService(
         JsonElement root,
         Dictionary<(string SourceType, Guid Id), ChatCitationDto> citations,
         Func<object, Task> writeEventAsync,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? eventKind = null)
     {
         ArgumentNullException.ThrowIfNull(principal);
         ArgumentNullException.ThrowIfNull(session);
@@ -627,7 +628,7 @@ public sealed class LearnHarnessService(
             "record_diagnostic_summary" => await ExecuteRecordDiagnosticSummaryAsync(userId, session, root, writeEventAsync, ct),
             "save_study_plan" => await ExecuteSaveStudyPlanAsync(userId, session, scope, root, writeEventAsync, ct),
             "update_study_plan" => await ExecuteUpdateStudyPlanAsync(userId, session, scope, root, writeEventAsync, ct),
-            "publish_textbook_page" => await ExecutePublishTextbookPageAsync(userId, session, scope, root, citations, writeEventAsync, ct),
+            "publish_textbook_page" => await ExecutePublishTextbookPageAsync(userId, session, scope, root, citations, writeEventAsync, ct, eventKind),
             "complete_teaching_phase" => await ExecuteCompleteTeachingPhaseAsync(userId, session, scope, root, writeEventAsync, ct),
             "save_reference_note" => await ExecuteSaveReferenceNoteAsync(principal, userId, session, scope, root, citations, writeEventAsync, ct),
             "complete_learn_session" => await ExecuteCompleteLearnSessionAsync(userId, session, scope, root, writeEventAsync, ct),
@@ -1208,7 +1209,8 @@ public sealed class LearnHarnessService(
         JsonElement root,
         Dictionary<(string SourceType, Guid Id), ChatCitationDto> citations,
         Func<object, Task> writeEventAsync,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? eventKind = null)
     {
         if (!string.Equals(session.Stage, LearnConstants.StageTeaching, StringComparison.Ordinal))
         {
@@ -1259,14 +1261,22 @@ public sealed class LearnHarnessService(
         }
 
         var now = _timeProvider.GetUtcNow();
-        foreach (var p in session.Pages)
+        var isPageGenerationTurn = string.Equals(
+            eventKind,
+            LearnConstants.EventPageGeneration,
+            StringComparison.OrdinalIgnoreCase);
+
+        if (!isPageGenerationTurn)
         {
-            if (p.PageIndex != targetPage.PageIndex
-                && p.Status == LearnConstants.PageStatusActive
-                && !string.IsNullOrWhiteSpace(p.MarkdownContent))
+            foreach (var p in session.Pages)
             {
-                p.Status = LearnConstants.PageStatusCompleted;
-                p.UpdatedAt = now;
+                if (p.PageIndex != targetPage.PageIndex
+                    && p.Status == LearnConstants.PageStatusActive
+                    && !string.IsNullOrWhiteSpace(p.MarkdownContent))
+                {
+                    p.Status = LearnConstants.PageStatusCompleted;
+                    p.UpdatedAt = now;
+                }
             }
         }
 
@@ -1275,10 +1285,16 @@ public sealed class LearnHarnessService(
         targetPage.CheckInPrompt = checkIn;
         targetPage.AnalogyConceptIdsJson = JsonSerializer.Serialize(analogyIds.Distinct().ToList(), JsonOptions);
         targetPage.CitationsJson = JsonSerializer.Serialize(citations.Values.ToList(), JsonOptions);
-        targetPage.Status = LearnConstants.PageStatusActive;
+        if (!isPageGenerationTurn || targetPage.PageIndex == session.CurrentPageIndex)
+        {
+            targetPage.Status = LearnConstants.PageStatusActive;
+        }
         targetPage.UpdatedAt = now;
 
-        session.CurrentPageIndex = targetPage.PageIndex;
+        if (!isPageGenerationTurn)
+        {
+            session.CurrentPageIndex = targetPage.PageIndex;
+        }
         session.UpdatedAt = now;
         await db.SaveChangesAsync(ct);
 

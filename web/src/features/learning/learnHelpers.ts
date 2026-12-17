@@ -8,6 +8,7 @@ import type {
   LearnSessionDetail,
   LearnStage,
 } from '../../types/atrium.ts';
+import { applyDesktopChatShortcut } from '../chat/chatModeHelpers.ts';
 
 export const LEARN_STAGE_PIPELINE: ReadonlyArray<{
   stage: LearnStage;
@@ -112,6 +113,16 @@ export function isHiddenLearnMessage(
   message: Pick<ChatMessage, 'learnEventKind'>,
 ): boolean {
   return message.learnEventKind === 'page_generation';
+}
+
+/**
+ * Page-generation failures must surface inline near the generation control
+ * without appending an assistant error bubble to Tutor Q&A.
+ */
+export function shouldAppendChatErrorBubble(
+  eventKind: LearnEventKind | null | undefined,
+): boolean {
+  return eventKind !== 'page_generation';
 }
 
 export function filterMessagesForLearnPage<
@@ -382,7 +393,7 @@ export interface LearnFooterAction {
 }
 
 export interface ResolveLearnFooterActionInput {
-  stage: string;
+  stage: LearnStage;
   pageCount: number;
   activePageIndex: number;
   nextPagePublished?: boolean | null;
@@ -448,7 +459,7 @@ export function resolveLearnFooterAction(
 }
 
 export function shouldShowFullStudyPlanPreview(
-  stage: string,
+  stage: LearnStage,
   hasPages: boolean,
 ): boolean {
   return stage === 'planning' || (stage === 'teaching' && !hasPages);
@@ -465,7 +476,7 @@ export interface LearnPagePlaceholderView {
 }
 
 export interface ResolveLearnPagePlaceholderInput {
-  stage: string;
+  stage: LearnStage;
   pageCount: number;
   activePage: Pick<
     LearnPage,
@@ -507,6 +518,61 @@ export function resolveLearnPagePlaceholderView(
       entry?.phase === 'failed'
         ? (entry.error ?? `Could not generate Page ${pageNumber}. Please retry.`)
         : null,
+  };
+}
+
+export interface ResolveLearnPlanPreviewActionInput {
+  stage: LearnStage;
+  pageCount: number;
+  activePageIndex: number;
+  generationState?: LearnPageGenerationState;
+}
+
+export interface LearnPlanPreviewAction {
+  targetPageIndex: number;
+  label: string;
+  disabled: boolean;
+  generating: boolean;
+  error: string | null;
+}
+
+/**
+ * Plan-preview generate control state. Plan-preview generation is a silent
+ * page_generation turn (no chat bubble); failures stay inline near the button.
+ */
+export function resolveLearnPlanPreviewAction(
+  input: ResolveLearnPlanPreviewActionInput,
+): LearnPlanPreviewAction | null {
+  if (
+    !shouldShowFullStudyPlanPreview(input.stage, input.pageCount > 0) ||
+    input.pageCount <= 0
+  ) {
+    return null;
+  }
+
+  const targetPageIndex =
+    input.activePageIndex >= 0 && input.activePageIndex < input.pageCount
+      ? input.activePageIndex
+      : 0;
+  const pageNumber = targetPageIndex + 1;
+  const state = input.generationState ?? {};
+  const entry = state[targetPageIndex];
+  const generating = entry?.phase === 'generating';
+  const otherGenerating = hasInFlightPageGeneration(state) && !generating;
+  const failed = entry?.phase === 'failed';
+
+  return {
+    targetPageIndex,
+    label: generating
+      ? `Generating Page ${pageNumber}…`
+      : targetPageIndex === 0
+        ? 'Approve Plan & Start Page 1'
+        : `Generate Page ${pageNumber}`,
+    disabled: generating || otherGenerating,
+    generating,
+    error: failed
+      ? (entry.error ?? `Could not generate Page ${pageNumber}. Please retry.`)
+      : null,
   };
 }
 
@@ -734,9 +800,70 @@ export function resolveLearnWorkspaceChatLayout(
     isSpotlightMode: false,
     isSidecarOpen,
     isSpotlightOpen: false,
-    isChatVisible: isSidecarOpen,
+    isChatVisible: isSidecarOpen && !isScratchpadOpen,
     rightPaneOccupant,
     isTextbookFullWidth: rightPaneOccupant === null,
+  };
+}
+
+/**
+ * Entering a Learn Session always opens the visible Sidecar with Tutor Q&A,
+ * regardless of the persisted desktop chat presentation. The persisted global
+ * mode is left untouched until an explicit shortcut/mode switch inside Learn.
+ */
+export interface LearnChatEntryState extends LearnChatShortcutState {
+  persistedDesktopChatMode: DesktopChatMode;
+}
+
+export function resolveLearnChatEntryState(
+  persistedDesktopChatMode: DesktopChatMode,
+): LearnChatEntryState {
+  return {
+    desktopChatMode: 'sidecar',
+    isSidecarOpen: true,
+    isSpotlightOpen: false,
+    persistedDesktopChatMode,
+  };
+}
+
+export interface LearnTutorQaToggleState extends LearnChatShortcutState {
+  isScratchpadOpen: boolean;
+}
+
+/**
+ * Toggles the Tutor Q&A control from the header/overflow sheet. Spotlight
+ * toggles its floating overlay; when the Scratchpad occupies the right pane,
+ * clicking Tutor Q&A reveals the Sidecar by closing the Scratchpad instead of
+ * flipping a hidden Sidecar flag behind it.
+ */
+export function applyLearnTutorQaToggle(
+  state: LearnTutorQaToggleState,
+): LearnTutorQaToggleState {
+  const layout = resolveLearnWorkspaceChatLayout({
+    desktopChatMode: state.desktopChatMode,
+    isSidecarOpen: state.isSidecarOpen,
+    isSpotlightOpen: state.isSpotlightOpen,
+    isScratchpadOpen: state.isScratchpadOpen,
+  });
+
+  if (layout.isSpotlightMode) {
+    return {
+      ...state,
+      isSpotlightOpen: !state.isSpotlightOpen,
+    };
+  }
+
+  if (layout.rightPaneOccupant === 'scratchpad') {
+    return {
+      ...state,
+      isScratchpadOpen: false,
+      isSidecarOpen: true,
+    };
+  }
+
+  return {
+    ...state,
+    isSidecarOpen: !state.isSidecarOpen,
   };
 }
 
@@ -755,33 +882,33 @@ export function applyLearnChatShortcut(
   shortcutMode: 'sidecar' | 'spotlight',
 ): LearnChatShortcutTransition {
   if (shortcutMode === 'sidecar') {
-    if (state.desktopChatMode === 'sidecar') {
-      return {
-        desktopChatMode: 'sidecar',
-        isSidecarOpen: !state.isSidecarOpen,
-        isSpotlightOpen: false,
-        persistDesktopChatMode: false,
-      };
-    }
+    const next = applyDesktopChatShortcut(
+      {
+        isOpen: state.isSidecarOpen,
+        mode: state.desktopChatMode === 'sidecar' ? 'sidecar' : state.desktopChatMode,
+      },
+      'sidecar',
+    );
     return {
-      desktopChatMode: 'sidecar',
-      isSidecarOpen: true,
+      desktopChatMode: next.mode,
+      isSidecarOpen: next.isOpen,
       isSpotlightOpen: false,
-      persistDesktopChatMode: true,
+      persistDesktopChatMode: next.mode !== state.desktopChatMode,
     };
   }
 
-  if (state.desktopChatMode === 'spotlight') {
-    return {
-      ...state,
-      isSpotlightOpen: !state.isSpotlightOpen,
-      persistDesktopChatMode: false,
-    };
-  }
+  const next = applyDesktopChatShortcut(
+    {
+      isOpen:
+        state.desktopChatMode === 'spotlight' ? state.isSpotlightOpen : false,
+      mode: state.desktopChatMode,
+    },
+    'spotlight',
+  );
   return {
-    desktopChatMode: 'spotlight',
+    desktopChatMode: next.mode,
     isSidecarOpen: state.isSidecarOpen,
-    isSpotlightOpen: true,
-    persistDesktopChatMode: true,
+    isSpotlightOpen: next.mode === 'spotlight' ? next.isOpen : false,
+    persistDesktopChatMode: next.mode !== state.desktopChatMode,
   };
 }

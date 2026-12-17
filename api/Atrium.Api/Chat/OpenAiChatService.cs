@@ -255,7 +255,8 @@ public sealed partial class OpenAiChatService(
         bool supportsVision = false,
         string userTimezone = "UTC",
         bool enableWebSearch = true,
-        string? pageQaSummary = null)
+        string? pageQaSummary = null,
+        string? eventKind = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(messages);
@@ -397,7 +398,8 @@ public sealed partial class OpenAiChatService(
                             argsDoc.RootElement,
                             citations,
                             writeEventAsync,
-                            ct);
+                            ct,
+                            eventKind);
                         toolOutput = execRes.OutputJson;
                         if (execRes.PauseAfterTurn)
                         {
