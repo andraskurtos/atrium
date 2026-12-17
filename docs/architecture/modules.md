@@ -30,6 +30,7 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 - **Frontend:** `web/src/features/dashboard/` (`QuickCapture.tsx`, `StudyNextCard.tsx`, `studyNextHelpers.ts`, `ChecklistCard.tsx`, `DailyNoteCard.tsx`, `AgentProposalsCard.tsx`, `NotesCard.tsx`, `VaultCard.tsx`, `LocalStatusCard.tsx`, `dayClient.ts`), `web/src/styles/days.css`, `web/src/styles/shell.css`
 
 **Key mechanics:**
+- **Bento Split Dashboard (Botanical Paper):** Sticky `320px` `--surface-rail` left rail (`CalendarCard`, `Today's Timeline`, compact University/API footer) paired with a right bento grid (`Header + Progress Ring`, pill `QuickCapture`, `Checklist` + `Study Next`, and `Daily Note`).
 - `/api/days/{date}` returns checklist items (`daily_check_items`) and the linked daily note (`notes.daily_date` / `daily_notes`) for a given ISO date (`YYYY-MM-DD`).
 - Inline checklist create/edit/toggle/reorder/delete with optional due time; daily notes open directly into the full Notes vault.
 - **Study Next Card (`StudyNextCard.tsx` + `GET /api/learning/study-next`):** Surfaces upcoming **Exams** (countdown + projected readiness vs. target), upcoming uncompleted **Deadlines** (with inline completion toggle), and the top 3–5 FSRS study recommendations with deterministic 4-branch 1-click routing (direct quiz/flashcard launch, upload-materials navigation, pre-scoped Learn Harness session, or lecture/exam page).
@@ -55,7 +56,7 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
   - `api/Atrium.Api/Notes/` (`NoteEndpoints.cs`, `NoteSketchEndpoints.cs`, `NoteContracts.cs`, `NoteFrontmatter.cs`, `NoteSketchContracts.cs`, `NoteSketchService.cs`)
   - `api/Atrium.Api/Storage/` (`AttachmentEndpoints.cs`, `IAttachmentStorage.cs`, `StorageOptions.cs`)
 - **Entities:** `api/Atrium.Api/Data/Entities/Notes/` (`NoteFolder`, `Note`, `NoteTag`, `NoteSketch`) and `Data/Entities/Knowledge/` (`Attachment`)
-- **Frontend:** `web/src/features/notes/` (`NotesPage.tsx`, `NotesSidebar.tsx`, `NotePropertiesBar.tsx`, `NoteSourcesFooter.tsx`, `ReadAloudScriptPanel.tsx`, `MarkdownEditor.tsx`, `MarkdownAttachmentImage.tsx`, `SplitPanes.tsx`, `InkCanvas.tsx`, `inkEngine.ts`, `markdownLinks.ts`, `markdownLivePreview.ts`, `markdownReading.ts`, `markdownCommands.ts`, `markdownUtils.ts`, `frontmatter.ts`, `noteCitations.ts`, `noteWikilinks.ts`, `notesClient.ts`, `sketchClient.ts`, `attachmentsClient.ts`), `web/src/types/notes.ts`, `web/src/styles/notes.css`, `web/src/styles/notes-citations-wikilinks.css`, `web/src/styles/ink.css`
+- **Frontend:** `web/src/features/notes/` (`NotesPage.tsx`, `NotesSidebar.tsx`, `NotePropertiesBar.tsx`, `NoteSourcesFooter.tsx`, `ReadAloudScriptPanel.tsx`, `MarkdownEditor.tsx`, `MarkdownAttachmentImage.tsx`, `SplitPanes.tsx`, `InkCanvas.tsx`, `inkEngine.ts`, `markdownLinks.ts`, `markdownLivePreview.ts`, `markdownReading.ts`, `markdownCommands.ts`, `markdownUtils.ts`, `frontmatter.ts`, `noteCitations.ts`, `noteWikilinks.ts`, `notesClient.ts`, `sketchClient.ts`, `attachmentsClient.ts`), `web/src/types/notes.ts`, `web/src/styles/notes-layout.css`, `web/src/styles/notes-editor.css`, `web/src/styles/notes-citations-wikilinks.css`, `web/src/styles/ink.css`
 
 **Key mechanics:**
 - **Unified vault tree (`/api/notes/tree`):** Organizes general folders/notes alongside linked notes for University courses/lectures, Calendar events/occurrences, Daily notes, Recipes, and Structured Learning curriculums/topics.
@@ -86,8 +87,8 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 - **Backend:** `api/Atrium.Api/University/` (`UniversityEndpoints.cs`, `QuizEndpoints.cs`, `FlashcardEndpoints.cs`, `ExplainerEndpoints.cs`, `UniversityAttendanceCalculator.cs`, `UniversityGradeCalculator.cs`, `*Contracts.cs`)
 - **Entities:** `api/Atrium.Api/Data/Entities/University/` (`UniversityCourse`, `UniversityCourseActivity`, `UniversityActivityItem`, `UniversityQuiz`, `UniversityFlashcardDeck`, `UniversityExplainer`)
 - **Frontend:**
-  - `web/src/features/university/` (`UniversityPage.tsx`, `UniversityCalendarCard.tsx`, `UniversityTileCard.tsx`, `CourseGradingCard.tsx`, `CourseGradingModal.tsx`, `ItemGradeModal.tsx`, `universityClient.ts`), `web/src/types/university.ts`, `web/src/styles/university.css`
-  - `web/src/features/study/` (`QuizGeneratorModal.tsx`, `QuizPlayerModal.tsx`, `FlashcardGeneratorModal.tsx`, `FlashcardPlayerModal.tsx`, `ExplainerGeneratorModal.tsx`, `ExplainerViewerModal.tsx`, `InlineExplainerFrame.tsx`, `StaticSvgFigure.tsx`, `quizClient.ts`, `flashcardClient.ts`, `explainerClient.ts`, `explainerHtml.ts`, `explainerShell.ts`, `staticSvgFigure.ts`, `svgSanitizer.ts`), `web/src/types/study.ts`, `web/src/styles/study.css`
+  - `web/src/features/university/` (`UniversityPage.tsx`, `UniversityCalendarCard.tsx`, `UniversityTileCard.tsx`, `CourseGradingCard.tsx`, `CourseGradingModal.tsx`, `ItemGradeModal.tsx`, `universityClient.ts`), `web/src/types/university.ts`, `web/src/styles/university-courses.css`, `web/src/styles/university-modals.css`
+  - `web/src/features/study/` (`QuizGeneratorModal.tsx`, `QuizPlayerModal.tsx`, `FlashcardGeneratorModal.tsx`, `FlashcardPlayerModal.tsx`, `ExplainerGeneratorModal.tsx`, `ExplainerViewerModal.tsx`, `InlineExplainerFrame.tsx`, `StaticSvgFigure.tsx`, `quizClient.ts`, `flashcardClient.ts`, `explainerClient.ts`, `explainerHtml.ts`, `explainerShell.ts`, `staticSvgFigure.ts`, `svgSanitizer.ts`), `web/src/types/study.ts`, `web/src/styles/study-quizzes.css`, `web/src/styles/study-explainers.css`
 
 **Key mechanics:**
 - **Courses & Attendance:** Courses contain typed activities (`lecture`, `practice`, `laboratory`, `homework_assignment`, `semester_assignment`, `midterm`, `exam`) with recurring series item generation and `UniversityAttendanceCalculator` tracking `met` / `on_track` / `at_risk` / `impossible`.
@@ -103,7 +104,7 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 
 - **Backend:** `api/Atrium.Api/Learning/` (`LearningEndpoints.cs`, `LearnEndpoints.cs`, `LearningService.cs`, `LearnSessionService.cs`, `LearnHarnessService.cs`, `LearnCitationSanitizer.cs`, `LearnScopeFilter.cs`, `MasteryService.cs`, `FsrsScheduler.cs`, `ExamScopeResolver.cs`, `ReviewQueueBuilder.cs`, `*Contracts.cs`)
 - **Entities:** `api/Atrium.Api/Data/Entities/Learning/` (`LearningCurriculum`, `LearningModule`, `LearningTopic`, `LearnSession`, `LearnPage`, `QuizAttempt`, `QuizQuestionAttempt`, `TopicMasteryState`, `FsrsReviewLog`)
-- **Frontend:** `web/src/features/learning/` (`LearningPage.tsx`, `LearnWorkspace.tsx`, `LearnSourcePickerModal.tsx`, `learningClient.ts`, `learningHelpers.ts`, `learnClient.ts`, `learnHelpers.ts`), `web/src/types/learning.ts`, `web/src/styles/learning.css`
+- **Frontend:** `web/src/features/learning/` (`LearningPage.tsx`, `LearnWorkspace.tsx`, `LearnSourcePickerModal.tsx`, `learningClient.ts`, `learningHelpers.ts`, `learnClient.ts`, `learnHelpers.ts`), `web/src/types/learning.ts`, `web/src/styles/learning-hub.css`, `web/src/styles/learning-workspace.css`
 
 **Key mechanics:**
 - **Structured Learning:** Self-directed curriculums → modules → topics with prerequisite links, external links, linked notes/artifacts/quizzes/flashcards/explainers.
@@ -138,6 +139,7 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 
 **Key mechanics:**
 - **Multi-provider AI & Household sharing:** Users configure OpenAI-compatible providers and models with default chat, vision, and fast model slots. Owners can opt in to share AI/web-search/voice configuration with household members (`shareAiConfigWithHousehold` / `useOwnerAiConfig`).
+- **3-Mode Desktop AI Chat (`ChatSidebar.tsx` + `desktopChatMode.ts`):** Toggleable between `sidecar` (default), `spotlight` (`⌘J` / `Ctrl+J` floating `740px` modal sheet — also allows `LearnWorkspace` to expand its textbook full-width), and `studio` (full-page dedicated view), persisted in `localStorage`.
 - **SSE streaming chat + tool calling:** `OpenAiChatService` streams tokens, reasoning blocks, citations (notes, artifacts, and fetched/cited web pages), and live mutation events (`ChatMutationEvent`) with optional write-tool execution and course scoping.
 - **Safe web tools:** Configurable DuckDuckGo / Tavily / Brave / SearXNG search plus SSRF-hardened `SafeHttpFetcher` (no auto-redirects, private IP blocks) and `HtmlMarkdownConverter`.
 - **Isolated `render_plot` sidecar:** `PlotRunnerService` sends Python plotting scripts to `atrium-plot-runner` (Docker `internal_plot` network, `read_only: true`, `cap_drop: ALL`, AST import/builtin validator, 10s timeout, SVG sanitizer) and saves rendered figures as authenticated `generated_plot` attachments.
@@ -160,10 +162,11 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 
 ## 11. Mobile App-Like PWA Architecture & Decomposition Backlog
 
-### Mobile PWA Invariants
+### Mobile PWA & Botanical Paper Invariants
+- **7-Page Mobile Depth Pager (`MobileDepthPager` + `MobileTopBar` + `mobile-pager.css`):** Full-height depth-scaled horizontal swipe pager across `Calendar`, `Today`, `Study Next`, `Notes`, `University`, `Learning`, and `AI` (landing on `Today`), with a safe-area top bar, top-right avatar button opening `AccountPage` overlay, and `[data-no-swipe]` opt-outs for `InkCanvas`, `KnowledgeMapView`, and CodeMirror.
 - **Locked app frame:** `useVisualViewport` tracks `--app-height` and `data-keyboard-open`; `web/index.html` locks viewport scaling; `web/src/styles/mobile-guard.css` MUST stay imported **last** in `web/src/styles.css` so `font-size: 16px` prevents iOS Safari zoom on inputs/selects.
 - **Native dialogs & sheets:** Modals and `MobileActionSheet` use native `<dialog>` with `closedby="any"` + `attachClosedByFallback` (`web/src/shared/lib/dialogDismiss.ts`). Never use `100vw` or hardcoded `100dvh - 53px - 58px` offsets.
-- **Atelier tokens only:** All colors/surfaces must use defined tokens from `web/src/styles/tokens.css` (tested by `web/tests/mobile-ui.test.mjs`).
+- **Botanical Paper tokens only:** All colors/surfaces must use the 2-tier themeable semantic tokens from `web/src/styles/tokens.css` (see [`docs/design/style-guide.md`](../design/style-guide.md) and [`docs/adr/0003-botanical-paper-themeable-tokens.md`](../adr/0003-botanical-paper-themeable-tokens.md)), verified by `web/tests/botanical-tokens.test.mjs` and `web/tests/mobile-ui.test.mjs`.
 
 ### Recommended Future Decomposition Targets
 While folders, CSS, and TS types are now modular by domain, a few large files remain candidates for incremental splitting whenever you make substantial changes inside them:
