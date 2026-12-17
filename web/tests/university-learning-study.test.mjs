@@ -44,7 +44,10 @@ test('LearnWorkspace and App wire desktopChatMode and Cmd/Ctrl+Shift+J toggle fo
   assert.match(learnWs, /is-textbook-full-width/);
 
   const appTsx = readFileSync(resolve(WEB_DIR, 'src/App.tsx'), 'utf8');
-  assert.match(appTsx, /<LearnWorkspace[\s\S]*?desktopChatMode=\{desktopChatMode\}/);
+  assert.match(
+    appTsx,
+    /<LearnWorkspace[\s\S]*?desktopChatMode=\{effectiveDesktopChatMode\}/,
+  );
 });
 
 test('University background study jobs route through runBackgroundStudyJob instead of duplicating streamChat', () => {

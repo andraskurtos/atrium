@@ -8,7 +8,9 @@ import {
   DESKTOP_CHAT_MODE_STORAGE_KEY,
   applyDesktopChatShortcut,
   loadDesktopChatMode,
+  resolveChatShortcutForViewport,
   resolveDesktopChatShortcut,
+  resolveEffectiveDesktopChatMode,
   saveDesktopChatMode,
   toggleStudioMode,
 } from '../src/features/chat/chatModeHelpers.ts';
@@ -143,6 +145,44 @@ test('chat mode labels, tooltips, and Learn spotlight hint reflect the swapped s
   assert.doesNotMatch(learnWs, /Toggle Tutor Q&A panel \(⌘J\)/);
   assert.doesNotMatch(learnWs, /<kbd className="mono-num">⌘J<\/kbd>/);
   assert.match(learnWs, /resolveDesktopChatShortcut/);
+});
+
+test('resolveEffectiveDesktopChatMode coerces mobile presentation to sidecar while keeping desktop modes', () => {
+  assert.equal(resolveEffectiveDesktopChatMode('spotlight', true), 'sidecar');
+  assert.equal(resolveEffectiveDesktopChatMode('studio', true), 'sidecar');
+  assert.equal(resolveEffectiveDesktopChatMode('sidecar', true), 'sidecar');
+  assert.equal(resolveEffectiveDesktopChatMode('spotlight', false), 'spotlight');
+  assert.equal(resolveEffectiveDesktopChatMode('studio', false), 'studio');
+  assert.equal(resolveEffectiveDesktopChatMode('sidecar', false), 'sidecar');
+});
+
+test('resolveChatShortcutForViewport never resolves to spotlight or studio on mobile', () => {
+  const sidecarEvent = {
+    key: 'j',
+    metaKey: true,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+  };
+  const spotlightEvent = { ...sidecarEvent, key: 'J', shiftKey: true };
+  const studioEvent = { ...sidecarEvent, altKey: true };
+
+  assert.equal(resolveChatShortcutForViewport(sidecarEvent, true), 'sidecar');
+  assert.equal(resolveChatShortcutForViewport(spotlightEvent, true), 'sidecar');
+  assert.equal(resolveChatShortcutForViewport(studioEvent, true), 'sidecar');
+
+  assert.equal(resolveChatShortcutForViewport(sidecarEvent, false), 'sidecar');
+  assert.equal(resolveChatShortcutForViewport(spotlightEvent, false), 'spotlight');
+  assert.equal(resolveChatShortcutForViewport(studioEvent, false), 'studio');
+
+  assert.equal(
+    resolveChatShortcutForViewport({ ...sidecarEvent, key: 'k' }, true),
+    null,
+  );
+  assert.equal(
+    resolveChatShortcutForViewport({ ...sidecarEvent, metaKey: false }, true),
+    null,
+  );
 });
 
 test('applyDesktopChatShortcut opens target mode, switches modes when open, and closes when pressing active mode shortcut again', () => {

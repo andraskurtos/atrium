@@ -129,6 +129,10 @@
   background: var(--bg);
 }
 
+.mobile-depth-card.is-fullpage[data-mobile-page='ai'] {
+  overflow: hidden;
+}
+
 /* Embedded Notes & AI inside fullpage slides */
 .mobile-notes-slide-wrap {
   position: relative;
@@ -175,12 +179,14 @@
   max-width: 100%;
 }
 
-.mobile-depth-card.is-fullpage .chat-sidebar {
+.mobile-depth-card.is-fullpage .chat-sidebar-drawer {
   position: static;
   inset: auto;
   width: 100%;
   max-width: 100%;
   height: 100%;
+  flex: 1;
+  min-height: 0;
   border-left: none;
   border-radius: 0;
   box-shadow: none;

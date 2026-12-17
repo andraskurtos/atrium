@@ -19,11 +19,13 @@ import type {
 } from '../../types/atrium';
 import { CloseIcon, PlusIcon } from '../../shared/components/Icons';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
+import { resolveEffectiveDesktopChatMode } from './chatModeHelpers';
 import { ChatMessageBubble } from './ChatMessageBubble';
 
 interface ChatSidebarProps {
   isOpen: boolean;
   mode?: DesktopChatMode;
+  isMobile?: boolean;
   isFullscreen: boolean;
   scope: ChatScope;
   isConfigured: boolean;
@@ -62,6 +64,7 @@ interface ChatSidebarProps {
 export function ChatSidebar({
   isOpen,
   mode,
+  isMobile = false,
   isFullscreen,
   scope,
   isConfigured,
@@ -309,7 +312,10 @@ export function ChatSidebar({
 
   const isCourseScoped = Boolean(scope.courseId);
 
-  const resolvedMode: DesktopChatMode = mode ?? (isFullscreen ? 'studio' : 'sidecar');
+  const resolvedMode: DesktopChatMode = resolveEffectiveDesktopChatMode(
+    mode ?? (isFullscreen ? 'studio' : 'sidecar'),
+    isMobile,
+  );
   const isStudio = resolvedMode === 'studio';
   const isSpotlight = resolvedMode === 'spotlight';
 
@@ -377,7 +383,7 @@ export function ChatSidebar({
             <span>New</span>
           </button>
         )}
-        {onSelectMode && (
+        {onSelectMode && !isMobile && (
           <SegmentedToggle
             value={resolvedMode}
             onChange={onSelectMode}
@@ -402,7 +408,7 @@ export function ChatSidebar({
             ]}
           />
         )}
-        {!onSelectMode && (
+        {!onSelectMode && !isMobile && (
           <button
             type="button"
             className="btn btn-ghost btn-xs chat-fullscreen-toggle"

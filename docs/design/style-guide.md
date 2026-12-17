@@ -120,6 +120,7 @@ Botanical Paper pairs **Outfit** (airy, architectural neo-grotesque display) wit
   - **Split Sidecar (`⌘J` / `Ctrl+J`):** Docked `430px` right-hand Botanical Paper card alongside the active page (persists alongside the Learning textbook when Sidecar mode is active).
   - **Floating Spotlight (`⌘⇧J` / `Ctrl+Shift+J`):** Centered `740px` modal sheet over dimmed content, leaving the underlying page (including Learning's full-width textbook) unobstructed when closed.
   - **Full-Focus Studio (expand button or `⌘⌥J` / `Ctrl+Alt+J`):** Dedicated 2-column workspace (`260px` `--surface-rail` thread history + `720px` centered conversation canvas).
+  - **Mobile is Sidecar-only:** Spotlight and Studio controls are hidden, float/studio shortcuts are coerced/ignored, and the persisted desktop mode is preserved untouched for desktop. The full-screen mobile chat drawer is flex-sized inside the `AI` pager slide with safe-area bottom padding on the composer/tool row.
 - **Inner Pages (`University`, `Learning`, `Notes`, `Account`):** Retain domain-specific functional layouts (trees, split editors, gradebooks) while consuming Botanical Paper tokens, `18px` cards, pill controls, and `Outfit + Inter` typography.
 - **CSS Manifest (`web/src/styles.css`):** Oversized stylesheets are split by sub-surface as each phase is reworked, with `mobile-guard.css` always remaining **last**.
 - **Modals & PWA:** Native `<dialog>` + `showModal()` + `closedby="any"` (`shared/lib/dialogDismiss.ts`), `100%` / `var(--app-height)` (never `100vw`), and `16px` mobile input font-size guard.
