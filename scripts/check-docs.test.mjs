@@ -7,6 +7,7 @@ import {
   extractPatScopes,
   extractRoutesFromFile,
 } from './gen-codebase-map.mjs';
+import { isIgnoredDirName } from './ignored-dirs.mjs';
 import {
   auditDomainCoverage,
   auditMarkdownLinks,
@@ -83,4 +84,10 @@ test('auditMarkdownLinks catches broken relative links while ignoring URLs and c
   assert.equal(issues.length, 1);
   assert.equal(issues[0].rule, 'broken-doc-link');
   assert.match(issues[0].message, /definitely-missing-file\.md/);
+});
+
+test('repository tooling ignores runtime uploads storage directories', () => {
+  // api/Atrium.Api/uploads is runtime attachment storage (gitignored) and must
+  // never enter the codebase map or trigger undocumented-domain checks.
+  assert.equal(isIgnoredDirName('uploads'), true);
 });

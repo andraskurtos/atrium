@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { IGNORED_DIRS } from './ignored-dirs.mjs';
 import {
   MAP_REL_PATH,
   ROOT_DIR,
@@ -151,14 +152,19 @@ export function runDocAudit(rootDir = ROOT_DIR) {
   const apiDomains = fs.existsSync(apiRoot)
     ? fs
         .readdirSync(apiRoot, { withFileTypes: true })
-        .filter((e) => e.isDirectory() && !['Data', 'Properties', 'Health', 'bin', 'obj'].includes(e.name))
+        .filter(
+          (e) =>
+            e.isDirectory() &&
+            !IGNORED_DIRS.has(e.name) &&
+            !['Data', 'Properties', 'Health'].includes(e.name),
+        )
         .map((e) => `${e.name}/`)
     : [];
   const webFeaturesRoot = path.join(rootDir, 'web', 'src', 'features');
   const webFeatures = fs.existsSync(webFeaturesRoot)
     ? fs
         .readdirSync(webFeaturesRoot, { withFileTypes: true })
-        .filter((e) => e.isDirectory())
+        .filter((e) => e.isDirectory() && !IGNORED_DIRS.has(e.name))
         .map((e) => `${e.name}/`)
     : [];
 

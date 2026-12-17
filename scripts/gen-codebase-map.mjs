@@ -1,13 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { IGNORED_DIRS } from './ignored-dirs.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_DIR = path.resolve(__dirname, '..');
 export const MAP_REL_PATH = 'docs/architecture/codebase-map.md';
 
 const LARGE_FILE_THRESHOLD = 1500;
-const IGNORED_DIRS = new Set(['bin', 'obj', 'node_modules', 'dist', 'dev-dist', '.git']);
 
 function toPosix(p) {
   return p.split(path.sep).join('/');

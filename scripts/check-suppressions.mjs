@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { IGNORED_DIRS } from './ignored-dirs.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
 
 const SCAN_ROOTS = ['api', 'web/src', 'scripts'];
-const IGNORED_DIRS = new Set(['bin', 'obj', 'node_modules', 'dist', 'dev-dist', '.git']);
 const ALLOWED_EXTS = new Set(['.cs', '.csproj', '.props', '.ts', '.tsx', '.js', '.jsx', '.mjs']);
 
 const JUSTIFICATION_RE = /Justification:\s*\S+/i;
