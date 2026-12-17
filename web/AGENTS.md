@@ -8,7 +8,7 @@ Load this guide only when modifying files under `web/`. See root [`AGENTS.md`](.
 
 - **Feature-colocated code (`web/src/features/<domain>/`):** Components, API clients (`*Client.ts`), and pure domain helpers (`*Helpers.ts`, `inkEngine.ts`, etc.) live side by side in their feature folder:
   - `account/`, `calendar/`, `chat/`, `dashboard/`, `learning/`, `notes/`, `study/`, `university/`.
-- **Shared primitives (`web/src/shared/`):** Cross-app shell chrome (`TopBar`, `MobileDepthPager`, `MobileActionSheet`, `CommandPalette`, `SegmentedToggle`, `Icons`, `TimeInput`), shared UI primitives (`DialogHeader`, `FormField`, `FormGrid`, `FormFooter`, `SecretField`, `InlineConfirm`, `PasswordRules`), shared hooks (`useApiHealth`, `useTheme`, `useVisualViewport`, `useNativeDialog`, `useConfirmTarget`, `useSubmitAction`, `useBusyIds`, `usePersistedBoolean`, `useScopedLoad`, `useFileDropUpload`), and shared libs (`dialogDismiss`, `mobileViewport`, `mobileDepthPager`, `errorMessage`, `dateTime`, `passwordRules`, `persistedBoolean`, `fileDrop`).
+- **Shared primitives (`web/src/shared/`):** Cross-app shell chrome (`TopBar`, `MobileDepthPager`, `MobileActionSheet`, `CommandPalette`, `SegmentedToggle`, `Icons`, `TimeInput`), shared UI primitives (`DialogHeader`, `FormField`, `FormGrid`, `FormFooter`, `SecretField`, `InlineConfirm`), shared hooks (`useApiHealth`, `useTheme`, `useVisualViewport`, `useNativeDialog`, `useConfirmTarget`, `useSubmitAction`, `useBusyIds`, `useScopedLoad`), and shared libs (`dialogDismiss`, `mobileViewport`, `mobileDepthPager`, `errorMessage`, `dateTime`, `joinClasses`). Account-local password rules and notes-local persistence/drop hooks live in their feature folders.
 - **Shared-only-on-second-consumer placement rule:** Promote a module to `web/src/shared/` only when two or more domains consume it. Single-domain modules stay in their feature folder (and may be imported by sibling features). Prefer an existing shared primitive over re-implementing markup inline.
 - **Modular domain types (`web/src/types/<domain>.ts`):** Add/edit types in the matching domain file (`core.ts`, `account.ts`, `calendar.ts`, `notes.ts`, `recipes.ts`, `university.ts`, `study.ts`, `learning.ts`, `knowledgeGraph.ts`, `ai.ts`). `types/atrium.ts` is only a barrel re-export.
 - **Modular domain CSS (`web/src/styles/<domain>.css`):** `web/src/styles.css` is an ordered `@import` manifest. Always edit the domain stylesheet for your feature rather than scanning all CSS. Large feature stylesheets are split by sub-surface:
@@ -43,6 +43,7 @@ These invariants are actively enforced by `web/tests/mobile-ui.test.mjs`, `web/t
 
 - **Pure-logic unit tests:** Keep complex parsing, layout, state-machine, and formatting logic in pure `.ts` modules so Node can test them directly without a browser DOM (`web/tests/*.test.mjs`).
 - **CSS test helper:** When writing CSS invariant tests in `web/tests/`, read bundled cascade order via `readCombinedStyles` (`web/tests/helpers/readStyles.mjs`).
+- **Source-guard test:** `web/tests/shared-primitives-guard.test.mjs` scans feature code to block regression to raw `showModal()` / `attachClosedByFallback`, inline `instanceof Error ? err.message` fallbacks, legacy `modal-*`/`text-input` classes, and single-domain modules placed in shared.
 - **Commands:**
   ```bash
   # Single test suite
