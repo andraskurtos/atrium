@@ -50,7 +50,7 @@ export interface KnowledgeEdge {
   sourceName: string;
   targetConceptId: string;
   targetName: string;
-  relationType: KnowledgeRelationType | string;
+  relationType: string;
   rationale: string | null;
   weight: number;
   isManual: boolean;
@@ -59,7 +59,7 @@ export interface KnowledgeEdge {
 
 export interface KnowledgeSourceLink {
   id: string;
-  sourceKind: KnowledgeSourceKind | string;
+  sourceKind: string;
   sourceId: string;
   sourceLabel: string;
   createdAt: string;

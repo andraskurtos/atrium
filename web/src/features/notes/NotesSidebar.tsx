@@ -181,7 +181,7 @@ export function NotesSidebar({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [draggingNoteId, setDraggingNoteId] = useState<string | null>(null);
   const [dropTargetFolderId, setDropTargetFolderId] = useState<
-    string | 'root' | null
+    string | null
   >(null);
   const [fileDropTargetKey, setFileDropTargetKey] = useState<string | null>(
     null,
@@ -471,7 +471,7 @@ export function NotesSidebar({
 
   const handleFolderDragOver = (
     e: DragEvent<HTMLElement>,
-    targetId: string | 'root',
+    targetId: string,
   ) => {
     if (
       !e.dataTransfer.types.includes('text/atrium-note-id') &&

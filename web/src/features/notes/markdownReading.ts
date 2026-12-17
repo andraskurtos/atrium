@@ -420,7 +420,7 @@ export function renderReadingBlockquote(children: ReactNode) {
           if (trimmedEnd) {
             rawTitleNodes[rawTitleNodes.length - 1] = trimmedEnd;
           } else {
-            rawTitleNodes.pop();
+            void rawTitleNodes.pop();
           }
         }
 

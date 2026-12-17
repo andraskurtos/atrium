@@ -76,6 +76,7 @@ Functional overview of all modules: [`docs/architecture/modules.md`](docs/archit
   - Backend single test class: `dotnet test api/Atrium.sln --filter <TestClassName>`
   - Frontend single unit test: `node --test web/tests/<name>.test.mjs`
   - Frontend typecheck: `npm --prefix web run typecheck`
+  - Frontend lint: `npm --prefix web run lint` (ESLint + Stylelint)
   - Plot runner tests: `python3 -m unittest discover -s plot-runner -p "test_*.py" -v`
   - Docs & map check: `npm run check:docs`
 - **Full pre-PR verification (required before finishing):**

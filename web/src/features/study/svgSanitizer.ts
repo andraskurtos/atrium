@@ -254,6 +254,7 @@ function hasForbiddenCssTokens(value: string): boolean {
   ) {
     return true;
   }
+  // eslint-disable-next-line no-control-regex -- Justification: must strip control characters before detecting protocol smuggling
   const compact = value.replace(/[\u0000-\u0020]+/g, '').toLowerCase();
   if (
     compact.includes('javascript:') ||
@@ -368,6 +369,7 @@ function copySafeAttributes(
     }
 
     // Reject control-character/script protocol smuggling in any remaining attribute
+    // eslint-disable-next-line no-control-regex -- Justification: must strip control characters before detecting protocol smuggling
     const compact = val.replace(/[\u0000-\u0020]+/g, '').toLowerCase();
     if (
       compact.includes('javascript:') ||

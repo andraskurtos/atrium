@@ -56,7 +56,7 @@ export interface WikilinkAutocompleteContext {
   preserveAliasSuffix: string;
 }
 
-const WIKILINK_RE = /\[\[([^\[\]\r\n]+?)\]\]/g;
+const WIKILINK_RE = /\[\[([^[\]\r\n]+?)\]\]/g;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function hasOddLeadingBackslashes(text: string, index: number): boolean {
@@ -98,7 +98,7 @@ export function parseWikilinkInner(
   inner: string,
   matchFrom = 0,
 ): ParsedWikilink | null {
-  if (!inner || /[\[\]\r\n]/.test(inner)) {
+  if (!inner || /[[\]\r\n]/.test(inner)) {
     return null;
   }
 
@@ -802,7 +802,7 @@ export function detectWikilinkAutocompleteContext(
 
       const afterCursor = lineText.slice(cursorCol);
       const closingMatch = afterCursor.match(
-        /^([^\[\]\r\n|]*?)(\|[^\[\]\r\n]*?)?\]\]/,
+        /^([^[\]\r\n|]*?)(\|[^[\]\r\n]*?)?\]\]/,
       );
       if (closingMatch) {
         return {

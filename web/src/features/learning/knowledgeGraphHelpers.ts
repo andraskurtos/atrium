@@ -106,7 +106,7 @@ export function computeFitCamera(
 
 export function filterGraphSnapshot(
   snapshot: KnowledgeGraphSnapshot,
-  options: { query?: string; domain?: string; masteryBand?: MasteryBand | string },
+  options: { query?: string; domain?: string; masteryBand?: string },
 ): { nodes: KnowledgeConceptSummary[]; edges: KnowledgeEdge[] } {
   const query = (options.query ?? '').trim().toLowerCase();
   const domain = (options.domain ?? '').trim();

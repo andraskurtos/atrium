@@ -20,7 +20,8 @@
     "check:docs": "node --test scripts/check-docs.test.mjs && node scripts/check-docs.mjs",
     "test": "node --test scripts/check-suppressions.test.mjs scripts/check-docs.test.mjs && npm --prefix web test && dotnet test api/Atrium.sln && npm --prefix web run typecheck",
     "check:suppressions": "node scripts/check-suppressions.mjs",
-    "check:all": "npm run check:suppressions && node --test scripts/check-suppressions.test.mjs && npm run check:docs && npm --prefix web test && dotnet build -c Release -warnaserror api/Atrium.sln && dotnet test -c Release --no-build api/Atrium.sln && npm --prefix web run typecheck && npm --prefix web run build",
+    "check:lint": "npm --prefix web run lint",
+    "check:all": "npm run check:suppressions && node --test scripts/check-suppressions.test.mjs && npm run check:lint && npm run check:docs && npm --prefix web test && dotnet build -c Release -warnaserror api/Atrium.sln && dotnet test -c Release --no-build api/Atrium.sln && npm --prefix web run typecheck && npm --prefix web run build",
     "hooks:install": "git config core.hooksPath .githooks"
   }
 }

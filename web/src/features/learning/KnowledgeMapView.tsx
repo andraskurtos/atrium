@@ -556,7 +556,7 @@ export function KnowledgeMapView({
     }
   }, []);
 
-  const handleInitialConcept = useCallback(async () => {
+  const handleInitialConcept = useCallback(() => {
     if (!initialConceptId) return;
     const exists = nodeById.has(initialConceptId);
     if (exists) {

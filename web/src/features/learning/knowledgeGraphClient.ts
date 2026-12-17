@@ -5,7 +5,6 @@ import type {
   KnowledgeEdge,
   KnowledgeGraphSettings,
   KnowledgeGraphSnapshot,
-  KnowledgeRelationType,
 } from '../../types/atrium';
 
 export async function getKnowledgeGraph(params?: {
@@ -83,7 +82,7 @@ export async function deleteKnowledgeConcept(id: string): Promise<void> {
 export async function createKnowledgeEdge(input: {
   sourceConceptId: string;
   targetConceptId: string;
-  relationType: KnowledgeRelationType | string;
+  relationType: string;
   rationale?: string | null;
   weight?: number;
 }): Promise<KnowledgeEdge> {

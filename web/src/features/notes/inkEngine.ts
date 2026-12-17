@@ -11,7 +11,7 @@ export interface InkPoint {
 export interface InkStroke {
   id: string;
   tool: 'pen' | 'highlighter';
-  color: 'ink' | string;
+  color: string;
   size: number;
   opacity: number;
   points: InkPoint[];
