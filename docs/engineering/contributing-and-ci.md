@@ -31,6 +31,7 @@ Enable these settings once in **GitHub → Settings → Rules → Rulesets → N
    - `Suppression Audit`
    - `Docs & Map Freshness`
    - `Backend (.NET 10)`
+   - `Frontend Lint (ESLint + Stylelint)`
    - `Frontend (Web PWA)`
    - `Plot Runner (Python)`
 
@@ -38,7 +39,7 @@ Enable these settings once in **GitHub → Settings → Rules → Rulesets → N
 
 ## 2. GitHub Actions PR Checks (`.github/workflows/pr-checks.yml`)
 
-Every Pull Request targeting `main` runs six independent jobs:
+Every Pull Request targeting `main` runs seven independent jobs:
 
 | Job Name | What It Verifies | Fails Merge When |
 | :--- | :--- | :--- |
@@ -46,7 +47,8 @@ Every Pull Request targeting `main` runs six independent jobs:
 | **Suppression Audit** | Runs `scripts/check-suppressions.test.mjs` and `scripts/check-suppressions.mjs` | Any undocumented warning/error suppression or banned directive exists |
 | **Docs & Map Freshness** | Runs `scripts/check-docs.test.mjs` and `scripts/check-docs.mjs` | `docs/architecture/codebase-map.md` is stale, any EF migration is missing from `database-migrations.md`, or a relative Markdown doc link is broken |
 | **Backend (.NET 10)** | `dotnet restore`, `dotnet build -c Release -warnaserror`, `dotnet test -c Release` | Any C# compiler/analyzer warning, build error, or test failure (including `MigrationModelTests`) |
-| **Frontend (Web PWA)** | `npm ci`, `npm run lint`, `npm test`, `npm run typecheck`, `npm run build`, PWA artifact check, `docker compose config --quiet` | Any ESLint/Stylelint error, unit test failure, TypeScript strict error, unused local/param, Vite build failure, missing `manifest.webmanifest`/`sw.js`, or invalid Compose file |
+| **Frontend Lint (ESLint + Stylelint)** | `npm ci`, `npm run lint` | Any ESLint error (type-aware TypeScript rules, React hooks) or Stylelint error (hardcoded colors outside `tokens.css`) |
+| **Frontend (Web PWA)** | `npm ci`, `npm test`, `npm run typecheck`, `npm run build`, PWA artifact check, `docker compose config --quiet` | Any unit test failure, TypeScript strict error, unused local/param, Vite build failure, missing `manifest.webmanifest`/`sw.js`, or invalid Compose file |
 | **Plot Runner (Python)** | `python3 -m unittest discover -s plot-runner -p "test_*.py" -v` | Any AST sandbox, runtime isolation, or SVG sanitizer regression |
 
 Run the full local verification suite before opening or updating a PR:
