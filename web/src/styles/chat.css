@@ -9,18 +9,110 @@
   background-color: var(--scrim);
 }
 
+/* In desktop Sidecar mode, keep the underlying page interactive without a dimming scrim */
+@media (min-width: 768px) {
+  .chat-sidebar-backdrop.is-sidecar {
+    display: none;
+  }
+
+  .app-shell.is-chat-sidecar-open .app-view-pane {
+    padding-right: 454px;
+    transition: padding-right var(--dur-fast) var(--ease-spring);
+  }
+}
+
 .chat-sidebar-drawer {
   position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
+  top: 64px;
+  right: 12px;
+  bottom: 12px;
   z-index: 60;
-  width: min(420px, 100vw);
+  width: min(430px, calc(100% - 24px));
   background-color: var(--surface);
-  border-left: 1px solid var(--border);
-  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+}
+
+/* Mode 1: Floating Spotlight (centered 740px modal sheet) */
+.chat-sidebar-drawer.chat-mode-spotlight {
+  top: 50%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  width: min(740px, calc(100% - 32px));
+  height: min(760px, calc(var(--app-height) - 96px));
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+
+/* Mode 2: Split Sidecar (docked 430px right-hand Botanical Paper card) */
+.chat-sidebar-drawer.chat-mode-sidecar {
+  top: 64px;
+  right: 12px;
+  bottom: 12px;
+  width: min(430px, calc(100% - 24px));
+}
+
+@media (max-width: 767px) {
+  .chat-sidebar-drawer,
+  .chat-sidebar-drawer.chat-mode-spotlight,
+  .chat-sidebar-drawer.chat-mode-sidecar {
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    transform: none;
+    width: 100%;
+    height: var(--app-height);
+    border-radius: 0;
+    border: none;
+  }
+}
+
+.chat-mode-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-rail);
+  border: 1px solid var(--border);
+}
+
+.chat-mode-pill {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 0.72rem;
+  font-weight: 500;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-spring),
+    color var(--dur-fast) var(--ease-spring);
+}
+
+.chat-mode-pill:hover {
+  color: var(--text);
+}
+
+.chat-mode-pill.is-active {
+  background-color: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+@media (max-width: 767px) {
+  .chat-mode-switcher {
+    display: none;
+  }
 }
 
 .chat-sidebar-header {
@@ -396,11 +488,18 @@
  * Chat Reasoning Block & Fullscreen History Sidebar
  * ============================================================================ */
 
-.chat-sidebar-drawer.is-fullscreen {
+.chat-sidebar-drawer.is-fullscreen,
+.chat-sidebar-drawer.chat-mode-studio {
   inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  transform: none;
   width: 100%;
   height: var(--app-height);
-  border-left: none;
+  border: none;
+  border-radius: 0;
   box-shadow: none;
 }
 
@@ -434,16 +533,18 @@
 }
 
 .chat-sidebar-drawer.is-fullscreen .chat-messages-inner,
-.chat-sidebar-drawer.is-fullscreen .chat-composer-inner {
-  max-width: 820px;
+.chat-sidebar-drawer.is-fullscreen .chat-composer-inner,
+.chat-sidebar-drawer.chat-mode-studio .chat-messages-inner,
+.chat-sidebar-drawer.chat-mode-studio .chat-composer-inner {
+  max-width: 720px;
   margin: 0 auto;
 }
 
 .chat-history-rail {
-  width: 276px;
+  width: 260px;
   flex-shrink: 0;
   border-right: 1px solid var(--border);
-  background-color: var(--surface-muted);
+  background-color: var(--surface-rail);
   display: flex;
   flex-direction: column;
   min-height: 0;

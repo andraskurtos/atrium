@@ -11,6 +11,13 @@ import { AccountPage } from './features/account/AccountPage';
 import { AuthScreen } from './features/account/AuthScreen';
 import { CalendarCard } from './features/calendar/CalendarCard';
 import { ChatSidebar } from './features/chat/ChatSidebar';
+import {
+  applyDesktopChatShortcut,
+  loadDesktopChatMode,
+  resolveDesktopChatShortcut,
+  saveDesktopChatMode,
+  toggleStudioMode,
+} from './features/chat/chatModeHelpers';
 import { ChecklistCard } from './features/dashboard/ChecklistCard';
 import { CommandPalette, type CommandItem } from './shared/components/CommandPalette';
 import { DailyNoteCard } from './features/dashboard/DailyNoteCard';
@@ -801,7 +808,6 @@ export function App() {
   const handleSelectMobileTab = (tab: MobileTab) => {
     if (isChatOpen) {
       setIsChatOpen(false);
-      setIsChatFullscreen(false);
     }
     if (tab === 'university') {
       openUniversityView();
@@ -850,7 +856,50 @@ export function App() {
   const [chatEnableWebSearch, setChatEnableWebSearch] = useState(true);
   const [chatAllowWriteTools, setChatAllowWriteTools] = useState(true);
   const [isChatOpen, setIsChatOpen] = useState(false);
-  const [isChatFullscreen, setIsChatFullscreen] = useState(false);
+  const [desktopChatMode, setDesktopChatMode] = useState(() => loadDesktopChatMode());
+  const lastNonStudioChatModeRef = useRef(
+    desktopChatMode === 'studio' ? 'sidecar' : desktopChatMode,
+  );
+  const handleSelectDesktopChatMode = useCallback(
+    (nextMode: 'spotlight' | 'sidecar' | 'studio') => {
+      setDesktopChatMode(nextMode);
+      saveDesktopChatMode(nextMode);
+      if (nextMode !== 'studio') {
+        lastNonStudioChatModeRef.current = nextMode;
+      }
+    },
+    [],
+  );
+  const handleToggleChatStudio = useCallback(() => {
+    setDesktopChatMode((prev) => {
+      const next = toggleStudioMode(prev, lastNonStudioChatModeRef.current);
+      saveDesktopChatMode(next);
+      if (next !== 'studio') {
+        lastNonStudioChatModeRef.current = next;
+      }
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    const handleChatShortcut = (event: KeyboardEvent) => {
+      const chatShortcutMode = resolveDesktopChatShortcut(event);
+      if (!chatShortcutMode) return;
+      event.preventDefault();
+      if (!profile) return;
+      const next = applyDesktopChatShortcut(
+        { isOpen: isChatOpen, mode: desktopChatMode },
+        chatShortcutMode,
+      );
+      setIsChatOpen(next.isOpen);
+      setDesktopChatMode(next.mode);
+      saveDesktopChatMode(next.mode);
+      if (next.mode !== 'studio') {
+        lastNonStudioChatModeRef.current = next.mode;
+      }
+    };
+    window.addEventListener('keydown', handleChatShortcut);
+    return () => window.removeEventListener('keydown', handleChatShortcut);
+  }, [desktopChatMode, isChatOpen, profile]);
   const [chatScope, setChatScope] = useState<ChatScope>({ courseId: null });
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatThreads, setChatThreads] = useState<ChatThreadSummary[]>([]);
@@ -974,7 +1023,7 @@ export function App() {
         .then(handleAiConfigChange)
         .catch(() => undefined);
     }
-  }, [isChatOpen, isChatFullscreen, profile, refreshChatThreads, handleAiConfigChange]);
+  }, [isChatOpen, desktopChatMode, profile, refreshChatThreads, handleAiConfigChange]);
 
   const handleStopChat = useCallback(() => {
     chatAbortRef.current?.abort();
@@ -1043,7 +1092,6 @@ export function App() {
       autoPrompt?: string | null,
     ) => {
       setIsChatOpen(false);
-      setIsChatFullscreen(false);
       setActiveLearnSessionSeed(seed ?? null);
       setActiveLearnAutoPrompt(autoPrompt ?? null);
       setActiveLearnSessionId(sessionId);
@@ -3305,7 +3353,7 @@ export function App() {
 
   return (
     <div
-      className="app-shell"
+      className={`app-shell ${isChatOpen && desktopChatMode === 'sidecar' ? 'is-chat-sidecar-open' : ''}`}
       data-keyboard-open={isKeyboardOpen ? 'true' : undefined}
     >
       <TopBar
@@ -3912,7 +3960,8 @@ export function App() {
 
       <ChatSidebar
         isOpen={isChatOpen}
-        isFullscreen={isChatFullscreen}
+        mode={desktopChatMode}
+        isFullscreen={desktopChatMode === 'studio'}
         scope={chatScope}
         isConfigured={isAiConfigured}
         modelLabel={
@@ -3932,9 +3981,9 @@ export function App() {
         statusText={chatStatusText}
         onClose={() => {
           setIsChatOpen(false);
-          setIsChatFullscreen(false);
         }}
-        onToggleFullscreen={() => setIsChatFullscreen((prev) => !prev)}
+        onSelectMode={handleSelectDesktopChatMode}
+        onToggleFullscreen={handleToggleChatStudio}
         onClearScope={() => {
           setChatScope({ courseId: null });
           setActiveChatThreadId(null);
@@ -3950,11 +3999,12 @@ export function App() {
         onStop={handleStopChat}
         onOpenSettings={() => {
           setIsChatOpen(false);
-          setIsChatFullscreen(false);
           navigateTo('account');
         }}
         onOpenNote={(noteId) => {
-          setIsChatFullscreen(false);
+          if (desktopChatMode === 'studio' || desktopChatMode === 'spotlight') {
+            handleSelectDesktopChatMode('sidecar');
+          }
           if (typeof window !== 'undefined' && window.innerWidth < 768) {
             setIsChatOpen(false);
           }
