@@ -7,7 +7,9 @@ import {
   forceSimulation,
 } from 'd3-force';
 import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
 import { DialogHeader } from '../../shared/components/DialogHeader';
+import { InlineConfirm } from '../../shared/components/InlineConfirm';
 import {
   buildLearnScopeFromConcept,
   computeConceptNodeRadius,
@@ -823,7 +825,7 @@ function ConceptInspector({
   const [editSummary, setEditSummary] = useState(concept.summary);
   const [editOverride, setEditOverride] = useState(concept.masteryOverride?.toString() ?? '');
   const [saving, setSaving] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const conceptDeleteConfirm = useConfirmTarget<string>();
   const [mergeOpen, setMergeOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -862,7 +864,7 @@ function ConceptInspector({
 
   const handleDelete = async () => {
     await deleteKnowledgeConcept(concept.id);
-    setConfirmDelete(false);
+    conceptDeleteConfirm.cancel();
     onClose();
     await onMutate();
   };
@@ -1060,21 +1062,26 @@ function ConceptInspector({
       )}
 
       <div className="kg-danger-zone">
-        {!confirmDelete ? (
-          <button type="button" className="btn btn-danger btn-xs" onClick={() => setConfirmDelete(true)}>
+        {!conceptDeleteConfirm.isConfirming(concept.id) ? (
+          <button
+            type="button"
+            className="btn btn-danger btn-xs"
+            onClick={() => conceptDeleteConfirm.request(concept.id)}
+          >
             Delete concept
           </button>
         ) : (
           <div className="kg-confirm-delete">
             <span className="kg-meta">Deleted concepts become tombstones and can be restored.</span>
-            <div className="kg-confirm-actions">
-              <button type="button" className="btn btn-secondary btn-xs" onClick={() => setConfirmDelete(false)}>
-                Cancel
-              </button>
-              <button type="button" className="btn btn-danger btn-xs" onClick={() => void handleDelete()}>
-                Confirm delete
-              </button>
-            </div>
+            <InlineConfirm
+              className="kg-confirm-actions"
+              confirmClassName="btn btn-danger btn-xs"
+              cancelClassName="btn btn-secondary btn-xs"
+              confirmLabel="Confirm delete"
+              cancelFirst
+              onCancel={conceptDeleteConfirm.cancel}
+              onConfirm={() => void handleDelete()}
+            />
           </div>
         )}
       </div>

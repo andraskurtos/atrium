@@ -15,7 +15,9 @@ import {
 } from '../notes/attachmentsClient';
 import { CALENDAR_COLOR_PALETTE } from '../calendar/calendarClient';
 import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
 import { DialogHeader } from '../../shared/components/DialogHeader';
+import { InlineConfirm } from '../../shared/components/InlineConfirm';
 import {
   MobileActionSheet,
   type ActionSheetItem,
@@ -339,9 +341,7 @@ export function LearningPage({
   const [sessionStageFilter, setSessionStageFilter] = useState<
     'all' | 'active' | 'completed'
   >('all');
-  const [confirmDeleteSessionId, setConfirmDeleteSessionId] = useState<
-    string | null
-  >(null);
+  const sessionDeleteConfirm = useConfirmTarget<string>();
   const [removeGraphLinksOnDelete, setRemoveGraphLinksOnDelete] =
     useState(false);
 
@@ -354,15 +354,9 @@ export function LearningPage({
   );
 
   // Inline delete confirmations & busy state
-  const [confirmDeleteCurriculumId, setConfirmDeleteCurriculumId] = useState<
-    string | null
-  >(null);
-  const [confirmDeleteModuleId, setConfirmDeleteModuleId] = useState<
-    string | null
-  >(null);
-  const [confirmDeleteTopicId, setConfirmDeleteTopicId] = useState<
-    string | null
-  >(null);
+  const curriculumDeleteConfirm = useConfirmTarget<string>();
+  const moduleDeleteConfirm = useConfirmTarget<string>();
+  const topicDeleteConfirm = useConfirmTarget<string>();
   const [mobileSheet, setMobileSheet] = useState<{
     title: string;
     subtitle?: string;
@@ -676,7 +670,7 @@ export function LearningPage({
       await runBusy(sessionId, async () => {
         await deleteLearnSession(sessionId, { removeGraphLinks: removeGraphLinksOnDelete });
         setLearnSessions((prev) => prev.filter((s) => s.id !== sessionId));
-        setConfirmDeleteSessionId(null);
+        sessionDeleteConfirm.cancel();
         setRemoveGraphLinksOnDelete(false);
         onAnnounce?.('Deleted Learn session (saved Reference Notes preserved)');
       });
@@ -910,7 +904,7 @@ export function LearningPage({
     try {
       await runBusy(curriculumId, async () => {
         await deleteCurriculum(curriculumId);
-        setConfirmDeleteCurriculumId(null);
+        curriculumDeleteConfirm.cancel();
         setSelectedCurriculumId(null);
         setCurriculumDetail(null);
         await onRefreshCurriculums();
@@ -993,7 +987,7 @@ export function LearningPage({
     try {
       await runBusy(moduleId, async () => {
         await deleteLearningModule(moduleId);
-        setConfirmDeleteModuleId(null);
+        moduleDeleteConfirm.cancel();
         await loadCurriculumDetail(curriculumDetail.id);
         await onRefreshCurriculums();
         onAnnounce?.('Deleted module');
@@ -1151,7 +1145,7 @@ export function LearningPage({
     try {
       await runBusy(topicId, async () => {
         await deleteLearningTopic(topicId);
-        setConfirmDeleteTopicId(null);
+        topicDeleteConfirm.cancel();
         await loadCurriculumDetail(curriculumDetail.id);
         await onRefreshCurriculums();
         void loadRecommendations();
@@ -1211,7 +1205,7 @@ export function LearningPage({
               onConsumeInitialCurriculumIdRef.current?.();
               setSelectedCurriculumId(null);
               setCurriculumDetail(null);
-              setConfirmDeleteCurriculumId(null);
+              curriculumDeleteConfirm.cancel();
             }}
           >
             <ArrowLeftIcon />
@@ -1272,29 +1266,22 @@ export function LearningPage({
             >
               Edit
             </button>
-            {confirmDeleteCurriculumId === detail.id ? (
-              <div className="study-inline-confirm study-desktop-only">
-                <button
-                  type="button"
-                  className="btn btn-danger btn-compact"
-                  disabled={isItemBusy(detail.id)}
-                  onClick={() => void handleConfirmDeleteCurriculum(detail.id)}
-                >
-                  {isItemBusy(detail.id) ? 'Deleting…' : 'Confirm delete'}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-compact"
-                  onClick={() => setConfirmDeleteCurriculumId(null)}
-                >
-                  Cancel
-                </button>
-              </div>
+            {curriculumDeleteConfirm.isConfirming(detail.id) ? (
+              <InlineConfirm
+                className="study-inline-confirm study-desktop-only"
+                confirmClassName="btn btn-danger btn-compact"
+                cancelClassName="btn btn-ghost btn-compact"
+                confirmLabel="Confirm delete"
+                busyLabel="Deleting…"
+                busy={isItemBusy(detail.id)}
+                onCancel={curriculumDeleteConfirm.cancel}
+                onConfirm={() => void handleConfirmDeleteCurriculum(detail.id)}
+              />
             ) : (
               <button
                 type="button"
                 className="btn btn-ghost btn-compact study-danger-text study-desktop-only"
-                onClick={() => setConfirmDeleteCurriculumId(detail.id)}
+                onClick={() => curriculumDeleteConfirm.request(detail.id)}
               >
                 Delete
               </button>
@@ -1778,29 +1765,22 @@ export function LearningPage({
                       >
                         Edit
                       </button>
-                      {confirmDeleteModuleId === mod.id ? (
-                        <span className="study-inline-confirm study-desktop-only">
-                          <button
-                            type="button"
-                            className="btn btn-danger btn-xs"
-                            disabled={isItemBusy(mod.id)}
-                            onClick={() => void handleDeleteModule(mod.id)}
-                          >
-                            Confirm
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-xs"
-                            onClick={() => setConfirmDeleteModuleId(null)}
-                          >
-                            Cancel
-                          </button>
-                        </span>
+                      {moduleDeleteConfirm.isConfirming(mod.id) ? (
+                        <InlineConfirm
+                          as="span"
+                          className="study-inline-confirm study-desktop-only"
+                          confirmClassName="btn btn-danger btn-xs"
+                          cancelClassName="btn btn-ghost btn-xs"
+                          confirmLabel="Confirm"
+                          busy={isItemBusy(mod.id)}
+                          onCancel={moduleDeleteConfirm.cancel}
+                          onConfirm={() => void handleDeleteModule(mod.id)}
+                        />
                       ) : (
                         <button
                           type="button"
                           className="btn btn-ghost btn-xs study-danger-text study-desktop-only"
-                          onClick={() => setConfirmDeleteModuleId(mod.id)}
+                          onClick={() => moduleDeleteConfirm.request(mod.id)}
                         >
                           Delete
                         </button>
@@ -1988,34 +1968,25 @@ export function LearningPage({
                                 >
                                   Edit
                                 </button>
-                                {confirmDeleteTopicId === topic.id ? (
-                                  <span className="study-inline-confirm study-desktop-only">
-                                    <button
-                                      type="button"
-                                      className="btn btn-danger btn-xs"
-                                      disabled={isItemBusy(topic.id)}
-                                      onClick={() =>
-                                        void handleDeleteTopic(topic.id)
-                                      }
-                                    >
-                                      Confirm
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="btn btn-ghost btn-xs"
-                                      onClick={() =>
-                                        setConfirmDeleteTopicId(null)
-                                      }
-                                    >
-                                      Cancel
-                                    </button>
-                                  </span>
+                                {topicDeleteConfirm.isConfirming(topic.id) ? (
+                                  <InlineConfirm
+                                    as="span"
+                                    className="study-inline-confirm study-desktop-only"
+                                    confirmClassName="btn btn-danger btn-xs"
+                                    cancelClassName="btn btn-ghost btn-xs"
+                                    confirmLabel="Confirm"
+                                    busy={isItemBusy(topic.id)}
+                                    onCancel={topicDeleteConfirm.cancel}
+                                    onConfirm={() =>
+                                      void handleDeleteTopic(topic.id)
+                                    }
+                                  />
                                 ) : (
                                   <button
                                     type="button"
                                     className="btn btn-ghost btn-xs study-danger-text study-desktop-only"
                                     onClick={() =>
-                                      setConfirmDeleteTopicId(topic.id)
+                                      topicDeleteConfirm.request(topic.id)
                                     }
                                   >
                                     Delete
@@ -2908,7 +2879,7 @@ export function LearningPage({
                     </button>
                   )}
 
-                  {confirmDeleteSessionId === sessionItem.id ? (
+                  {sessionDeleteConfirm.isConfirming(sessionItem.id) ? (
                     <div className="learn-session-delete-confirm">
                       <span className="meta-text">
                         Saved Reference Notes &amp; Quizzes remain intact.
@@ -2921,33 +2892,24 @@ export function LearningPage({
                         />
                         <span>Also remove Knowledge Map links from this session</span>
                       </label>
-                      <div className="uni-inline-confirm">
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-compact"
-                          disabled={isItemBusy(sessionItem.id)}
-                          onClick={() =>
-                            void handleConfirmDeleteSession(sessionItem.id)
-                          }
-                        >
-                          {isItemBusy(sessionItem.id)
-                            ? 'Deleting…'
-                            : 'Confirm delete'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-compact"
-                          onClick={() => setConfirmDeleteSessionId(null)}
-                        >
-                          Cancel
-                        </button>
-                      </div>
+                      <InlineConfirm
+                        className="uni-inline-confirm"
+                        confirmClassName="btn btn-danger btn-compact"
+                        cancelClassName="btn btn-ghost btn-compact"
+                        confirmLabel="Confirm delete"
+                        busyLabel="Deleting…"
+                        busy={isItemBusy(sessionItem.id)}
+                        onCancel={sessionDeleteConfirm.cancel}
+                        onConfirm={() =>
+                          void handleConfirmDeleteSession(sessionItem.id)
+                        }
+                      />
                     </div>
                   ) : (
                     <button
                       type="button"
                       className="btn btn-ghost btn-compact uni-danger-text"
-                      onClick={() => setConfirmDeleteSessionId(sessionItem.id)}
+                      onClick={() => sessionDeleteConfirm.request(sessionItem.id)}
                     >
                       Delete
                     </button>

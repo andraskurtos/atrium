@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
+import { InlineConfirm } from '../../shared/components/InlineConfirm';
 import { buildQuizAttemptAnswers } from '../learning/learningHelpers';
 import { ReadingMarkdown } from '../notes/ReadingMarkdown';
 import type {
@@ -61,7 +63,8 @@ export function QuizPlayerModal({
   const [missFlashcardsError, setMissFlashcardsError] = useState<string | null>(
     null,
   );
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const quizDeleteConfirm = useConfirmTarget<string>();
+  const cancelQuizDelete = quizDeleteConfirm.cancel;
 
   const isOpen = Boolean(quiz || loading);
   const { dialogRef, dialogProps } = useNativeDialog({ isOpen, onClose });
@@ -89,8 +92,8 @@ export function QuizPlayerModal({
     attemptStartedAtRef.current = Date.now();
     setQuestionOrder(activeQuiz ? activeQuiz.questions.map((_, i) => i) : []);
     clearAttemptState();
-    setConfirmDelete(false);
-  }, [quizId]);
+    cancelQuizDelete();
+  }, [quizId, cancelQuizDelete]);
 
   const orderedQuestions: Array<{ origIndex: number; q: QuizQuestion }> =
     useMemo(() => {
@@ -516,28 +519,18 @@ export function QuizPlayerModal({
                 </div>
 
                 <div>
-                  {confirmDelete ? (
-                    <div className="avatar-actions">
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-xs"
-                        onClick={() => void onDelete(quiz.id)}
-                      >
-                        Confirm delete
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-xs"
-                        onClick={() => setConfirmDelete(false)}
-                      >
-                        Cancel
-                      </button>
-                    </div>
+                  {quizDeleteConfirm.isConfirming(quiz.id) ? (
+                    <InlineConfirm
+                      className="avatar-actions"
+                      confirmLabel="Confirm delete"
+                      onCancel={quizDeleteConfirm.cancel}
+                      onConfirm={() => void onDelete(quiz.id)}
+                    />
                   ) : (
                     <button
                       type="button"
                       className="btn btn-ghost btn-xs"
-                      onClick={() => setConfirmDelete(true)}
+                      onClick={() => quizDeleteConfirm.request(quiz.id)}
                     >
                       Delete quiz
                     </button>

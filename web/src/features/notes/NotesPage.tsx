@@ -20,6 +20,8 @@ import {
   type UploadAttachmentOptions,
 } from './attachmentsClient';
 import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
+import { InlineConfirm } from '../../shared/components/InlineConfirm';
 import { createKeyedTaskQueue } from './keyedTaskQueue';
 import {
   createEmptyInkDocument,
@@ -471,7 +473,8 @@ export function NotesPage({
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflictNote, setConflictNote] = useState<NoteDetail | null>(null);
-  const [confirmDeleteNote, setConfirmDeleteNote] = useState(false);
+  const noteDeleteConfirm = useConfirmTarget<string>();
+  const cancelNoteDelete = noteDeleteConfirm.cancel;
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
 
   const editorRef = useRef<MarkdownEditorHandle | null>(null);
@@ -678,7 +681,7 @@ export function NotesPage({
 
       const seq = ++loadSeqRef.current;
       setSelectedNoteId(noteId);
-      setConfirmDeleteNote(false);
+      cancelNoteDelete();
       closeMobileSidebar();
       setConflictNote(null);
       conflictRef.current = false;
@@ -715,7 +718,7 @@ export function NotesPage({
         }
       }
     },
-    [flushCurrentNote, noteTaskQueue, onAnnounce, sketchTaskQueue],
+    [flushCurrentNote, noteTaskQueue, onAnnounce, sketchTaskQueue, cancelNoteDelete],
   );
 
   const switchMode = useCallback(
@@ -2042,7 +2045,7 @@ export function NotesPage({
     dirtyRef.current = false;
     try {
       await deleteNote(activeNote.id);
-      setConfirmDeleteNote(false);
+      noteDeleteConfirm.cancel();
       const nextTree = await refreshTree();
       if (nextTree.notes.length > 0) {
         await openNote(nextTree.notes[0].id);
@@ -3341,28 +3344,18 @@ export function NotesPage({
                 </button>
 
                 <div className="notes-desktop-only">
-                  {confirmDeleteNote ? (
-                    <div className="uni-inline-confirm">
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-xs"
-                        onClick={() => void handleDeleteCurrentNote()}
-                      >
-                        Delete
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-xs"
-                        onClick={() => setConfirmDeleteNote(false)}
-                      >
-                        Cancel
-                      </button>
-                    </div>
+                  {noteDeleteConfirm.isConfirming(activeNote.id) ? (
+                    <InlineConfirm
+                      className="uni-inline-confirm"
+                      confirmLabel="Delete"
+                      onCancel={noteDeleteConfirm.cancel}
+                      onConfirm={() => void handleDeleteCurrentNote()}
+                    />
                   ) : (
                     <button
                       type="button"
                       className="btn btn-ghost btn-xs uni-danger-text"
-                      onClick={() => setConfirmDeleteNote(true)}
+                      onClick={() => noteDeleteConfirm.request(activeNote.id)}
                     >
                       Delete
                     </button>

@@ -39,6 +39,8 @@ import {
   UploadIcon,
 } from '../../shared/components/Icons';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
+import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
+import { InlineConfirm } from '../../shared/components/InlineConfirm';
 import { SidebarSection } from './NotesSidebarSection';
 import {
   TreeBranch,
@@ -191,9 +193,7 @@ export function NotesSidebar({
   const [newFolderName, setNewFolderName] = useState('');
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
-  const [confirmDeleteFolderId, setConfirmDeleteFolderId] = useState<
-    string | null
-  >(null);
+  const folderDeleteConfirm = useConfirmTarget<string>();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [draggingNoteId, setDraggingNoteId] = useState<string | null>(null);
   const [dropTargetFolderId, setDropTargetFolderId] = useState<
@@ -644,7 +644,7 @@ export function NotesSidebar({
     const childFolders = foldersByParent.get(folder.id) ?? [];
     const childNotes = notesByFolder.get(folder.id) ?? [];
     const isRenaming = renamingFolderId === folder.id;
-    const isConfirmingDelete = confirmDeleteFolderId === folder.id;
+    const isConfirmingDelete = folderDeleteConfirm.isConfirming(folder.id);
     const isDropTarget = dropTargetFolderId === folder.id;
     const isContainerSelected =
       selectedContainer?.kind === 'folder' &&
@@ -785,9 +785,7 @@ export function NotesSidebar({
                 title={`Delete ${folder.name}`}
                 disabled={busyId === folder.id}
                 onClick={() =>
-                  setConfirmDeleteFolderId((prev) =>
-                    prev === folder.id ? null : folder.id,
-                  )
+                  folderDeleteConfirm.toggle(folder.id)
                 }
               >
                 <CloseIcon />
@@ -797,29 +795,20 @@ export function NotesSidebar({
         />
 
         {isConfirmingDelete && (
-          <div className="notes-tree-confirm-bar">
+          <InlineConfirm
+            className="notes-tree-confirm-bar"
+            confirmLabel="Delete"
+            busy={busyId === folder.id}
+            onCancel={folderDeleteConfirm.cancel}
+            onConfirm={() => {
+              setBusyId(folder.id);
+              void onDeleteFolder(folder)
+                .then(() => folderDeleteConfirm.cancel())
+                .finally(() => setBusyId(null));
+            }}
+          >
             <span className="meta-text">Delete folder &amp; notes?</span>
-            <button
-              type="button"
-              className="btn btn-danger btn-xs"
-              disabled={busyId === folder.id}
-              onClick={() => {
-                setBusyId(folder.id);
-                void onDeleteFolder(folder)
-                  .then(() => setConfirmDeleteFolderId(null))
-                  .finally(() => setBusyId(null));
-              }}
-            >
-              Delete
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-xs"
-              onClick={() => setConfirmDeleteFolderId(null)}
-            >
-              Cancel
-            </button>
-          </div>
+          </InlineConfirm>
         )}
 
         {isExpanded && (
