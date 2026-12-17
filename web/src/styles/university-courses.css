@@ -869,6 +869,7 @@
 /* Floating header card (mirrors the dashboard's bento header card) */
 .stream-header.uni-page-header {
   gap: 10px;
+  padding: 20px 24px;
 }
 
 .uni-page-header .page-title {

@@ -848,7 +848,19 @@ export function NotesSidebar({
     );
   };
 
-  if (!isOpen) return null;
+  const [rendered, setRendered] = useState(isOpen);
+
+  useEffect(() => {
+    if (isOpen) {
+      setRendered(true);
+      return;
+    }
+    if (!rendered) return;
+    const timer = window.setTimeout(() => setRendered(false), 220);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, rendered]);
+
+  if (!rendered) return null;
 
   const rootFolders = foldersByParent.get(null) ?? [];
   const rootNotes = notesByFolder.get(null) ?? [];
@@ -856,11 +868,14 @@ export function NotesSidebar({
   return (
     <>
       <div
-        className="notes-sidebar-backdrop"
+        className={`notes-sidebar-backdrop ${isOpen ? '' : 'is-closing'}`}
         onClick={onCloseMobile}
         aria-hidden="true"
       />
-      <aside className="notes-sidebar" aria-label="Notes vault navigation">
+      <aside
+        className={`notes-sidebar ${isOpen ? '' : 'is-closing'}`}
+        aria-label="Notes vault navigation"
+      >
         <input
           ref={artifactUploadInputRef}
           type="file"

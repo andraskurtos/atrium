@@ -13,6 +13,106 @@
   display: none;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .notes-sidebar-backdrop {
+    animation: notes-sidebar-fade-in 200ms ease both;
+  }
+
+  .notes-sidebar-backdrop.is-closing {
+    pointer-events: none;
+    animation: notes-sidebar-fade-out 200ms ease forwards;
+  }
+
+  .notes-sidebar {
+    animation: notes-sidebar-in 260ms var(--ease-spring) both;
+  }
+
+  .notes-sidebar.is-closing {
+    pointer-events: none;
+    animation: notes-sidebar-out 220ms var(--ease-spring) forwards;
+  }
+}
+
+@keyframes notes-sidebar-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes notes-sidebar-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes notes-sidebar-in {
+  from {
+    opacity: 0;
+    transform: translateX(-36px) scale(0.985);
+    width: 0;
+    margin-left: 0;
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    width: 272px;
+    margin-left: var(--space-4);
+  }
+}
+
+@keyframes notes-sidebar-out {
+  from {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    width: 272px;
+    margin-left: var(--space-4);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-36px) scale(0.985);
+    width: 0;
+    margin-left: 0;
+  }
+}
+
+@keyframes notes-sidebar-mobile-in {
+  from {
+    opacity: 0;
+    transform: translateX(-36px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes notes-sidebar-mobile-out {
+  from {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-36px) scale(0.985);
+  }
+}
+
+@media (min-width: 768px) {
+  /* Keep inner content at full width while the sidebar width collapses/expands */
+  .notes-sidebar-top,
+  .notes-sidebar-scroll {
+    min-width: 272px;
+  }
+}
+
+@media (max-width: 767px) and (prefers-reduced-motion: no-preference) {
+  .notes-sidebar {
+    animation-name: notes-sidebar-mobile-in;
+  }
+
+  .notes-sidebar.is-closing {
+    animation-name: notes-sidebar-mobile-out;
+  }
+}
+
 .notes-sidebar {
   width: 272px;
   flex-shrink: 0;
