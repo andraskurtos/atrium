@@ -184,6 +184,7 @@ import type {
   UserCalendar,
   UserProfile,
 } from './types/atrium';
+import { errorMessage } from './shared/lib/errorMessage';
 
 const NotesPage = lazy(() =>
   import('./features/notes/NotesPage').then((m) => ({ default: m.NotesPage })),
@@ -411,7 +412,7 @@ export function App() {
       setDayNote(null);
       setDayLoadedDateKey(null);
       setDayLoadError(
-        err instanceof Error ? err.message : 'Could not load day tracker data.',
+        errorMessage(err, 'Could not load day tracker data.'),
       );
     } finally {
       if (seq === dayRequestSeqRef.current) {
@@ -1160,7 +1161,7 @@ export function App() {
         handleOpenLearnSession(created.id, created, autoPrompt ?? null);
       } catch (err) {
         announce(
-          err instanceof Error ? err.message : 'Could not start Learn session',
+          errorMessage(err, 'Could not start Learn session'),
         );
       } finally {
         startingLearnRef.current = false;
@@ -1341,7 +1342,7 @@ export function App() {
       } catch (err) {
         if ((err as Error)?.name !== 'AbortError') {
           const message =
-            err instanceof Error ? err.message : 'Chat request failed.';
+            errorMessage(err, 'Chat request failed.');
           setChatMessages((prev) =>
             prev.map((m) =>
               m.id === assistantId
@@ -1533,10 +1534,10 @@ export function App() {
           },
         });
       } catch (err) {
-        const message =
-          err instanceof Error
-            ? err.message
-            : (fallbackErrorMessage ?? `${failurePrefix} failed.`);
+        const message = errorMessage(
+          err,
+          fallbackErrorMessage ?? `${failurePrefix} failed.`,
+        );
         if (liveThreadId && bgStreamsRef.current[liveThreadId]) {
           if (syncStreamOnCatch) {
             bgStreamsRef.current[liveThreadId].streaming = false;
@@ -2005,9 +2006,7 @@ export function App() {
         announce(`Added "${title}" to today's checklist`);
       } catch (err) {
         announce(
-          err instanceof Error
-            ? err.message
-            : "Could not add review item to today's checklist",
+          errorMessage(err, "Could not add review item to today's checklist"),
         );
         throw err;
       }
@@ -2037,9 +2036,7 @@ export function App() {
         return slot.label;
       } catch (err) {
         announce(
-          err instanceof Error
-            ? err.message
-            : 'Could not schedule review event',
+          errorMessage(err, 'Could not schedule review event'),
         );
         throw err;
       }
@@ -2288,7 +2285,7 @@ export function App() {
       await loadCalendarData();
       announce('Deleted calendar');
     } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not delete calendar');
+      announce(errorMessage(err, 'Could not delete calendar'));
     }
   };
 
@@ -2384,7 +2381,7 @@ export function App() {
       announce('Deleted university course');
     } catch (err) {
       announce(
-        err instanceof Error ? err.message : 'Could not delete university course',
+        errorMessage(err, 'Could not delete university course'),
       );
       throw err;
     }
@@ -2415,7 +2412,7 @@ export function App() {
       announce('Removed course activity');
     } catch (err) {
       announce(
-        err instanceof Error ? err.message : 'Could not remove course activity',
+        errorMessage(err, 'Could not remove course activity'),
       );
       throw err;
     }
@@ -2506,7 +2503,7 @@ export function App() {
       );
     } catch (err) {
       announce(
-        err instanceof Error ? err.message : 'Could not update attendance',
+        errorMessage(err, 'Could not update attendance'),
       );
       throw err;
     }
@@ -2537,7 +2534,7 @@ export function App() {
       );
     } catch (err) {
       announce(
-        err instanceof Error ? err.message : 'Could not update completion',
+        errorMessage(err, 'Could not update completion'),
       );
       throw err;
     }
@@ -2549,7 +2546,7 @@ export function App() {
       await Promise.all([loadUniversityData(), reloadEvents()]);
       announce('Removed item');
     } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not remove item');
+      announce(errorMessage(err, 'Could not remove item'));
       throw err;
     }
   };
@@ -2609,7 +2606,7 @@ export function App() {
           );
         })
         .catch((err) => {
-          announce(err instanceof Error ? err.message : 'Could not add task');
+          announce(errorMessage(err, 'Could not add task'));
         });
     } else {
       const startIso = localDateTimeToIso(targetDateKey, time || '15:30');
@@ -2645,7 +2642,7 @@ export function App() {
         prev.map((row) => (row.id === updated.id ? updated : row)),
       );
     } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not update task');
+      announce(errorMessage(err, 'Could not update task'));
       throw err;
     }
   };
@@ -2661,7 +2658,7 @@ export function App() {
       );
       announce('Updated task');
     } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not update task');
+      announce(errorMessage(err, 'Could not update task'));
       throw err;
     }
   };
@@ -2675,7 +2672,7 @@ export function App() {
         `Moved "${item.title}" to ${formatShortDate(parseDateKey(nextDateKey))}`,
       );
     } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not move task');
+      announce(errorMessage(err, 'Could not move task'));
       throw err;
     }
   };
@@ -2686,7 +2683,7 @@ export function App() {
       setDayItems((prev) => prev.filter((row) => row.id !== item.id));
       announce('Removed task');
     } catch (err) {
-      announce(err instanceof Error ? err.message : 'Could not remove task');
+      announce(errorMessage(err, 'Could not remove task'));
       throw err;
     }
   };

@@ -48,6 +48,7 @@ import type {
 } from '../../types/atrium';
 import { CloseIcon, GraduationCapIcon, PlusIcon } from '../../shared/components/Icons';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 const MASTERY_BANDS: MasteryBand[] = ['mastered', 'learning', 'due', 'unassessed'];
 
@@ -158,7 +159,7 @@ export function KnowledgeMapView({
       setSettings(st);
       setTombstones(tombstonesList);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load Knowledge Map.');
+      setError(errorMessage(err, 'Failed to load Knowledge Map.'));
     } finally {
       setLoading(false);
     }
@@ -855,7 +856,7 @@ function ConceptInspector({
       setEditing(false);
       await onMutate();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save concept.');
+      setError(errorMessage(err, 'Failed to save concept.'));
     } finally {
       setSaving(false);
     }
@@ -884,7 +885,7 @@ function ConceptInspector({
       setConnRationale('');
       await onMutate();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add connection.');
+      setError(errorMessage(err, 'Failed to add connection.'));
     }
   };
 
@@ -1112,7 +1113,7 @@ function MergeControl({
       await mergeKnowledgeConcepts(conceptId, targetId.trim());
       await onMerged(targetId.trim());
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Merge failed.');
+      setError(errorMessage(err, 'Merge failed.'));
       setBusy(false);
     }
   };
@@ -1179,7 +1180,7 @@ function AddConceptModal({
       setSummary('');
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create concept.');
+      setError(errorMessage(err, 'Failed to create concept.'));
     } finally {
       setBusy(false);
     }

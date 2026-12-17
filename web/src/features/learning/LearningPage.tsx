@@ -98,6 +98,9 @@ import {
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import { QuizGeneratorModal } from '../study/QuizGeneratorModal';
 import { KnowledgeMapView } from './KnowledgeMapView';
+import { errorMessage } from '../../shared/lib/errorMessage';
+import { useBusyIds } from '../../shared/hooks/useBusyIds';
+import { useSubmitAction } from '../../shared/hooks/useSubmitAction';
 
 export type LearningSubTab = 'curriculums' | 'sessions' | 'graph' | 'review';
 
@@ -329,6 +332,7 @@ export function LearningPage({
     Record<string, string>
   >({});
   const [busyQueueKey, setBusyQueueKey] = useState<string | null>(null);
+  const { isBusy: isItemBusy, run: runBusy } = useBusyIds();
 
   // Learn Sessions archive state
   const [learnSessions, setLearnSessions] = useState<LearnSessionSummary[]>([]);
@@ -338,9 +342,6 @@ export function LearningPage({
     'all' | 'active' | 'completed'
   >('all');
   const sessionDeleteConfirm = useConfirmTarget<string>();
-  const [deletingSessionId, setDeletingSessionId] = useState<string | null>(
-    null,
-  );
   const [removeGraphLinksOnDelete, setRemoveGraphLinksOnDelete] =
     useState(false);
 
@@ -356,7 +357,6 @@ export function LearningPage({
   const curriculumDeleteConfirm = useConfirmTarget<string>();
   const moduleDeleteConfirm = useConfirmTarget<string>();
   const topicDeleteConfirm = useConfirmTarget<string>();
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [mobileSheet, setMobileSheet] = useState<{
     title: string;
     subtitle?: string;
@@ -373,8 +373,12 @@ export function LearningPage({
   const [currColor, setCurrColor] = useState<string>(CALENDAR_COLOR_PALETTE[2]);
   const [currStatus, setCurrStatus] =
     useState<LearningCurriculumStatus>('active');
-  const [currError, setCurrError] = useState<string | null>(null);
-  const [currSaving, setCurrSaving] = useState(false);
+  const {
+    saving: currSaving,
+    error: currError,
+    setError: setCurrError,
+    run: runCurriculumSubmit,
+  } = useSubmitAction();
 
   // Module modal state
   const [moduleModalOpen, setModuleModalOpen] = useState(false);
@@ -384,8 +388,12 @@ export function LearningPage({
   const [modTitle, setModTitle] = useState('');
   const [modDescription, setModDescription] = useState('');
   const [modSortOrder, setModSortOrder] = useState('');
-  const [modError, setModError] = useState<string | null>(null);
-  const [modSaving, setModSaving] = useState(false);
+  const {
+    saving: modSaving,
+    error: modError,
+    setError: setModError,
+    run: runModuleSubmit,
+  } = useSubmitAction();
 
   // Topic modal state
   const [topicModalOpen, setTopicModalOpen] = useState(false);
@@ -401,8 +409,12 @@ export function LearningPage({
     [],
   );
   const [topicLinks, setTopicLinks] = useState<TopicExternalLink[]>([]);
-  const [topicError, setTopicError] = useState<string | null>(null);
-  const [topicSaving, setTopicSaving] = useState(false);
+  const {
+    saving: topicSaving,
+    error: topicError,
+    setError: setTopicError,
+    run: runTopicSubmit,
+  } = useSubmitAction();
 
   useEffect(() => {
     if (initialCurriculumId) {
@@ -442,7 +454,7 @@ export function LearningPage({
       setCurriculumDetail(detail);
     } catch (err) {
       setDetailError(
-        err instanceof Error ? err.message : 'Could not load curriculum.',
+        errorMessage(err, 'Could not load curriculum.'),
       );
       setCurriculumDetail(null);
     } finally {
@@ -502,9 +514,7 @@ export function LearningPage({
       setRecommendations(list);
     } catch (err) {
       setRecommendationsError(
-        err instanceof Error
-          ? err.message
-          : 'Could not load review recommendations.',
+        errorMessage(err, 'Could not load review recommendations.'),
       );
     } finally {
       setRecommendationsLoading(false);
@@ -523,7 +533,7 @@ export function LearningPage({
       setLearnSessions(list);
     } catch (err) {
       setSessionsError(
-        err instanceof Error ? err.message : 'Could not load Learn sessions.',
+        errorMessage(err, 'Could not load Learn sessions.'),
       );
     } finally {
       setSessionsLoading(false);
@@ -656,20 +666,18 @@ export function LearningPage({
   };
 
   async function handleConfirmDeleteSession(sessionId: string) {
-    if (deletingSessionId) return;
-    setDeletingSessionId(sessionId);
     try {
-      await deleteLearnSession(sessionId, { removeGraphLinks: removeGraphLinksOnDelete });
-      setLearnSessions((prev) => prev.filter((s) => s.id !== sessionId));
-      sessionDeleteConfirm.cancel();
-      setRemoveGraphLinksOnDelete(false);
-      onAnnounce?.('Deleted Learn session (saved Reference Notes preserved)');
+      await runBusy(sessionId, async () => {
+        await deleteLearnSession(sessionId, { removeGraphLinks: removeGraphLinksOnDelete });
+        setLearnSessions((prev) => prev.filter((s) => s.id !== sessionId));
+        sessionDeleteConfirm.cancel();
+        setRemoveGraphLinksOnDelete(false);
+        onAnnounce?.('Deleted Learn session (saved Reference Notes preserved)');
+      });
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not delete Learn session.',
+        errorMessage(err, 'Could not delete Learn session.'),
       );
-    } finally {
-      setDeletingSessionId(null);
     }
   }
 
@@ -682,7 +690,7 @@ export function LearningPage({
       setActiveExplainer(detail);
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not load explainer',
+        errorMessage(err, 'Could not load explainer'),
       );
     } finally {
       setLoadingExplainer(false);
@@ -751,7 +759,7 @@ export function LearningPage({
       onAnnounce?.(`Uploaded "${file.name}"`);
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not upload file',
+        errorMessage(err, 'Could not upload file'),
       );
     } finally {
       setUploadingTargetId(null);
@@ -780,7 +788,7 @@ export function LearningPage({
       onAnnounce?.(`Uploaded "${file.name}"`);
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not upload file',
+        errorMessage(err, 'Could not upload file'),
       );
     } finally {
       setUploadingTargetId(null);
@@ -802,7 +810,7 @@ export function LearningPage({
       onAnnounce?.(`Removed "${art.fileName}"`);
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not remove file',
+        errorMessage(err, 'Could not remove file'),
       );
     }
   };
@@ -842,8 +850,7 @@ export function LearningPage({
       return;
     }
 
-    setCurrSaving(true);
-    try {
+    await runCurriculumSubmit(async () => {
       if (editingCurriculum) {
         const updated = await updateCurriculum(editingCurriculum.id, {
           title: trimmed,
@@ -870,52 +877,44 @@ export function LearningPage({
       }
       await onRefreshCurriculums();
       setCurriculumModalOpen(false);
-    } catch (err) {
-      setCurrError(
-        err instanceof Error ? err.message : 'Could not save curriculum.',
-      );
-    } finally {
-      setCurrSaving(false);
-    }
+    }, 'Could not save curriculum.');
   };
 
   const handleQuickCurriculumStatus = async (
     curriculum: LearningCurriculumDetail,
     nextStatus: LearningCurriculumStatus,
   ) => {
-    setBusyId(curriculum.id);
     try {
-      const updated = await updateCurriculum(curriculum.id, {
-        status: nextStatus,
+      await runBusy(curriculum.id, async () => {
+        const updated = await updateCurriculum(curriculum.id, {
+          status: nextStatus,
+        });
+        setCurriculumDetail(updated);
+        await onRefreshCurriculums();
+        onAnnounce?.(`Marked "${updated.title}" as ${nextStatus}`);
       });
-      setCurriculumDetail(updated);
-      await onRefreshCurriculums();
-      onAnnounce?.(`Marked "${updated.title}" as ${nextStatus}`);
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not update status',
+        errorMessage(err, 'Could not update status'),
       );
-    } finally {
-      setBusyId(null);
     }
   };
 
   const handleConfirmDeleteCurriculum = async (curriculumId: string) => {
-    setBusyId(curriculumId);
     try {
-      await deleteCurriculum(curriculumId);
-      curriculumDeleteConfirm.cancel();
-      setSelectedCurriculumId(null);
-      setCurriculumDetail(null);
-      await onRefreshCurriculums();
-      void loadRecommendations();
-      onAnnounce?.('Deleted curriculum');
+      await runBusy(curriculumId, async () => {
+        await deleteCurriculum(curriculumId);
+        curriculumDeleteConfirm.cancel();
+        setSelectedCurriculumId(null);
+        setCurriculumDetail(null);
+        await onRefreshCurriculums();
+        void loadRecommendations();
+        onAnnounce?.('Deleted curriculum');
+      });
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not delete curriculum',
+        errorMessage(err, 'Could not delete curriculum'),
       );
-    } finally {
-      setBusyId(null);
     }
   };
 
@@ -961,8 +960,7 @@ export function LearningPage({
       parsedOrder = n;
     }
 
-    setModSaving(true);
-    try {
+    await runModuleSubmit(async () => {
       if (editingModule) {
         await updateLearningModule(editingModule.id, {
           title: trimmed,
@@ -981,30 +979,23 @@ export function LearningPage({
       await loadCurriculumDetail(curriculumDetail.id);
       await onRefreshCurriculums();
       setModuleModalOpen(false);
-    } catch (err) {
-      setModError(
-        err instanceof Error ? err.message : 'Could not save module.',
-      );
-    } finally {
-      setModSaving(false);
-    }
+    }, 'Could not save module.');
   };
 
   const handleDeleteModule = async (moduleId: string) => {
     if (!curriculumDetail) return;
-    setBusyId(moduleId);
     try {
-      await deleteLearningModule(moduleId);
-      moduleDeleteConfirm.cancel();
-      await loadCurriculumDetail(curriculumDetail.id);
-      await onRefreshCurriculums();
-      onAnnounce?.('Deleted module');
+      await runBusy(moduleId, async () => {
+        await deleteLearningModule(moduleId);
+        moduleDeleteConfirm.cancel();
+        await loadCurriculumDetail(curriculumDetail.id);
+        await onRefreshCurriculums();
+        onAnnounce?.('Deleted module');
+      });
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not delete module',
+        errorMessage(err, 'Could not delete module'),
       );
-    } finally {
-      setBusyId(null);
     }
   };
 
@@ -1094,8 +1085,7 @@ export function LearningPage({
       });
     }
 
-    setTopicSaving(true);
-    try {
+    await runTopicSubmit(async () => {
       if (editingTopic) {
         await updateLearningTopic(editingTopic.id, {
           title: trimmedTitle,
@@ -1126,13 +1116,7 @@ export function LearningPage({
       await loadCurriculumDetail(curriculumDetail.id);
       await onRefreshCurriculums();
       setTopicModalOpen(false);
-    } catch (err) {
-      setTopicError(
-        err instanceof Error ? err.message : 'Could not save topic.',
-      );
-    } finally {
-      setTopicSaving(false);
-    }
+    }, 'Could not save topic.');
   };
 
   const handleQuickTopicStatus = async (
@@ -1140,39 +1124,37 @@ export function LearningPage({
     nextStatus: LearningTopicStatus,
   ) => {
     if (!curriculumDetail) return;
-    setBusyId(topic.id);
     try {
-      await updateLearningTopic(topic.id, { status: nextStatus });
-      await loadCurriculumDetail(curriculumDetail.id);
-      await onRefreshCurriculums();
-      onAnnounce?.(
-        `"${topic.title}" marked ${TOPIC_STATUS_LABELS[nextStatus]}`,
-      );
+      await runBusy(topic.id, async () => {
+        await updateLearningTopic(topic.id, { status: nextStatus });
+        await loadCurriculumDetail(curriculumDetail.id);
+        await onRefreshCurriculums();
+        onAnnounce?.(
+          `"${topic.title}" marked ${TOPIC_STATUS_LABELS[nextStatus]}`,
+        );
+      });
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not update topic status',
+        errorMessage(err, 'Could not update topic status'),
       );
-    } finally {
-      setBusyId(null);
     }
   };
 
   const handleDeleteTopic = async (topicId: string) => {
     if (!curriculumDetail) return;
-    setBusyId(topicId);
     try {
-      await deleteLearningTopic(topicId);
-      topicDeleteConfirm.cancel();
-      await loadCurriculumDetail(curriculumDetail.id);
-      await onRefreshCurriculums();
-      void loadRecommendations();
-      onAnnounce?.('Deleted topic');
+      await runBusy(topicId, async () => {
+        await deleteLearningTopic(topicId);
+        topicDeleteConfirm.cancel();
+        await loadCurriculumDetail(curriculumDetail.id);
+        await onRefreshCurriculums();
+        void loadRecommendations();
+        onAnnounce?.('Deleted topic');
+      });
     } catch (err) {
       onAnnounce?.(
-        err instanceof Error ? err.message : 'Could not delete topic',
+        errorMessage(err, 'Could not delete topic'),
       );
-    } finally {
-      setBusyId(null);
     }
   };
 
@@ -1267,7 +1249,7 @@ export function LearningPage({
             <button
               type="button"
               className="btn btn-secondary btn-compact study-desktop-only"
-              disabled={busyId === detail.id}
+              disabled={isItemBusy(detail.id)}
               onClick={() =>
                 void handleQuickCurriculumStatus(
                   detail,
@@ -1291,7 +1273,7 @@ export function LearningPage({
                 cancelClassName="btn btn-ghost btn-compact"
                 confirmLabel="Confirm delete"
                 busyLabel="Deleting…"
-                busy={busyId === detail.id}
+                busy={isItemBusy(detail.id)}
                 onCancel={curriculumDeleteConfirm.cancel}
                 onConfirm={() => void handleConfirmDeleteCurriculum(detail.id)}
               />
@@ -1322,7 +1304,7 @@ export function LearningPage({
                     id: 'toggle-status',
                     label:
                       detail.status === 'active' ? 'Mark completed' : 'Reopen',
-                    disabled: busyId === detail.id,
+                    disabled: isItemBusy(detail.id),
                     onSelect: () =>
                       void handleQuickCurriculumStatus(
                         detail,
@@ -1339,7 +1321,7 @@ export function LearningPage({
                     label: 'Delete curriculum',
                     tone: 'danger',
                     confirmLabel: 'Confirm delete',
-                    disabled: busyId === detail.id,
+                    disabled: isItemBusy(detail.id),
                     onSelect: () =>
                       void handleConfirmDeleteCurriculum(detail.id),
                   },
@@ -1790,7 +1772,7 @@ export function LearningPage({
                           confirmClassName="btn btn-danger btn-xs"
                           cancelClassName="btn btn-ghost btn-xs"
                           confirmLabel="Confirm"
-                          busy={busyId === mod.id}
+                          busy={isItemBusy(mod.id)}
                           onCancel={moduleDeleteConfirm.cancel}
                           onConfirm={() => void handleDeleteModule(mod.id)}
                         />
@@ -1821,7 +1803,7 @@ export function LearningPage({
                                 label: 'Delete module',
                                 tone: 'danger',
                                 confirmLabel: 'Confirm delete',
-                                disabled: busyId === mod.id,
+                                disabled: isItemBusy(mod.id),
                                 onSelect: () => void handleDeleteModule(mod.id),
                               },
                             ],
@@ -1965,7 +1947,7 @@ export function LearningPage({
                                   aria-label={`Status for ${topic.title}`}
                                   className="input-control learn-status-select"
                                   value={topic.status}
-                                  disabled={busyId === topic.id}
+                                  disabled={isItemBusy(topic.id)}
                                   onChange={(e) =>
                                     void handleQuickTopicStatus(
                                       topic,
@@ -1993,7 +1975,7 @@ export function LearningPage({
                                     confirmClassName="btn btn-danger btn-xs"
                                     cancelClassName="btn btn-ghost btn-xs"
                                     confirmLabel="Confirm"
-                                    busy={busyId === topic.id}
+                                    busy={isItemBusy(topic.id)}
                                     onCancel={topicDeleteConfirm.cancel}
                                     onConfirm={() =>
                                       void handleDeleteTopic(topic.id)
@@ -2028,7 +2010,7 @@ export function LearningPage({
                                           label: 'Delete topic',
                                           tone: 'danger',
                                           confirmLabel: 'Confirm delete',
-                                          disabled: busyId === topic.id,
+                                          disabled: isItemBusy(topic.id),
                                           onSelect: () =>
                                             void handleDeleteTopic(topic.id),
                                         },
@@ -2916,7 +2898,7 @@ export function LearningPage({
                         cancelClassName="btn btn-ghost btn-compact"
                         confirmLabel="Confirm delete"
                         busyLabel="Deleting…"
-                        busy={deletingSessionId === sessionItem.id}
+                        busy={isItemBusy(sessionItem.id)}
                         onCancel={sessionDeleteConfirm.cancel}
                         onConfirm={() =>
                           void handleConfirmDeleteSession(sessionItem.id)

@@ -12,7 +12,7 @@ import {
   updateAiProvider,
   updateAiSharing,
 } from '../chat/aiConfigClient';
-import { ApiError, type CreateInvitePayload } from './authClient';
+import { type CreateInvitePayload } from './authClient';
 import { formatRelativeTime } from '../../shared/lib/dateTime';
 import { getVoiceConfig } from '../chat/voiceClient';
 import {
@@ -55,6 +55,7 @@ import {
 } from '../../shared/components/Icons';
 import { LocalStatusCard } from '../dashboard/LocalStatusCard';
 import { VoiceSettingsCard } from '../chat/VoiceSettingsCard';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 interface AccountPageProps {
   profile: UserProfile;
@@ -312,7 +313,7 @@ export function AccountPage({
       await refreshAiConfig();
     } catch (err) {
       setAiSettingsError(
-        err instanceof ApiError ? err.message : 'Failed to save AI provider.',
+        errorMessage(err, 'Failed to save AI provider.'),
       );
     } finally {
       setSavingAiSettings(false);
@@ -328,7 +329,7 @@ export function AccountPage({
       onAnnounce(`Removed provider ${provider.name}`);
     } catch (err) {
       setAiSettingsError(
-        err instanceof ApiError ? err.message : 'Failed to remove provider.',
+        errorMessage(err, 'Failed to remove provider.'),
       );
     } finally {
       setSavingAiSettings(false);
@@ -349,7 +350,7 @@ export function AccountPage({
       }
     } catch (err) {
       setAiSettingsError(
-        err instanceof ApiError ? err.message : 'Could not fetch models from provider.',
+        errorMessage(err, 'Could not fetch models from provider.'),
       );
     } finally {
       setDiscoveringProviderId(null);
@@ -375,7 +376,7 @@ export function AccountPage({
       onAnnounce('Model added');
     } catch (err) {
       setAiSettingsError(
-        err instanceof ApiError ? err.message : 'Failed to add model.',
+        errorMessage(err, 'Failed to add model.'),
       );
     } finally {
       setSavingAiSettings(false);
@@ -395,7 +396,7 @@ export function AccountPage({
       await refreshAiConfig();
     } catch (err) {
       setAiSettingsError(
-        err instanceof ApiError ? err.message : 'Failed to update model.',
+        errorMessage(err, 'Failed to update model.'),
       );
     } finally {
       setSavingAiSettings(false);
@@ -411,7 +412,7 @@ export function AccountPage({
       onAnnounce(`Removed model ${model.displayName}`);
     } catch (err) {
       setAiSettingsError(
-        err instanceof ApiError ? err.message : 'Failed to delete model.',
+        errorMessage(err, 'Failed to delete model.'),
       );
     } finally {
       setSavingAiSettings(false);
@@ -450,7 +451,7 @@ export function AccountPage({
       );
     } catch (err) {
       setAiSettingsError(
-        err instanceof ApiError ? err.message : 'Failed to update household AI sharing.',
+        errorMessage(err, 'Failed to update household AI sharing.'),
       );
     } finally {
       setSavingAiSettings(false);
@@ -476,7 +477,7 @@ export function AccountPage({
       );
     } catch (err) {
       setAiSettingsError(
-        err instanceof ApiError ? err.message : 'Failed to switch AI API source.',
+        errorMessage(err, 'Failed to switch AI API source.'),
       );
     } finally {
       setSavingAiSettings(false);
@@ -501,7 +502,7 @@ export function AccountPage({
       onAnnounce('Default AI models saved');
     } catch (err) {
       setDefaultsAiError(
-        err instanceof ApiError ? err.message : 'Failed to save AI defaults.',
+        errorMessage(err, 'Failed to save AI defaults.'),
       );
     } finally {
       setSavingAiSettings(false);
@@ -533,7 +534,7 @@ export function AccountPage({
       );
     } catch (err) {
       setAiSettingsError(
-        err instanceof ApiError ? err.message : 'Failed to save AI defaults.',
+        errorMessage(err, 'Failed to save AI defaults.'),
       );
     } finally {
       setSavingAiSettings(false);
@@ -611,7 +612,7 @@ export function AccountPage({
           });
           onAnnounce('Profile photo updated');
         } catch (err: unknown) {
-          setAvatarError(err instanceof ApiError ? err.message : 'Could not upload avatar.');
+          setAvatarError(errorMessage(err, 'Could not upload avatar.'));
         }
       }
     };
@@ -632,7 +633,7 @@ export function AccountPage({
       });
       onAnnounce('Profile photo removed');
     } catch (err: unknown) {
-      setAvatarError(err instanceof ApiError ? err.message : 'Could not remove avatar.');
+      setAvatarError(errorMessage(err, 'Could not remove avatar.'));
     }
   };
 
@@ -666,7 +667,7 @@ export function AccountPage({
       });
       onAnnounce('Account profile saved');
     } catch (err: unknown) {
-      setProfileError(err instanceof ApiError ? err.message : 'Could not save profile.');
+      setProfileError(errorMessage(err, 'Could not save profile.'));
     } finally {
       setSavingProfile(false);
     }
@@ -699,7 +700,7 @@ export function AccountPage({
       setConfirmPassword('');
       onAnnounce('Password updated and other sessions signed out');
     } catch (err: unknown) {
-      setPasswordError(err instanceof ApiError ? err.message : 'Could not update password.');
+      setPasswordError(errorMessage(err, 'Could not update password.'));
     } finally {
       setSavingPassword(false);
     }
@@ -724,7 +725,7 @@ export function AccountPage({
       setNewTokenName('');
       setShowTokenForm(false);
     } catch (err: unknown) {
-      setTokenError(err instanceof ApiError ? err.message : 'Could not create token.');
+      setTokenError(errorMessage(err, 'Could not create token.'));
     }
   };
 
@@ -737,7 +738,7 @@ export function AccountPage({
       setInviteLabel('');
       setShowInviteForm(false);
     } catch (err: unknown) {
-      setHouseholdError(err instanceof ApiError ? err.message : 'Could not create invite.');
+      setHouseholdError(errorMessage(err, 'Could not create invite.'));
     }
   };
 
@@ -776,9 +777,7 @@ export function AccountPage({
     } catch (err) {
       setGraphAutoExtract(previous);
       onAnnounce(
-        err instanceof ApiError
-          ? err.message
-          : 'Could not save Knowledge Map default',
+        errorMessage(err, 'Could not save Knowledge Map default'),
       );
     } finally {
       setSavingGraphAutoExtract(false);

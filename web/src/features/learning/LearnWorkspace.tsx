@@ -110,6 +110,7 @@ import { MarkdownAttachmentImage } from '../notes/MarkdownAttachmentImage';
 import { NoteSourcesFooter } from '../notes/NoteSourcesFooter';
 import { ReadAloudScriptPanel } from '../notes/ReadAloudScriptPanel';
 import { PdfViewerPane } from '../notes/SplitPanes';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 export interface LearnWorkspaceProps {
   isOpen: boolean;
@@ -342,9 +343,7 @@ export function LearnWorkspace({
           if (activeSessionIdRef.current === targetSessionId) {
             setScratchpadSaveStatus('error');
             setScratchpadError(
-              err instanceof Error
-                ? err.message
-                : 'Failed to auto-save scratchpad.',
+              errorMessage(err, 'Failed to auto-save scratchpad.'),
             );
           }
         }
@@ -438,7 +437,7 @@ export function LearnWorkspace({
       .catch((err) => {
         if (seq !== loadSeqRef.current) return;
         setLoadError(
-          err instanceof Error ? err.message : 'Could not load Learn session.',
+          errorMessage(err, 'Could not load Learn session.'),
         );
       })
       .finally(() => {
@@ -495,7 +494,7 @@ export function LearnWorkspace({
       } catch (err) {
         if (cancelled) return;
         setScratchpadError(
-          err instanceof Error ? err.message : 'Could not load scratchpad.',
+          errorMessage(err, 'Could not load scratchpad.'),
         );
       } finally {
         if (!cancelled) setScratchpadLoading(false);
@@ -562,9 +561,7 @@ export function LearnWorkspace({
       window.setTimeout(() => composerRef.current?.focus(), 60);
     } catch (err) {
       setScratchpadError(
-        err instanceof Error
-          ? err.message
-          : 'Failed to attach scratchpad snapshot.',
+        errorMessage(err, 'Failed to attach scratchpad snapshot.'),
       );
     } finally {
       setSendingScratchpad(false);
@@ -618,9 +615,10 @@ export function LearnWorkspace({
           jumpKey: Date.now(),
         });
       } catch (err) {
+        const detail = errorMessage(err, '');
         setPdfLoadError(
-          err instanceof Error
-            ? `Could not open cited PDF: ${err.message}`
+          detail
+            ? `Could not open cited PDF: ${detail}`
             : 'Could not open cited PDF.',
         );
       }
@@ -797,7 +795,7 @@ export function LearnWorkspace({
       } catch (err) {
         if ((err as Error).name !== 'AbortError' && !receivedStreamError) {
           const errMessage =
-            err instanceof Error ? err.message : 'Streaming turn failed.';
+            errorMessage(err, 'Streaming turn failed.');
           setSession((prev) =>
             prev
               ? {
@@ -981,9 +979,7 @@ export function LearnWorkspace({
           failureMessage =
             (err as Error).name === 'AbortError'
               ? 'Quiz result submission was stopped before completion.'
-              : err instanceof Error
-                ? err.message
-                : 'Could not submit quiz results to the tutor.';
+              : errorMessage(err, 'Could not submit quiz results to the tutor.');
         }
       } finally {
         const succeeded =

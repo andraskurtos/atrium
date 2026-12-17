@@ -1,5 +1,4 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { ApiError } from '../account/authClient';
 import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
 import { createLearnSession } from './learnClient';
 import { getCurriculum, listCurriculums } from './learningClient';
@@ -12,6 +11,7 @@ import type {
   UniversityCourse,
 } from '../../types/atrium';
 import { CloseIcon, GraduationCapIcon } from '../../shared/components/Icons';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 interface LearnSourcePickerModalProps {
   isOpen: boolean;
@@ -194,9 +194,7 @@ export function LearnSourcePickerModal({
       onCreated(detail);
     } catch (err) {
       setError(
-        err instanceof ApiError
-          ? err.message
-          : 'Could not start Learn session.',
+        errorMessage(err, 'Could not start Learn session.'),
       );
     } finally {
       setSubmitting(false);

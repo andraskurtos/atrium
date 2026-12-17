@@ -12,6 +12,7 @@ import type {
 } from '../../types/atrium';
 import { CloseIcon } from '../../shared/components/Icons';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 type QuizPlayMode = 'study' | 'exam';
 
@@ -179,7 +180,7 @@ export function QuizPlayerModal({
     } catch (err) {
       if (activeAttemptTokenRef.current !== attemptToken) return;
       setSaveError(
-        err instanceof Error ? err.message : 'Could not save quiz attempt.',
+        errorMessage(err, 'Could not save quiz attempt.'),
       );
     } finally {
       if (activeAttemptTokenRef.current === attemptToken) {
@@ -209,9 +210,7 @@ export function QuizPlayerModal({
     } catch (err) {
       if (activeAttemptTokenRef.current !== attemptToken) return;
       setMissFlashcardsError(
-        err instanceof Error
-          ? err.message
-          : 'Could not create flashcards from missed questions.',
+        errorMessage(err, 'Could not create flashcards from missed questions.'),
       );
     } finally {
       if (activeAttemptTokenRef.current === attemptToken) {

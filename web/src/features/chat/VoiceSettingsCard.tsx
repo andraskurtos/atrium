@@ -1,5 +1,4 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ApiError } from '../account/authClient';
 import { useVoice } from './useVoice';
 import {
   listElevenLabsVoices,
@@ -16,6 +15,7 @@ import { FormField } from '../../shared/components/FormField';
 import { FormFooter } from '../../shared/components/FormFooter';
 import { FormGrid } from '../../shared/components/FormGrid';
 import { SecretField } from '../../shared/components/SecretField';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 interface VoiceSettingsCardProps {
   voiceConfig: VoiceConfig | null;
@@ -194,9 +194,7 @@ export function VoiceSettingsCard({
       onAnnounce(msg);
     } catch (err) {
       const message =
-        err instanceof ApiError
-          ? err.message
-          : 'Failed to save voice settings.';
+        errorMessage(err, 'Failed to save voice settings.');
       setFeedback({ kind: 'error', text: message });
     } finally {
       setSaving(false);
@@ -218,9 +216,7 @@ export function VoiceSettingsCard({
       });
     } catch (err) {
       const message =
-        err instanceof ApiError
-          ? err.message
-          : 'Could not load ElevenLabs voices. Save your API key first.';
+        errorMessage(err, 'Could not load ElevenLabs voices. Save your API key first.');
       setFeedback({ kind: 'error', text: message });
     } finally {
       setLoadingElVoices(false);

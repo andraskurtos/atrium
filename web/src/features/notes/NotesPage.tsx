@@ -142,6 +142,7 @@ import { NoteSourcesFooter } from './NoteSourcesFooter';
 import { ReadAloudScriptPanel } from './ReadAloudScriptPanel';
 import { RecipeIngredientsPanel } from './RecipeIngredientsPanel';
 import { NoteReadPane, PdfViewerPane } from './SplitPanes';
+import { errorMessage } from '../../shared/lib/errorMessage';
 
 type SplitPaneState =
   | {
@@ -328,7 +329,7 @@ export function NotesPage({
     } catch (err) {
       if (explainerRequestIdRef.current !== reqId) return;
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not load explainer',
+        errorMessage(err, 'Could not load explainer'),
       );
     } finally {
       if (explainerRequestIdRef.current === reqId) {
@@ -365,7 +366,7 @@ export function NotesPage({
       onAnnounce(`Restored v${version} as v${updated.version}`);
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not restore revision',
+        errorMessage(err, 'Could not restore revision'),
       );
     }
   };
@@ -378,7 +379,7 @@ export function NotesPage({
       onAnnounce('Explainer deleted');
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not delete explainer',
+        errorMessage(err, 'Could not delete explainer'),
       );
     }
   };
@@ -604,7 +605,7 @@ export function NotesPage({
           if (selectedNoteIdRef.current === noteId && trackUiState) {
             setSaveState('error');
             setSaveError(
-              err instanceof Error ? err.message : 'Could not save note.',
+              errorMessage(err, 'Could not save note.'),
             );
           } else {
             onAnnounce('Could not save note changes');
@@ -710,7 +711,7 @@ export function NotesPage({
       } catch (err) {
         if (seq !== loadSeqRef.current) return;
         setSelectedNoteId(activeNoteRef.current?.id ?? null);
-        onAnnounce(err instanceof Error ? err.message : 'Could not load note');
+        onAnnounce(errorMessage(err, 'Could not load note'));
       } finally {
         if (seq === loadSeqRef.current) {
           setNoteLoading(false);
@@ -979,7 +980,7 @@ export function NotesPage({
         onAnnounce(`Created note "${created.title}"`);
       } catch (err) {
         onAnnounce(
-          err instanceof Error ? err.message : 'Could not create linked note',
+          errorMessage(err, 'Could not create linked note'),
         );
       } finally {
         pendingWikilinkCreatesRef.current.delete(createKey);
@@ -1122,7 +1123,7 @@ export function NotesPage({
       } catch (err) {
         if (!cancelled) {
           onAnnounce(
-            err instanceof Error ? err.message : 'Could not open linked note',
+            errorMessage(err, 'Could not open linked note'),
           );
         }
       } finally {
@@ -1421,7 +1422,7 @@ export function NotesPage({
       onAnnounce('Created course note');
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not create course note',
+        errorMessage(err, 'Could not create course note'),
       );
     }
   };
@@ -1446,7 +1447,7 @@ export function NotesPage({
       onAnnounce('Created curriculum note');
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not create curriculum note',
+        errorMessage(err, 'Could not create curriculum note'),
       );
     }
   };
@@ -1469,7 +1470,7 @@ export function NotesPage({
       onAnnounce('Created topic note');
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not create topic note',
+        errorMessage(err, 'Could not create topic note'),
       );
     }
   };
@@ -1487,7 +1488,7 @@ export function NotesPage({
       onAnnounce(`Uploaded "${file.name}"`);
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not upload artifact',
+        errorMessage(err, 'Could not upload artifact'),
       );
     }
   };
@@ -1507,7 +1508,7 @@ export function NotesPage({
         return { url: uploaded.url, alt };
       } catch (err) {
         onAnnounce(
-          err instanceof Error ? err.message : 'Could not upload image',
+          errorMessage(err, 'Could not upload image'),
         );
         return null;
       }
@@ -1539,7 +1540,7 @@ export function NotesPage({
       onAnnounce(`Attached "${file.name}"`);
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not attach file',
+        errorMessage(err, 'Could not attach file'),
       );
     } finally {
       setUploadingArtifact(false);
@@ -1554,7 +1555,7 @@ export function NotesPage({
       onAnnounce(`Removed "${artifact.fileName}"`);
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not delete attachment',
+        errorMessage(err, 'Could not delete attachment'),
       );
     }
   };
@@ -1591,7 +1592,7 @@ export function NotesPage({
       closeMobileSidebar();
       onAnnounce(`Created note "${created.title}"`);
     } catch (err) {
-      onAnnounce(err instanceof Error ? err.message : 'Could not create note');
+      onAnnounce(errorMessage(err, 'Could not create note'));
     }
   };
 
@@ -1612,7 +1613,7 @@ export function NotesPage({
       onAnnounce(`Created handwritten note "${created.title}"`);
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not create handwritten note',
+        errorMessage(err, 'Could not create handwritten note'),
       );
     }
   };
@@ -1661,9 +1662,7 @@ export function NotesPage({
             setHandwrittenSketchSaveState('error');
           }
           onAnnounce(
-            err instanceof Error
-              ? err.message
-              : 'Could not save handwritten sketch',
+            errorMessage(err, 'Could not save handwritten sketch'),
           );
         }
       });
@@ -1747,9 +1746,7 @@ export function NotesPage({
         setHandwrittenDoc(fallback);
         handwrittenDocRef.current = fallback;
         onAnnounce(
-          err instanceof Error
-            ? err.message
-            : 'Could not load handwritten note',
+          errorMessage(err, 'Could not load handwritten note'),
         );
       } finally {
         if (!cancelled) setHandwrittenLoading(false);
@@ -1837,7 +1834,7 @@ export function NotesPage({
       onAnnounce(msg);
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : 'Handwriting transcription failed.';
+        errorMessage(err, 'Handwriting transcription failed.');
       if (activeNoteRef.current?.id === targetNoteId) {
         setSaveError(msg);
       }
@@ -1886,7 +1883,7 @@ export function NotesPage({
         setSketchModalOpen(true);
       } catch (err) {
         onAnnounce(
-          err instanceof Error ? err.message : 'Could not load sketch',
+          errorMessage(err, 'Could not load sketch'),
         );
       }
     },
@@ -1959,7 +1956,7 @@ export function NotesPage({
       closeSketchModal();
     } catch (err) {
       setSketchModalError(
-        err instanceof Error ? err.message : 'Could not save sketch.',
+        errorMessage(err, 'Could not save sketch.'),
       );
     } finally {
       setSketchModalSaving(false);
@@ -1997,9 +1994,7 @@ export function NotesPage({
         onAnnounce(`Transcribed with ${res.modelDisplayName}`);
       } catch (err) {
         const msg =
-          err instanceof Error
-            ? err.message
-            : 'Could not transcribe sketch.';
+          errorMessage(err, 'Could not transcribe sketch.');
         if (activeNoteRef.current?.id === targetNoteId) {
           setSaveError(msg);
         }
@@ -2039,7 +2034,7 @@ export function NotesPage({
       closeMobileSidebar();
       onAnnounce(`Created note "${created.title}"`);
     } catch (err) {
-      onAnnounce(err instanceof Error ? err.message : 'Could not create lecture note');
+      onAnnounce(errorMessage(err, 'Could not create lecture note'));
     }
   };
 
@@ -2062,7 +2057,7 @@ export function NotesPage({
       }
       onAnnounce('Deleted note');
     } catch (err) {
-      onAnnounce(err instanceof Error ? err.message : 'Could not delete note');
+      onAnnounce(errorMessage(err, 'Could not delete note'));
     }
   };
 
@@ -2090,7 +2085,7 @@ export function NotesPage({
           : 'Unfiled';
         onAnnounce(`Moved "${updated.title}" to ${targetName}`);
       } catch (err) {
-        onAnnounce(err instanceof Error ? err.message : 'Could not move note');
+        onAnnounce(errorMessage(err, 'Could not move note'));
       }
     });
   };
@@ -2185,7 +2180,7 @@ export function NotesPage({
         );
       } catch (err) {
         onAnnounce(
-          err instanceof Error ? err.message : 'Could not update agent access',
+          errorMessage(err, 'Could not update agent access'),
         );
       }
     });
@@ -2215,9 +2210,7 @@ export function NotesPage({
         );
       } catch (err) {
         onAnnounce(
-          err instanceof Error
-            ? err.message
-            : 'Could not update Knowledge Map sync',
+          errorMessage(err, 'Could not update Knowledge Map sync'),
         );
       }
     });
@@ -2269,9 +2262,7 @@ export function NotesPage({
           );
         } catch (err) {
           onAnnounce(
-            err instanceof Error
-              ? err.message
-              : 'Could not update read aloud script',
+            errorMessage(err, 'Could not update read aloud script'),
           );
         }
       });
@@ -2290,7 +2281,7 @@ export function NotesPage({
       onAnnounce(`Created folder "${name}"`);
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not create folder',
+        errorMessage(err, 'Could not create folder'),
       );
     }
   };
@@ -2302,7 +2293,7 @@ export function NotesPage({
       onAnnounce(`Renamed folder to "${name}"`);
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not rename folder',
+        errorMessage(err, 'Could not rename folder'),
       );
     }
   };
@@ -2325,7 +2316,7 @@ export function NotesPage({
       );
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not update folder access',
+        errorMessage(err, 'Could not update folder access'),
       );
     }
   };
@@ -2346,7 +2337,7 @@ export function NotesPage({
       );
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not update folder sync',
+        errorMessage(err, 'Could not update folder sync'),
       );
     }
   };
@@ -2379,7 +2370,7 @@ export function NotesPage({
       onAnnounce(`Deleted folder "${folder.name}"`);
     } catch (err) {
       onAnnounce(
-        err instanceof Error ? err.message : 'Could not delete folder',
+        errorMessage(err, 'Could not delete folder'),
       );
     }
   };
@@ -2470,7 +2461,7 @@ export function NotesPage({
         );
       } catch (err) {
         onAnnounce(
-          err instanceof Error ? err.message : 'Could not attach file',
+          errorMessage(err, 'Could not attach file'),
         );
       } finally {
         setUploadingArtifact(false);
@@ -2629,9 +2620,10 @@ export function NotesPage({
         closeMobileSidebar();
       } catch (err) {
         if (citationReqIdRef.current !== reqId) return;
+        const detail = errorMessage(err, '');
         onAnnounce(
-          err instanceof Error
-            ? `Could not open cited PDF: ${err.message}`
+          detail
+            ? `Could not open cited PDF: ${detail}`
             : 'Could not open cited PDF',
         );
       }
@@ -3460,7 +3452,7 @@ export function NotesPage({
               await openNote(created.noteId);
             } catch (err) {
               setSaveError(
-                err instanceof Error ? err.message : 'Could not create recipe',
+                errorMessage(err, 'Could not create recipe'),
               );
             }
           }}

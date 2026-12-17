@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useSubmitAction } from '../../shared/hooks/useSubmitAction';
 import { DialogHeader } from '../../shared/components/DialogHeader';
 import {
   DEFAULT_PASSING_GRADE_PERCENT,
@@ -41,8 +42,7 @@ export function ItemGradeModal({
   const [signatureMode, setSignatureMode] = useState<'inherit' | 'yes' | 'no'>(
     'inherit',
   );
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { saving, error, setError, run } = useSubmitAction();
 
   useEffect(() => {
     if (!open || !item) return;
@@ -79,7 +79,7 @@ export function ItemGradeModal({
           : 'inherit',
     );
     setError(null);
-  }, [open, item]);
+  }, [open, item, setError]);
 
   if (!item || !activity) return null;
 
@@ -160,28 +160,17 @@ export function ItemGradeModal({
       payload.requiredForSignature = signatureMode === 'yes';
     }
 
-    setSaving(true);
-    try {
+    await run(async () => {
       await onSave(item.id, payload);
       onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save grade.');
-    } finally {
-      setSaving(false);
-    }
+    }, 'Failed to save grade.');
   };
 
   const handleClearGrade = async () => {
-    setSaving(true);
-    setError(null);
-    try {
+    await run(async () => {
       await onSave(item.id, { clearGrade: true });
       onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to clear grade.');
-    } finally {
-      setSaving(false);
-    }
+    }, 'Failed to clear grade.');
   };
 
   return (
