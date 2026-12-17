@@ -41,6 +41,7 @@ import {
   streamLearnTurn,
 } from './learnClient';
 import {
+  applyLearnChatShortcut,
   LEARN_STAGE_PIPELINE,
   beginPageGeneration,
   beginQuizResultSubmission,
@@ -118,6 +119,7 @@ import {
   StopIcon,
 } from '../../shared/components/Icons';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
+import { SplitPane, SplitView } from '../../shared/components/SplitView';
 import { InlineExplainerFrame } from '../study/InlineExplainerFrame';
 import { InkCanvas } from '../notes/InkCanvas';
 import { MarkdownAttachmentImage } from '../notes/MarkdownAttachmentImage';
@@ -135,6 +137,7 @@ export interface LearnWorkspaceProps {
   defaultVisionModelId: string | null;
   theme: ThemePreference;
   desktopChatMode?: DesktopChatMode;
+  onSelectDesktopChatMode?: (mode: DesktopChatMode) => void;
   voiceConfig?: VoiceConfig | null;
   autoPrompt?: string | null;
   onConsumeAutoPrompt?: () => void;
@@ -176,6 +179,7 @@ export function LearnWorkspace({
   defaultVisionModelId,
   theme,
   desktopChatMode = 'sidecar',
+  onSelectDesktopChatMode,
   voiceConfig = null,
   autoPrompt,
   onConsumeAutoPrompt,
@@ -198,28 +202,9 @@ export function LearnWorkspace({
   const [showReadAloudScript, setShowReadAloudScript] = useState(false);
   const [planDrawerOpen, setPlanDrawerOpen] = useState(false);
   const [mobilePane, setMobilePane] = useState<'textbook' | 'chat'>('textbook');
+  const [sidecarOpen, setSidecarOpen] = useState(true);
   const [spotlightChatOpen, setSpotlightChatOpen] = useState(false);
   const [unreadTextbookUpdate, setUnreadTextbookUpdate] = useState(false);
-
-  const chatLayout = resolveLearnWorkspaceChatLayout(
-    desktopChatMode,
-    spotlightChatOpen,
-  );
-
-  useEffect(() => {
-    if (!isOpen || desktopChatMode !== 'spotlight') {
-      return;
-    }
-    const handleSpotlightShortcut = (event: globalThis.KeyboardEvent) => {
-      if (resolveDesktopChatShortcut(event) === 'spotlight') {
-        event.preventDefault();
-        event.stopPropagation();
-        setSpotlightChatOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', handleSpotlightShortcut);
-    return () => window.removeEventListener('keydown', handleSpotlightShortcut);
-  }, [isOpen, desktopChatMode]);
 
   const [enableWebSearch, setEnableWebSearch] = useState(true);
   const [showAllMessages, setShowAllMessages] = useState(false);
@@ -296,6 +281,14 @@ export function LearnWorkspace({
   const [isMobileScratchpad, setIsMobileScratchpad] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false,
   );
+
+  const chatLayout = resolveLearnWorkspaceChatLayout({
+    desktopChatMode,
+    isMobile: isMobileScratchpad,
+    isSidecarOpen: sidecarOpen,
+    isSpotlightOpen: spotlightChatOpen,
+    isScratchpadOpen: scratchpadOpen && !isMobileScratchpad,
+  });
 
   const abortRef = useRef<AbortController | null>(null);
   const pageGenAbortRef = useRef<AbortController | null>(null);
@@ -417,6 +410,8 @@ export function LearnWorkspace({
       setScratchpadSaveStatus('idle');
       setScratchpadError(null);
       setShowVisionChips(false);
+      setSidecarOpen(true);
+      setSpotlightChatOpen(false);
       return;
     }
 
@@ -432,6 +427,8 @@ export function LearnWorkspace({
     clearUploadError();
     flushScratchpadSave();
     setScratchpadOpen(false);
+    setSidecarOpen(true);
+    setSpotlightChatOpen(false);
     scratchpadLoadedSessionRef.current = null;
     setScratchpadDoc(createEmptyInkDocument('dots', 'landscape'));
     setScratchpadSaveStatus('idle');
@@ -485,6 +482,39 @@ export function LearnWorkspace({
     mq.addEventListener('change', sync);
     return () => mq.removeEventListener('change', sync);
   }, []);
+
+  useEffect(() => {
+    if (!isOpen || isMobileScratchpad) return;
+    const handleLearnChatShortcut = (event: globalThis.KeyboardEvent) => {
+      const shortcutMode = resolveDesktopChatShortcut(event);
+      if (shortcutMode !== 'sidecar' && shortcutMode !== 'spotlight') return;
+      event.preventDefault();
+      event.stopPropagation();
+      const transition = applyLearnChatShortcut(
+        {
+          desktopChatMode,
+          isSidecarOpen: sidecarOpen,
+          isSpotlightOpen: spotlightChatOpen,
+        },
+        shortcutMode,
+      );
+      setSidecarOpen(transition.isSidecarOpen);
+      setSpotlightChatOpen(transition.isSpotlightOpen);
+      if (transition.persistDesktopChatMode) {
+        onSelectDesktopChatMode?.(transition.desktopChatMode);
+      }
+    };
+    window.addEventListener('keydown', handleLearnChatShortcut);
+    return () =>
+      window.removeEventListener('keydown', handleLearnChatShortcut);
+  }, [
+    desktopChatMode,
+    isMobileScratchpad,
+    isOpen,
+    onSelectDesktopChatMode,
+    sidecarOpen,
+    spotlightChatOpen,
+  ]);
 
   const { dialogRef: scratchpadDialogRef, dialogProps: scratchpadDialogProps } =
     useNativeDialog({
@@ -1574,6 +1604,293 @@ export function LearnWorkspace({
       models.find((m) => m.id === defaultVisionModelId)
     : models.find((m) => m.id === selectedModelId);
 
+  const scratchpadPane =
+    session && scratchpadOpen && !isMobileScratchpad ? (
+      <SplitPane
+        title="Scratchpad"
+        subtitle={
+          scratchpadSaveStatus === 'saving'
+            ? 'Saving…'
+            : scratchpadSaveStatus === 'saved'
+              ? 'Saved'
+              : null
+        }
+        className="learn-scratchpad-pane"
+        onClose={() => setScratchpadOpen(false)}
+        closeLabel="Close Scratchpad"
+        backLabel="Back to textbook"
+      >
+        {scratchpadError && (
+          <div className="alert alert-danger learn-scratchpad-error">
+            {scratchpadError}
+          </div>
+        )}
+        <div className="learn-scratchpad-drawer" aria-label="Scratchpad">
+          {scratchpadLoading ? (
+            <div className="learn-scratchpad-loading muted">
+              Loading scratchpad…
+            </div>
+          ) : (
+            <InkCanvas
+              key={`learn-pad-${session.id}`}
+              document={scratchpadDoc}
+              onChange={handleScratchpadChange}
+              theme={theme}
+              multiPage
+              compact
+              onExportPngRef={scratchpadExportPngRef}
+              extraActions={
+                <button
+                  type="button"
+                  className="btn btn-primary btn-xs"
+                  disabled={sendingScratchpad || uploadingFiles}
+                  onClick={() => void handleSendScratchpadToTutor()}
+                >
+                  {sendingScratchpad
+                    ? 'Attaching…'
+                    : 'Send Sketch to Tutor'}
+                </button>
+              }
+            />
+          )}
+        </div>
+      </SplitPane>
+    ) : null;
+
+  const tutorQaPane = session ? (
+          <section
+            className={`learn-chat-pane ${chatLayout.isSpotlightMode && chatLayout.isChatVisible ? 'is-spotlight-open' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
+            aria-label="Tutor Q&A"
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+          >
+            <div className="learn-chat-header">
+              <div className="learn-chat-header-title">
+                <span className="kicker">Tutor Q&amp;A</span>
+                {hasPages && session.stage === 'teaching' && activePage && (
+                  <span className="muted learn-chat-page-label">
+                    · P{activePage.pageIndex + 1}: {activePage.title}
+                  </span>
+                )}
+              </div>
+              <div className="learn-chat-header-actions">
+                <button
+                  type="button"
+                  className={`btn btn-ghost btn-xs voice-mode-toggle ${voiceMode ? 'is-active' : ''}`}
+                  aria-pressed={voiceMode}
+                  onClick={() => {
+                    const next = !voiceMode;
+                    setVoiceMode(next);
+                    if (next && session) {
+                      lastSpokenAssistantIdRef.current =
+                        findLatestSpeakableAssistantId(session.messages);
+                    } else if (!next) {
+                      voice.stopSpeaking();
+                      voice.cancelListening();
+                    }
+                  }}
+                  title={
+                    voiceMode
+                      ? 'Turn off hands-free Voice Mode'
+                      : 'Enable Voice Mode (auto-read tutor replies and listen)'
+                  }
+                >
+                  <MicIcon width={13} height={13} />
+                  Voice{voiceMode ? ' On' : ''}
+                </button>
+                {hasPages && session.stage === 'teaching' && (
+                  <SegmentedToggle
+                    value={showAllMessages ? 'all' : 'page'}
+                    ariaLabel="Message scope"
+                    onChange={(next) => setShowAllMessages(next === 'all')}
+                    options={[
+                      { id: 'page', label: 'This page' },
+                      { id: 'all', label: 'All' },
+                    ]}
+                  />
+                )}
+              </div>
+            </div>
+
+            <div
+              ref={chatScrollRef}
+              className="learn-chat-messages"
+              onScroll={() => {
+                const el = chatScrollRef.current;
+                if (!el) return;
+                isNearBottomRef.current =
+                  el.scrollHeight - el.scrollTop - el.clientHeight < 64;
+              }}
+            >
+              {visibleMessages.length === 0 && !streaming && (
+                <div className="learn-chat-empty muted">
+                  <p>
+                    Ask anything about{' '}
+                    {activePage && session.stage === 'teaching'
+                      ? `Page ${activePage.pageIndex + 1} (${activePage.title})`
+                      : 'your selected sources'}
+                    , or highlight text in the textbook to ask about an exact
+                    passage.
+                  </p>
+                </div>
+              )}
+
+              {visibleMessages.map((msg) => (
+                <ChatMessageBubble
+                  key={msg.id}
+                  id={msg.id}
+                  role={msg.role}
+                  content={msg.content}
+                  reasoning={msg.reasoning}
+                  error={msg.error}
+                  meta={
+                    <>
+                      <span className="chat-message-role">
+                        {msg.role === 'user' ? 'You' : 'Atrium Tutor'}
+                      </span>
+                      {msg.learnEventKind && (
+                        <span className="learn-msg-kind-badge">
+                          {msg.learnEventKind.replace('_', ' ')}
+                        </span>
+                      )}
+                      {msg.createdAt && (
+                        <span className="chat-message-time">
+                          {formatRelativeTime(msg.createdAt)}
+                        </span>
+                      )}
+                    </>
+                  }
+                  attachments={msg.attachments}
+                  citations={msg.citations}
+                  theme={theme}
+                  onOpenCitation={(c) => void handleOpenCitation(c)}
+                  onOpenNote={onOpenNote}
+                  voice={voice}
+                />
+              ))}
+
+              {streaming && !streamingHiddenTurn && (
+                <ChatMessageBubble
+                  id="learn-streaming"
+                  role="assistant"
+                  content={streamingReplyText}
+                  reasoning={streamingReasoning}
+                  isStreaming
+                  reasoningOpenByDefault
+                  reasoningLabel="Thinking"
+                  emptyPlaceholder={statusText ?? 'Streaming…'}
+                  meta={
+                    <>
+                      <span className="chat-message-role">Atrium Tutor</span>
+                      {statusText && (
+                        <span className="chat-status-pill">
+                          <span
+                            className="status-dot"
+                            data-state="checking"
+                            aria-hidden="true"
+                          />
+                          {statusText}
+                        </span>
+                      )}
+                    </>
+                  }
+                  citations={streamingCitations}
+                  citationsInteractive={false}
+                  theme={theme}
+                  onOpenCitation={(c) => void handleOpenCitation(c)}
+                />
+              )}
+            </div>
+
+            {/* Quick Replies + Composer */}
+            <div className="learn-chat-composer-wrap">
+              {showVisionChips &&
+                pendingAttachments.some((a) => a.kind === 'image') && (
+                  <div className="learn-quick-replies">
+                    {[
+                      'Check my steps',
+                      'Where did I go wrong?',
+                      'Give me a hint',
+                    ].map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        className="btn btn-ghost btn-xs learn-quick-reply-chip"
+                        disabled={qaDisabled}
+                        onClick={() => handleComposerVisionChip(chip)}
+                      >
+                        <SparklesIcon width={12} height={12} />
+                        {chip}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+              {quickReplies.length > 0 && (
+                <div className="learn-quick-replies">
+                  {quickReplies.map((qr) => (
+                    <button
+                      key={qr.label}
+                      type="button"
+                      className="btn btn-ghost btn-xs learn-quick-reply-chip"
+                      disabled={qaDisabled}
+                      onClick={() =>
+                        void runStreamTurn(qr.prompt, {
+                          eventKind: qr.eventKind ?? null,
+                        })
+                      }
+                    >
+                      {qr.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <ChatComposer
+                variant="learn"
+                attachments={chatAttachments}
+                voice={voice}
+                voiceHeardBanner={voiceHeardBanner}
+                onVoiceTranscript={(t) =>
+                  handleVoiceTurnTranscriptRef.current(t)
+                }
+                draft={draft}
+                onDraftChange={setDraft}
+                onSubmit={handleComposerSubmit}
+                streaming={streaming}
+                disabled={isPageGenerating}
+                onStop={abortCurrentStream}
+                accept="image/*,.pdf,.docx,.pptx,.txt,.md,.csv,.json,.ics"
+                placeholder="Ask a question about this page…"
+                textareaRef={composerRef}
+              >
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-xs learn-attach-btn"
+                  onClick={() => openFilePicker()}
+                  disabled={qaDisabled || uploadingFiles}
+                  title="Attach image or document"
+                  aria-label="Attach image or document"
+                >
+                  <PlusIcon />
+                </button>
+              </ChatComposer>
+            </div>
+          </section>
+  ) : null;
+
+  const rightPaneNode = chatLayout.isMobile
+    ? tutorQaPane
+    : chatLayout.rightPaneOccupant === 'scratchpad'
+      ? scratchpadPane
+      : chatLayout.rightPaneOccupant === 'chat'
+        ? tutorQaPane
+        : null;
+
+  const showSpotlightOverlay =
+    chatLayout.isSpotlightMode && chatLayout.isChatVisible;
+
   return (
     <div
       className="learn-ws-overlay"
@@ -1691,18 +2008,29 @@ export function LearnWorkspace({
             </select>
           )}
 
-          {chatLayout.isSpotlightMode && (
-            <button
-              type="button"
-              className={`btn btn-xs ${chatLayout.isChatVisible ? 'btn-primary' : 'btn-outline'}`}
-              onClick={() => setSpotlightChatOpen((prev) => !prev)}
-              aria-pressed={chatLayout.isChatVisible}
-              title="Toggle Tutor Q&A panel (⌘⇧J)"
-            >
-              <ChatIcon width={13} height={13} />
-              Tutor Q&amp;A <kbd className="mono-num">⌘⇧J</kbd>
-            </button>
-          )}
+          {!chatLayout.isMobile &&
+            (chatLayout.isSidecarMode || chatLayout.isSpotlightMode) && (
+              <button
+                type="button"
+                className={`btn btn-xs ${chatLayout.isChatVisible ? 'btn-primary' : 'btn-outline'}`}
+                onClick={() => {
+                  if (chatLayout.isSpotlightMode) {
+                    setSpotlightChatOpen((prev) => !prev);
+                  } else {
+                    setSidecarOpen((prev) => !prev);
+                  }
+                }}
+                aria-pressed={chatLayout.isChatVisible}
+                title={
+                  chatLayout.isSpotlightMode
+                    ? 'Toggle Tutor Q&A Spotlight (⌘⇧J)'
+                    : 'Toggle Tutor Q&A Sidecar (⌘J)'
+                }
+              >
+                <ChatIcon width={13} height={13} />
+                Tutor Q&amp;A
+              </button>
+            )}
 
           {session?.scope.allowWebSearch && (
             <button
@@ -1778,60 +2106,6 @@ export function LearnWorkspace({
         </aside>
       )}
 
-      {/* Collapsible Desktop Scratchpad Drawer */}
-      {scratchpadOpen && !isMobileScratchpad && session && (
-        <aside className="learn-scratchpad-drawer" aria-label="Scratchpad">
-          <div className="learn-scratchpad-header">
-            <div className="learn-scratchpad-title-row">
-              <span className="kicker">Scratchpad</span>
-              {scratchpadSaveStatus === 'saving' && (
-                <span className="meta-text">Saving…</span>
-              )}
-              {scratchpadSaveStatus === 'saved' && (
-                <span className="meta-text">Saved</span>
-              )}
-              {scratchpadError && (
-                <span className="chat-upload-error">{scratchpadError}</span>
-              )}
-            </div>
-            <button
-              type="button"
-              className="btn btn-ghost btn-xs"
-              onClick={() => setScratchpadOpen(false)}
-            >
-              Hide
-            </button>
-          </div>
-          {scratchpadLoading ? (
-            <div className="learn-scratchpad-loading muted">
-              Loading scratchpad…
-            </div>
-          ) : (
-            <InkCanvas
-              key={`learn-pad-${session.id}`}
-              document={scratchpadDoc}
-              onChange={handleScratchpadChange}
-              theme={theme}
-              multiPage
-              compact
-              onExportPngRef={scratchpadExportPngRef}
-              extraActions={
-                <button
-                  type="button"
-                  className="btn btn-primary btn-xs"
-                  disabled={sendingScratchpad || uploadingFiles}
-                  onClick={() => void handleSendScratchpadToTutor()}
-                >
-                  {sendingScratchpad
-                    ? 'Attaching…'
-                    : 'Send Sketch to Tutor'}
-                </button>
-              }
-            />
-          )}
-        </aside>
-      )}
-
       {/* Mobile Pane Toggle */}
       <SegmentedToggle
         value={mobilePane}
@@ -1872,11 +2146,16 @@ export function LearnWorkspace({
         </div>
       ) : session ? (
         <div
-          className={`learn-ws-split ${chatLayout.isTextbookFullWidth ? 'is-textbook-full-width' : ''}`}
+          className="learn-ws-body"
           data-mobile-pane={mobilePane}
-          data-chat-mode={desktopChatMode}
+          data-chat-mode={chatLayout.effectiveMode}
           data-chat-open={chatLayout.isChatVisible ? 'true' : 'false'}
         >
+          <SplitView
+            className={`learn-ws-split ${chatLayout.isTextbookFullWidth ? 'is-textbook-full-width' : ''}`}
+            side="right"
+            pane={rightPaneNode}
+          >
           {/* LEFT PANE: Textbook */}
           <section
             className="learn-textbook-pane"
@@ -2471,235 +2750,17 @@ export function LearnWorkspace({
               )}
             </footer>
           </section>
-
-          {/* RIGHT PANE: Page-Anchored Tutor Q&A */}
-          {chatLayout.isSpotlightMode && chatLayout.isChatVisible && (
-            <div
-              className="learn-chat-spotlight-backdrop"
-              aria-hidden="true"
-              onClick={() => setSpotlightChatOpen(false)}
-            />
+          </SplitView>
+          {showSpotlightOverlay && (
+            <>
+              <div
+                className="learn-chat-spotlight-backdrop"
+                aria-hidden="true"
+                onClick={() => setSpotlightChatOpen(false)}
+              />
+              {tutorQaPane}
+            </>
           )}
-          <section
-            className={`learn-chat-pane ${chatLayout.isSpotlightMode && chatLayout.isChatVisible ? 'is-spotlight-open' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
-            aria-label="Tutor Q&A"
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-          >
-            <div className="learn-chat-header">
-              <div className="learn-chat-header-title">
-                <span className="kicker">Tutor Q&amp;A</span>
-                {hasPages && session.stage === 'teaching' && activePage && (
-                  <span className="muted learn-chat-page-label">
-                    · P{activePage.pageIndex + 1}: {activePage.title}
-                  </span>
-                )}
-              </div>
-              <div className="learn-chat-header-actions">
-                <button
-                  type="button"
-                  className={`btn btn-ghost btn-xs voice-mode-toggle ${voiceMode ? 'is-active' : ''}`}
-                  aria-pressed={voiceMode}
-                  onClick={() => {
-                    const next = !voiceMode;
-                    setVoiceMode(next);
-                    if (next && session) {
-                      lastSpokenAssistantIdRef.current =
-                        findLatestSpeakableAssistantId(session.messages);
-                    } else if (!next) {
-                      voice.stopSpeaking();
-                      voice.cancelListening();
-                    }
-                  }}
-                  title={
-                    voiceMode
-                      ? 'Turn off hands-free Voice Mode'
-                      : 'Enable Voice Mode (auto-read tutor replies and listen)'
-                  }
-                >
-                  <MicIcon width={13} height={13} />
-                  Voice{voiceMode ? ' On' : ''}
-                </button>
-                {hasPages && session.stage === 'teaching' && (
-                  <SegmentedToggle
-                    value={showAllMessages ? 'all' : 'page'}
-                    ariaLabel="Message scope"
-                    onChange={(next) => setShowAllMessages(next === 'all')}
-                    options={[
-                      { id: 'page', label: 'This page' },
-                      { id: 'all', label: 'All' },
-                    ]}
-                  />
-                )}
-              </div>
-            </div>
-
-            <div
-              ref={chatScrollRef}
-              className="learn-chat-messages"
-              onScroll={() => {
-                const el = chatScrollRef.current;
-                if (!el) return;
-                isNearBottomRef.current =
-                  el.scrollHeight - el.scrollTop - el.clientHeight < 64;
-              }}
-            >
-              {visibleMessages.length === 0 && !streaming && (
-                <div className="learn-chat-empty muted">
-                  <p>
-                    Ask anything about{' '}
-                    {activePage && session.stage === 'teaching'
-                      ? `Page ${activePage.pageIndex + 1} (${activePage.title})`
-                      : 'your selected sources'}
-                    , or highlight text in the textbook to ask about an exact
-                    passage.
-                  </p>
-                </div>
-              )}
-
-              {visibleMessages.map((msg) => (
-                <ChatMessageBubble
-                  key={msg.id}
-                  id={msg.id}
-                  role={msg.role}
-                  content={msg.content}
-                  reasoning={msg.reasoning}
-                  error={msg.error}
-                  meta={
-                    <>
-                      <span className="chat-message-role">
-                        {msg.role === 'user' ? 'You' : 'Atrium Tutor'}
-                      </span>
-                      {msg.learnEventKind && (
-                        <span className="learn-msg-kind-badge">
-                          {msg.learnEventKind.replace('_', ' ')}
-                        </span>
-                      )}
-                      {msg.createdAt && (
-                        <span className="chat-message-time">
-                          {formatRelativeTime(msg.createdAt)}
-                        </span>
-                      )}
-                    </>
-                  }
-                  attachments={msg.attachments}
-                  citations={msg.citations}
-                  theme={theme}
-                  onOpenCitation={(c) => void handleOpenCitation(c)}
-                  onOpenNote={onOpenNote}
-                  voice={voice}
-                />
-              ))}
-
-              {streaming && !streamingHiddenTurn && (
-                <ChatMessageBubble
-                  id="learn-streaming"
-                  role="assistant"
-                  content={streamingReplyText}
-                  reasoning={streamingReasoning}
-                  isStreaming
-                  reasoningOpenByDefault
-                  reasoningLabel="Thinking"
-                  emptyPlaceholder={statusText ?? 'Streaming…'}
-                  meta={
-                    <>
-                      <span className="chat-message-role">Atrium Tutor</span>
-                      {statusText && (
-                        <span className="chat-status-pill">
-                          <span
-                            className="status-dot"
-                            data-state="checking"
-                            aria-hidden="true"
-                          />
-                          {statusText}
-                        </span>
-                      )}
-                    </>
-                  }
-                  citations={streamingCitations}
-                  citationsInteractive={false}
-                  theme={theme}
-                  onOpenCitation={(c) => void handleOpenCitation(c)}
-                />
-              )}
-            </div>
-
-            {/* Quick Replies + Composer */}
-            <div className="learn-chat-composer-wrap">
-              {showVisionChips &&
-                pendingAttachments.some((a) => a.kind === 'image') && (
-                  <div className="learn-quick-replies">
-                    {[
-                      'Check my steps',
-                      'Where did I go wrong?',
-                      'Give me a hint',
-                    ].map((chip) => (
-                      <button
-                        key={chip}
-                        type="button"
-                        className="btn btn-ghost btn-xs learn-quick-reply-chip"
-                        disabled={qaDisabled}
-                        onClick={() => handleComposerVisionChip(chip)}
-                      >
-                        <SparklesIcon width={12} height={12} />
-                        {chip}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-              {quickReplies.length > 0 && (
-                <div className="learn-quick-replies">
-                  {quickReplies.map((qr) => (
-                    <button
-                      key={qr.label}
-                      type="button"
-                      className="btn btn-ghost btn-xs learn-quick-reply-chip"
-                      disabled={qaDisabled}
-                      onClick={() =>
-                        void runStreamTurn(qr.prompt, {
-                          eventKind: qr.eventKind ?? null,
-                        })
-                      }
-                    >
-                      {qr.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <ChatComposer
-                variant="learn"
-                attachments={chatAttachments}
-                voice={voice}
-                voiceHeardBanner={voiceHeardBanner}
-                onVoiceTranscript={(t) =>
-                  handleVoiceTurnTranscriptRef.current(t)
-                }
-                draft={draft}
-                onDraftChange={setDraft}
-                onSubmit={handleComposerSubmit}
-                streaming={streaming}
-                disabled={isPageGenerating}
-                onStop={abortCurrentStream}
-                accept="image/*,.pdf,.docx,.pptx,.txt,.md,.csv,.json,.ics"
-                placeholder="Ask a question about this page…"
-                textareaRef={composerRef}
-              >
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-xs learn-attach-btn"
-                  onClick={() => openFilePicker()}
-                  disabled={qaDisabled || uploadingFiles}
-                  title="Attach image or document"
-                  aria-label="Attach image or document"
-                >
-                  <PlusIcon />
-                </button>
-              </ChatComposer>
-            </div>
-          </section>
         </div>
       ) : null}
 

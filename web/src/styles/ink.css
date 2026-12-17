@@ -224,17 +224,25 @@ body.ink-pointer-active * {
   flex-direction: column;
 }
 
+.learn-scratchpad-error {
+  margin: 8px 12px 0;
+}
+
+.learn-scratchpad-pane .split-pane-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .learn-scratchpad-drawer {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  height: min(46dvh, 430px);
-  min-height: 280px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: hidden;
   padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
   background: var(--surface-subtle);
-  flex-shrink: 0;
 }
 
 .learn-scratchpad-header {
