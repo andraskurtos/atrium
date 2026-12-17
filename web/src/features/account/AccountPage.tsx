@@ -14,6 +14,10 @@ import {
 } from '../chat/aiConfigClient';
 import { ApiError, formatRelativeTime, type CreateInvitePayload } from './authClient';
 import { getVoiceConfig } from '../chat/voiceClient';
+import {
+  getKnowledgeGraphSettings,
+  updateKnowledgeGraphSettings,
+} from '../learning/knowledgeGraphClient';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import type {
   AccountPreferences,
@@ -106,6 +110,7 @@ const COMMON_TIMEZONES = [
 type AccountSettingsPage =
   | 'profile'
   | 'preferences'
+  | 'defaults'
   | 'security'
   | 'household'
   | 'ai'
@@ -114,6 +119,7 @@ type AccountSettingsPage =
 const ACCOUNT_PAGE_DESCRIPTIONS: Record<AccountSettingsPage, string> = {
   profile: 'Identity, contact details, timezone, and profile photo shown across Atrium.',
   preferences: 'Appearance, calendar and time formats, notifications, and daily brief behavior.',
+  defaults: 'Defaults applied to newly created notes, AI agents, Knowledge Map extraction, and models.',
   security: 'Password, passkeys, and account security controls.',
   household: 'Invite people, manage household members, and control shared access.',
   ai: 'AI providers, shared models, web search, and voice settings for the assistant.',
@@ -171,6 +177,10 @@ export function AccountPage({
 
   // Profile draft state
   const [activePage, setActivePage] = useState<AccountSettingsPage>('profile');
+  const [graphAutoExtract, setGraphAutoExtract] = useState(false);
+  const [graphSettingsLoading, setGraphSettingsLoading] = useState(true);
+  const [savingGraphAutoExtract, setSavingGraphAutoExtract] = useState(false);
+  const [defaultsAiError, setDefaultsAiError] = useState('');
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [username, setUsername] = useState(profile.username);
   const [email, setEmail] = useState(profile.email);
@@ -188,6 +198,24 @@ export function AccountPage({
     setBio(profile.bio);
     setTimezone(profile.timezone);
   }, [profile]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setGraphSettingsLoading(true);
+    getKnowledgeGraphSettings()
+      .then((settings) => {
+        if (!cancelled) setGraphAutoExtract(settings.autoExtractNotesToGraph);
+      })
+      .catch(() => {
+        // Keep the default off if the graph settings cannot be loaded.
+      })
+      .finally(() => {
+        if (!cancelled) setGraphSettingsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Multi-provider AI & Web Search settings state
   const [showAddProvider, setShowAddProvider] = useState(false);
@@ -452,6 +480,31 @@ export function AccountPage({
     }
   }
 
+  async function handleSaveDefaultsAiModels(e: FormEvent) {
+    e.preventDefault();
+    setDefaultsAiError('');
+    setSavingAiSettings(true);
+    try {
+      const updated = await updateAiDefaults({
+        defaultModelId: defaultModelId || null,
+        defaultVisionModelId: defaultVisionModelId || null,
+        defaultFastModelId: defaultFastModelId || null,
+        webSearchProvider,
+        webSearchUrl: webSearchUrl.trim() || null,
+        webSearchApiKey: undefined,
+        clearWebSearchApiKey: false,
+      });
+      onAiConfigChange(updated);
+      onAnnounce('Default AI models saved');
+    } catch (err) {
+      setDefaultsAiError(
+        err instanceof ApiError ? err.message : 'Failed to save AI defaults.',
+      );
+    } finally {
+      setSavingAiSettings(false);
+    }
+  }
+
   async function handleSaveAiDefaults(e: FormEvent, clearWebKey = false) {
     e.preventDefault();
     setAiSettingsError('');
@@ -700,10 +753,46 @@ export function AccountPage({
     }
   };
 
+  const handleDefaultAgentReadChange = (checked: boolean) => {
+    void onUpdatePreferences({ ...preferences, defaultAllowAgentRead: checked });
+    onAnnounce(
+      checked
+        ? 'New notes will be visible to AI agents by default'
+        : 'New notes will be private from AI agents by default',
+    );
+  };
+
+  const handleGraphAutoExtractToggle = async (next: boolean) => {
+    const previous = graphAutoExtract;
+    setGraphAutoExtract(next);
+    setSavingGraphAutoExtract(true);
+    try {
+      const saved = await updateKnowledgeGraphSettings({
+        autoExtractNotesToGraph: next,
+      });
+      setGraphAutoExtract(saved.autoExtractNotesToGraph);
+      onAnnounce(
+        next
+          ? 'Automatic Knowledge Map extraction enabled'
+          : 'Automatic Knowledge Map extraction disabled',
+      );
+    } catch (err) {
+      setGraphAutoExtract(previous);
+      onAnnounce(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not save Knowledge Map default',
+      );
+    } finally {
+      setSavingGraphAutoExtract(false);
+    }
+  };
+
   const otherSessionCount = sessions.filter((s) => !s.isCurrent).length;
   const settingsPageOptions: { id: AccountSettingsPage; label: string }[] = [
     { id: 'profile', label: 'Profile' },
     { id: 'preferences', label: 'Preferences' },
+    { id: 'defaults', label: 'Defaults' },
     { id: 'security', label: 'Security' },
     ...(isOwner ? [{ id: 'household' as const, label: 'Household' }] : []),
     { id: 'ai', label: 'AI & Voice' },
@@ -1355,32 +1444,6 @@ export function AccountPage({
               <li className="checklist-row">
                 <label className="checklist-label">
                   <input
-                    id="pref-agent-approval"
-                    type="checkbox"
-                    className="native-checkbox"
-                    checked={preferences.requireAgentApproval}
-                    onChange={(e) =>
-                      void onUpdatePreferences({
-                        ...preferences,
-                        requireAgentApproval: e.target.checked,
-                      })
-                    }
-                  />
-                  <span className="checklist-content">
-                    <span className="checklist-title">
-                      Require manual approval for MCP agent mutations
-                    </span>
-                    <span className="meta-text">
-                      Keep agent-proposed calendar blocks and tasks in Agent Proposals
-                      until explicitly approved.
-                    </span>
-                  </span>
-                </label>
-              </li>
-
-              <li className="checklist-row">
-                <label className="checklist-label">
-                  <input
                     id="pref-morning-brief"
                     type="checkbox"
                     className="native-checkbox"
@@ -1430,6 +1493,212 @@ export function AccountPage({
             </ul>
           </div>
         </section>
+        )}
+
+        {/* 4b. Defaults */}
+        {activePage === 'defaults' && (
+        <>
+        <section className="card" aria-labelledby="defaults-notes-heading">
+          <div className="card-header">
+            <div className="card-header-group">
+              <h2 id="defaults-notes-heading" className="card-title">
+                New Note Defaults
+              </h2>
+              <span className="pill-accent">Applied on creation</span>
+            </div>
+          </div>
+
+          <ul className="hairline-list">
+            <li className="checklist-row">
+              <label className="checklist-label">
+                <input
+                  id="pref-default-agent-read"
+                  type="checkbox"
+                  className="native-checkbox"
+                  checked={preferences.defaultAllowAgentRead}
+                  onChange={(e) => handleDefaultAgentReadChange(e.target.checked)}
+                />
+                <span className="checklist-content">
+                  <span className="checklist-title">
+                    Allow AI agents to read new notes by default
+                  </span>
+                  <span className="meta-text">
+                    New notes start visible to scoped MCP agents. Existing notes keep
+                    their current visibility, and you can still override each note or
+                    folder individually.
+                  </span>
+                </span>
+              </label>
+            </li>
+          </ul>
+        </section>
+
+        <section className="card" aria-labelledby="defaults-automation-heading">
+          <div className="card-header">
+            <div className="card-header-group">
+              <h2 id="defaults-automation-heading" className="card-title">
+                Automation &amp; Agents
+              </h2>
+            </div>
+          </div>
+
+          <ul className="hairline-list">
+            <li className="checklist-row">
+              <label className="checklist-label">
+                <input
+                  id="pref-auto-extract-graph"
+                  type="checkbox"
+                  className="native-checkbox"
+                  checked={graphAutoExtract}
+                  disabled={graphSettingsLoading || savingGraphAutoExtract}
+                  onChange={(e) => void handleGraphAutoExtractToggle(e.target.checked)}
+                />
+                <span className="checklist-content">
+                  <span className="checklist-title">
+                    Automatically extract notes into Knowledge Map
+                  </span>
+                  <span className="meta-text">
+                    Opted-in notes are parsed into concepts and edges in the background.
+                    {graphSettingsLoading
+                      ? ' Loading current setting…'
+                      : ' Indexing jobs can also be managed from Learning → Knowledge Map → Sync & Settings.'}
+                  </span>
+                </span>
+              </label>
+            </li>
+
+            <li className="checklist-row">
+              <label className="checklist-label">
+                <input
+                  id="pref-agent-approval"
+                  type="checkbox"
+                  className="native-checkbox"
+                  checked={preferences.requireAgentApproval}
+                  onChange={(e) =>
+                    void onUpdatePreferences({
+                      ...preferences,
+                      requireAgentApproval: e.target.checked,
+                    })
+                  }
+                />
+                <span className="checklist-content">
+                  <span className="checklist-title">
+                    Require manual approval for MCP agent mutations
+                  </span>
+                  <span className="meta-text">
+                    Keep agent-proposed calendar blocks and tasks in Agent Proposals
+                    until explicitly approved.
+                  </span>
+                </span>
+              </label>
+            </li>
+          </ul>
+        </section>
+
+        <section className="card" aria-labelledby="defaults-ai-heading">
+          <div className="card-header">
+            <div className="card-header-group">
+              <h2 id="defaults-ai-heading" className="card-title">
+                AI Default Models
+              </h2>
+              <span className="pill-accent">AI &amp; Voice</span>
+            </div>
+          </div>
+
+          <form
+            className="settings-form ai-defaults-form"
+            onSubmit={(e) => void handleSaveDefaultsAiModels(e)}
+          >
+            <div className="form-grid-2">
+              <div className="form-field">
+                <label className="field-label" htmlFor="defaults-ai-model">
+                  Default Model
+                </label>
+                <select
+                  id="defaults-ai-model"
+                  className="input"
+                  value={defaultModelId}
+                  onChange={(e) => setDefaultModelId(e.target.value)}
+                >
+                  <option value="">
+                    {usingOwnerAiConfig ? "Use owner's default" : 'Auto (first configured)'}
+                  </option>
+                  {(aiConfig?.models ?? []).map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.displayName} ({m.providerName})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-field">
+                <label className="field-label" htmlFor="defaults-ai-vision-model">
+                  Default Vision Model
+                </label>
+                <select
+                  id="defaults-ai-vision-model"
+                  className="input"
+                  value={defaultVisionModelId}
+                  onChange={(e) => setDefaultVisionModelId(e.target.value)}
+                >
+                  <option value="">
+                    {usingOwnerAiConfig ? "Use owner's default" : 'None configured'}
+                  </option>
+                  {(aiConfig?.models ?? [])
+                    .filter((m) => m.supportsVision)
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.displayName} ({m.providerName})
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div className="form-field">
+                <label className="field-label" htmlFor="defaults-ai-fast-model">
+                  Fast / Background Model (optional)
+                </label>
+                <select
+                  id="defaults-ai-fast-model"
+                  className="input"
+                  value={defaultFastModelId}
+                  onChange={(e) => setDefaultFastModelId(e.target.value)}
+                >
+                  <option value="">
+                    {usingOwnerAiConfig
+                      ? "Use owner's default"
+                      : 'Fall back to Default Model'}
+                  </option>
+                  {(aiConfig?.models ?? []).map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.displayName} ({m.providerName})
+                    </option>
+                  ))}
+                </select>
+                <p className="meta-text">
+                  Used for background Knowledge Graph extraction; falls back to
+                  Default Model when unset.
+                </p>
+              </div>
+            </div>
+
+            {defaultsAiError && <p className="field-error" role="alert">{defaultsAiError}</p>}
+
+            <div className="form-footer">
+              <span className="meta-text">
+                Image attachments auto-route to your Default Vision Model when a text-only
+                model is selected.
+              </span>
+              <button
+                id="defaults-save-ai-btn"
+                type="submit"
+                className="btn btn-primary"
+                disabled={savingAiSettings}
+              >
+                {savingAiSettings ? 'Saving…' : 'Save Default Models'}
+              </button>
+            </div>
+          </form>
+        </section>
+        </>
         )}
 
         {/* 5. AI Assistant (Multi-Provider Models & Web Search) */}

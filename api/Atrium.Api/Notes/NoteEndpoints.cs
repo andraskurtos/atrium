@@ -699,6 +699,7 @@ public static class NoteEndpoints
             }
 
             var now = DateTimeOffset.UtcNow;
+            var defaultAllowAgentRead = await GetDefaultAllowAgentReadAsync(db, userId.Value, ct);
             var note = new Note
             {
                 Id = Guid.NewGuid(),
@@ -717,7 +718,7 @@ public static class NoteEndpoints
                         : request.ReadAloudScript.Trim(),
                 ContentHash = NoteFrontmatter.ComputeContentHash(content),
                 Version = 1,
-                AllowAgentRead = request.AllowAgentRead,
+                AllowAgentRead = request.AllowAgentRead ?? defaultAllowAgentRead,
                 SyncToKnowledgeGraph = request.SyncToKnowledgeGraph,
                 NoteKind = noteKind,
                 CreatedAt = now,
@@ -787,6 +788,7 @@ public static class NoteEndpoints
         {
             var userId = principal.GetUserId();
             if (userId is null) return Results.Unauthorized();
+            var defaultAllowAgentRead = await GetDefaultAllowAgentReadAsync(db, userId.Value, ct);
 
             var kind = (request.Kind ?? string.Empty).Trim().ToLowerInvariant();
             if (kind == NoteLinkKinds.UniversityItem)
@@ -838,7 +840,7 @@ public static class NoteEndpoints
                     Content = initialContent,
                     ContentHash = NoteFrontmatter.ComputeContentHash(initialContent),
                     Version = 1,
-                    AllowAgentRead = true,
+                    AllowAgentRead = defaultAllowAgentRead,
                     CreatedAt = now,
                     UpdatedAt = now,
                 };
@@ -952,7 +954,7 @@ public static class NoteEndpoints
                     Content = string.Empty,
                     ContentHash = NoteFrontmatter.ComputeContentHash(string.Empty),
                     Version = 1,
-                    AllowAgentRead = true,
+                    AllowAgentRead = defaultAllowAgentRead,
                     CreatedAt = now,
                     UpdatedAt = now,
                 };
@@ -1030,7 +1032,7 @@ public static class NoteEndpoints
                     Content = initialContent,
                     ContentHash = NoteFrontmatter.ComputeContentHash(initialContent),
                     Version = 1,
-                    AllowAgentRead = true,
+                    AllowAgentRead = defaultAllowAgentRead,
                     CreatedAt = now,
                     UpdatedAt = now,
                 };
@@ -1359,6 +1361,12 @@ public static class NoteEndpoints
     {
         var prefs = await db.UserPreferences.AsNoTracking().FirstOrDefaultAsync(p => p.UserId == userId, ct);
         return prefs?.AutoExtractNotesToGraph ?? false;
+    }
+
+    private static async Task<bool> GetDefaultAllowAgentReadAsync(AppDbContext db, Guid userId, CancellationToken ct)
+    {
+        var prefs = await db.UserPreferences.AsNoTracking().FirstOrDefaultAsync(p => p.UserId == userId, ct);
+        return prefs?.DefaultAllowAgentRead ?? true;
     }
 
     private static bool ComputeEffectiveFolderGraphSync(

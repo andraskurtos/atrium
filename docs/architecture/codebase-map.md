@@ -257,7 +257,7 @@
 | `Data/Entities/Recipes/` | `Ingredient`, `Recipe`, `RecipeIngredient` |
 | `Data/Entities/University/` | `UniversityActivityItem`, `UniversityCourse`, `UniversityCourseActivity`, `UniversityExplainer`, `UniversityFlashcardDeck`, `UniversityQuiz` |
 
-## 4. EF Core Migrations (28 total)
+## 4. EF Core Migrations (29 total)
 
 - `20261125222000_InitialAuthAndAccounts`
 - `20261126120000_AddCalendarsAndEvents`
@@ -287,6 +287,7 @@
 - `20261217120000_AddUniversityActivityItemCompletion`
 - `20261217120100_AddFsrsMasteryAndReviewLog`
 - `20261217120200_AddExamScopeAndTargetMastery`
+- `20261217120300_AddDefaultNoteAgentVisibility`
 
 ## 5. MCP Server Tools (32 tools on `/mcp`)
 

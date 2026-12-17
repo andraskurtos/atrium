@@ -3117,6 +3117,12 @@ namespace Atrium.Api.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("default_ai_model_id");
 
+                    b.Property<bool>("DefaultAllowAgentRead")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("default_allow_agent_read");
+
                     b.Property<Guid?>("DefaultFastModelId")
                         .HasColumnType("uuid")
                         .HasColumnName("default_fast_model_id");

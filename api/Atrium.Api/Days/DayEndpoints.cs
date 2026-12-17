@@ -302,6 +302,9 @@ public static class DayEndpoints
                 ? parsedFm.Title.Trim()
                 : parsedDate.ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
             if (title.Length > 200) title = title[..200];
+            var defaultAllowAgentRead = (await db.UserPreferences
+                .AsNoTracking()
+                .FirstOrDefaultAsync(p => p.UserId == userId.Value, ct))?.DefaultAllowAgentRead ?? true;
 
             var created = new Note
             {
@@ -312,7 +315,7 @@ public static class DayEndpoints
                 Content = content,
                 ContentHash = NoteFrontmatter.ComputeContentHash(content),
                 Version = 1,
-                AllowAgentRead = true,
+                AllowAgentRead = defaultAllowAgentRead,
                 CreatedAt = now,
                 UpdatedAt = now,
             };

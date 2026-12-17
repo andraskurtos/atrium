@@ -277,6 +277,7 @@ export function App() {
     weekStartsOn: 'monday',
     timeFormat: '24h',
     requireAgentApproval: true,
+    defaultAllowAgentRead: true,
     morningBrief: true,
     eventReminders: true,
   });

@@ -111,7 +111,7 @@ export async function createNote(input: {
       learningCurriculumId: input.learningCurriculumId ?? null,
       learningTopicId: input.learningTopicId ?? null,
       content: input.content ?? '',
-      allowAgentRead: input.allowAgentRead ?? true,
+      allowAgentRead: input.allowAgentRead,
       syncToKnowledgeGraph: input.syncToKnowledgeGraph ?? null,
       noteKind: input.noteKind ?? null,
       readAloudScript: input.readAloudScript ?? null,
