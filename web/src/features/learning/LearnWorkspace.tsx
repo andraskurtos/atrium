@@ -2023,7 +2023,7 @@ export function LearnWorkspace({
           data-chat-open={chatLayout.isChatVisible ? 'true' : 'false'}
         >
           <SplitView
-            className={`learn-ws-split ${chatLayout.isTextbookFullWidth && !isClosingSidecar ? 'is-textbook-full-width' : ''}`}
+            className={`learn-ws-split ${chatLayout.isTextbookFullWidth ? 'is-textbook-full-width' : ''}`}
             side="right"
             pane={rightPaneNode}
           >

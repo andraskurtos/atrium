@@ -1154,4 +1154,29 @@ test('Learn workspace Tutor Q&A and textbook hide scrollbars and sidecar chat op
   assert.ok(closingSource.includes('beginClosingChat'));
   assert.ok(closingSource.includes('isClosingSidecar'));
   assert.ok(paneSource.includes("isClosing ? 'is-closing' : ''"));
+  assert.ok(
+    css.includes(
+      'transition: grid-template-columns 260ms var(--ease-spring);',
+    ),
+  );
+  assert.ok(
+    css.includes(
+      ".learn-ws-body[data-chat-open='false'] .learn-ws-split {\n    transition-duration: 220ms;",
+    ),
+  );
+  assert.ok(
+    css.includes(
+      '.learn-ws-split.is-textbook-full-width {\n  grid-template-columns: minmax(0, 1fr) minmax(0, 0fr);',
+    ),
+  );
+  const textbookRule = css.slice(
+    css.indexOf('.learn-textbook-pane {'),
+    css.indexOf('.learn-textbook-pane {') + 180,
+  );
+  assert.ok(!textbookRule.includes('border-right'));
+  assert.ok(
+    css.includes(
+      ".learn-ws-body[data-chat-mode='sidecar'] .learn-chat-pane {\n    margin: 12px 12px 12px 0;\n    min-width: 320px;",
+    ),
+  );
 });
