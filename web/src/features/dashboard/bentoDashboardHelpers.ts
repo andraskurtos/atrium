@@ -1,34 +1,5 @@
 import type { CalendarEvent } from '../../types/calendar';
-
-function utcDateToKey(date: Date): string {
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(date.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-function defaultEventOccursOnDateKey(evt: CalendarEvent, dateKey: string): boolean {
-  if (evt.isAllDay) {
-    const startKey = evt.startAt.slice(0, 10);
-    const endDate = new Date(evt.endAt);
-    const inclusiveEndDate = new Date(
-      Math.max(new Date(evt.startAt).getTime(), endDate.getTime() - 86_400_000),
-    );
-    const endKey = utcDateToKey(inclusiveEndDate);
-    return dateKey >= startKey && dateKey <= endKey;
-  }
-
-  const [year, month, day] = dateKey.split('-').map(Number);
-  const dayStartMs = new Date(year, month - 1, day, 0, 0, 0, 0).getTime();
-  const dayEndMs = new Date(year, month - 1, day + 1, 0, 0, 0, 0).getTime();
-  const evtStartMs = new Date(evt.startAt).getTime();
-  const evtEndMs = new Date(evt.endAt).getTime();
-
-  if (evtStartMs === evtEndMs) {
-    return evtStartMs >= dayStartMs && evtStartMs < dayEndMs;
-  }
-  return evtStartMs < dayEndMs && evtEndMs > dayStartMs;
-}
+import { eventOccursOnDateKey } from '../../shared/lib/dateTime.ts';
 
 /**
  * Filter calendar events to only visible, non-cancelled events occurring on
@@ -38,7 +9,7 @@ export function filterSelectedDayTimelineEvents(
   events: CalendarEvent[],
   visibleCalendarIds: ReadonlySet<string>,
   selectedDateKey: string,
-  occursOnDateKey: (evt: CalendarEvent, dateKey: string) => boolean = defaultEventOccursOnDateKey,
+  occursOnDateKey: (evt: CalendarEvent, dateKey: string) => boolean = eventOccursOnDateKey,
 ): CalendarEvent[] {
   return events
     .filter(

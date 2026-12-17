@@ -12,6 +12,8 @@ import { FormField } from '../../shared/components/FormField';
 import { FormFooter } from '../../shared/components/FormFooter';
 import { FormGrid } from '../../shared/components/FormGrid';
 import { SecretField } from '../../shared/components/SecretField';
+import { PasswordRules } from '../../shared/components/PasswordRules';
+import { evaluatePasswordRules } from '../../shared/lib/passwordRules';
 import {
   ArrowRightIcon,
   MoonIcon,
@@ -63,12 +65,7 @@ export function AuthScreen({
   const themeLabel =
     theme === 'light' ? 'Light' : theme === 'dark' ? 'Dark' : 'System';
 
-  const hasMinLength = password.length >= 12;
-  const hasMixedChars =
-    /[a-z]/.test(password) &&
-    /[A-Z]/.test(password) &&
-    /[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(password);
-  const passwordsMatch = password.length > 0 && password === confirmPassword;
+  const passwordRules = evaluatePasswordRules(password, confirmPassword);
 
   const switchMode = (next: AuthMode) => {
     setError('');
@@ -82,13 +79,13 @@ export function AuthScreen({
     setError('');
 
     if (mode !== 'login') {
-      if (!hasMinLength || !hasMixedChars) {
+      if (!passwordRules.hasMinLength || !passwordRules.hasMixedChars) {
         setError(
           'Use at least 12 characters with uppercase, lowercase, and a number or symbol.',
         );
         return;
       }
-      if (!passwordsMatch) {
+      if (!passwordRules.passwordsMatch) {
         setError('Passwords do not match.');
         return;
       }
@@ -314,32 +311,11 @@ export function AuthScreen({
                   required
                 />
 
-                <ul className="password-rules" aria-label="Password requirements">
-                  <li className={hasMinLength ? 'is-met' : ''}>
-                    <span
-                      className="status-dot"
-                      data-state={hasMinLength ? 'ok' : 'offline'}
-                      aria-hidden="true"
-                    />
-                    <span>At least 12 characters</span>
-                  </li>
-                  <li className={hasMixedChars ? 'is-met' : ''}>
-                    <span
-                      className="status-dot"
-                      data-state={hasMixedChars ? 'ok' : 'offline'}
-                      aria-hidden="true"
-                    />
-                    <span>Uppercase, lowercase, and number or symbol</span>
-                  </li>
-                  <li className={passwordsMatch ? 'is-met' : ''}>
-                    <span
-                      className="status-dot"
-                      data-state={passwordsMatch ? 'ok' : 'offline'}
-                      aria-hidden="true"
-                    />
-                    <span>Matches confirmation</span>
-                  </li>
-                </ul>
+                <PasswordRules
+                  hasMinLength={passwordRules.hasMinLength}
+                  hasMixedChars={passwordRules.hasMixedChars}
+                  passwordsMatch={passwordRules.passwordsMatch}
+                />
               </>
             )}
 

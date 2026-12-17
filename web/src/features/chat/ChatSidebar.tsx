@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { downloadAttachment } from '../notes/attachmentsClient';
-import { formatRelativeTime } from '../account/authClient';
+import { formatRelativeTime } from '../../shared/lib/dateTime';
 import { sanitizeMarkdownUrl } from '../notes/markdownUtils';
 import { useVoice } from './useVoice';
 import { ChatComposer } from './ChatComposer';
