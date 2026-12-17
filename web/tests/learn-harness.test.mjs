@@ -7,18 +7,30 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  beginPageGeneration,
   beginQuizResultSubmission,
   buildLearnScopeFromPreExamReadiness,
   buildLearnScopeFromTarget,
   buildLearnScopeSummary,
   buildNextPageAdvancePrompt,
+  completePageGeneration,
+  failPageGeneration,
   filterMessagesForLearnPage,
   finishQuizResultSubmission,
   formatQuotedSelection,
   getLearnStageIndex,
   getQuickRepliesForStage,
+  hasInFlightPageGeneration,
+  isPageGenerating,
+  resolveLearnFooterAction,
+  resolveLearnPagePlaceholderView,
   resolveLearnQuizCardState,
+  shouldShowFullStudyPlanPreview,
 } from '../src/features/learning/learnHelpers.ts';
+import {
+  LearnFooterPageControl,
+  LearnUnpublishedPagePlaceholder,
+} from '../src/features/learning/LearnPageGenerationControls.ts';
 import {
   createReadingMarkdownComponents,
   readingRehypePlugins,
@@ -192,6 +204,252 @@ test('buildNextPageAdvancePrompt excludes page_generation messages from learner 
   );
   assert.ok(prompt.includes('Why does BFS use a queue?'));
   assert.ok(!prompt.includes('Generate Page 1.'));
+});
+
+test('resolveLearnFooterAction models generate-next, generating, turn-page, failure retry, and last-Page wrap-up', () => {
+  const base = {
+    stage: 'teaching',
+    pageCount: 3,
+    activePageIndex: 0,
+    nextPagePublished: false,
+    generationState: {},
+  };
+
+  assert.deepEqual(resolveLearnFooterAction(base), {
+    kind: 'generate',
+    label: 'Generate Page 2',
+    disabled: false,
+    targetPageIndex: 1,
+    error: null,
+  });
+
+  let state = beginPageGeneration({}, 1);
+  assert.equal(isPageGenerating(state, 1), true);
+  assert.equal(isPageGenerating(state, 0), false);
+  assert.equal(hasInFlightPageGeneration(state), true);
+  assert.deepEqual(resolveLearnFooterAction({ ...base, generationState: state }), {
+    kind: 'generating',
+    label: 'Generating Page 2…',
+    disabled: true,
+    targetPageIndex: 1,
+    error: null,
+  });
+
+  state = completePageGeneration(state, 1);
+  assert.equal(isPageGenerating(state, 1), false);
+  assert.equal(hasInFlightPageGeneration(state), false);
+  assert.deepEqual(
+    resolveLearnFooterAction({ ...base, nextPagePublished: true, generationState: state }),
+    {
+      kind: 'turn-page',
+      label: 'Page 2 →',
+      disabled: false,
+      targetPageIndex: 1,
+      error: null,
+    },
+  );
+  assert.equal(resolveLearnFooterAction({ ...base, generationState: state }).kind, 'turn-page');
+
+  state = failPageGeneration(state, 1, 'Tutor offline');
+  assert.equal(hasInFlightPageGeneration(state), false);
+  assert.deepEqual(resolveLearnFooterAction({ ...base, generationState: state }), {
+    kind: 'generate',
+    label: 'Generate Page 2',
+    disabled: false,
+    targetPageIndex: 1,
+    error: 'Tutor offline',
+  });
+
+  assert.deepEqual(
+    resolveLearnFooterAction({ stage: 'teaching', pageCount: 1, activePageIndex: 0, nextPagePublished: false }),
+    {
+      kind: 'wrap-up',
+      label: 'Wrap Up & Verify →',
+      disabled: false,
+      targetPageIndex: null,
+      error: null,
+    },
+  );
+  assert.equal(resolveLearnFooterAction({ ...base, stage: 'planning' }), null);
+  assert.equal(resolveLearnFooterAction({ ...base, pageCount: 0, activePageIndex: 0 }), null);
+});
+
+test('Study Plan preview only shows during planning / before pages; teaching unpublished pages get a compact placeholder', () => {
+  assert.equal(shouldShowFullStudyPlanPreview('planning', false), true);
+  assert.equal(shouldShowFullStudyPlanPreview('planning', true), true);
+  assert.equal(shouldShowFullStudyPlanPreview('teaching', true), false);
+  assert.equal(shouldShowFullStudyPlanPreview('teaching', false), true);
+  assert.equal(shouldShowFullStudyPlanPreview('verifying', true), false);
+
+  const publishedPage = {
+    pageIndex: 1,
+    title: 'DFS & Recursion',
+    objective: 'Master call-stack traversal.',
+    markdownContent: '# DFS',
+  };
+  assert.equal(
+    resolveLearnPagePlaceholderView({ stage: 'teaching', pageCount: 3, activePage: publishedPage }),
+    null,
+  );
+  assert.equal(
+    resolveLearnPagePlaceholderView({ stage: 'planning', pageCount: 3, activePage: { ...publishedPage, markdownContent: null } }),
+    null,
+  );
+
+  const unpublishedPage = { ...publishedPage, markdownContent: null };
+  const view = resolveLearnPagePlaceholderView({
+    stage: 'teaching',
+    pageCount: 3,
+    activePage: unpublishedPage,
+  });
+  assert.match(view.kicker, /Page 2 of 3/);
+  assert.equal(view.heading, 'Page 2: DFS & Recursion');
+  assert.equal(view.objective, 'Master call-stack traversal.');
+  assert.equal(view.buttonLabel, 'Generate Page 2');
+  assert.equal(view.buttonDisabled, false);
+  assert.equal(view.generating, false);
+  assert.equal(view.error, null);
+
+  const generating = resolveLearnPagePlaceholderView({
+    stage: 'teaching',
+    pageCount: 3,
+    activePage: unpublishedPage,
+    generationState: beginPageGeneration({}, 1),
+  });
+  assert.equal(generating.generating, true);
+  assert.equal(generating.buttonDisabled, true);
+  assert.equal(generating.buttonLabel, 'Generating Page 2…');
+
+  const failed = resolveLearnPagePlaceholderView({
+    stage: 'teaching',
+    pageCount: 3,
+    activePage: unpublishedPage,
+    generationState: failPageGeneration({}, 1, 'Network down'),
+  });
+  assert.equal(failed.generating, false);
+  assert.equal(failed.buttonDisabled, false);
+  assert.equal(failed.buttonLabel, 'Generate Page 2');
+  assert.equal(failed.error, 'Network down');
+});
+
+test('SSR: LearnFooterPageControl renders generating disabled state, turn-page state, and inline failure retry', () => {
+  const generatingHtml = renderToStaticMarkup(
+    createElement(LearnFooterPageControl, {
+      action: {
+        kind: 'generating',
+        label: 'Generating Page 2…',
+        disabled: true,
+        targetPageIndex: 1,
+        error: null,
+      },
+      onAction: () => {},
+    }),
+  );
+  assert.match(generatingHtml, /learn-footer-next-group/);
+  assert.match(generatingHtml, /Generating Page 2…/);
+  assert.match(generatingHtml, /disabled=""/);
+  assert.doesNotMatch(generatingHtml, /role="alert"/);
+
+  const turnHtml = renderToStaticMarkup(
+    createElement(LearnFooterPageControl, {
+      action: {
+        kind: 'turn-page',
+        label: 'Page 2 →',
+        disabled: false,
+        targetPageIndex: 1,
+        error: null,
+      },
+      onAction: () => {},
+    }),
+  );
+  assert.match(turnHtml, /Page 2 →/);
+  assert.doesNotMatch(turnHtml, /disabled/);
+  assert.doesNotMatch(turnHtml, /role="alert"/);
+
+  const failedHtml = renderToStaticMarkup(
+    createElement(LearnFooterPageControl, {
+      action: {
+        kind: 'generate',
+        label: 'Generate Page 2',
+        disabled: false,
+        targetPageIndex: 1,
+        error: 'Tutor offline',
+      },
+      onAction: () => {},
+      onRetry: () => {},
+    }),
+  );
+  assert.match(failedHtml, /role="alert"/);
+  assert.match(failedHtml, /Tutor offline/);
+  assert.match(failedHtml, />Retry</);
+  assert.match(failedHtml, /Generate Page 2/);
+  assert.doesNotMatch(failedHtml, /disabled/);
+});
+
+test('SSR: LearnUnpublishedPagePlaceholder renders compact placeholder with Generate Page button and generating disabled state', () => {
+  const baseView = {
+    kicker: 'Page 2 of 3 · Not yet published',
+    heading: 'Page 2: DFS & Recursion',
+    objective: 'Master call-stack traversal.',
+    buttonLabel: 'Generate Page 2',
+    buttonDisabled: false,
+    generating: false,
+    error: null,
+  };
+  const html = renderToStaticMarkup(
+    createElement(LearnUnpublishedPagePlaceholder, {
+      view: baseView,
+      onGenerate: () => {},
+    }),
+  );
+  assert.match(html, /learn-page-placeholder/);
+  assert.match(html, /Page 2 of 3 · Not yet published/);
+  assert.match(html, /Page 2: DFS &amp; Recursion/);
+  assert.match(html, /Master call-stack traversal\./);
+  assert.match(html, />Generate Page 2</);
+  assert.doesNotMatch(html, /learn-plan-outline-list/);
+
+  const generatingHtml = renderToStaticMarkup(
+    createElement(LearnUnpublishedPagePlaceholder, {
+      view: {
+        ...baseView,
+        buttonLabel: 'Generating Page 2…',
+        buttonDisabled: true,
+        generating: true,
+      },
+      onGenerate: () => {},
+    }),
+  );
+  assert.match(generatingHtml, /Generating Page 2…/);
+  assert.match(generatingHtml, /disabled=""/);
+
+  const failedHtml = renderToStaticMarkup(
+    createElement(LearnUnpublishedPagePlaceholder, {
+      view: { ...baseView, error: 'Network down' },
+      onGenerate: () => {},
+    }),
+  );
+  assert.match(failedHtml, /role="alert"/);
+  assert.match(failedHtml, /Network down/);
+  assert.match(failedHtml, />Generate Page 2</);
+});
+
+test('LearnWorkspace wires silent next-Page generation, aborts on close, and locks only Tutor Q&A', () => {
+  const __dirname = dirname(fileURLToPath(import.meta.url));
+  const wsSource = readFileSync(
+    resolve(__dirname, '..', 'src', 'features', 'learning', 'LearnWorkspace.tsx'),
+    'utf8',
+  );
+  assert.match(wsSource, /resolveLearnFooterAction\(/);
+  assert.match(wsSource, /resolveLearnPagePlaceholderView\(/);
+  assert.match(wsSource, /shouldShowFullStudyPlanPreview\(/);
+  assert.match(wsSource, /hasInFlightPageGeneration\(/);
+  assert.match(wsSource, /pageGenAbortRef/);
+  assert.match(wsSource, /abortPageGeneration/);
+  assert.match(wsSource, /LearnFooterPageControl/);
+  assert.match(wsSource, /LearnUnpublishedPagePlaceholder/);
+  assert.match(wsSource, /<ChatComposer[\s\S]*?disabled=\{isPageGenerating\}/);
+  assert.match(wsSource, /disabled=\{qaDisabled\}/);
 });
 
 test('formatQuotedSelection collapses whitespace, clamps >240 chars, and produces a Markdown blockquote', () => {

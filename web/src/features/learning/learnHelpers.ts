@@ -309,6 +309,207 @@ export function buildNextPageAdvancePrompt(
   return result.length <= 800 ? result : `${result.slice(0, 799).trimEnd()}…`;
 }
 
+export type LearnPageGenerationPhase = 'generating' | 'ready' | 'failed';
+
+export interface LearnPageGenerationEntry {
+  phase: LearnPageGenerationPhase;
+  error: string | null;
+}
+
+export type LearnPageGenerationState = Readonly<
+  Record<number, LearnPageGenerationEntry>
+>;
+
+export function beginPageGeneration(
+  state: LearnPageGenerationState,
+  targetPageIndex: number,
+): LearnPageGenerationState {
+  return {
+    ...state,
+    [targetPageIndex]: { phase: 'generating', error: null },
+  };
+}
+
+export function completePageGeneration(
+  state: LearnPageGenerationState,
+  targetPageIndex: number,
+): LearnPageGenerationState {
+  return {
+    ...state,
+    [targetPageIndex]: { phase: 'ready', error: null },
+  };
+}
+
+export function failPageGeneration(
+  state: LearnPageGenerationState,
+  targetPageIndex: number,
+  error: string,
+): LearnPageGenerationState {
+  return {
+    ...state,
+    [targetPageIndex]: {
+      phase: 'failed',
+      error: error.trim() || `Could not generate Page ${targetPageIndex + 1}.`,
+    },
+  };
+}
+
+export function isPageGenerating(
+  state: LearnPageGenerationState,
+  pageIndex: number,
+): boolean {
+  return state[pageIndex]?.phase === 'generating';
+}
+
+export function hasInFlightPageGeneration(
+  state: LearnPageGenerationState,
+): boolean {
+  return Object.values(state).some((entry) => entry.phase === 'generating');
+}
+
+export type LearnFooterActionKind =
+  | 'generate'
+  | 'generating'
+  | 'turn-page'
+  | 'wrap-up';
+
+export interface LearnFooterAction {
+  kind: LearnFooterActionKind;
+  label: string;
+  disabled: boolean;
+  targetPageIndex: number | null;
+  error: string | null;
+}
+
+export interface ResolveLearnFooterActionInput {
+  stage: string;
+  pageCount: number;
+  activePageIndex: number;
+  nextPagePublished?: boolean | null;
+  generationState?: LearnPageGenerationState;
+}
+
+export function resolveLearnFooterAction(
+  input: ResolveLearnFooterActionInput,
+): LearnFooterAction | null {
+  if (
+    input.stage !== 'teaching' ||
+    input.pageCount <= 0 ||
+    input.activePageIndex < 0 ||
+    input.activePageIndex >= input.pageCount
+  ) {
+    return null;
+  }
+
+  const nextIdx = input.activePageIndex + 1;
+  if (nextIdx >= input.pageCount) {
+    return {
+      kind: 'wrap-up',
+      label: 'Wrap Up & Verify →',
+      disabled: false,
+      targetPageIndex: null,
+      error: null,
+    };
+  }
+
+  const nextPageNumber = nextIdx + 1;
+  const entry = input.generationState?.[nextIdx];
+  if (entry?.phase === 'generating') {
+    return {
+      kind: 'generating',
+      label: `Generating Page ${nextPageNumber}…`,
+      disabled: true,
+      targetPageIndex: nextIdx,
+      error: null,
+    };
+  }
+
+  if (entry?.phase === 'ready' || input.nextPagePublished) {
+    return {
+      kind: 'turn-page',
+      label: `Page ${nextPageNumber} →`,
+      disabled: false,
+      targetPageIndex: nextIdx,
+      error: null,
+    };
+  }
+
+  const error =
+    entry?.phase === 'failed'
+      ? (entry.error ?? `Could not generate Page ${nextPageNumber}. Please retry.`)
+      : null;
+  return {
+    kind: 'generate',
+    label: `Generate Page ${nextPageNumber}`,
+    disabled: false,
+    targetPageIndex: nextIdx,
+    error,
+  };
+}
+
+export function shouldShowFullStudyPlanPreview(
+  stage: string,
+  hasPages: boolean,
+): boolean {
+  return stage === 'planning' || (stage === 'teaching' && !hasPages);
+}
+
+export interface LearnPagePlaceholderView {
+  kicker: string;
+  heading: string;
+  objective: string | null;
+  buttonLabel: string;
+  buttonDisabled: boolean;
+  generating: boolean;
+  error: string | null;
+}
+
+export interface ResolveLearnPagePlaceholderInput {
+  stage: string;
+  pageCount: number;
+  activePage: Pick<
+    LearnPage,
+    'pageIndex' | 'title' | 'objective' | 'markdownContent'
+  > | null;
+  generationState?: LearnPageGenerationState;
+}
+
+export function resolveLearnPagePlaceholderView(
+  input: ResolveLearnPagePlaceholderInput,
+): LearnPagePlaceholderView | null {
+  if (
+    input.stage !== 'teaching' ||
+    !input.activePage ||
+    input.activePage.markdownContent
+  ) {
+    return null;
+  }
+
+  const state = input.generationState ?? {};
+  const pageIndex = input.activePage.pageIndex;
+  const pageNumber = pageIndex + 1;
+  const entry = state[pageIndex];
+  const generating = entry?.phase === 'generating';
+  const otherGenerating = hasInFlightPageGeneration(state) && !generating;
+  const title = input.activePage.title?.trim();
+  const objective = input.activePage.objective?.trim();
+
+  return {
+    kicker: `Page ${pageNumber} of ${input.pageCount} · Not yet published`,
+    heading: title ? `Page ${pageNumber}: ${title}` : `Page ${pageNumber}`,
+    objective: objective || null,
+    buttonLabel: generating
+      ? `Generating Page ${pageNumber}…`
+      : `Generate Page ${pageNumber}`,
+    buttonDisabled: generating || otherGenerating,
+    generating,
+    error:
+      entry?.phase === 'failed'
+        ? (entry.error ?? `Could not generate Page ${pageNumber}. Please retry.`)
+        : null,
+  };
+}
+
 export function resolveLearnQuizCardState(
   session: Pick<
     LearnSessionDetail,

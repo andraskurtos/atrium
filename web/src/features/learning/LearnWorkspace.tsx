@@ -42,18 +42,31 @@ import {
 } from './learnClient';
 import {
   LEARN_STAGE_PIPELINE,
+  beginPageGeneration,
   beginQuizResultSubmission,
   buildLearnScopeSummary,
   buildNextPageAdvancePrompt,
+  completePageGeneration,
+  failPageGeneration,
   filterMessagesForLearnPage,
   finishQuizResultSubmission,
+  hasInFlightPageGeneration,
+  isHiddenLearnMessage,
+  resolveLearnFooterAction,
+  resolveLearnPagePlaceholderView,
   resolveLearnWorkspaceChatLayout,
   formatLearnStageLabel,
   formatQuotedSelection,
   getLearnStageIndex,
   getQuickRepliesForStage,
   resolveLearnQuizCardState,
+  shouldShowFullStudyPlanPreview,
+  type LearnPageGenerationState,
 } from './learnHelpers';
+import {
+  LearnFooterPageControl,
+  LearnUnpublishedPagePlaceholder,
+} from './LearnPageGenerationControls';
 import {
   createReadingMarkdownComponents,
   readingRehypePlugins,
@@ -213,6 +226,9 @@ export function LearnWorkspace({
 
   const [streaming, setStreaming] = useState(false);
   const [streamingHiddenTurn, setStreamingHiddenTurn] = useState(false);
+  const [pageGeneration, setPageGeneration] = useState<LearnPageGenerationState>({});
+  const isPageGenerating = hasInFlightPageGeneration(pageGeneration);
+  const qaDisabled = streaming || isPageGenerating;
   const [statusText, setStatusText] = useState<string | null>(null);
   const [streamingReplyText, setStreamingReplyText] = useState('');
   const [streamingReasoning, setStreamingReasoning] = useState('');
@@ -235,8 +251,13 @@ export function LearnWorkspace({
   const findLatestSpeakableAssistantId = (list: ChatMessage[]): string | null =>
     [...list]
       .reverse()
-      .find((m) => m.role === 'assistant' && !m.error && m.content.trim().length > 0)
-      ?.id ?? null;
+      .find(
+        (m) =>
+          m.role === 'assistant' &&
+          !m.error &&
+          !isHiddenLearnMessage(m) &&
+          m.content.trim().length > 0,
+      )?.id ?? null;
   const chatAttachments = useChatAttachments();
   const {
     pendingAttachments,
@@ -277,6 +298,7 @@ export function LearnWorkspace({
   );
 
   const abortRef = useRef<AbortController | null>(null);
+  const pageGenAbortRef = useRef<AbortController | null>(null);
   const loadSeqRef = useRef(0);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
@@ -288,6 +310,8 @@ export function LearnWorkspace({
   const consumedAutoPromptKeyRef = useRef<string | null>(null);
   const mobilePaneRef = useRef(mobilePane);
   mobilePaneRef.current = mobilePane;
+  const activePageIndexRef = useRef(activePageIndex);
+  activePageIndexRef.current = activePageIndex;
   const activeSessionIdRef = useRef<string | null>(sessionId);
   activeSessionIdRef.current = isOpen ? sessionId : null;
   const scratchpadLoadedSessionRef = useRef<string | null>(null);
@@ -368,10 +392,17 @@ export function LearnWorkspace({
     setStatusText(null);
   }, []);
 
+  const abortPageGeneration = useCallback(() => {
+    pageGenAbortRef.current?.abort();
+    pageGenAbortRef.current = null;
+    setPageGeneration({});
+  }, []);
+
   // Load LearnSessionDetail when sessionId opens or changes
   useEffect(() => {
     if (!isOpen || !sessionId) {
       abortCurrentStream();
+      abortPageGeneration();
       setSession(null);
       setLoadError(null);
       setFloatingAsk(null);
@@ -390,6 +421,7 @@ export function LearnWorkspace({
     }
 
     abortCurrentStream();
+    abortPageGeneration();
     setFloatingAsk(null);
     setPdfPreview(null);
     setPdfLoadError(null);
@@ -653,7 +685,7 @@ export function LearnWorkspace({
         advanceToPageIndex?: number | null;
       },
     ) => {
-      if (!session || streaming) return;
+      if (!session || streaming || isPageGenerating) return;
       const trimmed = message.trim();
       if (!trimmed) return;
 
@@ -833,9 +865,154 @@ export function LearnWorkspace({
     [
       activePageIndex,
       enableWebSearch,
+      isPageGenerating,
       onRefreshDomain,
       onSessionMutated,
       reloadSessionQuietly,
+      selectedModelId,
+      session,
+      streaming,
+    ],
+  );
+
+  const startSilentPageGeneration = useCallback(
+    async (targetPageIndex: number) => {
+      if (!session || streaming || isPageGenerating || pageGenAbortRef.current) return;
+      if (targetPageIndex < 0 || targetPageIndex >= session.pages.length) return;
+      const targetPage = session.pages[targetPageIndex];
+      if (!targetPage || targetPage.markdownContent) return;
+
+      const previousPage =
+        targetPageIndex > 0 ? (session.pages[targetPageIndex - 1] ?? null) : null;
+      const pageMessages = previousPage
+        ? filterMessagesForLearnPage(
+            session.messages,
+            previousPage.pageIndex,
+            false,
+          )
+        : [];
+      const prompt =
+        targetPageIndex === 0
+          ? 'Approve the study plan and generate Page 1 now!'
+          : buildNextPageAdvancePrompt(previousPage, targetPage, pageMessages);
+
+      setPageGeneration((prev) =>
+        beginPageGeneration(prev, targetPageIndex),
+      );
+
+      const ctrl = new AbortController();
+      pageGenAbortRef.current = ctrl;
+      const targetPageNumber = targetPageIndex + 1;
+      let receivedStreamError = false;
+      let failureMessage: string | null = null;
+      let publishedSeen = false;
+
+      try {
+        await streamLearnTurn(session.id, {
+          message: prompt,
+          pageIndex: targetPageIndex,
+          eventKind: 'page_generation',
+          modelId: selectedModelId,
+          enableWebSearch: enableWebSearch && session.scope.allowWebSearch,
+          signal: ctrl.signal,
+          onLearnState: (updatedSession) => {
+            if (ctrl.signal.aborted) return;
+            if (updatedSession.pages[targetPageIndex]?.markdownContent) {
+              publishedSeen = true;
+            }
+            setSession((prev) => {
+              if (
+                mobilePaneRef.current === 'chat' &&
+                prev &&
+                targetPageIndex === activePageIndexRef.current &&
+                updatedSession.pages[targetPageIndex]?.markdownContent !==
+                  prev.pages[targetPageIndex]?.markdownContent
+              ) {
+                setUnreadTextbookUpdate(true);
+              }
+              return updatedSession;
+            });
+            if (
+              updatedSession.stage === 'verifying' ||
+              updatedSession.stage === 'completed'
+            ) {
+              setShowAllMessages(true);
+            }
+            onSessionMutated?.(updatedSession);
+          },
+          onStatus: () => {},
+          onReasoning: () => {},
+          onDelta: () => {},
+          onCitations: () => {},
+          onMutation: (mut) => onRefreshDomain?.(mut.domain),
+          onError: (errMsg) => {
+            receivedStreamError = true;
+            failureMessage =
+              errMsg || `Could not generate Page ${targetPageNumber}.`;
+          },
+        });
+      } catch (err) {
+        if ((err as Error).name !== 'AbortError' && !receivedStreamError) {
+          failureMessage = errorMessage(
+            err,
+            `Could not generate Page ${targetPageNumber}.`,
+          );
+        }
+      } finally {
+        if (pageGenAbortRef.current === ctrl) {
+          pageGenAbortRef.current = null;
+        }
+      }
+
+      if (ctrl.signal.aborted || activeSessionIdRef.current !== session.id) {
+        return;
+      }
+
+      let fresh: LearnSessionDetail | null = null;
+      try {
+        fresh = await getLearnSession(session.id);
+      } catch {
+        // Keep the locally observed generation state if the refresh fails.
+      }
+
+      if (ctrl.signal.aborted || activeSessionIdRef.current !== session.id) {
+        return;
+      }
+
+      if (fresh) {
+        setSession(fresh);
+        onSessionMutated?.(fresh);
+      }
+
+      const targetPublished = Boolean(
+        fresh?.pages[targetPageIndex]?.markdownContent ?? publishedSeen,
+      );
+
+      if (targetPublished) {
+        setPageGeneration((prev) =>
+          completePageGeneration(prev, targetPageIndex),
+        );
+        if (fresh?.stage === 'completed') {
+          onRefreshDomain?.('learning');
+          onRefreshDomain?.('university');
+        }
+        return;
+      }
+
+      setPageGeneration((prev) =>
+        failPageGeneration(
+          prev,
+          targetPageIndex,
+          failureMessage ??
+            `Page ${targetPageNumber} was not published. Please retry.`,
+        ),
+      );
+    },
+    [
+      enableWebSearch,
+      isPageGenerating,
+      onRefreshDomain,
+      onSessionMutated,
       selectedModelId,
       session,
       streaming,
@@ -1038,12 +1215,18 @@ export function LearnWorkspace({
     }
   }
 
-  async function handleNextPage() {
+  function handleFooterAction() {
     if (!session) return;
-    const currentPage = session.pages[activePageIndex] ?? null;
-    const nextIdx = activePageIndex + 1;
-    if (nextIdx >= session.pages.length) {
-      // Last page -> ask tutor to wrap up teaching & verify
+    const currentNextPage = session.pages[activePageIndex + 1] ?? null;
+    const action = resolveLearnFooterAction({
+      stage: session.stage,
+      pageCount: session.pages.length,
+      activePageIndex,
+      nextPagePublished: Boolean(currentNextPage?.markdownContent),
+      generationState: pageGeneration,
+    });
+    if (!action) return;
+    if (action.kind === 'wrap-up') {
       void runStreamTurn(
         session.goalKind === 'deepen'
           ? 'Ready to wrap up the teaching phase and summarize key takeaways.'
@@ -1052,25 +1235,13 @@ export function LearnWorkspace({
       );
       return;
     }
-
-    const nextPage = session.pages[nextIdx];
-    await handleSelectPage(nextIdx);
-    if (!nextPage.markdownContent) {
-      const pageMessages = filterMessagesForLearnPage(
-        session.messages,
-        activePageIndex,
-        false,
-      );
-      const prompt = buildNextPageAdvancePrompt(
-        currentPage,
-        nextPage,
-        pageMessages,
-      );
-      void runStreamTurn(prompt, {
-        pageIndex: activePageIndex,
-        eventKind: 'page_generation',
-        advanceToPageIndex: nextIdx,
-      });
+    if (action.targetPageIndex === null) return;
+    if (action.kind === 'turn-page') {
+      void handleSelectPage(action.targetPageIndex);
+      return;
+    }
+    if (action.kind === 'generate') {
+      void startSilentPageGeneration(action.targetPageIndex);
     }
   }
 
@@ -1079,18 +1250,20 @@ export function LearnWorkspace({
     if (!isOpen) {
       setVoiceMode(false);
       seededSessionIdRef.current = null;
+      abortPageGeneration();
       voice.stopSpeaking();
       voice.cancelListening();
     }
-  }, [isOpen, voice.cancelListening, voice.stopSpeaking]);
+  }, [abortPageGeneration, isOpen, voice.cancelListening, voice.stopSpeaking]);
 
   useEffect(() => {
     return () => {
+      abortPageGeneration();
       if (voiceBannerTimerRef.current !== null) {
         window.clearTimeout(voiceBannerTimerRef.current);
       }
     };
-  }, []);
+  }, [abortPageGeneration]);
 
   useEffect(() => {
     voice.stopSpeaking();
@@ -1119,7 +1292,7 @@ export function LearnWorkspace({
       voiceBannerTimerRef.current = null;
       setVoiceHeardBanner((prev) => (prev === trimmed ? null : prev));
     }, 4500);
-    if (voiceModeRef.current && !streaming) {
+    if (voiceModeRef.current && !qaDisabled) {
       void runStreamTurn(trimmed, {
         pageIndex: session?.stage === 'teaching' ? activePageIndex : null,
       });
@@ -1130,11 +1303,17 @@ export function LearnWorkspace({
   handleVoiceTurnTranscriptRef.current = handleVoiceTurnTranscript;
 
   useEffect(() => {
-    if (!isOpen || !voiceMode || streaming || loadingSession || !session) return;
+    if (!isOpen || !voiceMode || qaDisabled || loadingSession || !session) return;
     if (seededSessionIdRef.current !== session.id) return;
     const latestAssistant = [...session.messages]
       .reverse()
-      .find((m) => m.role === 'assistant' && !m.error && m.content.trim().length > 0);
+      .find(
+        (m) =>
+          m.role === 'assistant' &&
+          !m.error &&
+          !isHiddenLearnMessage(m) &&
+          m.content.trim().length > 0,
+      );
     if (!latestAssistant) return;
     if (lastSpokenAssistantIdRef.current === latestAssistant.id) return;
     lastSpokenAssistantIdRef.current = latestAssistant.id;
@@ -1144,13 +1323,13 @@ export function LearnWorkspace({
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Justification: auto-speak triggers specifically when streaming finishes on a new assistant message in Voice Mode.
-  }, [isOpen, voiceMode, streaming, loadingSession, session?.id, session?.messages]);
+  }, [isOpen, voiceMode, qaDisabled, streaming, loadingSession, session?.id, session?.messages]);
 
   function handleComposerSubmit() {
     voice.stopSpeaking();
     voice.cancelListening();
     const trimmed = draft.trim();
-    if ((!trimmed && pendingAttachments.length === 0) || streaming || uploadingFiles) {
+    if ((!trimmed && pendingAttachments.length === 0) || qaDisabled || uploadingFiles) {
       return;
     }
     const attached = pendingAttachments;
@@ -1166,7 +1345,7 @@ export function LearnWorkspace({
   }
 
   function handleComposerVisionChip(prompt: string) {
-    if (streaming || pendingAttachments.length === 0) return;
+    if (qaDisabled || pendingAttachments.length === 0) return;
     const attached = pendingAttachments;
     clearAttachments();
     setShowVisionChips(false);
@@ -1179,7 +1358,7 @@ export function LearnWorkspace({
   function handleCheckInSubmit(e: FormEvent) {
     e.preventDefault();
     const trimmed = checkInInput.trim();
-    if (!trimmed || streaming || !session) return;
+    if (!trimmed || qaDisabled || !session) return;
     setCheckInInput('');
     if (typeof window !== 'undefined' && window.innerWidth < 900) {
       setMobilePane('chat');
@@ -1369,11 +1548,26 @@ export function LearnWorkspace({
   );
   const nextPage =
     session && hasNextPage ? session.pages[activePageIndex + 1] : null;
-  const isWaitingForPlanApproval = Boolean(
-    session &&
-      (session.stage === 'planning' ||
-        (session.stage === 'teaching' && hasPages && !activePage?.markdownContent)),
+  const showFullPlanPreview = Boolean(
+    session && shouldShowFullStudyPlanPreview(session.stage, hasPages),
   );
+  const placeholderView = session
+    ? resolveLearnPagePlaceholderView({
+        stage: session.stage,
+        pageCount: session.pages.length,
+        activePage,
+        generationState: pageGeneration,
+      })
+    : null;
+  const footerAction = session
+    ? resolveLearnFooterAction({
+        stage: session.stage,
+        pageCount: session.pages.length,
+        activePageIndex,
+        nextPagePublished: Boolean(nextPage?.markdownContent),
+        generationState: pageGeneration,
+      })
+    : null;
 
   const visionActiveModel = pendingAttachments.some((a) => a.kind === 'image')
     ? models.find((m) => m.id === selectedModelId) ??
@@ -1857,8 +2051,8 @@ export function LearnWorkspace({
                 </div>
               )}
 
-              {/* Plan Preview Card (in planning OR before a page is published) */}
-              {isWaitingForPlanApproval && (
+              {/* Plan Preview Card (planning / before any Page exists) */}
+              {showFullPlanPreview && (
                 <div className="learn-stage-card">
                   <span className="kicker">
                     {session.pages.length > 0
@@ -1926,6 +2120,19 @@ export function LearnWorkspace({
                     </>
                   )}
                 </div>
+              )}
+
+              {/* Compact placeholder for an unpublished teaching-stage Page */}
+              {placeholderView && (
+                <LearnUnpublishedPagePlaceholder
+                  view={placeholderView}
+                  disabled={streaming}
+                  onGenerate={() => {
+                    if (activePage) {
+                      void startSilentPageGeneration(activePage.pageIndex);
+                    }
+                  }}
+                />
               )}
 
               {/* Active Published Textbook Page */}
@@ -2142,12 +2349,12 @@ export function LearnWorkspace({
                           value={checkInInput}
                           onChange={(e) => setCheckInInput(e.target.value)}
                           placeholder="Explain in your own words…"
-                          disabled={streaming}
+                          disabled={qaDisabled}
                         />
                         <button
                           type="submit"
                           className="btn btn-primary btn-compact"
-                          disabled={streaming || !checkInInput.trim()}
+                          disabled={qaDisabled || !checkInInput.trim()}
                         >
                           Check
                         </button>
@@ -2234,19 +2441,22 @@ export function LearnWorkspace({
                 )}
               </div>
 
-              {session.stage === 'teaching' && hasPages && (
-                <button
-                  type="button"
-                  className="btn btn-primary btn-compact"
-                  disabled={streaming}
-                  onClick={() => void handleNextPage()}
-                >
-                  {hasNextPage
-                    ? nextPage?.markdownContent
-                      ? `Page ${nextPage.pageIndex + 1} →`
-                      : `Next: ${nextPage?.title ?? 'Page'} →`
-                    : 'Wrap Up & Verify →'}
-                </button>
+              {session.stage === 'teaching' && hasPages && footerAction && (
+                <LearnFooterPageControl
+                  action={footerAction}
+                  disabled={
+                    streaming ||
+                    (isPageGenerating && footerAction.kind !== 'turn-page')
+                  }
+                  onAction={handleFooterAction}
+                  onRetry={() => {
+                    if (footerAction.targetPageIndex !== null) {
+                      void startSilentPageGeneration(
+                        footerAction.targetPageIndex,
+                      );
+                    }
+                  }}
+                />
               )}
 
               {session.stage !== 'teaching' && hasNextPage && (
@@ -2429,7 +2639,7 @@ export function LearnWorkspace({
                         key={chip}
                         type="button"
                         className="btn btn-ghost btn-xs learn-quick-reply-chip"
-                        disabled={streaming}
+                        disabled={qaDisabled}
                         onClick={() => handleComposerVisionChip(chip)}
                       >
                         <SparklesIcon width={12} height={12} />
@@ -2446,7 +2656,7 @@ export function LearnWorkspace({
                       key={qr.label}
                       type="button"
                       className="btn btn-ghost btn-xs learn-quick-reply-chip"
-                      disabled={streaming}
+                      disabled={qaDisabled}
                       onClick={() =>
                         void runStreamTurn(qr.prompt, {
                           eventKind: qr.eventKind ?? null,
@@ -2471,6 +2681,7 @@ export function LearnWorkspace({
                 onDraftChange={setDraft}
                 onSubmit={handleComposerSubmit}
                 streaming={streaming}
+                disabled={isPageGenerating}
                 onStop={abortCurrentStream}
                 accept="image/*,.pdf,.docx,.pptx,.txt,.md,.csv,.json,.ics"
                 placeholder="Ask a question about this page…"
@@ -2480,7 +2691,7 @@ export function LearnWorkspace({
                   type="button"
                   className="btn btn-ghost btn-xs learn-attach-btn"
                   onClick={() => openFilePicker()}
-                  disabled={streaming || uploadingFiles}
+                  disabled={qaDisabled || uploadingFiles}
                   title="Attach image or document"
                   aria-label="Attach image or document"
                 >

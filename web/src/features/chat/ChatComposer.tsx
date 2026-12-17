@@ -26,6 +26,7 @@ export interface ChatComposerProps {
   onDraftChange: (value: string) => void;
   onSubmit: () => void;
   streaming: boolean;
+  disabled?: boolean;
   onStop: () => void;
   accept: string;
   placeholder: string;
@@ -46,6 +47,7 @@ export function ChatComposer({
   onDraftChange,
   onSubmit,
   streaming,
+  disabled = false,
   onStop,
   accept,
   placeholder,
@@ -58,11 +60,11 @@ export function ChatComposer({
   const isLearn = variant === 'learn';
   const resolvedMaxTextareaHeight = isLearn ? 120 : 140;
   const textareaDisabled = isLearn
-    ? streaming
-    : !isConfigured || streaming || loadingThread;
+    ? streaming || disabled
+    : !isConfigured || streaming || loadingThread || disabled;
   const micDisabled = isLearn
-    ? streaming || voice.sttBusy
-    : !isConfigured || streaming || loadingThread || voice.sttBusy;
+    ? streaming || disabled || voice.sttBusy
+    : !isConfigured || streaming || loadingThread || disabled || voice.sttBusy;
   const sendDisabled =
     attachments.uploadingFiles ||
     (!draft.trim() && attachments.pendingAttachments.length === 0) ||
@@ -70,12 +72,14 @@ export function ChatComposer({
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (disabled) return;
     onSubmit();
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
+      if (disabled) return;
       onSubmit();
     }
   }
@@ -260,7 +264,7 @@ export function ChatComposer({
       className="chat-composer-send-btn"
       aria-label="Send message"
       title={isLearn ? undefined : 'Send (Enter)'}
-      disabled={sendDisabled}
+      disabled={disabled || sendDisabled}
     >
       ↑
     </button>
