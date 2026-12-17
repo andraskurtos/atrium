@@ -12,13 +12,16 @@ import {
   updateAiProvider,
   updateAiSharing,
 } from '../chat/aiConfigClient';
-import { ApiError, formatRelativeTime, type CreateInvitePayload } from './authClient';
+import { ApiError, type CreateInvitePayload } from './authClient';
+import { formatRelativeTime } from '../../shared/lib/dateTime';
 import { getVoiceConfig } from '../chat/voiceClient';
 import {
   getKnowledgeGraphSettings,
   updateKnowledgeGraphSettings,
 } from '../learning/knowledgeGraphClient';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
+import { PasswordRules } from '../../shared/components/PasswordRules';
+import { evaluatePasswordRules } from '../../shared/lib/passwordRules';
 import type {
   AccountPreferences,
   AgentToken,
@@ -578,13 +581,7 @@ export function AccountPage({
     bio !== profile.bio ||
     timezone !== profile.timezone;
 
-  const hasMinLength = newPassword.length >= 12;
-  const hasMixedChars =
-    /[a-z]/.test(newPassword) &&
-    /[A-Z]/.test(newPassword) &&
-    /[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(newPassword);
-  const passwordsMatch =
-    newPassword.length > 0 && newPassword === confirmPassword;
+  const passwordRules = evaluatePasswordRules(newPassword, confirmPassword);
 
   const handleAvatarChange = (event: ChangeEvent<HTMLInputElement>) => {
     setAvatarError('');
@@ -683,13 +680,13 @@ export function AccountPage({
       setPasswordError('Enter your current password to continue.');
       return;
     }
-    if (!hasMinLength || !hasMixedChars) {
+    if (!passwordRules.hasMinLength || !passwordRules.hasMixedChars) {
       setPasswordError(
         'Use at least 12 characters with uppercase, lowercase, and a number or symbol.',
       );
       return;
     }
-    if (!passwordsMatch) {
+    if (!passwordRules.passwordsMatch) {
       setPasswordError('New password and confirmation do not match.');
       return;
     }
@@ -1076,32 +1073,11 @@ export function AccountPage({
               </div>
             </div>
 
-            <ul className="password-rules" aria-label="Password requirements">
-              <li className={hasMinLength ? 'is-met' : ''}>
-                <span
-                  className="status-dot"
-                  data-state={hasMinLength ? 'ok' : 'offline'}
-                  aria-hidden="true"
-                />
-                <span>At least 12 characters</span>
-              </li>
-              <li className={hasMixedChars ? 'is-met' : ''}>
-                <span
-                  className="status-dot"
-                  data-state={hasMixedChars ? 'ok' : 'offline'}
-                  aria-hidden="true"
-                />
-                <span>Uppercase, lowercase, and number or symbol</span>
-              </li>
-              <li className={passwordsMatch ? 'is-met' : ''}>
-                <span
-                  className="status-dot"
-                  data-state={passwordsMatch ? 'ok' : 'offline'}
-                  aria-hidden="true"
-                />
-                <span>Matches confirmation</span>
-              </li>
-            </ul>
+            <PasswordRules
+              hasMinLength={passwordRules.hasMinLength}
+              hasMixedChars={passwordRules.hasMixedChars}
+              passwordsMatch={passwordRules.passwordsMatch}
+            />
 
             {passwordError && (
               <p className="field-error" role="alert">

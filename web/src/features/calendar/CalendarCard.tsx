@@ -19,7 +19,6 @@ import {
   createDefaultRecurrenceState,
   dateKeyToWeekdayCode,
   eventInstanceKey,
-  eventOccursOnDateKey,
   eventsOverlap,
   eventToFormFields,
   formatEventTimeLabels,
@@ -43,6 +42,7 @@ import {
   uploadAttachment,
 } from '../notes/attachmentsClient';
 import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
+import { eventOccursOnDateKey } from '../../shared/lib/dateTime';
 import type {
   AttachmentSummary,
   CalendarEvent,

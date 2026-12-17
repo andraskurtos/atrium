@@ -85,7 +85,6 @@ import {
   deleteCalendar,
   deleteEvent,
   downloadCalendarIcs,
-  eventOccursOnDateKey,
   importIcsAsNewCalendar,
   importIcsToCalendar,
   listCalendars,
@@ -97,6 +96,7 @@ import {
   type CreateEventInput,
   type UpdateEventInput,
 } from './features/calendar/calendarClient';
+import { eventOccursOnDateKey } from './shared/lib/dateTime';
 import {
   createDailyCheckItem,
   deleteDailyCheckItem,

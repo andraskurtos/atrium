@@ -14,7 +14,7 @@ import {
 } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import { getAttachmentMeta } from '../notes/attachmentsClient';
-import { formatRelativeTime } from '../account/authClient';
+import { formatRelativeTime } from '../../shared/lib/dateTime';
 import { uploadChatAttachment } from '../chat/chatClient';
 import { ChatMessageBubble } from '../chat/ChatMessageBubble';
 import type { DesktopChatMode } from '../../types/atrium';
