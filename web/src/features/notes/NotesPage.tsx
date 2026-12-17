@@ -7,7 +7,6 @@ import {
   type ChangeEvent,
   type DragEvent,
 } from 'react';
-import ReactMarkdown from 'react-markdown';
 import {
   deleteAttachment,
   downloadAttachment,
@@ -54,17 +53,12 @@ import {
   toggleBold,
   toggleItalic,
 } from './markdownCommands';
-import {
-  createReadingMarkdownComponents,
-  readingRehypePlugins,
-  readingRemarkPlugins,
-  readingUrlTransform,
-} from './markdownReading';
+import { createReadingMarkdownComponents } from './markdownReading';
+import { ReadingMarkdown } from './ReadingMarkdown';
 import {
   countWordsAndChars,
   DEFAULT_SAMPLE_NOTE,
   loadNotesDraft,
-  normalizeBlockMathFences,
 } from './markdownUtils';
 import {
   extractNoteCitations,
@@ -3810,14 +3804,10 @@ export function NotesPage({
 
                       {readingBody.trim().length > 0 && (
                         <div className="notes-handwritten-transcript-preview notes-reading-prose">
-                          <ReactMarkdown
-                            remarkPlugins={readingRemarkPlugins}
-                            rehypePlugins={readingRehypePlugins}
+                          <ReadingMarkdown
+                            content={readingBody}
                             components={readingComponents}
-                            urlTransform={readingUrlTransform}
-                          >
-                            {normalizeBlockMathFences(readingBody)}
-                          </ReactMarkdown>
+                          />
                         </div>
                       )}
                     </aside>
@@ -4136,14 +4126,10 @@ export function NotesPage({
                         to start writing.
                       </p>
                     ) : (
-                      <ReactMarkdown
-                        remarkPlugins={readingRemarkPlugins}
-                        rehypePlugins={readingRehypePlugins}
+                      <ReadingMarkdown
+                        content={readingBody}
                         components={readingComponents}
-                        urlTransform={readingUrlTransform}
-                      >
-                        {normalizeBlockMathFences(readingBody)}
-                      </ReactMarkdown>
+                      />
                     )}
                   </article>
                 )}

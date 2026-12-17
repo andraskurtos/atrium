@@ -1,11 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import rehypeKatex from 'rehype-katex';
-import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
 import { attachClosedByFallback } from '../../shared/lib/dialogDismiss';
 import { buildQuizAttemptAnswers } from '../learning/learningHelpers';
-import { normalizeBlockMathFences } from '../notes/markdownUtils';
+import { ReadingMarkdown } from '../notes/ReadingMarkdown';
 import type {
   QuizAttemptDetail,
   QuizQuestion,
@@ -35,17 +31,6 @@ interface QuizPlayerModalProps {
 }
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
-
-function QuizMarkdown({ content }: { content: string }) {
-  return (
-    <ReactMarkdown
-      remarkPlugins={[remarkGfm, remarkMath]}
-      rehypePlugins={[rehypeKatex]}
-    >
-      {normalizeBlockMathFences(content)}
-    </ReactMarkdown>
-  );
-}
 
 export function QuizPlayerModal({
   quiz,
@@ -411,7 +396,7 @@ export function QuizPlayerModal({
                         )}
                       </div>
                       <div className="quiz-question-prompt">
-                        <QuizMarkdown content={entry.q.prompt} />
+                        <ReadingMarkdown content={entry.q.prompt} />
                       </div>
                       <ul className="quiz-review-options">
                         {entry.q.options.map((opt, optIdx) => {
@@ -432,7 +417,7 @@ export function QuizPlayerModal({
                                 {OPTION_LETTERS[optIdx] ?? optIdx + 1}
                               </span>
                               <span className="quiz-opt-body">
-                                <QuizMarkdown content={opt} />
+                                <ReadingMarkdown content={opt} />
                               </span>
                             </li>
                           );
@@ -440,7 +425,7 @@ export function QuizPlayerModal({
                       </ul>
                       <div className="quiz-explanation-box">
                         <strong>Explanation:</strong>{' '}
-                        <QuizMarkdown content={entry.q.explanation} />
+                        <ReadingMarkdown content={entry.q.explanation} />
                       </div>
                     </div>
                   );
@@ -461,7 +446,7 @@ export function QuizPlayerModal({
               </div>
 
               <div className="quiz-question-prompt">
-                <QuizMarkdown content={currentEntry.q.prompt} />
+                <ReadingMarkdown content={currentEntry.q.prompt} />
               </div>
 
               <div className="quiz-options-grid">
@@ -489,7 +474,7 @@ export function QuizPlayerModal({
                         {OPTION_LETTERS[optIdx] ?? optIdx + 1}
                       </span>
                       <span className="quiz-opt-body">
-                        <QuizMarkdown content={opt} />
+                        <ReadingMarkdown content={opt} />
                       </span>
                     </button>
                   );
@@ -509,7 +494,7 @@ export function QuizPlayerModal({
                       ? 'Correct! '
                       : `Incorrect — correct answer is ${OPTION_LETTERS[currentEntry.q.correctIndex] ?? currentEntry.q.correctIndex + 1}. `}
                   </strong>
-                  <QuizMarkdown content={currentEntry.q.explanation} />
+                  <ReadingMarkdown content={currentEntry.q.explanation} />
                 </div>
               )}
 

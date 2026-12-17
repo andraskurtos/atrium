@@ -4,6 +4,10 @@ import type {
   NoteSummary,
   UniversitySemesterNotesTree,
 } from '../../types/atrium.ts';
+import {
+  findInlineCodeSpans,
+  hasOddLeadingBackslashes,
+} from './markdownScanning.ts';
 
 export interface ParsedWikilink {
   /** Raw full match including `[[` and `]]`, e.g. `[[note name|display name]]` */
@@ -58,14 +62,6 @@ export interface WikilinkAutocompleteContext {
 
 const WIKILINK_RE = /\[\[([^[\]\r\n]+?)\]\]/g;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-function hasOddLeadingBackslashes(text: string, index: number): boolean {
-  let count = 0;
-  for (let i = index - 1; i >= 0 && text[i] === '\\'; i -= 1) {
-    count += 1;
-  }
-  return count % 2 === 1;
-}
 
 function stripMdExtension(value: string): string {
   const trimmed = value.trim();
@@ -228,44 +224,6 @@ export function findWikilinks(
   }
 
   return results;
-}
-
-function findInlineCodeSpans(line: string): Array<{ from: number; to: number }> {
-  const spans: Array<{ from: number; to: number }> = [];
-  for (let i = 0; i < line.length; ) {
-    if (line[i] === '`' && !hasOddLeadingBackslashes(line, i)) {
-      let tickLen = 1;
-      while (i + tickLen < line.length && line[i + tickLen] === '`') {
-        tickLen += 1;
-      }
-      const ticks = '`'.repeat(tickLen);
-      let searchPos = i + tickLen;
-      let closeIdx = -1;
-      while (searchPos < line.length) {
-        const idx = line.indexOf(ticks, searchPos);
-        if (idx === -1) break;
-        const prevIsTick = idx > i + tickLen && line[idx - 1] === '`';
-        const nextIsTick = line[idx + tickLen] === '`';
-        if (!prevIsTick && !nextIsTick) {
-          closeIdx = idx;
-          break;
-        }
-        searchPos = idx;
-        while (searchPos < line.length && line[searchPos] === '`') {
-          searchPos += 1;
-        }
-      }
-      if (closeIdx !== -1) {
-        spans.push({ from: i, to: closeIdx + tickLen });
-        i = closeIdx + tickLen;
-        continue;
-      }
-      i += tickLen;
-      continue;
-    }
-    i += 1;
-  }
-  return spans;
 }
 
 /**
@@ -704,6 +662,38 @@ export function resolveWikilinkTarget(
     index.ciTitle.get(lower) ??
     null
   );
+}
+
+export interface WikilinkDescription {
+  isSameNoteSection: boolean;
+  resolvedNote: WikilinkNoteEntry | null;
+  isResolved: boolean;
+  tooltip: string;
+}
+
+/**
+ * Resolves a parsed wikilink against the vault and builds the shared tooltip
+ * used by both reading view and live preview.
+ */
+export function describeWikilink(
+  link: Pick<ParsedWikilink, 'target' | 'section'>,
+  wikilinkNotes?: readonly WikilinkNoteEntry[],
+): WikilinkDescription {
+  const isSameNoteSection = !link.target && Boolean(link.section);
+  const resolvedNote =
+    !isSameNoteSection && wikilinkNotes
+      ? resolveWikilinkTarget(link.target, wikilinkNotes)
+      : null;
+  const isResolved =
+    isSameNoteSection ||
+    wikilinkNotes === undefined ||
+    resolvedNote !== null;
+  const tooltip = isSameNoteSection
+    ? `Jump to section “${link.section}”`
+    : isResolved
+      ? `Open note “${resolvedNote?.title ?? link.target}”${link.section ? ` › § ${link.section}` : ''}`
+      : `Create & open note “${link.target}”`;
+  return { isSameNoteSection, resolvedNote, isResolved, tooltip };
 }
 
 /**

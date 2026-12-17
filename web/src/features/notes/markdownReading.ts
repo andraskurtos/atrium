@@ -32,9 +32,9 @@ import {
   type ParsedNoteCitation,
 } from './noteCitations.ts';
 import {
+  describeWikilink,
   parseWikilinkUrl,
   remarkWikilinks,
-  resolveWikilinkTarget,
   type OpenWikilinkDetail,
   type WikilinkNoteEntry,
 } from './noteWikilinks.ts';
@@ -545,21 +545,10 @@ export function createReadingMarkdownComponents(options?: {
     a({ href, children }) {
       const wikilink = href ? parseWikilinkUrl(href) : null;
       if (wikilink) {
-        const isSameNoteSection =
-          !wikilink.target && Boolean(wikilink.section);
-        const resolvedNote =
-          !isSameNoteSection && options?.wikilinkNotes
-            ? resolveWikilinkTarget(wikilink.target, options.wikilinkNotes)
-            : null;
-        const isResolved =
-          isSameNoteSection ||
-          options?.wikilinkNotes === undefined ||
-          resolvedNote !== null;
-        const tooltip = isSameNoteSection
-          ? `Jump to section “${wikilink.section}”`
-          : isResolved
-            ? `Open note “${resolvedNote?.title ?? wikilink.target}”${wikilink.section ? ` › § ${wikilink.section}` : ''}`
-            : `Create & open note “${wikilink.target}”`;
+        const { isResolved, tooltip } = describeWikilink(
+          wikilink,
+          options?.wikilinkNotes,
+        );
 
         return createElement(
           'a',
