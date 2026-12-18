@@ -11,6 +11,7 @@ using Atrium.Api.Knowledge;
 using Atrium.Api.Learning;
 using Atrium.Api.Mcp;
 using Atrium.Api.Notes;
+using Atrium.Api.Notifications;
 using Atrium.Api.Proposals;
 using Atrium.Api.Recipes;
 using Atrium.Api.Storage;
@@ -40,6 +41,7 @@ authOptions.ValidateForEnvironment(builder.Environment.IsDevelopment());
 builder.Services.Configure<AuthOptions>(builder.Configuration.GetSection(AuthOptions.SectionName));
 builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection(StorageOptions.SectionName));
 builder.Services.Configure<PlotRunnerOptions>(builder.Configuration.GetSection(PlotRunnerOptions.SectionName));
+builder.Services.Configure<PushOptions>(builder.Configuration.GetSection(PushOptions.SectionName));
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(connectionString));
@@ -76,6 +78,8 @@ builder.Services.AddScoped<EmailReadService>();
 builder.Services.AddScoped<EmailDigestService>();
 builder.Services.AddScoped<EmailChangeExtractionService>();
 builder.Services.AddScoped<ProposalService>();
+builder.Services.AddScoped<PushSubscriptionService>();
+builder.Services.AddScoped<IPushSender, WebPushSender>();
 builder.Services.AddHttpClient(PlotRunnerService.HttpClientName, client =>
 {
     client.Timeout = TimeSpan.FromSeconds(70);
@@ -87,6 +91,10 @@ builder.Services.AddHttpClient(OpenAiChatService.HttpClientName, client =>
 builder.Services.AddHttpClient(VoiceConstants.HttpClientName, client =>
 {
     client.Timeout = TimeSpan.FromSeconds(60);
+});
+builder.Services.AddHttpClient(WebPushSender.HttpClientName, client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
 });
 builder.Services.AddHttpClient(SafeHttpFetcher.HttpClientName, client =>
 {
@@ -304,6 +312,7 @@ app.MapEmailEndpoints();
 app.MapEmailDigestEndpoints();
 app.MapEmailExtractionEndpoints();
 app.MapProposalEndpoints();
+app.MapPushEndpoints();
 app.MapMcp("/mcp").RequireAuthorization(AuthConstants.AgentPatOnlyPolicy);
 
 var configuredDistPath = builder.Configuration["Atrium:WebDistPath"];

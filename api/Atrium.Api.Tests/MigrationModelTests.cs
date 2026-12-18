@@ -145,6 +145,9 @@ public sealed class MigrationModelTests
         Assert.Contains("CREATE TABLE email_settings", sql, StringComparison.Ordinal);
         Assert.Contains("ix_email_digests_user_date_key", sql, StringComparison.Ordinal);
         Assert.Contains("ix_email_settings_user_id", sql, StringComparison.Ordinal);
+        Assert.Contains("20261222120000_AddPushSubscriptions", sql, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE push_subscriptions", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_push_subscriptions_user_id_endpoint", sql, StringComparison.Ordinal);
     }
 
     [Fact]
