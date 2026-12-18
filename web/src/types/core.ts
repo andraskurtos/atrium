@@ -7,6 +7,7 @@ export type AppView =
   | 'university'
   | 'learning'
   | 'notes'
+  | 'email'
   | 'account';
 
 export type UserRole = 'Owner' | 'Member';

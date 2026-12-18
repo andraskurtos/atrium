@@ -191,3 +191,19 @@ export function emptyDigestMessage(
   if (dateKey === todayKey) return 'No digest for today yet.';
   return `No digest for ${formatDigestRelativeDay(dateKey, todayKey).toLowerCase()} (${dateKey}).`;
 }
+
+export function digestDayHeading(dateKey: string, todayKey: string): string {
+  return `${formatDigestRelativeDay(dateKey, todayKey)} · ${dateKey}`;
+}
+
+export function digestItemCountLabel(count: number): string {
+  const safeCount = Math.max(0, count);
+  return `${safeCount} ${safeCount === 1 ? 'item' : 'items'}`;
+}
+
+export function digestSenderLabel(item: Pick<EmailDigestItem, 'senderName' | 'senderAddress'>): string {
+  const name = item.senderName.trim();
+  if (name) return name;
+  const address = item.senderAddress.trim();
+  return address || 'Unknown sender';
+}
