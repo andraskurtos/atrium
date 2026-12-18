@@ -900,6 +900,7 @@ export function App() {
   const [selectedChatModelId, setSelectedChatModelId] = useState<string | null>(null);
   const [chatEnableWebSearch, setChatEnableWebSearch] = useState(true);
   const [chatAllowWriteTools, setChatAllowWriteTools] = useState(true);
+  const [chatEnableEmailRead, setChatEnableEmailRead] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [desktopChatMode, setDesktopChatMode] = useState(() => loadDesktopChatMode());
   const effectiveDesktopChatMode = resolveEffectiveDesktopChatMode(
@@ -1309,6 +1310,7 @@ export function App() {
           attachmentIds: attachments.map((a) => a.id),
           enableWebSearch: chatEnableWebSearch,
           allowWriteTools: chatAllowWriteTools,
+          enableEmailRead: chatEnableEmailRead,
           signal: controller.signal,
           onThread: (thread) => {
             setActiveChatThreadId(thread.id);
@@ -1379,6 +1381,7 @@ export function App() {
     [
       activeChatThreadId,
       chatAllowWriteTools,
+      chatEnableEmailRead,
       chatEnableWebSearch,
       chatMessages,
       chatScope.courseId,
@@ -3371,6 +3374,7 @@ export function App() {
                 defaultVisionModelId={aiConfig?.defaultVisionModelId ?? null}
                 enableWebSearch={chatEnableWebSearch}
                 allowWriteTools={chatAllowWriteTools}
+                enableEmailRead={chatEnableEmailRead}
                 messages={chatMessages}
                 threads={chatThreads}
                 activeThreadId={activeChatThreadId}
@@ -3391,6 +3395,7 @@ export function App() {
                 onSelectModel={(id) => setSelectedChatModelId(id)}
                 onToggleWebSearch={() => setChatEnableWebSearch((prev) => !prev)}
                 onToggleWriteTools={() => setChatAllowWriteTools((prev) => !prev)}
+                onToggleEmailRead={() => setChatEnableEmailRead((prev) => !prev)}
                 onSend={(prompt, attachments) => void handleSendChat(prompt, attachments)}
                 onStop={handleStopChat}
                 onOpenSettings={() => {
@@ -4038,6 +4043,7 @@ export function App() {
         defaultVisionModelId={aiConfig?.defaultVisionModelId ?? null}
         enableWebSearch={chatEnableWebSearch}
         allowWriteTools={chatAllowWriteTools}
+        enableEmailRead={chatEnableEmailRead}
         messages={chatMessages}
         threads={chatThreads}
         activeThreadId={activeChatThreadId}
@@ -4060,6 +4066,7 @@ export function App() {
         onSelectModel={(id) => setSelectedChatModelId(id)}
         onToggleWebSearch={() => setChatEnableWebSearch((prev) => !prev)}
         onToggleWriteTools={() => setChatAllowWriteTools((prev) => !prev)}
+        onToggleEmailRead={() => setChatEnableEmailRead((prev) => !prev)}
         onSend={(prompt, attachments) => void handleSendChat(prompt, attachments)}
         onStop={handleStopChat}
         onOpenSettings={() => {

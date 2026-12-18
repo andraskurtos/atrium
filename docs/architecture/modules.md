@@ -172,7 +172,7 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 
 ## 11. Email Mailboxes & IMAP (Read-Only)
 
-- **Backend:** `api/Atrium.Api/Email/` (`EmailEndpoints.cs`, `EmailContracts.cs`, `ImapConnectionService.cs` — `IImapConnectionService` / `MailKitImapConnectionService`)
+- **Backend:** `api/Atrium.Api/Email/` (`EmailEndpoints.cs`, `EmailContracts.cs`, `ImapConnectionService.cs` — `IImapConnectionService` / `MailKitImapConnectionService`, `EmailReadService.cs`)
 - **Entities:** `api/Atrium.Api/Data/Entities/Email/` (`EmailMailbox`)
 - **Frontend:** `web/src/features/email/` (`EmailSettingsCard.tsx`, `emailClient.ts`, `emailHelpers.ts`), `web/src/types/email.ts`, `web/src/styles/email.css`
 - **API routes (all `HumanJwtOnly`):** `GET/POST /api/email/mailboxes`, `PUT/DELETE /api/email/mailboxes/{id}`, `POST /api/email/mailboxes/{id}/test`, `POST /api/email/mailboxes/test`.
@@ -181,6 +181,7 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
   - App passwords are encrypted at rest with `SecretProtector` and never returned in any DTO (`HasPassword` boolean only); editing with a blank password preserves the stored secret.
   - Per-mailbox `SummariesEnabled` (daily digest opt-in) and `SuggestionsEnabled` (change-extraction opt-in) toggles persist alongside `UseSsl`, `Port`, and `LastSyncAt` (reserved for later workflow tickets).
   - IMAP connectivity is abstracted behind `IImapConnectionService` (MailKit, read-only — no SMTP client anywhere) so tests stub connections; the test-connection action never stores a mailbox or echoes the password.
+  - **Chat email-read tool:** `ChatStreamRequest.EnableEmailRead` defaults to `false` (the chat "Email" toggle, off by default). When enabled, ordinary chat exposes the read-only `read_email` tool (search summaries or read a message body by `uid`/`mailboxId`); `EmailReadService` resolves only the authenticated owner's mailboxes, decrypts credentials server-side, caps results (≤10) and bodies (8,000 chars), and never persists message bodies. The Learn harness does not expose email tools. With the flag off the tool is omitted from the schema and server-side refused.
 
 ---
 

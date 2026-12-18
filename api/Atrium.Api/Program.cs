@@ -70,6 +70,7 @@ builder.Services.AddScoped<WebToolsService>();
 builder.Services.AddScoped<PlotRunnerService>();
 builder.Services.AddScoped<OpenAiChatService>();
 builder.Services.AddScoped<IImapConnectionService, MailKitImapConnectionService>();
+builder.Services.AddScoped<EmailReadService>();
 builder.Services.AddHttpClient(PlotRunnerService.HttpClientName, client =>
 {
     client.Timeout = TimeSpan.FromSeconds(70);

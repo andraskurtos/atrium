@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Atrium.Api.Auth;
 using Atrium.Api.Data;
+using Atrium.Api.Email;
 using Atrium.Api.Knowledge;
 using Atrium.Api.Learning;
 using Atrium.Api.Recipes;
@@ -27,6 +28,7 @@ public sealed partial class OpenAiChatService(
     ChatAttachmentService attachmentService,
     WebToolsService webToolsService,
     PlotRunnerService plotRunnerService,
+    EmailReadService emailReadService,
     AppDbContext db,
     ILogger<OpenAiChatService> logger)
 {
@@ -54,14 +56,15 @@ public sealed partial class OpenAiChatService(
         bool supportsVision = false,
         string userTimezone = "UTC",
         bool enableWebSearch = true,
-        bool allowWriteTools = true)
+        bool allowWriteTools = true,
+        bool enableEmailRead = false)
     {
         var citations = new Dictionary<(string SourceType, Guid Id), ChatCitationDto>();
         var totalAssistantText = new StringBuilder();
         var totalReasoningText = new StringBuilder();
 
         var enablePlotRunner = plotRunnerService.IsEnabled;
-        var systemPrompt = BuildSystemPrompt(courseId, courseName, enableWebSearch, allowWriteTools, enablePlotRunner);
+        var systemPrompt = BuildSystemPrompt(courseId, courseName, enableWebSearch, allowWriteTools, enablePlotRunner, enableEmailRead);
         if (threadId.HasValue)
         {
             var manifest = await attachmentService.BuildThreadManifestAsync(userId, threadId.Value, ct);
@@ -79,7 +82,7 @@ public sealed partial class OpenAiChatService(
             supportsVision,
             ct);
 
-        var tools = BuildToolsSchema(courseId.HasValue, enableWebSearch, allowWriteTools, enablePlotRunner);
+        var tools = BuildToolsSchema(courseId.HasValue, enableWebSearch, allowWriteTools, enablePlotRunner, enableEmailRead);
         var endpointUrl = ResolveCompletionsUrl(inferenceBaseUrl);
         var client = httpClientFactory.CreateClient(HttpClientName);
         var needsParagraphBreak = false;
@@ -141,7 +144,7 @@ public sealed partial class OpenAiChatService(
                     new JsonObject
                     {
                         ["role"] = "system",
-                        ["content"] = BuildSystemPrompt(courseId, courseName) + "\n\nRelevant context from Atrium:\n" + ragContext,
+                        ["content"] = BuildSystemPrompt(courseId, courseName, enableWebSearch, allowWriteTools, enablePlotRunner, enableEmailRead) + "\n\nRelevant context from Atrium:\n" + ragContext,
                     },
                 };
                 foreach (var msg in messages)
@@ -214,7 +217,7 @@ public sealed partial class OpenAiChatService(
             foreach (var tc in roundResult.ToolCalls)
             {
                 await writeEventAsync(new { type = "status", message = DescribeToolStatus(tc.Name, courseName) });
-                var toolOutput = await ExecuteToolAsync(principal, userId, threadId, userTimezone, enableWebSearch, allowWriteTools, tc.Name, tc.Arguments, courseId, citations, writeEventAsync, ct);
+                var toolOutput = await ExecuteToolAsync(principal, userId, threadId, userTimezone, enableWebSearch, allowWriteTools, enableEmailRead, tc.Name, tc.Arguments, courseId, citations, writeEventAsync, ct);
                 if (toolOutput.Length > MaxToolOutputChars)
                 {
                     toolOutput = toolOutput[..MaxToolOutputChars] + "\n...[truncated]";
@@ -430,6 +433,7 @@ public sealed partial class OpenAiChatService(
                         userTimezone,
                         effectiveWebSearch,
                         allowWriteTools: false,
+                        enableEmailRead: false,
                         tc.Name,
                         tc.Arguments,
                         lockedCourseId: null,
@@ -990,6 +994,7 @@ public sealed partial class OpenAiChatService(
         string userTimezone,
         bool enableWebSearch,
         bool allowWriteTools,
+        bool enableEmailRead,
         string toolName,
         string argumentsJson,
         Guid? lockedCourseId,
@@ -1012,6 +1017,11 @@ public sealed partial class OpenAiChatService(
         if (!enableWebSearch && string.Equals(toolName, "web_search", StringComparison.Ordinal))
         {
             return JsonSerializer.Serialize(new { error = "Web search is disabled for this chat." }, JsonOptions);
+        }
+
+        if (!enableEmailRead && string.Equals(toolName, "read_email", StringComparison.Ordinal))
+        {
+            return JsonSerializer.Serialize(new { error = "Email reading is disabled for this chat." }, JsonOptions);
         }
         JsonDocument argsDoc;
         try
@@ -1066,6 +1076,7 @@ public sealed partial class OpenAiChatService(
                         "patch_explainer" => await RunPatchExplainerAsync(principal, userId, threadId, root, lockedCourseId, writeEventAsync, ct),
                         "web_search" => await webToolsService.WebSearchAsync(userId, GetOptionalString(root, "query") ?? string.Empty, GetOptionalInt(root, "maxResults", 5), ct),
                         "fetch_url" => await RunFetchUrlAsync(root, citations, ct),
+                        "read_email" => await RunReadEmailAsync(userId, root, ct),
                         "query_chat_ics" => await RunQueryChatIcsAsync(userId, threadId, userTimezone, root, ct),
                         "read_chat_attachment" => await RunReadChatAttachmentAsync(userId, threadId, root, ct),
                         "render_plot" => await RunRenderPlotAsync(userId, root, lockedCourseId, null, ct),
@@ -1139,6 +1150,7 @@ public sealed partial class OpenAiChatService(
                     "update_recipe" => await RunUpdateRecipeAsync(userId, root, citations, writeEventAsync, ct),
                     "web_search" => await webToolsService.WebSearchAsync(userId, GetOptionalString(root, "query") ?? string.Empty, GetOptionalInt(root, "maxResults", 5), ct),
                     "fetch_url" => await RunFetchUrlAsync(root, citations, ct),
+                    "read_email" => await RunReadEmailAsync(userId, root, ct),
                     "query_chat_ics" => await RunQueryChatIcsAsync(userId, threadId, userTimezone, root, ct),
                     "read_chat_attachment" => await RunReadChatAttachmentAsync(userId, threadId, root, ct),
                     "render_plot" => await RunRenderPlotAsync(userId, root, null, null, ct),
@@ -1151,6 +1163,36 @@ public sealed partial class OpenAiChatService(
                 return JsonSerializer.Serialize(new { error = $"Tool '{toolName}' failed: {ex.Message}" }, JsonOptions);
             }
         }
+    }
+
+    private async Task<string> RunReadEmailAsync(
+        Guid userId,
+        JsonElement root,
+        CancellationToken ct)
+    {
+        var query = GetOptionalString(root, "query");
+        var uid = GetOptionalString(root, "uid");
+        var limit = GetOptionalInt(root, "limit", EmailReadService.DefaultSearchResults);
+
+        Guid? mailboxId = null;
+        var rawMailboxId = GetOptionalString(root, "mailboxId");
+        if (!string.IsNullOrWhiteSpace(rawMailboxId))
+        {
+            if (!Guid.TryParse(rawMailboxId, out var parsed))
+            {
+                return JsonSerializer.Serialize(new { error = "mailboxId must be a mailbox GUID." }, JsonOptions);
+            }
+
+            mailboxId = parsed;
+        }
+
+        var outcome = await emailReadService.ReadAsync(userId, query, mailboxId, uid, limit, ct);
+        if (!outcome.Success || outcome.Data is null)
+        {
+            return JsonSerializer.Serialize(new { error = outcome.Error ?? "Could not read email." }, JsonOptions);
+        }
+
+        return JsonSerializer.Serialize(outcome.Data, outcome.Data.GetType(), JsonOptions);
     }
 
     private async Task<string> RunFetchUrlAsync(
@@ -2815,7 +2857,8 @@ public sealed partial class OpenAiChatService(
         string? courseName,
         bool enableWebSearch = true,
         bool allowWriteTools = true,
-        bool enablePlotRunner = false)
+        bool enablePlotRunner = false,
+        bool enableEmailRead = false)
     {
         var todayUtc = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var modeNotes = new StringBuilder();
@@ -2828,6 +2871,10 @@ public sealed partial class OpenAiChatService(
         {
             modeNotes.AppendLine("WEB SEARCH: Disabled for this chat (do not attempt web searches; you may still read explicit URLs sent by the user via `fetch_url`).");
         }
+
+        modeNotes.AppendLine(enableEmailRead
+            ? "EMAIL: Enabled for this chat. You can use `read_email` to search and read the user's connected mailboxes (read-only; you can never send or draft email)."
+            : "EMAIL: Disabled for this chat (do not attempt to read email; the `read_email` tool is unavailable until the user enables the Email toggle).");
 
         var extraDirectives = modeNotes.Length > 0 ? "\n" + modeNotes.ToString().TrimEnd() : string.Empty;
 
@@ -3081,7 +3128,8 @@ public sealed partial class OpenAiChatService(
         bool courseScopedOnly,
         bool enableWebSearch = true,
         bool allowWriteTools = true,
-        bool enablePlotRunner = false)
+        bool enablePlotRunner = false,
+        bool enableEmailRead = false)
     {
         var arr = new JsonArray();
 
@@ -3610,6 +3658,17 @@ public sealed partial class OpenAiChatService(
             ["url"]));
 
         arr.Add(BuildTool(
+            "read_email",
+            "Search or read messages in the user's connected mailboxes (read-only; sending or drafting is impossible). Omit uid to search/list message summaries; pass uid (and mailboxId when multiple mailboxes are connected) to read a message body.",
+            new JsonObject
+            {
+                ["query"] = new JsonObject { ["type"] = "string", ["description"] = "Optional keyword filter across sender, subject, and body." },
+                ["limit"] = new JsonObject { ["type"] = "integer", ["description"] = "Max messages to return (1-10, default 5)." },
+                ["mailboxId"] = new JsonObject { ["type"] = "string", ["description"] = "Optional mailbox GUID to restrict the search or read." },
+                ["uid"] = new JsonObject { ["type"] = "string", ["description"] = "Optional message uid (from a prior read_email result) to read its body." },
+            }));
+
+        arr.Add(BuildTool(
             "query_chat_ics",
             "Query and filter events from an .ics calendar file attached to this chat thread (omit query to see distinct event summaries and counts).",
             new JsonObject
@@ -3738,7 +3797,7 @@ public sealed partial class OpenAiChatService(
                 ["code"]));
         }
 
-        if (!allowWriteTools || !enableWebSearch)
+        if (!allowWriteTools || !enableWebSearch || !enableEmailRead)
         {
             var filtered = new JsonArray();
             foreach (var node in arr)
@@ -3747,6 +3806,7 @@ public sealed partial class OpenAiChatService(
                 if (name is null) continue;
                 if (!allowWriteTools && WriteToolNames.Contains(name)) continue;
                 if (!enableWebSearch && string.Equals(name, "web_search", StringComparison.Ordinal)) continue;
+                if (!enableEmailRead && string.Equals(name, "read_email", StringComparison.Ordinal)) continue;
                 filtered.Add(node!.DeepClone());
             }
 
@@ -3832,6 +3892,7 @@ public sealed partial class OpenAiChatService(
         "update_recipe" => "Updating recipe…",
         "web_search" => "Searching the web…",
         "fetch_url" => "Reading web page…",
+        "read_email" => "Reading email…",
         "query_chat_ics" => "Inspecting attached calendar…",
         "read_chat_attachment" => "Reading attached file…",
         "render_plot" => "Rendering plot…",
