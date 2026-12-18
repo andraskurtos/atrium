@@ -148,6 +148,13 @@ public sealed class MigrationModelTests
         Assert.Contains("20261222120000_AddPushSubscriptions", sql, StringComparison.Ordinal);
         Assert.Contains("CREATE TABLE push_subscriptions", sql, StringComparison.Ordinal);
         Assert.Contains("ix_push_subscriptions_user_id_endpoint", sql, StringComparison.Ordinal);
+        Assert.Contains("20261222150000_AddNotificationPreferences", sql, StringComparison.Ordinal);
+        Assert.Contains("enable_push_notifications", sql, StringComparison.Ordinal);
+        Assert.Contains("notify_interval_hours", sql, StringComparison.Ordinal);
+        Assert.Contains("notify_window_start", sql, StringComparison.Ordinal);
+        Assert.Contains("notify_window_end", sql, StringComparison.Ordinal);
+        Assert.Contains("notify_exam_horizon_days", sql, StringComparison.Ordinal);
+        Assert.Contains("notify_deadline_horizon_days", sql, StringComparison.Ordinal);
     }
 
     [Fact]

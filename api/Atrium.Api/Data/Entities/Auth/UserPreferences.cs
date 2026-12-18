@@ -34,6 +34,19 @@ public sealed class UserPreferences
     public string? SttModel { get; set; }
     public string? SttLanguage { get; set; }
 
+    public bool EnablePushNotifications { get; set; }
+    public bool NotifyExamRisk { get; set; }
+    public bool NotifyStudyNext { get; set; }
+    public bool NotifyEmailDigest { get; set; }
+    public bool NotifyProposals { get; set; }
+    public bool NotifyEvents { get; set; }
+    public bool NotifyDeadlines { get; set; }
+    public int NotifyIntervalHours { get; set; } = 24;
+    public TimeOnly NotifyWindowStart { get; set; } = new(8, 0);
+    public TimeOnly NotifyWindowEnd { get; set; } = new(22, 0);
+    public int NotifyExamHorizonDays { get; set; } = 14;
+    public int NotifyDeadlineHorizonDays { get; set; } = 7;
+
     public User User { get; set; } = null!;
     public AiModel? DefaultAiModel { get; set; }
     public AiModel? DefaultVisionModel { get; set; }
