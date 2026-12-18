@@ -8,6 +8,7 @@ import {
   describePushSupport,
   isIosStandaloneRequired,
   nextPermissionStep,
+  type PushSubscriptionPayload,
 } from './pushHelpers';
 
 export interface PushPublicKeyResponse {
@@ -41,6 +42,7 @@ export interface PushState {
   subscriptionId: string | null;
   deviceLabel: string;
   browserSubscribed: boolean;
+  subscriptions: PushSubscriptionRecord[];
 }
 
 function browserSupportInput() {
@@ -98,7 +100,7 @@ export async function listPushSubscriptions(): Promise<PushSubscriptionRecord[]>
 }
 
 export async function createPushSubscription(
-  payload: ReturnType<typeof buildPushSubscriptionPayload>,
+  payload: PushSubscriptionPayload,
 ): Promise<PushSubscriptionRecord> {
   return apiFetch<PushSubscriptionRecord>('/api/push/subscriptions', {
     method: 'POST',
@@ -159,17 +161,16 @@ export async function loadPushState(): Promise<PushState> {
     }
   }
 
-  // Reconcile stale local identifiers with the server's subscription list.
-  if (subscriptionId) {
-    try {
-      const subscriptions = await listPushSubscriptions();
-      if (!subscriptions.some((item) => item.id === subscriptionId)) {
-        subscriptionId = null;
-        writeStorage(PUSH_SUBSCRIPTION_STORAGE_KEY, null);
-      }
-    } catch {
-      // Keep the stored id if the list cannot be fetched.
+  // Reconcile stale local identifiers and list all devices for per-device management.
+  let subscriptions: PushSubscriptionRecord[] = [];
+  try {
+    subscriptions = await listPushSubscriptions();
+    if (subscriptionId && !subscriptions.some((item) => item.id === subscriptionId)) {
+      subscriptionId = null;
+      writeStorage(PUSH_SUBSCRIPTION_STORAGE_KEY, null);
     }
+  } catch {
+    // Keep the stored id and empty list if the list cannot be fetched.
   }
 
   return {
@@ -183,6 +184,7 @@ export async function loadPushState(): Promise<PushState> {
     subscriptionId,
     deviceLabel: readDeviceLabel() || DEFAULT_DEVICE_LABEL,
     browserSubscribed,
+    subscriptions,
   };
 }
 

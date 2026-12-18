@@ -637,5 +637,28 @@ public sealed class CalendarEndpointsTests
                 Alert: true,
                 AlertLeadTime: -5));
         Assert.Equal(HttpStatusCode.BadRequest, invalidLeadRes.StatusCode);
+
+        // Zero lead time is unfireable (requires now in [start, start)); reject it too.
+        var zeroLeadRes = await client.PostAsJsonAsync(
+            "/api/events",
+            new CreateEventRequest(
+                null,
+                "Zero Lead Event",
+                startAt,
+                endAt,
+                Alert: true,
+                AlertLeadTime: 0));
+        Assert.Equal(HttpStatusCode.BadRequest, zeroLeadRes.StatusCode);
+
+        var minLeadRes = await client.PostAsJsonAsync(
+            "/api/events",
+            new CreateEventRequest(
+                null,
+                "Min Lead Event",
+                startAt,
+                endAt,
+                Alert: true,
+                AlertLeadTime: 1));
+        Assert.Equal(HttpStatusCode.Created, minLeadRes.StatusCode);
     }
 }

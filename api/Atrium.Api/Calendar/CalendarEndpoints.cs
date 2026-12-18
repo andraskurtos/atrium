@@ -5,6 +5,7 @@ using Atrium.Api.Auth;
 using Atrium.Api.Calendar;
 using Atrium.Api.Data;
 using Atrium.Api.Data.Entities;
+using Atrium.Api.Notifications;
 using Microsoft.EntityFrameworkCore;
 
 namespace Atrium.Api.Endpoints;
@@ -1413,9 +1414,10 @@ public static partial class CalendarEndpoints
             return "Event title must be 1–200 characters.";
         }
 
-        if (alertLeadTime < 0 || alertLeadTime > 10080)
+        if (alertLeadTime < NotificationLimits.MinAlertLeadTimeMinutes
+            || alertLeadTime > NotificationLimits.MaxAlertLeadTimeMinutes)
         {
-            return "Alert lead time must be between 0 and 10080 minutes.";
+            return $"Alert lead time must be between {NotificationLimits.MinAlertLeadTimeMinutes} and {NotificationLimits.MaxAlertLeadTimeMinutes} minutes.";
         }
 
         if (endAt < startAt)

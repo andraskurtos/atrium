@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 import { AccountPage } from './features/account/AccountPage';
+import { DEFAULT_NOTIFICATION_PREFERENCES } from './features/account/notificationPreferences';
 import { AuthLoadingBadge, AuthScreen } from './features/account/AuthScreen';
 import { CalendarCard } from './features/calendar/CalendarCard';
 import { ChatSidebar } from './features/chat/ChatSidebar';
@@ -288,18 +289,7 @@ export function App() {
     defaultAllowAgentRead: true,
     morningBrief: true,
     eventReminders: true,
-    enablePushNotifications: false,
-    notifyExamRisk: false,
-    notifyStudyNext: false,
-    notifyEmailDigest: false,
-    notifyProposals: false,
-    notifyEvents: false,
-    notifyDeadlines: false,
-    notifyIntervalHours: 24,
-    notifyWindowStart: '08:00',
-    notifyWindowEnd: '22:00',
-    notifyExamHorizonDays: 14,
-    notifyDeadlineHorizonDays: 7,
+    ...DEFAULT_NOTIFICATION_PREFERENCES,
   });
   const [agentTokens, setAgentTokens] = useState<AgentToken[]>([]);
   const [sessions, setSessions] = useState<SessionItem[]>([]);

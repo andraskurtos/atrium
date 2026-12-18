@@ -9,21 +9,18 @@ namespace Atrium.Api.Notifications.Triggers;
 /// Event-driven calendar alert trigger. Fires on any dispatcher tick (ignoring
 /// <see cref="NotificationTriggerContext.ScheduleTick"/>) when a confirmed, alerted
 /// occurrence is due: timed events at <c>StartAt - AlertLeadTime</c> (and never once
-/// started), all-day events at the notification window start on the event date in the
-/// user's timezone. Recurring occurrences and single-occurrence overrides inherit the
-/// alert flag and lead time from their <see cref="CalendarEvent.RecurrenceMaster"/>.
+/// started), all-day events at the notification window start on the event's stored
+/// date key in the user's local timezone. Recurring occurrences and
+/// single-occurrence overrides inherit the alert flag and lead time from their
+/// <see cref="CalendarEvent.RecurrenceMaster"/>.
 /// Gated by <see cref="Data.Entities.UserPreferences.NotifyEvents"/> and
 /// <see cref="Data.Entities.UserPreferences.EventReminders"/>.
 /// </summary>
 public sealed class CalendarEventTrigger : INotificationTrigger
 {
-    public const string TriggerTypeValue = "calendar_event";
+    public const string TriggerTypeValue = NotificationTriggerTypes.CalendarEvent;
     public const string TargetUrl = "/";
-    public const int MinLeadTimeMinutes = 0;
-    /// <summary>Seven days — matches the calendar endpoint validation bound.</summary>
-    public const int MaxLeadTimeMinutes = 10080;
 
-    private const string PayloadTag = "atrium-calendar-event";
     private const string ConfirmedStatus = "confirmed";
 
     public string TriggerType => TriggerTypeValue;
@@ -42,6 +39,7 @@ public sealed class CalendarEventTrigger : INotificationTrigger
 
         var roots = await context.Db.CalendarEvents
             .AsNoTracking()
+            .Include(e => e.Calendar)
             .Where(e => e.UserId == userId && e.RecurrenceMasterId == null && e.Alert)
             .ToListAsync(ct);
 
@@ -78,7 +76,10 @@ public sealed class CalendarEventTrigger : INotificationTrigger
                     .Where(o => o.RecurrenceOriginalStartAt.HasValue)
                     .Select(o => o.RecurrenceOriginalStartAt!.Value.ToUniversalTime()));
 
-            var leadMinutes = Math.Clamp(root.AlertLeadTime, MinLeadTimeMinutes, MaxLeadTimeMinutes);
+            var leadMinutes = Math.Clamp(
+                root.AlertLeadTime,
+                NotificationLimits.MinAlertLeadTimeMinutes,
+                NotificationLimits.MaxAlertLeadTimeMinutes);
 
             if (string.IsNullOrWhiteSpace(root.RecurrenceRule))
             {
@@ -93,12 +94,12 @@ public sealed class CalendarEventTrigger : INotificationTrigger
                 // Range covers all-day occurrences earlier "today" in the user's timezone plus
                 // the full lead-time horizon for timed occurrences.
                 var rangeFrom = now.AddDays(-2);
-                var rangeTo = now.AddMinutes(MaxLeadTimeMinutes).AddDays(2);
+                var rangeTo = now.AddMinutes(NotificationLimits.MaxAlertLeadTimeMinutes).AddDays(2);
                 var occurrences = RRuleExpander.ExpandOccurrences(
                     root.StartAt.ToUniversalTime(),
                     root.EndAt.ToUniversalTime(),
                     root.IsAllDay,
-                    root.Timezone,
+                    root.Timezone ?? root.Calendar.Timezone,
                     root.RecurrenceRule,
                     rangeFrom,
                     rangeTo);
@@ -152,6 +153,9 @@ public sealed class CalendarEventTrigger : INotificationTrigger
     {
         if (isAllDay)
         {
+            // All-day events are stored as a UTC-midnight date key. Compare that stored
+            // date key with the user's local calendar date (not the UTC date of `now`),
+            // and fire once local time reaches the notification window start on that date.
             var eventDate = DateOnly.FromDateTime(startUtc.UtcDateTime);
             var localNow = TimeZoneInfo.ConvertTime(now, context.TimeZone);
             if (DateOnly.FromDateTime(localNow.DateTime) != eventDate)
@@ -175,7 +179,10 @@ public sealed class CalendarEventTrigger : INotificationTrigger
         bool isAllDay,
         CancellationToken ct)
     {
-        var dedupKey = $"{TriggerTypeValue}:{eventId}:{occurrenceKeyStartUtc:O}";
+        var dedupKey = NotificationDedupKeys.ForOccurrence(
+            TriggerTypeValue,
+            eventId,
+            occurrenceKeyStartUtc);
         if (await context.Delivery.HasProducedAsync(context.UserId, dedupKey, ct))
         {
             return;
@@ -185,18 +192,16 @@ public sealed class CalendarEventTrigger : INotificationTrigger
         var body = isAllDay
             ? "All day today."
             : $"Starts at {TimeZoneInfo.ConvertTime(displayStartUtc, context.TimeZone).ToString("HH:mm", CultureInfo.InvariantCulture)}.";
-        var payload = new PushPayload(safeTitle, body, TargetUrl, PayloadTag);
+        var payload = new PushPayload(safeTitle, body, TargetUrl, dedupKey);
 
         await context.Delivery.DeliverAsync(
-            context.UserId,
-            TriggerTypeValue,
-            dedupKey,
-            safeTitle,
-            body,
-            TargetUrl,
-            payload,
-            context.Targets,
-            context.Now,
+            new NotificationDeliveryRequest(
+                context.UserId,
+                TriggerTypeValue,
+                dedupKey,
+                payload,
+                context.Targets,
+                context.Now),
             ct);
     }
 }

@@ -3,6 +3,7 @@ using System.Security.Claims;
 using Atrium.Api.Auth;
 using Atrium.Api.Data;
 using Atrium.Api.Data.Entities;
+using Atrium.Api.Notifications;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,10 +14,6 @@ public static class AccountEndpoints
     private static readonly HashSet<string> ValidThemes = new(StringComparer.Ordinal) { "system", "light", "dark" };
     private static readonly HashSet<string> ValidWeekStarts = new(StringComparer.Ordinal) { "monday", "sunday" };
     private static readonly HashSet<string> ValidTimeFormats = new(StringComparer.Ordinal) { "24h", "12h" };
-    private const int MinNotifyIntervalHours = 1;
-    private const int MaxNotifyIntervalHours = 168;
-    private const int MinNotifyHorizonDays = 1;
-    private const int MaxNotifyHorizonDays = 365;
 
     public static void MapAccountEndpoints(this IEndpointRouteBuilder app)
     {
@@ -159,20 +156,20 @@ public static class AccountEndpoints
 
             var prefs = user.Preferences;
 
-            if (request.NotifyIntervalHours is < MinNotifyIntervalHours or > MaxNotifyIntervalHours)
+            if (request.NotifyIntervalHours is < NotificationLimits.MinIntervalHours or > NotificationLimits.MaxIntervalHours)
             {
                 return Results.BadRequest(new
                 {
-                    error = $"Notification interval must be between {MinNotifyIntervalHours} and {MaxNotifyIntervalHours} hours."
+                    error = $"Notification interval must be between {NotificationLimits.MinIntervalHours} and {NotificationLimits.MaxIntervalHours} hours."
                 });
             }
 
-            if (request.NotifyExamHorizonDays is < MinNotifyHorizonDays or > MaxNotifyHorizonDays
-                || request.NotifyDeadlineHorizonDays is < MinNotifyHorizonDays or > MaxNotifyHorizonDays)
+            if (request.NotifyExamHorizonDays is < NotificationLimits.MinHorizonDays or > NotificationLimits.MaxHorizonDays
+                || request.NotifyDeadlineHorizonDays is < NotificationLimits.MinHorizonDays or > NotificationLimits.MaxHorizonDays)
             {
                 return Results.BadRequest(new
                 {
-                    error = $"Notification horizon must be between {MinNotifyHorizonDays} and {MaxNotifyHorizonDays} days."
+                    error = $"Notification horizon must be between {NotificationLimits.MinHorizonDays} and {NotificationLimits.MaxHorizonDays} days."
                 });
             }
 

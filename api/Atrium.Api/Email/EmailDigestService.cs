@@ -24,9 +24,7 @@ public sealed partial class EmailDigestService(
     SecretProtector secretProtector,
     IHttpClientFactory httpClientFactory,
     ILogger<EmailDigestService> logger,
-    NotificationDeliveryService notificationDelivery,
-    PushSubscriptionService pushSubscriptions,
-    IPushSender pushSender,
+    EventNotificationPublisher eventNotifications,
     TimeProvider? timeProvider = null)
 {
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
@@ -267,33 +265,7 @@ public sealed partial class EmailDigestService(
         DateTimeOffset now,
         CancellationToken ct)
     {
-        if (!pushSender.IsConfigured)
-        {
-            return;
-        }
-
-        var preferences = await db.UserPreferences
-            .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.UserId == userId, ct);
-        if (preferences is null
-            || !preferences.EnablePushNotifications
-            || !preferences.NotifyEmailDigest)
-        {
-            return;
-        }
-
         var dedupKey = EmailDigestNotification.DedupKey(digestId);
-        if (await notificationDelivery.HasProducedAsync(userId, dedupKey, ct))
-        {
-            return;
-        }
-
-        var targets = await pushSubscriptions.ListTargetsAsync(userId, ct);
-        if (targets.Count == 0)
-        {
-            return;
-        }
-
         const string title = "Email digest";
         var dateLabel = dateKey.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var body = itemCount == 1
@@ -303,17 +275,14 @@ public sealed partial class EmailDigestService(
             title,
             body,
             EmailDigestNotification.TargetUrl,
-            EmailDigestNotification.PayloadTag);
+            dedupKey);
 
-        await notificationDelivery.DeliverAsync(
+        await eventNotifications.PublishAsync(
             userId,
-            EmailDigestNotification.TriggerType,
+            EmailDigestNotification.TriggerTypeValue,
             dedupKey,
-            title,
-            body,
-            EmailDigestNotification.TargetUrl,
             payload,
-            targets,
+            preferences => preferences.NotifyEmailDigest,
             now,
             ct);
     }

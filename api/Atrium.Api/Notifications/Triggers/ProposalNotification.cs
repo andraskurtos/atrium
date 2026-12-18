@@ -7,7 +7,9 @@ namespace Atrium.Api.Notifications.Triggers;
 /// </summary>
 public static class ProposalNotification
 {
-    public const string TriggerTypeValue = "proposal";
+    public const string TriggerTypeValue = NotificationTriggerTypes.Proposal;
     public const string TargetUrl = "/";
-    public const string PayloadTag = "atrium-proposal";
+
+    public static string DedupKey(Guid proposalId) =>
+        NotificationDedupKeys.ForItem(TriggerTypeValue, proposalId);
 }

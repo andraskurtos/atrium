@@ -82,15 +82,8 @@ public sealed class PushSubscriptionService(
 
     public async Task<List<PushSubscriptionDto>> ListAsync(Guid userId, CancellationToken ct)
     {
-        var subscriptions = await db.PushSubscriptions
-            .AsNoTracking()
-            .Where(s => s.UserId == userId)
-            .ToListAsync(ct);
-        return subscriptions
-            .OrderBy(s => s.CreatedAt)
-            .ThenBy(s => s.Id)
-            .Select(ToDto)
-            .ToList();
+        var subscriptions = await LoadOrderedSubscriptionsAsync(userId, tracking: false, ct);
+        return subscriptions.Select(ToDto).ToList();
     }
 
     /// <summary>
@@ -99,17 +92,33 @@ public sealed class PushSubscriptionService(
     /// </summary>
     public async Task<List<PushDeviceTarget>> ListTargetsAsync(Guid userId, CancellationToken ct)
     {
-        var subscriptions = await db.PushSubscriptions
-            .AsNoTracking()
-            .Where(s => s.UserId == userId)
-            .ToListAsync(ct);
+        var subscriptions = await LoadOrderedSubscriptionsAsync(userId, tracking: false, ct);
         return subscriptions
-            .OrderBy(s => s.CreatedAt)
-            .ThenBy(s => s.Id)
             .Select(s => new PushDeviceTarget(
                 s.Id,
                 new PushTarget(s.Endpoint, s.P256dh, s.Auth)))
             .ToList();
+    }
+
+    /// <summary>
+    /// Removes the given subscriptions owned by the user (dead-device cleanup shared by
+    /// the dispatcher delivery path and the manual test push). Does not save changes.
+    /// </summary>
+    public async Task<int> RemoveByIdsAsync(
+        Guid userId,
+        IReadOnlyCollection<Guid> subscriptionIds,
+        CancellationToken ct)
+    {
+        if (subscriptionIds.Count == 0)
+        {
+            return 0;
+        }
+
+        var deadSubscriptions = await db.PushSubscriptions
+            .Where(s => s.UserId == userId && subscriptionIds.Contains(s.Id))
+            .ToListAsync(ct);
+        db.PushSubscriptions.RemoveRange(deadSubscriptions);
+        return deadSubscriptions.Count;
     }
 
     public async Task<bool> UnsubscribeAsync(Guid userId, Guid subscriptionId, CancellationToken ct)
@@ -132,13 +141,7 @@ public sealed class PushSubscriptionService(
     /// </summary>
     public async Task<TestPushResponseDto> SendTestAsync(Guid userId, CancellationToken ct)
     {
-        var subscriptions = await db.PushSubscriptions
-            .Where(s => s.UserId == userId)
-            .ToListAsync(ct);
-        subscriptions = subscriptions
-            .OrderBy(s => s.CreatedAt)
-            .ThenBy(s => s.Id)
-            .ToList();
+        var subscriptions = await LoadOrderedSubscriptionsAsync(userId, tracking: true, ct);
 
         if (!pushSender.IsConfigured)
         {
@@ -146,8 +149,8 @@ public sealed class PushSubscriptionService(
         }
 
         var sent = 0;
-        var removed = 0;
         var failed = 0;
+        var deadSubscriptionIds = new List<Guid>();
         var payload = new PushPayload(
             "Atrium test notification",
             "Push notifications are working on this device.",
@@ -167,8 +170,7 @@ public sealed class PushSubscriptionService(
             }
             else if (result.IsDead)
             {
-                db.PushSubscriptions.Remove(subscription);
-                removed++;
+                deadSubscriptionIds.Add(subscription.Id);
             }
             else
             {
@@ -176,12 +178,31 @@ public sealed class PushSubscriptionService(
             }
         }
 
+        var removed = await RemoveByIdsAsync(userId, deadSubscriptionIds, ct);
         if (removed > 0)
         {
             await db.SaveChangesAsync(ct);
         }
 
         return new TestPushResponseDto(true, subscriptions.Count, sent, removed, failed);
+    }
+
+    private async Task<List<PushSubscription>> LoadOrderedSubscriptionsAsync(
+        Guid userId,
+        bool tracking,
+        CancellationToken ct)
+    {
+        var query = db.PushSubscriptions.Where(s => s.UserId == userId);
+        if (!tracking)
+        {
+            query = query.AsNoTracking();
+        }
+
+        var subscriptions = await query.ToListAsync(ct);
+        return subscriptions
+            .OrderBy(s => s.CreatedAt)
+            .ThenBy(s => s.Id)
+            .ToList();
     }
 
     private static PushSubscriptionDto ToDto(PushSubscription subscription) =>

@@ -1,3 +1,5 @@
+using Atrium.Api.Notifications;
+
 namespace Atrium.Api.Data.Entities;
 
 /// <summary>
@@ -14,7 +16,7 @@ public sealed class Notification
     public string Title { get; set; } = string.Empty;
     public string Body { get; set; } = string.Empty;
     public string? TargetUrl { get; set; }
-    public string DeliveryState { get; set; } = "pending";
+    public string DeliveryState { get; set; } = NotificationDeliveryStates.Pending;
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? DeliveredAt { get; set; }
 

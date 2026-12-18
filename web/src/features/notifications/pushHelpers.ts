@@ -16,6 +16,37 @@ export interface PushSubscriptionPayload {
   deviceLabel: string;
 }
 
+export interface PushSubscriptionSummary {
+  id: string;
+  deviceLabel: string;
+}
+
+export interface PushDeviceRow {
+  id: string;
+  deviceLabel: string;
+  isCurrent: boolean;
+  canRemove: boolean;
+}
+
+/**
+ * Pure projection of the server's subscription list for the per-device management
+ * UI: marks the current device and allows removing every other registered device.
+ */
+export function listPushDeviceRows(
+  subscriptions: readonly PushSubscriptionSummary[],
+  currentSubscriptionId: string | null,
+): PushDeviceRow[] {
+  return subscriptions.map((subscription) => {
+    const isCurrent = Boolean(currentSubscriptionId) && subscription.id === currentSubscriptionId;
+    return {
+      id: subscription.id,
+      deviceLabel: subscription.deviceLabel || DEFAULT_DEVICE_LABEL,
+      isCurrent,
+      canRemove: !isCurrent,
+    };
+  });
+}
+
 export interface PushSupportInput {
   hasNotification: boolean;
   hasServiceWorker: boolean;

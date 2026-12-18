@@ -171,6 +171,7 @@ Push notifications use a self-hosted VAPID key pair (no FCM/APNs). Set these on 
 | `Atrium__Push__VapidPublicKey` | *(empty)* | Base64url P-256 public key; served to authenticated clients by `GET /api/push/public-key`. |
 | `Atrium__Push__VapidPrivateKey` | *(empty)* | Base64url private key; never leaves the server. |
 | `Atrium__Push__VapidSubject` | `mailto:admin@atrium.local` | Contact subject sent in VAPID headers. |
+| `Atrium__Push__EnableDispatcher` | `true` | Set to `false` to disable the background `NotificationDispatcher` worker (for tests or maintenance) while keeping the push endpoints available. |
 
 Generate a key pair once and keep it stable (rotating keys invalidates existing device subscriptions). When the keys are unset, the API reports `enabled: false` and push endpoints skip sending. iOS delivers Web Push only when the PWA is installed to the Home Screen, and HTTPS is required on all platforms.
 

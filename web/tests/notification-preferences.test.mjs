@@ -4,12 +4,30 @@ import assert from 'node:assert/strict';
 const {
   NOTIFY_INTERVAL_HOURS,
   NOTIFY_HORIZON_DAYS,
+  DEFAULT_NOTIFICATION_PREFERENCES,
   clampNotifyInt,
 } = await import('../src/features/account/notificationPreferences.ts');
 
 test('notification ranges match server validation bounds', () => {
   assert.deepEqual(NOTIFY_INTERVAL_HOURS, { min: 1, max: 168 });
   assert.deepEqual(NOTIFY_HORIZON_DAYS, { min: 1, max: 365 });
+});
+
+test('default notification preferences match the server defaults', () => {
+  assert.deepEqual(DEFAULT_NOTIFICATION_PREFERENCES, {
+    enablePushNotifications: false,
+    notifyExamRisk: false,
+    notifyStudyNext: false,
+    notifyEmailDigest: false,
+    notifyProposals: false,
+    notifyEvents: false,
+    notifyDeadlines: false,
+    notifyIntervalHours: 24,
+    notifyWindowStart: '08:00',
+    notifyWindowEnd: '22:00',
+    notifyExamHorizonDays: 14,
+    notifyDeadlineHorizonDays: 7,
+  });
 });
 
 test('clampNotifyInt parses integers and clamps them into range', () => {

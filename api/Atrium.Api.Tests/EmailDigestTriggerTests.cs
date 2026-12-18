@@ -28,7 +28,6 @@ public sealed class EmailDigestTriggerTests
     private const string MailboxSecret = "app-password-super-secret-101";
     private const string EmailDigestTriggerType = "email_digest";
     private const string EmailDigestTargetUrl = "/#email";
-    private const string EmailDigestPayloadTag = "atrium-email-digest";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly DateTimeOffset FixedNow = new(2026, 12, 18, 12, 0, 0, TimeSpan.Zero);
 
@@ -353,7 +352,7 @@ public sealed class EmailDigestTriggerTests
             Assert.Equal(notification.Title, p.Title);
             Assert.Equal(notification.Body, p.Body);
             Assert.Equal(EmailDigestTargetUrl, p.Url);
-            Assert.Equal(EmailDigestPayloadTag, p.Tag);
+            Assert.Equal(notification.DedupKey, p.Tag);
         });
 
         // A second scheduled generation for the same date overwrites the same digest

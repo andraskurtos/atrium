@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { errorMessage } from '../../shared/lib/errorMessage';
 import { FormField } from '../../shared/components/FormField';
 import { FormGrid } from '../../shared/components/FormGrid';
 import { TimeInput } from '../../shared/components/TimeInput';
@@ -6,6 +7,7 @@ import type {
   AccountPreferences,
   UpdatePreferencesPayload,
 } from '../../types/atrium';
+import { enablePush } from '../notifications/pushClient';
 import {
   NOTIFY_HORIZON_DAYS,
   NOTIFY_INTERVAL_HOURS,
@@ -16,6 +18,8 @@ import {
 interface NotificationPreferencesCardProps {
   preferences: AccountPreferences;
   onUpdatePreferences: (next: UpdatePreferencesPayload) => Promise<void>;
+  onAnnounce?: (message: string) => void;
+  onDevicePushChanged?: () => void;
 }
 
 type NotifyToggleKey =
@@ -122,15 +126,49 @@ function NumberPreferenceField({
 export function NotificationPreferencesCard({
   preferences,
   onUpdatePreferences,
+  onAnnounce,
+  onDevicePushChanged,
 }: NotificationPreferencesCardProps) {
+  const [masterBusy, setMasterBusy] = useState(false);
+  const [masterError, setMasterError] = useState('');
+
+  const handleMasterToggle = async (checked: boolean) => {
+    setMasterError('');
+    if (!checked) {
+      // Pausing reminders never silently unsubscribes devices; remove them in the
+      // device card if they should stop receiving pushes.
+      await onUpdatePreferences({
+        ...preferences,
+        enablePushNotifications: false,
+      });
+      onAnnounce?.('Push notifications paused for this account');
+      return;
+    }
+
+    setMasterBusy(true);
+    try {
+      const saved = await enablePush();
+      await onUpdatePreferences({
+        ...preferences,
+        enablePushNotifications: true,
+      });
+      onAnnounce?.(`Push notifications enabled for ${saved.deviceLabel}`);
+      onDevicePushChanged?.();
+    } catch (err) {
+      setMasterError(errorMessage(err, 'Could not enable push notifications.'));
+    } finally {
+      setMasterBusy(false);
+    }
+  };
+
   return (
     <section className="card" aria-labelledby="notification-prefs-heading">
       <div className="card-header">
         <div className="card-header-group">
           <h2 id="notification-prefs-heading" className="card-title">
-            Push notifications
+            Notification preferences
           </h2>
-          <span className="pill-neutral">Device reminders</span>
+          <span className="pill-neutral">Categories &amp; schedule</span>
         </div>
       </div>
 
@@ -143,25 +181,28 @@ export function NotificationPreferencesCard({
                 type="checkbox"
                 className="native-checkbox"
                 checked={preferences.enablePushNotifications}
-                onChange={(e) =>
-                  void onUpdatePreferences({
-                    ...preferences,
-                    enablePushNotifications: e.target.checked,
-                  })
-                }
+                disabled={masterBusy}
+                onChange={(e) => void handleMasterToggle(e.target.checked)}
               />
               <span className="checklist-content">
                 <span className="checklist-title">
                   Enable push notifications
                 </span>
                 <span className="meta-text">
-                  Master switch for native device notifications. Browser
-                  permission is requested only when you explicitly turn this on.
+                  Master switch for device notifications. Turning this on asks
+                  your browser for permission and subscribes this device. Turning
+                  it off pauses all categories without unsubscribing your devices.
                 </span>
               </span>
             </label>
           </li>
         </ul>
+
+        {masterError && (
+          <p className="field-error" role="alert">
+            {masterError}
+          </p>
+        )}
 
         <div>
           <h3 className="row-title">Categories</h3>

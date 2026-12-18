@@ -10,6 +10,7 @@ import {
   decodeVapidPublicKey,
   describePushSupport,
   isIosStandaloneRequired,
+  listPushDeviceRows,
   nextPermissionStep,
   resolveNotificationClickUrl,
 } from '../src/features/notifications/pushHelpers.ts';
@@ -105,6 +106,52 @@ test('describePushSupport and nextPermissionStep model the explicit permission f
   assert.equal(nextPermissionStep('default'), 'request');
   assert.equal(nextPermissionStep('granted'), 'subscribe');
   assert.equal(nextPermissionStep('denied'), 'blocked');
+});
+
+test('listPushDeviceRows marks the current device and lets other devices be removed', () => {
+  const rows = listPushDeviceRows(
+    [
+      { id: 'sub-laptop', deviceLabel: 'Laptop' },
+      { id: 'sub-phone', deviceLabel: 'Phone' },
+      { id: 'sub-tablet', deviceLabel: '' },
+    ],
+    'sub-laptop',
+  );
+
+  assert.deepEqual(rows, [
+    { id: 'sub-laptop', deviceLabel: 'Laptop', isCurrent: true, canRemove: false },
+    { id: 'sub-phone', deviceLabel: 'Phone', isCurrent: false, canRemove: true },
+    { id: 'sub-tablet', deviceLabel: DEFAULT_DEVICE_LABEL, isCurrent: false, canRemove: true },
+  ]);
+
+  // With no local subscription id, no row is claimed as current and all are removable.
+  const unassociated = listPushDeviceRows([{ id: 'sub-phone', deviceLabel: 'Phone' }], null);
+  assert.deepEqual(unassociated, [
+    { id: 'sub-phone', deviceLabel: 'Phone', isCurrent: false, canRemove: true },
+  ]);
+});
+
+test('push cards have distinct titles and the master switch uses the explicit enable flow', () => {
+  const deviceCard = readFileSync(
+    path.join(webRoot, 'src/features/notifications/PushNotificationsCard.tsx'),
+    'utf8',
+  );
+  const prefsCard = readFileSync(
+    path.join(webRoot, 'src/features/account/NotificationPreferencesCard.tsx'),
+    'utf8',
+  );
+  const deviceTitle = deviceCard.match(/<h2[^>]*>\s*([^<]+?)\s*<\/h2>/)?.[1] ?? '';
+  const prefsTitle = prefsCard.match(/<h2[^>]*>\s*([^<]+?)\s*<\/h2>/)?.[1] ?? '';
+  assert.ok(deviceTitle.length > 0 && prefsTitle.length > 0);
+  assert.notEqual(deviceTitle, prefsTitle, 'the two notification cards must not share a title');
+  assert.ok(
+    prefsCard.includes("from '../notifications/pushClient'") && prefsCard.includes('enablePush()'),
+    'turning on the master switch must run the gesture-gated enablePush flow',
+  );
+  assert.ok(
+    deviceCard.includes('deletePushSubscription'),
+    'device card must allow removing registered devices',
+  );
 });
 
 test('permission is only requested from the explicit enablePush flow', () => {

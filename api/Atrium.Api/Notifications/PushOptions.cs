@@ -7,6 +7,7 @@ namespace Atrium.Api.Notifications;
 public sealed class PushOptions
 {
     public const string SectionName = "Atrium:Push";
+    public const string EnableDispatcherKey = SectionName + ":EnableDispatcher";
     public const string DefaultVapidSubject = "mailto:admin@atrium.local";
 
     public string? VapidPublicKey { get; set; }

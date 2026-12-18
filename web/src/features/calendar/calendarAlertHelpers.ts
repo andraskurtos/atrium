@@ -1,4 +1,5 @@
 export const DEFAULT_ALERT_LEAD_TIME_MINUTES = 30;
+export const MIN_ALERT_LEAD_TIME_MINUTES = 1;
 export const MAX_ALERT_LEAD_TIME_MINUTES = 10080;
 
 export interface AlertLeadTimeOption {
@@ -16,13 +17,16 @@ export const CALENDAR_ALERT_LEAD_TIME_OPTIONS: readonly AlertLeadTimeOption[] = 
   { minutes: 1440, label: '1 day before' },
 ];
 
-/** Coerces a lead-time value into valid whole minutes (server bounds 0..10080, default 30). */
+/**
+ * Coerces a lead-time value into valid whole minutes (server bounds 1..10080,
+ * default 30). Zero or negative lead times are unfireable and fall back to the default.
+ */
 export function normalizeAlertLeadTime(value: number | null | undefined): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     return DEFAULT_ALERT_LEAD_TIME_MINUTES;
   }
   const rounded = Math.round(value);
-  if (rounded < 0) {
+  if (rounded < MIN_ALERT_LEAD_TIME_MINUTES) {
     return DEFAULT_ALERT_LEAD_TIME_MINUTES;
   }
   if (rounded > MAX_ALERT_LEAD_TIME_MINUTES) {

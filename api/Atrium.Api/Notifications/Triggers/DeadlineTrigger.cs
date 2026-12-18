@@ -7,15 +7,17 @@ namespace Atrium.Api.Notifications.Triggers;
 /// Recurring deadline trigger: on each schedule tick, notifies for every upcoming
 /// university deadline within the configured horizon, measured in the user's local
 /// timezone. Deadlines notify through and including their local due date, and never
-/// after. Uses the same filtering as the upcoming-deadlines endpoint (active course,
-/// dated homework/semester assignment, not completed or graded).
+/// after. All-day deadlines are stored as UTC-midnight date keys, so their date is
+/// compared directly against the user's local today instead of being shifted by the
+/// user's UTC offset. Uses the same filtering as the upcoming-deadlines endpoint
+/// (active course, dated homework/semester assignment, not completed or graded).
 /// </summary>
 public sealed class DeadlineTrigger(NotificationDeliveryService delivery) : INotificationTrigger
 {
-    public const string TriggerTypeId = "deadline";
+    public const string TriggerTypeValue = NotificationTriggerTypes.Deadline;
     public const string TargetUrl = "/";
 
-    public string TriggerType => TriggerTypeId;
+    public string TriggerType => TriggerTypeValue;
 
     public async Task EvaluateAsync(NotificationTriggerContext context, CancellationToken ct)
     {
@@ -54,14 +56,13 @@ public sealed class DeadlineTrigger(NotificationDeliveryService delivery) : INot
 
         foreach (var deadline in deadlines)
         {
-            var localDue = TimeZoneInfo.ConvertTime(deadline.DueAt, context.TimeZone);
-            var dueDate = DateOnly.FromDateTime(localDue.DateTime);
+            var dueDate = GetDeadlineLocalDate(deadline.DueAt, deadline.IsAllDay, context.TimeZone);
             if (dueDate < today || dueDate > horizonEnd)
             {
                 continue;
             }
 
-            var dedupKey = $"{TriggerType}:{deadline.ItemId}:{tick.SlotKey}";
+            var dedupKey = NotificationDedupKeys.ForTick(TriggerType, $"{deadline.ItemId}", tick.SlotKey);
             if (await delivery.HasProducedAsync(context.UserId, dedupKey, ct))
             {
                 continue;
@@ -75,19 +76,36 @@ public sealed class DeadlineTrigger(NotificationDeliveryService delivery) : INot
                 1 => $"{deadline.Title} ({deadline.CourseName}) is due tomorrow.",
                 _ => $"{deadline.Title} ({deadline.CourseName}) is due in {daysRemaining} days.",
             };
-            var payload = new PushPayload(title, body, TargetUrl, "atrium-deadline");
+            var payload = new PushPayload(title, body, TargetUrl, dedupKey);
 
             await delivery.DeliverAsync(
-                context.UserId,
-                TriggerType,
-                dedupKey,
-                title,
-                body,
-                TargetUrl,
-                payload,
-                context.Targets,
-                context.Now,
+                new NotificationDeliveryRequest(
+                    context.UserId,
+                    TriggerType,
+                    dedupKey,
+                    payload,
+                    context.Targets,
+                    context.Now),
                 ct);
         }
+    }
+
+    /// <summary>
+    /// All-day deadlines store the date key as UTC midnight, so adding the user's UTC
+    /// offset would shift the date for negative offsets. Timed deadlines use the user's
+    /// local calendar date.
+    /// </summary>
+    private static DateOnly GetDeadlineLocalDate(
+        DateTimeOffset dueAt,
+        bool isAllDay,
+        TimeZoneInfo timeZone)
+    {
+        if (isAllDay)
+        {
+            return DateOnly.FromDateTime(dueAt.UtcDateTime);
+        }
+
+        var localDue = TimeZoneInfo.ConvertTime(dueAt, timeZone);
+        return DateOnly.FromDateTime(localDue.DateTime);
     }
 }

@@ -190,6 +190,7 @@ export function AccountPage({
 
   // Profile draft state
   const [activePage, setActivePage] = useState<AccountSettingsPage>('profile');
+  const [pushRefreshToken, setPushRefreshToken] = useState(0);
   const [graphAutoExtract, setGraphAutoExtract] = useState(false);
   const [graphSettingsLoading, setGraphSettingsLoading] = useState(true);
   const [savingGraphAutoExtract, setSavingGraphAutoExtract] = useState(false);
@@ -1429,11 +1430,16 @@ export function AccountPage({
             </ul>
           </div>
         </section>
-        <PushNotificationsCard onAnnounce={onAnnounce} />
+        <PushNotificationsCard
+          onAnnounce={onAnnounce}
+          refreshToken={pushRefreshToken}
+        />
 
         <NotificationPreferencesCard
           preferences={preferences}
           onUpdatePreferences={onUpdatePreferences}
+          onAnnounce={onAnnounce}
+          onDevicePushChanged={() => setPushRefreshToken((token) => token + 1)}
         />
         </>
         )}

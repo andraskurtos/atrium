@@ -5,15 +5,16 @@ namespace Atrium.Api.Notifications.Triggers;
 /// <summary>
 /// Recurring exam-risk trigger: on each schedule tick, notifies for every upcoming
 /// exam within the configured horizon whose Projected Mastery is below its target
-/// mastery. Uses the shared study-next upcoming-exam projection so it never keeps a
-/// parallel mastery computation.
+/// mastery. Uses the shared study-next upcoming-exam projection (uncapped) so it
+/// never keeps a parallel mastery computation and never misses exams past the UI's
+/// 6-exam display cap.
 /// </summary>
 public sealed class ExamRiskTrigger(NotificationDeliveryService delivery) : INotificationTrigger
 {
-    public const string TriggerTypeName = "exam_risk";
+    public const string TriggerTypeValue = NotificationTriggerTypes.ExamRisk;
     public const string TargetUrl = "/#university";
 
-    public string TriggerType => TriggerTypeName;
+    public string TriggerType => TriggerTypeValue;
 
     public async Task EvaluateAsync(NotificationTriggerContext context, CancellationToken ct)
     {
@@ -27,16 +28,14 @@ public sealed class ExamRiskTrigger(NotificationDeliveryService delivery) : INot
             return;
         }
 
-        var studyNext = await ReviewQueueBuilder.BuildStudyNextAsync(
+        var exams = await ReviewQueueBuilder.BuildUpcomingExamsAsync(
             context.Db,
             context.UserId,
             context.Now,
-            recommendationLimit: 1,
-            includeUniversityItems: true,
             ct);
 
         var horizon = TimeSpan.FromDays(Math.Max(0, context.Preferences.NotifyExamHorizonDays));
-        foreach (var exam in studyNext.UpcomingExams)
+        foreach (var exam in exams)
         {
             var timeUntilExam = exam.ExamAt - context.Now;
             if (timeUntilExam < TimeSpan.Zero || timeUntilExam > horizon)
@@ -49,7 +48,10 @@ public sealed class ExamRiskTrigger(NotificationDeliveryService delivery) : INot
                 continue;
             }
 
-            var dedupKey = $"{TriggerType}:{exam.ExamItemId}:{tick.SlotKey}";
+            var dedupKey = NotificationDedupKeys.ForTick(
+                TriggerType,
+                $"{exam.ExamItemId}",
+                tick.SlotKey);
             if (await delivery.HasProducedAsync(context.UserId, dedupKey, ct))
             {
                 continue;
@@ -61,18 +63,16 @@ public sealed class ExamRiskTrigger(NotificationDeliveryService delivery) : INot
                 MidpointRounding.AwayFromZero);
             const string title = "Exam risk";
             var body = $"{exam.Title}: projected {projectedRounded:0}% mastery, target {exam.TargetMasteryPercent}%.";
-            var payload = new PushPayload(title, body, TargetUrl, "atrium-exam-risk");
+            var payload = new PushPayload(title, body, TargetUrl, dedupKey);
 
             await delivery.DeliverAsync(
-                context.UserId,
-                TriggerType,
-                dedupKey,
-                title,
-                body,
-                TargetUrl,
-                payload,
-                context.Targets,
-                context.Now,
+                new NotificationDeliveryRequest(
+                    context.UserId,
+                    TriggerType,
+                    dedupKey,
+                    payload,
+                    context.Targets,
+                    context.Now),
                 ct);
         }
     }

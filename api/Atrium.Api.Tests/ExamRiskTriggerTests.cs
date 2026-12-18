@@ -495,4 +495,50 @@ public sealed class ExamRiskTriggerTests
         Assert.Contains("target 80%", notification.Body, StringComparison.Ordinal);
         Assert.Single(fake.SentTo);
     }
+
+    [Fact]
+    public async Task MoreThanSixExams_SeventhBehindExam_StillNotifies()
+    {
+        var now = new DateTimeOffset(2026, 5, 10, 10, 0, 0, TimeSpan.Zero);
+        var clock = new MutableTimeProvider(now);
+        var fake = new FakePushSender();
+        await using var baseFactory = new TestAppFactory();
+        using var factory = BuildFactory(baseFactory, clock, fake);
+        using var client = factory.CreateClient();
+        var ownerId = await SetupOwnerAsync(client);
+
+        await SetPreferencesAsync(client, examHorizonDays: 14);
+        await SubscribeAsync(client);
+
+        // Six on-track exams (projected mastery >= 80%) with the earliest dates.
+        for (var i = 0; i < 6; i++)
+        {
+            await SeedExamAsync(
+                factory.Services,
+                ownerId,
+                now,
+                now.AddDays(2 + i),
+                lectureStability: 100.0,
+                title: $"On Track {i + 1}");
+        }
+
+        // Seventh exam is behind on mastery but sits past the UI's 6-exam display cap.
+        var behind = await SeedExamAsync(
+            factory.Services,
+            ownerId,
+            now,
+            now.AddDays(12),
+            lectureStability: 1.0,
+            title: "Behind Exam 7");
+
+        var worker = CreateWorker(factory);
+        await worker.RunTickAsync(CancellationToken.None);
+
+        var notification = Assert.Single(await ReadNotificationsAsync(factory));
+        Assert.Equal(ExamRiskTriggerType, notification.TriggerType);
+        Assert.Equal($"exam_risk:{behind.ExamItemId}:2026-05-10T08:00", notification.DedupKey);
+        Assert.Contains("Behind Exam 7", notification.Body, StringComparison.Ordinal);
+        Assert.Equal(notification.DedupKey, Assert.Single(fake.Payloads).Tag);
+        Assert.Single(fake.SentTo);
+    }
 }

@@ -25,7 +25,10 @@ public sealed class StudyNextTrigger(NotificationDeliveryService delivery) : INo
             return;
         }
 
-        var dedupKey = $"{TriggerType}:queue:{tick.SlotKey}";
+        var dedupKey = NotificationDedupKeys.ForTick(
+            TriggerType,
+            NotificationDedupKeys.QueueItemKey,
+            tick.SlotKey);
         if (await delivery.HasProducedAsync(context.UserId, dedupKey, ct))
         {
             return;
@@ -48,18 +51,16 @@ public sealed class StudyNextTrigger(NotificationDeliveryService delivery) : INo
         var body = dueCount == 1
             ? "1 review item is due."
             : $"{dueCount} review items are due.";
-        var payload = new PushPayload(title, body, TargetUrl, "atrium-study-next");
+        var payload = new PushPayload(title, body, TargetUrl, dedupKey);
 
         await delivery.DeliverAsync(
-            context.UserId,
-            TriggerType,
-            dedupKey,
-            title,
-            body,
-            TargetUrl,
-            payload,
-            context.Targets,
-            context.Now,
+            new NotificationDeliveryRequest(
+                context.UserId,
+                TriggerType,
+                dedupKey,
+                payload,
+                context.Targets,
+                context.Now),
             ct);
     }
 }
