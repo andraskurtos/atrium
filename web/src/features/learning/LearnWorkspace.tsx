@@ -10,17 +10,18 @@ import {
 } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import { getAttachmentMeta } from '../notes/attachmentsClient';
-import { formatRelativeTime } from '../../shared/lib/dateTime';
 import { uploadChatAttachment } from '../chat/chatClient';
-import { ChatComposer } from '../chat/ChatComposer';
-import { ChatMessageBubble } from '../chat/ChatMessageBubble';
+import {
+  formatChatModeShortcut,
+  resolveDesktopChatShortcut,
+} from '../chat/chatModeHelpers';
 import {
   MAX_CHAT_ATTACHMENTS,
   MAX_CHAT_ATTACHMENTS_ERROR,
   useChatAttachments,
 } from '../chat/useChatAttachments';
 import type { DesktopChatMode } from '../../types/atrium';
-import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
+import { useIsMobileViewport } from '../../shared/hooks/useIsMobileViewport';
 import {
   createEmptyInkDocument,
   exportInkPageToPngBlob,
@@ -40,19 +41,42 @@ import {
   streamLearnTurn,
 } from './learnClient';
 import {
-  LEARN_STAGE_PIPELINE,
+  applyLearnChatShortcut,
+  applyLearnTutorQaToggle,
+  beginPageGeneration,
   beginQuizResultSubmission,
   buildLearnScopeSummary,
   buildNextPageAdvancePrompt,
+  completePageGeneration,
+  failPageGeneration,
   filterMessagesForLearnPage,
   finishQuizResultSubmission,
+  hasInFlightPageGeneration,
+  isHiddenLearnMessage,
+  resolveLearnChatEntryState,
+  resolveLearnFooterAction,
+  resolveLearnPagePlaceholderView,
+  resolveLearnPlanPreviewAction,
   resolveLearnWorkspaceChatLayout,
+  shouldAppendChatErrorBubble,
   formatLearnStageLabel,
   formatQuotedSelection,
   getLearnStageIndex,
   getQuickRepliesForStage,
   resolveLearnQuizCardState,
+  shouldShowFullStudyPlanPreview,
+  type LearnPageGenerationState,
+  type LearnQuickReply,
 } from './learnHelpers';
+import { LearnUnpublishedPagePlaceholder } from './LearnPageGenerationControls';
+import { LearnTutorQaPane } from './LearnTutorQaPane';
+import { LearnScratchpadPane } from './LearnScratchpadPane';
+import { LearnScratchpadMobileDialog } from './LearnScratchpadMobileDialog';
+import { LearnStudyPlanDrawer } from './LearnStudyPlanDrawer';
+import { LearnTextbookFooter } from './LearnTextbookFooter';
+import { LearnStagePills } from './LearnStagePills';
+import { LearnMobileOverflowSheet } from './LearnMobileOverflowSheet';
+import { buildLearnMobileSheetActions } from './learnMobileSheet';
 import {
   createReadingMarkdownComponents,
   readingRehypePlugins,
@@ -92,20 +116,17 @@ import {
   ChatIcon,
   CheckIcon,
   ChevronLeftIcon,
-  CloseIcon,
   FileTextIcon,
   LinkIcon,
-  MicIcon,
   PencilIcon,
-  PlusIcon,
   QuizIcon,
-  SparklesIcon,
   SpeakerIcon,
   StopIcon,
 } from '../../shared/components/Icons';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
+import { SplitView } from '../../shared/components/SplitView';
+import { LearnMobileHeader } from './LearnMobileHeader';
 import { InlineExplainerFrame } from '../study/InlineExplainerFrame';
-import { InkCanvas } from '../notes/InkCanvas';
 import { MarkdownAttachmentImage } from '../notes/MarkdownAttachmentImage';
 import { NoteSourcesFooter } from '../notes/NoteSourcesFooter';
 import { ReadAloudScriptPanel } from '../notes/ReadAloudScriptPanel';
@@ -121,6 +142,7 @@ export interface LearnWorkspaceProps {
   defaultVisionModelId: string | null;
   theme: ThemePreference;
   desktopChatMode?: DesktopChatMode;
+  onSelectDesktopChatMode?: (mode: DesktopChatMode) => void;
   voiceConfig?: VoiceConfig | null;
   autoPrompt?: string | null;
   onConsumeAutoPrompt?: () => void;
@@ -162,6 +184,7 @@ export function LearnWorkspace({
   defaultVisionModelId,
   theme,
   desktopChatMode = 'sidecar',
+  onSelectDesktopChatMode,
   voiceConfig = null,
   autoPrompt,
   onConsumeAutoPrompt,
@@ -184,38 +207,28 @@ export function LearnWorkspace({
   const [showReadAloudScript, setShowReadAloudScript] = useState(false);
   const [planDrawerOpen, setPlanDrawerOpen] = useState(false);
   const [mobilePane, setMobilePane] = useState<'textbook' | 'chat'>('textbook');
-  const [spotlightChatOpen, setSpotlightChatOpen] = useState(false);
-  const [unreadTextbookUpdate, setUnreadTextbookUpdate] = useState(false);
-
-  const chatLayout = resolveLearnWorkspaceChatLayout(
-    desktopChatMode,
-    spotlightChatOpen,
+  const chatEntryState = resolveLearnChatEntryState(desktopChatMode);
+  const [learnChatMode, setLearnChatMode] = useState<DesktopChatMode>(
+    chatEntryState.desktopChatMode,
   );
-
-  useEffect(() => {
-    if (!isOpen || desktopChatMode !== 'spotlight') {
-      return;
-    }
-    const handleSpotlightShortcut = (event: globalThis.KeyboardEvent) => {
-      if (
-        (event.metaKey || event.ctrlKey) &&
-        !event.shiftKey &&
-        !event.altKey &&
-        event.key.toLowerCase() === 'j'
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        setSpotlightChatOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', handleSpotlightShortcut);
-    return () => window.removeEventListener('keydown', handleSpotlightShortcut);
-  }, [isOpen, desktopChatMode]);
+  const [sidecarOpen, setSidecarOpen] = useState(chatEntryState.isSidecarOpen);
+  const [spotlightChatOpen, setSpotlightChatOpen] = useState(
+    chatEntryState.isSpotlightOpen,
+  );
+  const [closingChatMode, setClosingChatMode] = useState<
+    'sidecar' | 'spotlight' | null
+  >(null);
+  const isMobileViewport = useIsMobileViewport();
+  const [unreadTextbookUpdate, setUnreadTextbookUpdate] = useState(false);
 
   const [enableWebSearch, setEnableWebSearch] = useState(true);
   const [showAllMessages, setShowAllMessages] = useState(false);
 
   const [streaming, setStreaming] = useState(false);
+  const [streamingHiddenTurn, setStreamingHiddenTurn] = useState(false);
+  const [pageGeneration, setPageGeneration] = useState<LearnPageGenerationState>({});
+  const isPageGenerating = hasInFlightPageGeneration(pageGeneration);
+  const qaDisabled = streaming || isPageGenerating;
   const [statusText, setStatusText] = useState<string | null>(null);
   const [streamingReplyText, setStreamingReplyText] = useState('');
   const [streamingReasoning, setStreamingReasoning] = useState('');
@@ -238,14 +251,18 @@ export function LearnWorkspace({
   const findLatestSpeakableAssistantId = (list: ChatMessage[]): string | null =>
     [...list]
       .reverse()
-      .find((m) => m.role === 'assistant' && !m.error && m.content.trim().length > 0)
-      ?.id ?? null;
+      .find(
+        (m) =>
+          m.role === 'assistant' &&
+          !m.error &&
+          !isHiddenLearnMessage(m) &&
+          m.content.trim().length > 0,
+      )?.id ?? null;
   const chatAttachments = useChatAttachments();
   const {
     pendingAttachments,
     uploadingFiles,
     isDragOver,
-    openFilePicker,
     clearAttachments,
     clearUploadError,
     appendAttachment,
@@ -265,6 +282,7 @@ export function LearnWorkspace({
   } | null>(null);
 
   const [scratchpadOpen, setScratchpadOpen] = useState(false);
+  const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const [scratchpadDoc, setScratchpadDoc] = useState<InkDocument>(() =>
     createEmptyInkDocument('dots', 'landscape'),
   );
@@ -275,11 +293,83 @@ export function LearnWorkspace({
   const [scratchpadError, setScratchpadError] = useState<string | null>(null);
   const [sendingScratchpad, setSendingScratchpad] = useState(false);
   const [showVisionChips, setShowVisionChips] = useState(false);
-  const [isMobileScratchpad, setIsMobileScratchpad] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 768 : false,
+
+  const chatLayout = resolveLearnWorkspaceChatLayout({
+    desktopChatMode: learnChatMode,
+    isMobile: isMobileViewport,
+    isSidecarOpen: sidecarOpen,
+    isSpotlightOpen: spotlightChatOpen,
+    isScratchpadOpen: scratchpadOpen && !isMobileViewport,
+  });
+
+  const closingChatTimerRef = useRef<number | null>(null);
+
+  const beginClosingChat = useCallback(
+    (mode: 'sidecar' | 'spotlight') => {
+      if (isMobileViewport) return;
+      if (closingChatTimerRef.current !== null) {
+        window.clearTimeout(closingChatTimerRef.current);
+      }
+      setClosingChatMode(mode);
+      closingChatTimerRef.current = window.setTimeout(() => {
+        closingChatTimerRef.current = null;
+        setClosingChatMode(null);
+      }, 220);
+    },
+    [isMobileViewport],
+  );
+
+  const cancelClosingChat = useCallback(() => {
+    if (closingChatTimerRef.current !== null) {
+      window.clearTimeout(closingChatTimerRef.current);
+      closingChatTimerRef.current = null;
+    }
+    setClosingChatMode(null);
+  }, []);
+
+  const isClosingSidecar =
+    !isMobileViewport &&
+    closingChatMode === 'sidecar' &&
+    chatLayout.isSidecarMode;
+  const isClosingSpotlight =
+    !isMobileViewport &&
+    closingChatMode === 'spotlight' &&
+    chatLayout.isSpotlightMode;
+  const paneChatLayout: typeof chatLayout = isClosingSpotlight
+    ? { ...chatLayout, isChatVisible: true, isSpotlightOpen: true }
+    : isClosingSidecar
+      ? {
+          ...chatLayout,
+          isSidecarOpen: true,
+          isChatVisible: true,
+          rightPaneOccupant: 'chat',
+        }
+      : chatLayout;
+
+  useEffect(() => {
+    if (chatLayout.isChatVisible) cancelClosingChat();
+  }, [chatLayout.isChatVisible, cancelClosingChat]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isOpen]);
+
+  useEffect(
+    () => () => {
+      if (closingChatTimerRef.current !== null) {
+        window.clearTimeout(closingChatTimerRef.current);
+      }
+    },
+    [],
   );
 
   const abortRef = useRef<AbortController | null>(null);
+  const pageGenAbortRef = useRef<AbortController | null>(null);
   const loadSeqRef = useRef(0);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
@@ -291,6 +381,8 @@ export function LearnWorkspace({
   const consumedAutoPromptKeyRef = useRef<string | null>(null);
   const mobilePaneRef = useRef(mobilePane);
   mobilePaneRef.current = mobilePane;
+  const activePageIndexRef = useRef(activePageIndex);
+  activePageIndexRef.current = activePageIndex;
   const activeSessionIdRef = useRef<string | null>(sessionId);
   activeSessionIdRef.current = isOpen ? sessionId : null;
   const scratchpadLoadedSessionRef = useRef<string | null>(null);
@@ -371,10 +463,17 @@ export function LearnWorkspace({
     setStatusText(null);
   }, []);
 
+  const abortPageGeneration = useCallback(() => {
+    pageGenAbortRef.current?.abort();
+    pageGenAbortRef.current = null;
+    setPageGeneration({});
+  }, []);
+
   // Load LearnSessionDetail when sessionId opens or changes
   useEffect(() => {
     if (!isOpen || !sessionId) {
       abortCurrentStream();
+      abortPageGeneration();
       setSession(null);
       setLoadError(null);
       setFloatingAsk(null);
@@ -389,10 +488,15 @@ export function LearnWorkspace({
       setScratchpadSaveStatus('idle');
       setScratchpadError(null);
       setShowVisionChips(false);
+      const entry = resolveLearnChatEntryState(desktopChatMode);
+      setLearnChatMode(entry.desktopChatMode);
+      setSidecarOpen(entry.isSidecarOpen);
+      setSpotlightChatOpen(entry.isSpotlightOpen);
       return;
     }
 
     abortCurrentStream();
+    abortPageGeneration();
     setFloatingAsk(null);
     setPdfPreview(null);
     setPdfLoadError(null);
@@ -403,6 +507,10 @@ export function LearnWorkspace({
     clearUploadError();
     flushScratchpadSave();
     setScratchpadOpen(false);
+    const entry = resolveLearnChatEntryState(desktopChatMode);
+    setLearnChatMode(entry.desktopChatMode);
+    setSidecarOpen(entry.isSidecarOpen);
+    setSpotlightChatOpen(entry.isSpotlightOpen);
     scratchpadLoadedSessionRef.current = null;
     setScratchpadDoc(createEmptyInkDocument('dots', 'landscape'));
     setScratchpadSaveStatus('idle');
@@ -449,19 +557,56 @@ export function LearnWorkspace({
   }, [isOpen, sessionId]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const mq = window.matchMedia('(max-width: 767px)');
-    const sync = () => setIsMobileScratchpad(mq.matches);
-    sync();
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
-  }, []);
-
-  const { dialogRef: scratchpadDialogRef, dialogProps: scratchpadDialogProps } =
-    useNativeDialog({
-      isOpen: scratchpadOpen && isMobileScratchpad,
-      onClose: () => setScratchpadOpen(false),
-    });
+    if (!isOpen || isMobileViewport) return;
+    const handleLearnChatShortcut = (event: globalThis.KeyboardEvent) => {
+      const shortcutMode = resolveDesktopChatShortcut(event);
+      if (shortcutMode !== 'sidecar' && shortcutMode !== 'spotlight') return;
+      event.preventDefault();
+      event.stopPropagation();
+      const transition = applyLearnChatShortcut(
+        {
+          desktopChatMode: learnChatMode,
+          isSidecarOpen: sidecarOpen,
+          isSpotlightOpen: spotlightChatOpen,
+        },
+        shortcutMode,
+      );
+      const wasVisible =
+        learnChatMode === 'spotlight'
+          ? spotlightChatOpen
+          : sidecarOpen && !scratchpadOpen;
+      const nextVisible =
+        transition.desktopChatMode === 'spotlight'
+          ? transition.isSpotlightOpen
+          : transition.isSidecarOpen && !scratchpadOpen;
+      if (wasVisible && !nextVisible) {
+        beginClosingChat(
+          learnChatMode === 'spotlight' ? 'spotlight' : 'sidecar',
+        );
+      } else {
+        cancelClosingChat();
+      }
+      setLearnChatMode(transition.desktopChatMode);
+      setSidecarOpen(transition.isSidecarOpen);
+      setSpotlightChatOpen(transition.isSpotlightOpen);
+      if (transition.persistDesktopChatMode) {
+        onSelectDesktopChatMode?.(transition.desktopChatMode);
+      }
+    };
+    window.addEventListener('keydown', handleLearnChatShortcut);
+    return () =>
+      window.removeEventListener('keydown', handleLearnChatShortcut);
+  }, [
+    beginClosingChat,
+    cancelClosingChat,
+    isMobileViewport,
+    isOpen,
+    learnChatMode,
+    onSelectDesktopChatMode,
+    scratchpadOpen,
+    sidecarOpen,
+    spotlightChatOpen,
+  ]);
 
   const currentSessionId = session?.id ?? null;
 
@@ -554,7 +699,7 @@ export function LearnWorkspace({
       const uploaded = await uploadChatAttachment(file);
       appendAttachment(uploaded);
       setShowVisionChips(true);
-      if (isMobileScratchpad) {
+      if (isMobileViewport) {
         setScratchpadOpen(false);
         setMobilePane('chat');
       }
@@ -566,7 +711,7 @@ export function LearnWorkspace({
     } finally {
       setSendingScratchpad(false);
     }
-  }, [session, sendingScratchpad, pendingAttachments.length, scratchpadDoc, isMobileScratchpad, appendAttachment, clearUploadError]);
+  }, [session, sendingScratchpad, pendingAttachments.length, scratchpadDoc, isMobileViewport, appendAttachment, clearUploadError]);
 
   useEffect(() => {
     if (!isOpen || !isNearBottomRef.current) return;
@@ -656,7 +801,7 @@ export function LearnWorkspace({
         advanceToPageIndex?: number | null;
       },
     ) => {
-      if (!session || streaming) return;
+      if (!session || streaming || isPageGenerating) return;
       const trimmed = message.trim();
       if (!trimmed) return;
 
@@ -680,6 +825,40 @@ export function LearnWorkspace({
         createdAt: new Date().toISOString(),
       };
 
+      const turnEventKind = options?.eventKind ?? null;
+      const showChatErrors = shouldAppendChatErrorBubble(turnEventKind);
+      const handleStreamFailure = (errMsg: string) => {
+        if (!showChatErrors) {
+          const failedPageIndex =
+            targetPageIdx ??
+            (activePageIndex >= 0 && activePageIndex < session.pages.length
+              ? activePageIndex
+              : null);
+          if (failedPageIndex !== null) {
+            setPageGeneration((prev) =>
+              failPageGeneration(prev, failedPageIndex, errMsg),
+            );
+          }
+          return;
+        }
+        setSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                messages: [
+                  ...prev.messages,
+                  {
+                    id: `err-${Date.now()}`,
+                    role: 'assistant',
+                    content: errMsg,
+                    error: true,
+                  },
+                ],
+              }
+            : prev,
+        );
+      };
+
       setSession((prev) =>
         prev
           ? {
@@ -690,6 +869,7 @@ export function LearnWorkspace({
       );
 
       setStreaming(true);
+      setStreamingHiddenTurn(turnEventKind === 'page_generation');
       setStatusText('Thinking…');
       setStreamingReplyText('');
       setStreamingReasoning('');
@@ -715,7 +895,7 @@ export function LearnWorkspace({
               : session.pages.length > 0
                 ? activePageIndex
                 : null,
-          eventKind: options?.eventKind ?? null,
+          eventKind: turnEventKind,
           modelId: selectedModelId,
           attachmentIds: attached.map((a) => a.id),
           enableWebSearch: enableWebSearch && session.scope.allowWebSearch,
@@ -774,48 +954,19 @@ export function LearnWorkspace({
           onError: (errMsg) => {
             receivedStreamError = true;
             setStatusText(null);
-            setSession((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    messages: [
-                      ...prev.messages,
-                      {
-                        id: `err-${Date.now()}`,
-                        role: 'assistant',
-                        content: errMsg,
-                        error: true,
-                      },
-                    ],
-                  }
-                : prev,
-            );
+            handleStreamFailure(errMsg);
           },
         });
       } catch (err) {
         if ((err as Error).name !== 'AbortError' && !receivedStreamError) {
           const errMessage =
             errorMessage(err, 'Streaming turn failed.');
-          setSession((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  messages: [
-                    ...prev.messages,
-                    {
-                      id: `err-${Date.now()}`,
-                      role: 'assistant',
-                      content: errMessage,
-                      error: true,
-                    },
-                  ],
-                }
-              : prev,
-          );
+          handleStreamFailure(errMessage);
         }
       } finally {
         abortRef.current = null;
         setStreaming(false);
+        setStreamingHiddenTurn(false);
         setStatusText(null);
         setStreamingReplyText('');
         setStreamingReasoning('');
@@ -834,9 +985,154 @@ export function LearnWorkspace({
     [
       activePageIndex,
       enableWebSearch,
+      isPageGenerating,
       onRefreshDomain,
       onSessionMutated,
       reloadSessionQuietly,
+      selectedModelId,
+      session,
+      streaming,
+    ],
+  );
+
+  const startSilentPageGeneration = useCallback(
+    async (targetPageIndex: number) => {
+      if (!session || streaming || isPageGenerating || pageGenAbortRef.current) return;
+      if (targetPageIndex < 0 || targetPageIndex >= session.pages.length) return;
+      const targetPage = session.pages[targetPageIndex];
+      if (!targetPage || targetPage.markdownContent) return;
+
+      const previousPage =
+        targetPageIndex > 0 ? (session.pages[targetPageIndex - 1] ?? null) : null;
+      const pageMessages = previousPage
+        ? filterMessagesForLearnPage(
+            session.messages,
+            previousPage.pageIndex,
+            false,
+          )
+        : [];
+      const prompt =
+        targetPageIndex === 0
+          ? 'Approve the study plan and generate Page 1 now!'
+          : buildNextPageAdvancePrompt(previousPage, targetPage, pageMessages);
+
+      setPageGeneration((prev) =>
+        beginPageGeneration(prev, targetPageIndex),
+      );
+
+      const ctrl = new AbortController();
+      pageGenAbortRef.current = ctrl;
+      const targetPageNumber = targetPageIndex + 1;
+      let receivedStreamError = false;
+      let failureMessage: string | null = null;
+      let publishedSeen = false;
+
+      try {
+        await streamLearnTurn(session.id, {
+          message: prompt,
+          pageIndex: targetPageIndex,
+          eventKind: 'page_generation',
+          modelId: selectedModelId,
+          enableWebSearch: enableWebSearch && session.scope.allowWebSearch,
+          signal: ctrl.signal,
+          onLearnState: (updatedSession) => {
+            if (ctrl.signal.aborted) return;
+            if (updatedSession.pages[targetPageIndex]?.markdownContent) {
+              publishedSeen = true;
+            }
+            setSession((prev) => {
+              if (
+                mobilePaneRef.current === 'chat' &&
+                prev &&
+                targetPageIndex === activePageIndexRef.current &&
+                updatedSession.pages[targetPageIndex]?.markdownContent !==
+                  prev.pages[targetPageIndex]?.markdownContent
+              ) {
+                setUnreadTextbookUpdate(true);
+              }
+              return updatedSession;
+            });
+            if (
+              updatedSession.stage === 'verifying' ||
+              updatedSession.stage === 'completed'
+            ) {
+              setShowAllMessages(true);
+            }
+            onSessionMutated?.(updatedSession);
+          },
+          onStatus: () => {},
+          onReasoning: () => {},
+          onDelta: () => {},
+          onCitations: () => {},
+          onMutation: (mut) => onRefreshDomain?.(mut.domain),
+          onError: (errMsg) => {
+            receivedStreamError = true;
+            failureMessage =
+              errMsg || `Could not generate Page ${targetPageNumber}.`;
+          },
+        });
+      } catch (err) {
+        if ((err as Error).name !== 'AbortError' && !receivedStreamError) {
+          failureMessage = errorMessage(
+            err,
+            `Could not generate Page ${targetPageNumber}.`,
+          );
+        }
+      } finally {
+        if (pageGenAbortRef.current === ctrl) {
+          pageGenAbortRef.current = null;
+        }
+      }
+
+      if (ctrl.signal.aborted || activeSessionIdRef.current !== session.id) {
+        return;
+      }
+
+      let fresh: LearnSessionDetail | null = null;
+      try {
+        fresh = await getLearnSession(session.id);
+      } catch {
+        // Keep the locally observed generation state if the refresh fails.
+      }
+
+      if (ctrl.signal.aborted || activeSessionIdRef.current !== session.id) {
+        return;
+      }
+
+      if (fresh) {
+        setSession(fresh);
+        onSessionMutated?.(fresh);
+      }
+
+      const targetPublished = Boolean(
+        fresh?.pages[targetPageIndex]?.markdownContent ?? publishedSeen,
+      );
+
+      if (targetPublished) {
+        setPageGeneration((prev) =>
+          completePageGeneration(prev, targetPageIndex),
+        );
+        if (fresh?.stage === 'completed') {
+          onRefreshDomain?.('learning');
+          onRefreshDomain?.('university');
+        }
+        return;
+      }
+
+      setPageGeneration((prev) =>
+        failPageGeneration(
+          prev,
+          targetPageIndex,
+          failureMessage ??
+            `Page ${targetPageNumber} was not published. Please retry.`,
+        ),
+      );
+    },
+    [
+      enableWebSearch,
+      isPageGenerating,
+      onRefreshDomain,
+      onSessionMutated,
       selectedModelId,
       session,
       streaming,
@@ -1039,12 +1335,11 @@ export function LearnWorkspace({
     }
   }
 
-  async function handleNextPage() {
-    if (!session) return;
-    const currentPage = session.pages[activePageIndex] ?? null;
-    const nextIdx = activePageIndex + 1;
-    if (nextIdx >= session.pages.length) {
-      // Last page -> ask tutor to wrap up teaching & verify
+  function handleFooterAction(
+    action: ReturnType<typeof resolveLearnFooterAction>,
+  ) {
+    if (!session || !action) return;
+    if (action.kind === 'wrap-up') {
       void runStreamTurn(
         session.goalKind === 'deepen'
           ? 'Ready to wrap up the teaching phase and summarize key takeaways.'
@@ -1053,25 +1348,47 @@ export function LearnWorkspace({
       );
       return;
     }
+    if (action.targetPageIndex === null) return;
+    if (action.kind === 'turn-page') {
+      void handleSelectPage(action.targetPageIndex);
+      return;
+    }
+    if (action.kind === 'generate') {
+      void startSilentPageGeneration(action.targetPageIndex);
+    }
+  }
 
-    const nextPage = session.pages[nextIdx];
-    await handleSelectPage(nextIdx);
-    if (!nextPage.markdownContent) {
-      const pageMessages = filterMessagesForLearnPage(
+  function handleToggleTutorQa() {
+    const next = applyLearnTutorQaToggle({
+      desktopChatMode: learnChatMode,
+      isSidecarOpen: sidecarOpen,
+      isSpotlightOpen: spotlightChatOpen,
+      isScratchpadOpen: scratchpadOpen && !isMobileViewport,
+    });
+    const nextVisible =
+      next.desktopChatMode === 'spotlight'
+        ? next.isSpotlightOpen
+        : next.isSidecarOpen && !next.isScratchpadOpen;
+    if (chatLayout.isChatVisible && !nextVisible) {
+      beginClosingChat(learnChatMode === 'spotlight' ? 'spotlight' : 'sidecar');
+    } else {
+      cancelClosingChat();
+    }
+    setSidecarOpen(next.isSidecarOpen);
+    setSpotlightChatOpen(next.isSpotlightOpen);
+    setScratchpadOpen(next.isScratchpadOpen);
+  }
+
+  function handleToggleVoiceMode() {
+    const next = !voiceMode;
+    setVoiceMode(next);
+    if (next && session) {
+      lastSpokenAssistantIdRef.current = findLatestSpeakableAssistantId(
         session.messages,
-        activePageIndex,
-        false,
       );
-      const prompt = buildNextPageAdvancePrompt(
-        currentPage,
-        nextPage,
-        pageMessages,
-      );
-      void runStreamTurn(prompt, {
-        pageIndex: activePageIndex,
-        eventKind: 'stage_transition',
-        advanceToPageIndex: nextIdx,
-      });
+    } else if (!next) {
+      voice.stopSpeaking();
+      voice.cancelListening();
     }
   }
 
@@ -1080,18 +1397,20 @@ export function LearnWorkspace({
     if (!isOpen) {
       setVoiceMode(false);
       seededSessionIdRef.current = null;
+      abortPageGeneration();
       voice.stopSpeaking();
       voice.cancelListening();
     }
-  }, [isOpen, voice.cancelListening, voice.stopSpeaking]);
+  }, [abortPageGeneration, isOpen, voice.cancelListening, voice.stopSpeaking]);
 
   useEffect(() => {
     return () => {
+      abortPageGeneration();
       if (voiceBannerTimerRef.current !== null) {
         window.clearTimeout(voiceBannerTimerRef.current);
       }
     };
-  }, []);
+  }, [abortPageGeneration]);
 
   useEffect(() => {
     voice.stopSpeaking();
@@ -1120,7 +1439,7 @@ export function LearnWorkspace({
       voiceBannerTimerRef.current = null;
       setVoiceHeardBanner((prev) => (prev === trimmed ? null : prev));
     }, 4500);
-    if (voiceModeRef.current && !streaming) {
+    if (voiceModeRef.current && !qaDisabled) {
       void runStreamTurn(trimmed, {
         pageIndex: session?.stage === 'teaching' ? activePageIndex : null,
       });
@@ -1131,11 +1450,17 @@ export function LearnWorkspace({
   handleVoiceTurnTranscriptRef.current = handleVoiceTurnTranscript;
 
   useEffect(() => {
-    if (!isOpen || !voiceMode || streaming || loadingSession || !session) return;
+    if (!isOpen || !voiceMode || qaDisabled || loadingSession || !session) return;
     if (seededSessionIdRef.current !== session.id) return;
     const latestAssistant = [...session.messages]
       .reverse()
-      .find((m) => m.role === 'assistant' && !m.error && m.content.trim().length > 0);
+      .find(
+        (m) =>
+          m.role === 'assistant' &&
+          !m.error &&
+          !isHiddenLearnMessage(m) &&
+          m.content.trim().length > 0,
+      );
     if (!latestAssistant) return;
     if (lastSpokenAssistantIdRef.current === latestAssistant.id) return;
     lastSpokenAssistantIdRef.current = latestAssistant.id;
@@ -1145,13 +1470,13 @@ export function LearnWorkspace({
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Justification: auto-speak triggers specifically when streaming finishes on a new assistant message in Voice Mode.
-  }, [isOpen, voiceMode, streaming, loadingSession, session?.id, session?.messages]);
+  }, [isOpen, voiceMode, qaDisabled, streaming, loadingSession, session?.id, session?.messages]);
 
   function handleComposerSubmit() {
     voice.stopSpeaking();
     voice.cancelListening();
     const trimmed = draft.trim();
-    if ((!trimmed && pendingAttachments.length === 0) || streaming || uploadingFiles) {
+    if ((!trimmed && pendingAttachments.length === 0) || qaDisabled || uploadingFiles) {
       return;
     }
     const attached = pendingAttachments;
@@ -1167,7 +1492,7 @@ export function LearnWorkspace({
   }
 
   function handleComposerVisionChip(prompt: string) {
-    if (streaming || pendingAttachments.length === 0) return;
+    if (qaDisabled || pendingAttachments.length === 0) return;
     const attached = pendingAttachments;
     clearAttachments();
     setShowVisionChips(false);
@@ -1180,9 +1505,9 @@ export function LearnWorkspace({
   function handleCheckInSubmit(e: FormEvent) {
     e.preventDefault();
     const trimmed = checkInInput.trim();
-    if (!trimmed || streaming || !session) return;
+    if (!trimmed || qaDisabled || !session) return;
     setCheckInInput('');
-    if (typeof window !== 'undefined' && window.innerWidth < 900) {
+    if (isMobileViewport) {
       setMobilePane('chat');
     }
     void runStreamTurn(trimmed, {
@@ -1346,6 +1671,13 @@ export function LearnWorkspace({
     ? buildLearnScopeSummary(session.scope, session.sourceLabels)
     : [];
   const stageIndex = session ? getLearnStageIndex(session.stage) : 0;
+  const goalPillLabel = session?.goalKind
+    ? session.goalKind === 'recall'
+      ? `Recall${session.examFormat === 'detailed_answer' ? ' · Detailed' : ' · MCQ'}${session.targetMasteryPercent ? ` · ${session.targetMasteryPercent}%` : ''}`
+      : session.goalKind === 'deepen'
+        ? 'Deepen'
+        : 'Custom'
+    : null;
   const quizCard = session ? resolveLearnQuizCardState(session) : null;
   const quickReplies = session
     ? getQuickRepliesForStage(
@@ -1356,6 +1688,9 @@ export function LearnWorkspace({
     : [];
 
   const hasPages = (session?.pages.length ?? 0) > 0;
+  const completedPageCount = session
+    ? session.pages.filter((p) => p.status === 'completed').length
+    : 0;
   const visibleMessages = session
     ? filterMessagesForLearnPage(
         session.messages,
@@ -1370,16 +1705,135 @@ export function LearnWorkspace({
   );
   const nextPage =
     session && hasNextPage ? session.pages[activePageIndex + 1] : null;
-  const isWaitingForPlanApproval = Boolean(
-    session &&
-      (session.stage === 'planning' ||
-        (session.stage === 'teaching' && hasPages && !activePage?.markdownContent)),
+  const showFullPlanPreview = Boolean(
+    session && shouldShowFullStudyPlanPreview(session.stage, hasPages),
   );
+  const planPreviewAction = session
+    ? resolveLearnPlanPreviewAction({
+        stage: session.stage,
+        pageCount: session.pages.length,
+        activePageIndex: activePage?.pageIndex ?? 0,
+        generationState: pageGeneration,
+      })
+    : null;
+  const placeholderView = session
+    ? resolveLearnPagePlaceholderView({
+        stage: session.stage,
+        pageCount: session.pages.length,
+        activePage,
+        generationState: pageGeneration,
+      })
+    : null;
+  const footerAction = session
+    ? resolveLearnFooterAction({
+        stage: session.stage,
+        pageCount: session.pages.length,
+        activePageIndex,
+        nextPagePublished: Boolean(nextPage?.markdownContent),
+        generationState: pageGeneration,
+      })
+    : null;
 
   const visionActiveModel = pendingAttachments.some((a) => a.kind === 'image')
     ? models.find((m) => m.id === selectedModelId) ??
       models.find((m) => m.id === defaultVisionModelId)
     : models.find((m) => m.id === selectedModelId);
+
+  const scratchpadPane =
+    session && scratchpadOpen && !isMobileViewport ? (
+      <LearnScratchpadPane
+        sessionId={session.id}
+        doc={scratchpadDoc}
+        loading={scratchpadLoading}
+        error={scratchpadError}
+        saveStatus={scratchpadSaveStatus}
+        theme={theme}
+        sending={sendingScratchpad}
+        uploadingFiles={uploadingFiles}
+        exportPngRef={scratchpadExportPngRef}
+        onClose={() => setScratchpadOpen(false)}
+        onChange={handleScratchpadChange}
+        onSendToTutor={() => void handleSendScratchpadToTutor()}
+      />
+    ) : null;
+
+  const handleQuickReplySelect = (reply: LearnQuickReply) => {
+    void runStreamTurn(reply.prompt, { eventKind: reply.eventKind ?? null });
+  };
+
+  const tutorQaPane = session ? (
+    <LearnTutorQaPane
+      session={session}
+      activePage={activePage}
+      hasPages={hasPages}
+      chatLayout={paneChatLayout}
+      streaming={streaming}
+      streamingHiddenTurn={streamingHiddenTurn}
+      streamingReplyText={streamingReplyText}
+      streamingReasoning={streamingReasoning}
+      streamingCitations={streamingCitations}
+      statusText={statusText}
+      visibleMessages={visibleMessages}
+      voiceMode={voiceMode}
+      onToggleVoiceMode={handleToggleVoiceMode}
+      showAllMessages={showAllMessages}
+      onChangeShowAllMessages={setShowAllMessages}
+      isPageGenerating={isPageGenerating}
+      qaDisabled={qaDisabled}
+      showVisionChips={showVisionChips}
+      pendingAttachments={pendingAttachments}
+      onVisionChip={handleComposerVisionChip}
+      quickReplies={quickReplies}
+      onSelectQuickReply={handleQuickReplySelect}
+      isDragOver={isDragOver}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      chatAttachments={chatAttachments}
+      draft={draft}
+      onDraftChange={setDraft}
+      voice={voice}
+      voiceHeardBanner={voiceHeardBanner}
+      onVoiceTranscript={(t) => handleVoiceTurnTranscriptRef.current(t)}
+      chatScrollRef={chatScrollRef}
+      onChatScroll={() => {
+        const el = chatScrollRef.current;
+        if (!el) return;
+        isNearBottomRef.current =
+          el.scrollHeight - el.scrollTop - el.clientHeight < 64;
+      }}
+      onOpenCitation={(c) => void handleOpenCitation(c)}
+      onOpenNote={onOpenNote}
+      theme={theme}
+      composerRef={composerRef}
+      onComposerSubmit={handleComposerSubmit}
+      onStopStreaming={abortCurrentStream}
+      isClosing={isClosingSidecar || isClosingSpotlight}
+    />
+  ) : null;
+
+  const rightPaneNode = chatLayout.isMobile
+    ? tutorQaPane
+    : chatLayout.rightPaneOccupant === 'scratchpad'
+      ? scratchpadPane
+      : chatLayout.rightPaneOccupant === 'chat'
+        ? tutorQaPane
+        : isClosingSidecar
+          ? tutorQaPane
+          : null;
+
+  const showSpotlightOverlay =
+    (chatLayout.isSpotlightMode && chatLayout.isChatVisible) ||
+    isClosingSpotlight;
+
+  const learnMobileSheetActions = buildLearnMobileSheetActions({
+    layout: chatLayout,
+    allowWebSearch: Boolean(session?.scope.allowWebSearch),
+    enableWebSearch,
+    streaming,
+    onToggleWebSearch: () => setEnableWebSearch((prev) => !prev),
+    onToggleTutorQa: handleToggleTutorQa,
+  });
 
   return (
     <div
@@ -1389,10 +1843,24 @@ export function LearnWorkspace({
     >
       {/* Top Header */}
       <header className="learn-ws-header">
+        <LearnMobileHeader
+          title={session?.title ?? 'Loading Learn Session…'}
+          stageLabel={session ? formatLearnStageLabel(session.stage) : null}
+          sessionReady={Boolean(session)}
+          hasPages={Boolean(session && session.pages.length > 0)}
+          scratchpadOpen={scratchpadOpen}
+          planDrawerOpen={planDrawerOpen}
+          completedPages={completedPageCount}
+          totalPages={session ? session.pages.length : 0}
+          onClose={onClose}
+          onToggleScratchpad={() => setScratchpadOpen((prev) => !prev)}
+          onTogglePlan={() => setPlanDrawerOpen((prev) => !prev)}
+          onOpenOverflow={() => setMobileActionsOpen(true)}
+        />
         <div className="learn-ws-header-left">
           <button
             type="button"
-            className="btn btn-ghost btn-sm learn-ws-back-btn"
+            className="btn btn-ghost btn-compact learn-ws-back-btn"
             onClick={onClose}
             aria-label="Exit Learn Mode"
           >
@@ -1410,14 +1878,8 @@ export function LearnWorkspace({
                   {formatLearnStageLabel(session.stage)}
                 </span>
               )}
-              {session?.goalKind && (
-                <span className="learn-goal-pill">
-                  {session.goalKind === 'recall'
-                    ? `Recall${session.examFormat === 'detailed_answer' ? ' · Detailed' : ' · MCQ'}${session.targetMasteryPercent ? ` · ${session.targetMasteryPercent}%` : ''}`
-                    : session.goalKind === 'deepen'
-                      ? 'Deepen'
-                      : 'Custom'}
-                </span>
+              {goalPillLabel && (
+                <span className="learn-goal-pill">{goalPillLabel}</span>
               )}
             </div>
             {sourceChips.length > 0 && (
@@ -1433,30 +1895,14 @@ export function LearnWorkspace({
         </div>
 
         <div className="learn-ws-header-center">
-          <ol className="learn-stage-pills" aria-label="Session stages">
-            {LEARN_STAGE_PIPELINE.map((item, idx) => {
-              const isDone =
-                session?.stage === 'completed' || stageIndex > idx;
-              const isActive =
-                session?.stage !== 'completed' && stageIndex === idx;
-              return (
-                <li
-                  key={item.stage}
-                  className={`learn-stage-pill ${isDone ? 'is-done' : ''} ${isActive ? 'is-active' : ''}`}
-                >
-                  <span className="learn-stage-num mono-num">{idx + 1}</span>
-                  <span>{item.label}</span>
-                </li>
-              );
-            })}
-          </ol>
+          <LearnStagePills stage={session?.stage} stageIndex={stageIndex} />
         </div>
 
         <div className="learn-ws-header-right">
           {session && (
             <button
               type="button"
-              className={`btn btn-sm ${scratchpadOpen ? 'btn-primary' : 'btn-outline'}`}
+              className={`btn btn-compact ${scratchpadOpen ? 'btn-primary' : 'btn-outline'}`}
               onClick={() => setScratchpadOpen((prev) => !prev)}
               aria-expanded={scratchpadOpen}
             >
@@ -1468,13 +1914,11 @@ export function LearnWorkspace({
           {session && session.pages.length > 0 && (
             <button
               type="button"
-              className={`btn btn-sm ${planDrawerOpen ? 'btn-primary' : 'btn-outline'}`}
+              className={`btn btn-compact ${planDrawerOpen ? 'btn-primary' : 'btn-outline'}`}
               onClick={() => setPlanDrawerOpen((prev) => !prev)}
               aria-expanded={planDrawerOpen}
             >
-              Study Plan (
-              {session.pages.filter((p) => p.status === 'completed').length}/
-              {session.pages.length})
+              Study Plan ({completedPageCount}/{session.pages.length})
             </button>
           )}
 
@@ -1498,25 +1942,31 @@ export function LearnWorkspace({
             </select>
           )}
 
-          {chatLayout.isSpotlightMode && (
-            <button
-              type="button"
-              className={`chat-tool-chip ${chatLayout.isChatVisible ? 'is-active' : ''}`}
-              onClick={() => setSpotlightChatOpen((prev) => !prev)}
-              aria-pressed={chatLayout.isChatVisible}
-              title="Toggle Tutor Q&A panel (⌘J)"
-            >
-              <ChatIcon width={13} height={13} />
-              Tutor Q&amp;A <kbd className="mono-num">⌘J</kbd>
-            </button>
-          )}
+          {!chatLayout.isMobile &&
+            (chatLayout.isSidecarMode || chatLayout.isSpotlightMode) && (
+              <button
+                type="button"
+                className={`btn btn-xs ${chatLayout.isChatVisible ? 'btn-primary' : 'btn-outline'}`}
+                onClick={handleToggleTutorQa}
+                aria-pressed={chatLayout.isChatVisible}
+                title={
+                  chatLayout.isSpotlightMode
+                    ? `Toggle Tutor Q&A Spotlight (${formatChatModeShortcut('spotlight')})`
+                    : `Toggle Tutor Q&A Sidecar (${formatChatModeShortcut('sidecar')})`
+                }
+              >
+                <ChatIcon width={13} height={13} />
+                Tutor Q&amp;A
+              </button>
+            )}
 
           {session?.scope.allowWebSearch && (
             <button
               type="button"
-              className={`chat-tool-chip ${enableWebSearch ? 'is-active' : ''}`}
+              className={`btn btn-xs ${enableWebSearch ? 'btn-primary' : 'btn-outline'}`}
               onClick={() => setEnableWebSearch((prev) => !prev)}
               disabled={streaming}
+              aria-pressed={enableWebSearch}
               title="Toggle web search for this turn"
             >
               <LinkIcon width={13} height={13} />
@@ -1524,147 +1974,45 @@ export function LearnWorkspace({
             </button>
           )}
         </div>
+
+        {/* Mobile Pane Toggle (row 2 of compact mobile header) */}
+        <SegmentedToggle
+          value={mobilePane}
+          ariaLabel="Textbook or tutor pane"
+          columns={2}
+          groupRole="tablist"
+          optionRole="tab"
+          className="learn-mobile-switcher"
+          onChange={(next) => {
+            setMobilePane(next);
+            if (next === 'textbook') setUnreadTextbookUpdate(false);
+          }}
+          options={[
+            {
+              id: 'textbook',
+              label: (
+                <>
+                  <span>Textbook</span>
+                  {unreadTextbookUpdate && mobilePane !== 'textbook' && (
+                    <span className="learn-unread-dot" aria-label="Updated" />
+                  )}
+                </>
+              ),
+            },
+            { id: 'chat', label: 'Tutor Q&A' },
+          ]}
+        />
       </header>
 
       {/* Collapsible Study Plan Drawer */}
       {planDrawerOpen && session && session.pages.length > 0 && (
-        <aside className="learn-plan-drawer" aria-label="Study Plan">
-          <div className="learn-plan-drawer-header">
-            <h2 className="kicker">Study Plan Outline</h2>
-            <button
-              type="button"
-              className="btn btn-ghost btn-xs"
-              onClick={() => setPlanDrawerOpen(false)}
-            >
-              Hide
-            </button>
-          </div>
-          <ol className="learn-plan-drawer-list">
-            {session.pages.map((p) => {
-              const isCurrent = p.pageIndex === activePageIndex;
-              const isPublished = Boolean(p.markdownContent);
-              return (
-                <li key={p.id}>
-                  <button
-                    type="button"
-                    className={`learn-plan-item ${isCurrent ? 'is-current' : ''} is-${p.status}`}
-                    onClick={() => void handleSelectPage(p.pageIndex)}
-                  >
-                    <span className="learn-plan-item-status" aria-hidden="true">
-                      {p.status === 'completed'
-                        ? '✓'
-                        : isCurrent
-                          ? '●'
-                          : isPublished
-                            ? '◐'
-                            : '○'}
-                    </span>
-                    <div className="learn-plan-item-body">
-                      <div className="learn-plan-item-title">
-                        <span className="mono-num">P{p.pageIndex + 1}.</span>{' '}
-                        {p.title}
-                      </div>
-                      <div className="learn-plan-item-obj muted">
-                        {p.objective}
-                      </div>
-                      {p.prerequisitePageIndices.length > 0 && (
-                        <div className="learn-plan-prereqs">
-                          Requires:{' '}
-                          {p.prerequisitePageIndices
-                            .map((i) => `P${i + 1}`)
-                            .join(', ')}
-                        </div>
-                      )}
-                    </div>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-        </aside>
+        <LearnStudyPlanDrawer
+          session={session}
+          activePageIndex={activePageIndex}
+          onSelectPage={(pageIndex) => void handleSelectPage(pageIndex)}
+          onClose={() => setPlanDrawerOpen(false)}
+        />
       )}
-
-      {/* Collapsible Desktop Scratchpad Drawer */}
-      {scratchpadOpen && !isMobileScratchpad && session && (
-        <aside className="learn-scratchpad-drawer" aria-label="Scratchpad">
-          <div className="learn-scratchpad-header">
-            <div className="learn-scratchpad-title-row">
-              <span className="kicker">Scratchpad</span>
-              {scratchpadSaveStatus === 'saving' && (
-                <span className="meta-text">Saving…</span>
-              )}
-              {scratchpadSaveStatus === 'saved' && (
-                <span className="meta-text">Saved</span>
-              )}
-              {scratchpadError && (
-                <span className="chat-upload-error">{scratchpadError}</span>
-              )}
-            </div>
-            <button
-              type="button"
-              className="btn btn-ghost btn-xs"
-              onClick={() => setScratchpadOpen(false)}
-            >
-              Hide
-            </button>
-          </div>
-          {scratchpadLoading ? (
-            <div className="learn-scratchpad-loading muted">
-              Loading scratchpad…
-            </div>
-          ) : (
-            <InkCanvas
-              key={`learn-pad-${session.id}`}
-              document={scratchpadDoc}
-              onChange={handleScratchpadChange}
-              theme={theme}
-              multiPage
-              compact
-              onExportPngRef={scratchpadExportPngRef}
-              extraActions={
-                <button
-                  type="button"
-                  className="btn btn-primary btn-xs"
-                  disabled={sendingScratchpad || uploadingFiles}
-                  onClick={() => void handleSendScratchpadToTutor()}
-                >
-                  {sendingScratchpad
-                    ? 'Attaching…'
-                    : 'Send Sketch to Tutor'}
-                </button>
-              }
-            />
-          )}
-        </aside>
-      )}
-
-      {/* Mobile Pane Toggle */}
-      <SegmentedToggle
-        value={mobilePane}
-        ariaLabel="Textbook or tutor pane"
-        columns={2}
-        groupRole="tablist"
-        optionRole="tab"
-        className="learn-mobile-switcher"
-        onChange={(next) => {
-          setMobilePane(next);
-          if (next === 'textbook') setUnreadTextbookUpdate(false);
-        }}
-        options={[
-          {
-            id: 'textbook',
-            label: (
-              <>
-                <span>Textbook</span>
-                {unreadTextbookUpdate && mobilePane !== 'textbook' && (
-                  <span className="learn-unread-dot" aria-label="Updated" />
-                )}
-              </>
-            ),
-          },
-          { id: 'chat', label: 'Tutor Q&A' },
-        ]}
-      />
 
       {/* Main Split Body */}
       {loadingSession && !session ? (
@@ -1678,11 +2026,16 @@ export function LearnWorkspace({
         </div>
       ) : session ? (
         <div
-          className={`learn-ws-split ${chatLayout.isTextbookFullWidth ? 'is-textbook-full-width' : ''}`}
+          className="learn-ws-body"
           data-mobile-pane={mobilePane}
-          data-chat-mode={desktopChatMode}
+          data-chat-mode={chatLayout.effectiveMode}
           data-chat-open={chatLayout.isChatVisible ? 'true' : 'false'}
         >
+          <SplitView
+            className={`learn-ws-split ${chatLayout.isTextbookFullWidth ? 'is-textbook-full-width' : ''}`}
+            side="right"
+            pane={rightPaneNode}
+          >
           {/* LEFT PANE: Textbook */}
           <section
             className="learn-textbook-pane"
@@ -1819,7 +2172,7 @@ export function LearnWorkspace({
                   </div>
                   <button
                     type="button"
-                    className="btn btn-primary btn-sm"
+                    className="btn btn-primary btn-compact"
                     disabled={streaming}
                     onClick={() =>
                       void handleSubmitQuizResult(
@@ -1857,8 +2210,8 @@ export function LearnWorkspace({
                 </div>
               )}
 
-              {/* Plan Preview Card (in planning OR before a page is published) */}
-              {isWaitingForPlanApproval && (
+              {/* Plan Preview Card (planning / before any Page exists) */}
+              {showFullPlanPreview && (
                 <div className="learn-stage-card">
                   <span className="kicker">
                     {session.pages.length > 0
@@ -1892,27 +2245,42 @@ export function LearnWorkspace({
                           </li>
                         ))}
                       </ol>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={streaming}
-                        onClick={() => {
-                          const targetIdx = activePage?.pageIndex ?? 0;
-                          void runStreamTurn(
-                            targetIdx === 0
-                              ? 'Approve the study plan and generate Page 1 now!'
-                              : `Generate textbook Page ${targetIdx + 1}: "${activePage?.title ?? ''}" now!`,
-                            {
-                              pageIndex: targetIdx,
-                              eventKind: 'stage_transition',
-                            },
-                          );
-                        }}
-                      >
-                        {activePage && activePage.pageIndex > 0
-                          ? `Generate Page ${activePage.pageIndex + 1}`
-                          : 'Approve Plan & Start Page 1'}
-                      </button>
+                      {planPreviewAction && (
+                        <>
+                          {planPreviewAction.error && (
+                            <div
+                              className="learn-footer-generation-error"
+                              role="alert"
+                            >
+                              <span>{planPreviewAction.error}</span>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-xs"
+                                disabled={streaming}
+                                onClick={() =>
+                                  void startSilentPageGeneration(
+                                    planPreviewAction.targetPageIndex,
+                                  )
+                                }
+                              >
+                                Retry
+                              </button>
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            disabled={streaming || planPreviewAction.disabled}
+                            onClick={() =>
+                              void startSilentPageGeneration(
+                                planPreviewAction.targetPageIndex,
+                              )
+                            }
+                          >
+                            {planPreviewAction.label}
+                          </button>
+                        </>
+                      )}
                     </>
                   ) : (
                     <>
@@ -1926,6 +2294,19 @@ export function LearnWorkspace({
                     </>
                   )}
                 </div>
+              )}
+
+              {/* Compact placeholder for an unpublished teaching-stage Page */}
+              {placeholderView && (
+                <LearnUnpublishedPagePlaceholder
+                  view={placeholderView}
+                  disabled={streaming}
+                  onGenerate={() => {
+                    if (activePage) {
+                      void startSilentPageGeneration(activePage.pageIndex);
+                    }
+                  }}
+                />
               )}
 
               {/* Active Published Textbook Page */}
@@ -2142,12 +2523,12 @@ export function LearnWorkspace({
                           value={checkInInput}
                           onChange={(e) => setCheckInInput(e.target.value)}
                           placeholder="Explain in your own words…"
-                          disabled={streaming}
+                          disabled={qaDisabled}
                         />
                         <button
                           type="submit"
-                          className="btn btn-primary btn-sm"
-                          disabled={streaming || !checkInInput.trim()}
+                          className="btn btn-primary btn-compact"
+                          disabled={qaDisabled || !checkInInput.trim()}
                         >
                           Check
                         </button>
@@ -2169,7 +2550,7 @@ export function LearnWorkspace({
                         <button
                           key={q.id}
                           type="button"
-                          className="btn btn-outline btn-sm"
+                          className="btn btn-outline btn-compact"
                           onClick={() => handleOpenQuiz(q.id)}
                         >
                           <QuizIcon width={13} height={13} />
@@ -2183,7 +2564,7 @@ export function LearnWorkspace({
                         <button
                           key={d.id}
                           type="button"
-                          className="btn btn-outline btn-sm"
+                          className="btn btn-outline btn-compact"
                           onClick={() => handleOpenFlashcardDeck(d.id)}
                         >
                           <CardsIcon width={13} height={13} />
@@ -2194,363 +2575,76 @@ export function LearnWorkspace({
                   </section>
                 )}
             </div>
-
-            {/* Textbook Footer Navigation */}
-            <footer className="learn-textbook-footer">
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                disabled={!canGoPrev || streaming}
-                onClick={() => void handleSelectPage(activePageIndex - 1)}
-              >
-                ← Prev Page
-              </button>
-
-              <div className="learn-footer-center">
-                {session.savedReferenceNoteId ? (
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    onClick={() => onOpenNote(session.savedReferenceNoteId!)}
-                  >
-                    Open Reference Note →
-                  </button>
-                ) : (
-                  (session.stage === 'verifying' ||
-                    session.stage === 'completed') && (
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      disabled={streaming}
-                      onClick={() =>
-                        void runStreamTurn(
-                          'Please save a well-structured Reference Note summarizing all key ideas and citations from this session.',
-                        )
-                      }
-                    >
-                      Save Reference Note
-                    </button>
-                  )
-                )}
-              </div>
-
-              {session.stage === 'teaching' && hasPages && (
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  disabled={streaming}
-                  onClick={() => void handleNextPage()}
-                >
-                  {hasNextPage
-                    ? nextPage?.markdownContent
-                      ? `Page ${nextPage.pageIndex + 1} →`
-                      : `Next: ${nextPage?.title ?? 'Page'} →`
-                    : 'Wrap Up & Verify →'}
-                </button>
-              )}
-
-              {session.stage !== 'teaching' && hasNextPage && (
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  disabled={streaming}
-                  onClick={() => void handleSelectPage(activePageIndex + 1)}
-                >
-                  Next Page →
-                </button>
-              )}
-            </footer>
           </section>
-
-          {/* RIGHT PANE: Page-Anchored Tutor Q&A */}
-          {chatLayout.isSpotlightMode && chatLayout.isChatVisible && (
-            <div
-              className="learn-chat-spotlight-backdrop"
-              aria-hidden="true"
-              onClick={() => setSpotlightChatOpen(false)}
-            />
+          </SplitView>
+          {/* Textbook Footer Navigation — spans full workspace width beneath both panes */}
+          <LearnTextbookFooter
+            session={session}
+            canGoPrev={canGoPrev}
+            hasNextPage={hasNextPage}
+            streaming={streaming}
+            isPageGenerating={isPageGenerating}
+            footerAction={footerAction}
+            onPrevPage={() => void handleSelectPage(activePageIndex - 1)}
+            onNextPage={() => void handleSelectPage(activePageIndex + 1)}
+            onOpenReferenceNote={onOpenNote}
+            onSaveReferenceNote={() =>
+              void runStreamTurn(
+                'Please save a well-structured Reference Note summarizing all key ideas and citations from this session.',
+              )
+            }
+            onFooterAction={handleFooterAction}
+            onRetryGeneration={(targetPageIndex) =>
+              void startSilentPageGeneration(targetPageIndex)
+            }
+          />
+          {showSpotlightOverlay && (
+            <>
+              <div
+                className={`learn-chat-spotlight-backdrop ${isClosingSpotlight ? 'is-closing' : ''}`}
+                aria-hidden="true"
+                onClick={() => {
+                  if (spotlightChatOpen) {
+                    setSpotlightChatOpen(false);
+                    beginClosingChat('spotlight');
+                  }
+                }}
+              />
+              {tutorQaPane}
+            </>
           )}
-          <section
-            className={`learn-chat-pane ${chatLayout.isSpotlightMode && chatLayout.isChatVisible ? 'is-spotlight-open' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
-            aria-label="Tutor Q&A"
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-          >
-            <div className="learn-chat-header">
-              <div className="learn-chat-header-title">
-                <span className="kicker">Tutor Q&amp;A</span>
-                {hasPages && session.stage === 'teaching' && activePage && (
-                  <span className="muted learn-chat-page-label">
-                    · P{activePage.pageIndex + 1}: {activePage.title}
-                  </span>
-                )}
-              </div>
-              <div className="learn-chat-header-actions">
-                <button
-                  type="button"
-                  className={`btn btn-ghost btn-xs voice-mode-toggle ${voiceMode ? 'is-active' : ''}`}
-                  aria-pressed={voiceMode}
-                  onClick={() => {
-                    const next = !voiceMode;
-                    setVoiceMode(next);
-                    if (next && session) {
-                      lastSpokenAssistantIdRef.current =
-                        findLatestSpeakableAssistantId(session.messages);
-                    } else if (!next) {
-                      voice.stopSpeaking();
-                      voice.cancelListening();
-                    }
-                  }}
-                  title={
-                    voiceMode
-                      ? 'Turn off hands-free Voice Mode'
-                      : 'Enable Voice Mode (auto-read tutor replies and listen)'
-                  }
-                >
-                  <MicIcon width={13} height={13} />
-                  Voice{voiceMode ? ' On' : ''}
-                </button>
-                {hasPages && session.stage === 'teaching' && (
-                  <SegmentedToggle
-                    value={showAllMessages ? 'all' : 'page'}
-                    ariaLabel="Message scope"
-                    onChange={(next) => setShowAllMessages(next === 'all')}
-                    options={[
-                      { id: 'page', label: 'This page' },
-                      { id: 'all', label: 'All' },
-                    ]}
-                  />
-                )}
-              </div>
-            </div>
-
-            <div
-              ref={chatScrollRef}
-              className="learn-chat-messages"
-              onScroll={() => {
-                const el = chatScrollRef.current;
-                if (!el) return;
-                isNearBottomRef.current =
-                  el.scrollHeight - el.scrollTop - el.clientHeight < 64;
-              }}
-            >
-              {visibleMessages.length === 0 && !streaming && (
-                <div className="learn-chat-empty muted">
-                  <p>
-                    Ask anything about{' '}
-                    {activePage && session.stage === 'teaching'
-                      ? `Page ${activePage.pageIndex + 1} (${activePage.title})`
-                      : 'your selected sources'}
-                    , or highlight text in the textbook to ask about an exact
-                    passage.
-                  </p>
-                </div>
-              )}
-
-              {visibleMessages.map((msg) => (
-                <ChatMessageBubble
-                  key={msg.id}
-                  id={msg.id}
-                  role={msg.role}
-                  content={msg.content}
-                  reasoning={msg.reasoning}
-                  error={msg.error}
-                  meta={
-                    <>
-                      <span className="chat-message-role">
-                        {msg.role === 'user' ? 'You' : 'Atrium Tutor'}
-                      </span>
-                      {msg.learnEventKind && (
-                        <span className="learn-msg-kind-badge">
-                          {msg.learnEventKind.replace('_', ' ')}
-                        </span>
-                      )}
-                      {msg.createdAt && (
-                        <span className="chat-message-time">
-                          {formatRelativeTime(msg.createdAt)}
-                        </span>
-                      )}
-                    </>
-                  }
-                  attachments={msg.attachments}
-                  citations={msg.citations}
-                  theme={theme}
-                  onOpenCitation={(c) => void handleOpenCitation(c)}
-                  onOpenNote={onOpenNote}
-                  voice={voice}
-                />
-              ))}
-
-              {streaming && (
-                <ChatMessageBubble
-                  id="learn-streaming"
-                  role="assistant"
-                  content={streamingReplyText}
-                  reasoning={streamingReasoning}
-                  isStreaming
-                  reasoningOpenByDefault
-                  reasoningLabel="Thinking"
-                  emptyPlaceholder={statusText ?? 'Streaming…'}
-                  meta={
-                    <>
-                      <span className="chat-message-role">Atrium Tutor</span>
-                      {statusText && (
-                        <span className="chat-status-pill">
-                          <span
-                            className="status-dot"
-                            data-state="checking"
-                            aria-hidden="true"
-                          />
-                          {statusText}
-                        </span>
-                      )}
-                    </>
-                  }
-                  citations={streamingCitations}
-                  citationsInteractive={false}
-                  theme={theme}
-                  onOpenCitation={(c) => void handleOpenCitation(c)}
-                />
-              )}
-            </div>
-
-            {/* Quick Replies + Composer */}
-            <div className="learn-chat-composer-wrap">
-              {showVisionChips &&
-                pendingAttachments.some((a) => a.kind === 'image') && (
-                  <div className="learn-quick-replies">
-                    {[
-                      'Check my steps',
-                      'Where did I go wrong?',
-                      'Give me a hint',
-                    ].map((chip) => (
-                      <button
-                        key={chip}
-                        type="button"
-                        className="btn btn-ghost btn-xs learn-quick-reply-chip"
-                        disabled={streaming}
-                        onClick={() => handleComposerVisionChip(chip)}
-                      >
-                        <SparklesIcon width={12} height={12} />
-                        {chip}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-              {quickReplies.length > 0 && (
-                <div className="learn-quick-replies">
-                  {quickReplies.map((qr) => (
-                    <button
-                      key={qr.label}
-                      type="button"
-                      className="btn btn-ghost btn-xs learn-quick-reply-chip"
-                      disabled={streaming}
-                      onClick={() =>
-                        void runStreamTurn(qr.prompt, {
-                          eventKind: qr.eventKind ?? null,
-                        })
-                      }
-                    >
-                      {qr.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <ChatComposer
-                variant="learn"
-                attachments={chatAttachments}
-                voice={voice}
-                voiceHeardBanner={voiceHeardBanner}
-                onVoiceTranscript={(t) =>
-                  handleVoiceTurnTranscriptRef.current(t)
-                }
-                draft={draft}
-                onDraftChange={setDraft}
-                onSubmit={handleComposerSubmit}
-                streaming={streaming}
-                onStop={abortCurrentStream}
-                accept="image/*,.pdf,.docx,.pptx,.txt,.md,.csv,.json,.ics"
-                placeholder="Ask a question about this page…"
-                textareaRef={composerRef}
-              >
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-xs learn-attach-btn"
-                  onClick={() => openFilePicker()}
-                  disabled={streaming || uploadingFiles}
-                  title="Attach image or document"
-                  aria-label="Attach image or document"
-                >
-                  <PlusIcon />
-                </button>
-              </ChatComposer>
-            </div>
-          </section>
         </div>
       ) : null}
 
-      <dialog
-        ref={scratchpadDialogRef}
-        className="atrium-dialog ink-modal-dialog"
-        aria-label="Scratchpad"
-        {...scratchpadDialogProps}
-      >
-        <div className="dialog-header">
-          <div>
-            <h2 className="dialog-title">Scratchpad</h2>
-            <span className="meta-text">
-              {scratchpadSaveStatus === 'saving'
-                ? 'Saving…'
-                : scratchpadSaveStatus === 'saved'
-                  ? 'Saved'
-                  : 'Draw work to share with your Vision Tutor'}
-            </span>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-icon-sm"
-            aria-label="Close scratchpad"
-            onClick={() => setScratchpadOpen(false)}
-          >
-            <CloseIcon />
-          </button>
-        </div>
-        {scratchpadError && (
-          <div className="alert alert-danger">{scratchpadError}</div>
-        )}
-        <div className="ink-modal-body">
-          {scratchpadOpen && isMobileScratchpad && session && !scratchpadLoading ? (
-            <InkCanvas
-              key={`learn-pad-mobile-${session.id}`}
-              document={scratchpadDoc}
-              onChange={handleScratchpadChange}
-              theme={theme}
-              multiPage
-              compact
-              onExportPngRef={scratchpadExportPngRef}
-              extraActions={
-                <button
-                  type="button"
-                  className="btn btn-primary btn-xs"
-                  disabled={sendingScratchpad || uploadingFiles}
-                  onClick={() => void handleSendScratchpadToTutor()}
-                >
-                  {sendingScratchpad
-                    ? 'Attaching…'
-                    : 'Send Sketch to Tutor'}
-                </button>
-              }
-            />
-          ) : (
-            <div className="learn-scratchpad-loading muted">
-              Loading scratchpad…
-            </div>
-          )}
-        </div>
-      </dialog>
+      <LearnScratchpadMobileDialog
+        isOpen={scratchpadOpen && isMobileViewport}
+        sessionId={session?.id ?? null}
+        doc={scratchpadDoc}
+        loading={scratchpadLoading}
+        error={scratchpadError}
+        saveStatus={scratchpadSaveStatus}
+        theme={theme}
+        sending={sendingScratchpad}
+        uploadingFiles={uploadingFiles}
+        exportPngRef={scratchpadExportPngRef}
+        onClose={() => setScratchpadOpen(false)}
+        onChange={handleScratchpadChange}
+        onSendToTutor={() => void handleSendScratchpadToTutor()}
+      />
+
+      <LearnMobileOverflowSheet
+        isOpen={mobileActionsOpen}
+        session={session}
+        models={models}
+        selectedModelId={selectedModelId}
+        visionActiveModel={visionActiveModel}
+        goalPillLabel={goalPillLabel}
+        sourceChips={sourceChips}
+        actions={learnMobileSheetActions}
+        streaming={streaming}
+        onSelectModel={onSelectModel}
+        onClose={() => setMobileActionsOpen(false)}
+      />
     </div>
   );
 }

@@ -220,7 +220,8 @@ export type LearnEventKind =
   | 'quiz_result'
   | 'stage_transition'
   | 'side_question'
-  | 'check_in';
+  | 'check_in'
+  | 'page_generation';
 
 export interface LearnScope {
   courseIds: string[];

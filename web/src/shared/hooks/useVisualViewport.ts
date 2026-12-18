@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
+  MOBILE_VIEWPORT_MEDIA_QUERY,
   computeVisualViewportState,
   isEditableElement,
 } from '../lib/mobileViewport';
 
-const MOBILE_QUERY = '(max-width: 767px)';
+const MOBILE_QUERY = MOBILE_VIEWPORT_MEDIA_QUERY;
 
 export function useVisualViewport(): { isKeyboardOpen: boolean } {
   const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);

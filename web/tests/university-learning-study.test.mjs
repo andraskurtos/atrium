@@ -3,48 +3,326 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveLearnWorkspaceChatLayout } from '../src/features/learning/learnHelpers.ts';
+import {
+  applyLearnChatShortcut,
+  resolveLearnWorkspaceChatLayout,
+} from '../src/features/learning/learnHelpers.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = resolve(__dirname, '..');
 
-test('resolveLearnWorkspaceChatLayout respects DesktopChatMode for textbook full-width vs sidecar chat', () => {
-  assert.deepEqual(resolveLearnWorkspaceChatLayout('sidecar', false), {
-    isSpotlightMode: false,
-    isChatVisible: true,
-    isTextbookFullWidth: false,
-  });
+test('resolveLearnWorkspaceChatLayout resolves effective mode, Sidecar/Spotlight open state, and right-pane occupant', () => {
+  assert.deepEqual(
+    resolveLearnWorkspaceChatLayout({
+      desktopChatMode: 'sidecar',
+      isMobile: false,
+      isSidecarOpen: true,
+      isSpotlightOpen: false,
+      isScratchpadOpen: false,
+    }),
+    {
+      effectiveMode: 'sidecar',
+      isMobile: false,
+      isSidecarMode: true,
+      isSpotlightMode: false,
+      isSidecarOpen: true,
+      isSpotlightOpen: false,
+      isChatVisible: true,
+      rightPaneOccupant: 'chat',
+      isTextbookFullWidth: false,
+    },
+  );
 
-  assert.deepEqual(resolveLearnWorkspaceChatLayout('spotlight', false), {
-    isSpotlightMode: true,
-    isChatVisible: false,
-    isTextbookFullWidth: true,
-  });
+  assert.deepEqual(
+    resolveLearnWorkspaceChatLayout({
+      desktopChatMode: 'sidecar',
+      isMobile: false,
+      isSidecarOpen: false,
+      isSpotlightOpen: false,
+      isScratchpadOpen: false,
+    }),
+    {
+      effectiveMode: 'sidecar',
+      isMobile: false,
+      isSidecarMode: true,
+      isSpotlightMode: false,
+      isSidecarOpen: false,
+      isSpotlightOpen: false,
+      isChatVisible: false,
+      rightPaneOccupant: null,
+      isTextbookFullWidth: true,
+    },
+  );
 
-  assert.deepEqual(resolveLearnWorkspaceChatLayout('spotlight', true), {
-    isSpotlightMode: true,
-    isChatVisible: true,
-    isTextbookFullWidth: false,
-  });
+  assert.deepEqual(
+    resolveLearnWorkspaceChatLayout({
+      desktopChatMode: 'sidecar',
+      isMobile: false,
+      isSidecarOpen: true,
+      isSpotlightOpen: false,
+      isScratchpadOpen: true,
+    }),
+    {
+      effectiveMode: 'sidecar',
+      isMobile: false,
+      isSidecarMode: true,
+      isSpotlightMode: false,
+      isSidecarOpen: true,
+      isSpotlightOpen: false,
+      isChatVisible: false,
+      rightPaneOccupant: 'scratchpad',
+      isTextbookFullWidth: false,
+    },
+  );
 
-  assert.deepEqual(resolveLearnWorkspaceChatLayout('studio', false), {
-    isSpotlightMode: false,
-    isChatVisible: true,
-    isTextbookFullWidth: false,
-  });
+  assert.deepEqual(
+    resolveLearnWorkspaceChatLayout({
+      desktopChatMode: 'sidecar',
+      isMobile: false,
+      isSidecarOpen: false,
+      isSpotlightOpen: false,
+      isScratchpadOpen: true,
+    }),
+    {
+      effectiveMode: 'sidecar',
+      isMobile: false,
+      isSidecarMode: true,
+      isSpotlightMode: false,
+      isSidecarOpen: false,
+      isSpotlightOpen: false,
+      isChatVisible: false,
+      rightPaneOccupant: 'scratchpad',
+      isTextbookFullWidth: false,
+    },
+  );
+
+  assert.deepEqual(
+    resolveLearnWorkspaceChatLayout({
+      desktopChatMode: 'spotlight',
+      isMobile: false,
+      isSidecarOpen: true,
+      isSpotlightOpen: false,
+      isScratchpadOpen: false,
+    }),
+    {
+      effectiveMode: 'spotlight',
+      isMobile: false,
+      isSidecarMode: false,
+      isSpotlightMode: true,
+      isSidecarOpen: true,
+      isSpotlightOpen: false,
+      isChatVisible: false,
+      rightPaneOccupant: null,
+      isTextbookFullWidth: true,
+    },
+  );
+
+  assert.deepEqual(
+    resolveLearnWorkspaceChatLayout({
+      desktopChatMode: 'spotlight',
+      isMobile: false,
+      isSidecarOpen: true,
+      isSpotlightOpen: true,
+      isScratchpadOpen: false,
+    }),
+    {
+      effectiveMode: 'spotlight',
+      isMobile: false,
+      isSidecarMode: false,
+      isSpotlightMode: true,
+      isSidecarOpen: true,
+      isSpotlightOpen: true,
+      isChatVisible: true,
+      rightPaneOccupant: null,
+      isTextbookFullWidth: true,
+    },
+  );
+
+  assert.deepEqual(
+    resolveLearnWorkspaceChatLayout({
+      desktopChatMode: 'spotlight',
+      isMobile: false,
+      isSidecarOpen: true,
+      isSpotlightOpen: true,
+      isScratchpadOpen: true,
+    }),
+    {
+      effectiveMode: 'spotlight',
+      isMobile: false,
+      isSidecarMode: false,
+      isSpotlightMode: true,
+      isSidecarOpen: true,
+      isSpotlightOpen: true,
+      isChatVisible: true,
+      rightPaneOccupant: 'scratchpad',
+      isTextbookFullWidth: false,
+    },
+  );
+
+  assert.deepEqual(
+    resolveLearnWorkspaceChatLayout({
+      desktopChatMode: 'studio',
+      isMobile: false,
+      isSidecarOpen: true,
+      isSpotlightOpen: false,
+      isScratchpadOpen: false,
+    }),
+    {
+      effectiveMode: 'studio',
+      isMobile: false,
+      isSidecarMode: true,
+      isSpotlightMode: false,
+      isSidecarOpen: true,
+      isSpotlightOpen: false,
+      isChatVisible: true,
+      rightPaneOccupant: 'chat',
+      isTextbookFullWidth: false,
+    },
+  );
 });
 
-test('LearnWorkspace and App wire desktopChatMode and Cmd/Ctrl+J toggle for spotlight mode', () => {
+test('resolveLearnWorkspaceChatLayout coerces mobile to the Sidecar-only Tutor Q&A presentation', () => {
+  assert.deepEqual(
+    resolveLearnWorkspaceChatLayout({
+      desktopChatMode: 'spotlight',
+      isMobile: true,
+      isSidecarOpen: false,
+      isSpotlightOpen: true,
+      isScratchpadOpen: true,
+    }),
+    {
+      effectiveMode: 'sidecar',
+      isMobile: true,
+      isSidecarMode: true,
+      isSpotlightMode: false,
+      isSidecarOpen: true,
+      isSpotlightOpen: false,
+      isChatVisible: true,
+      rightPaneOccupant: 'chat',
+      isTextbookFullWidth: false,
+    },
+  );
+});
+
+test('applyLearnChatShortcut toggles Sidecar and Spotlight and returns to an open Sidecar while recording persisted mode switches', () => {
+  assert.deepEqual(
+    applyLearnChatShortcut(
+      { desktopChatMode: 'sidecar', isSidecarOpen: true, isSpotlightOpen: false },
+      'sidecar',
+    ),
+    {
+      desktopChatMode: 'sidecar',
+      isSidecarOpen: false,
+      isSpotlightOpen: false,
+      persistDesktopChatMode: false,
+    },
+  );
+
+  assert.deepEqual(
+    applyLearnChatShortcut(
+      { desktopChatMode: 'sidecar', isSidecarOpen: false, isSpotlightOpen: false },
+      'sidecar',
+    ),
+    {
+      desktopChatMode: 'sidecar',
+      isSidecarOpen: true,
+      isSpotlightOpen: false,
+      persistDesktopChatMode: false,
+    },
+  );
+
+  assert.deepEqual(
+    applyLearnChatShortcut(
+      { desktopChatMode: 'sidecar', isSidecarOpen: true, isSpotlightOpen: false },
+      'spotlight',
+    ),
+    {
+      desktopChatMode: 'spotlight',
+      isSidecarOpen: true,
+      isSpotlightOpen: true,
+      persistDesktopChatMode: true,
+    },
+  );
+
+  assert.deepEqual(
+    applyLearnChatShortcut(
+      { desktopChatMode: 'spotlight', isSidecarOpen: true, isSpotlightOpen: true },
+      'spotlight',
+    ),
+    {
+      desktopChatMode: 'spotlight',
+      isSidecarOpen: true,
+      isSpotlightOpen: false,
+      persistDesktopChatMode: false,
+    },
+  );
+
+  assert.deepEqual(
+    applyLearnChatShortcut(
+      { desktopChatMode: 'spotlight', isSidecarOpen: false, isSpotlightOpen: false },
+      'sidecar',
+    ),
+    {
+      desktopChatMode: 'sidecar',
+      isSidecarOpen: true,
+      isSpotlightOpen: false,
+      persistDesktopChatMode: true,
+    },
+  );
+
+  assert.deepEqual(
+    applyLearnChatShortcut(
+      { desktopChatMode: 'studio', isSidecarOpen: false, isSpotlightOpen: false },
+      'sidecar',
+    ),
+    {
+      desktopChatMode: 'sidecar',
+      isSidecarOpen: true,
+      isSpotlightOpen: false,
+      persistDesktopChatMode: true,
+    },
+  );
+});
+
+test('LearnWorkspace and App wire desktopChatMode, mode-change persistence, layout helper, and shared SplitView', () => {
   const learnWs = readFileSync(
     resolve(WEB_DIR, 'src/features/learning/LearnWorkspace.tsx'),
     'utf8',
   );
   assert.match(learnWs, /desktopChatMode\?:\s*DesktopChatMode/);
+  assert.match(learnWs, /onSelectDesktopChatMode\?:/);
   assert.match(learnWs, /resolveLearnWorkspaceChatLayout\(/);
+  assert.match(learnWs, /applyLearnChatShortcut\(/);
   assert.match(learnWs, /is-textbook-full-width/);
+  assert.match(
+    learnWs,
+    /import \{ SplitView \} from '\.\.\/\.\.\/shared\/components\/SplitView';/,
+  );
+  assert.match(learnWs, /<SplitView\b/);
+  assert.match(learnWs, /<LearnScratchpadPane/);
+  const scratchpadPane = readFileSync(
+    resolve(WEB_DIR, 'src/features/learning/LearnScratchpadPane.tsx'),
+    'utf8',
+  );
+  assert.match(
+    scratchpadPane,
+    /import \{ SplitPane \} from '\.\.\/\.\.\/shared\/components\/SplitView';/,
+  );
+  assert.match(scratchpadPane, /<SplitPane\b/);
+  assert.match(learnWs, /pane=\{rightPaneNode\}/);
+  assert.match(learnWs, /rightPaneOccupant === 'scratchpad'/);
+  assert.match(learnWs, /rightPaneOccupant === 'chat'/);
+  assert.doesNotMatch(learnWs, /<aside className="learn-scratchpad-drawer"/);
 
   const appTsx = readFileSync(resolve(WEB_DIR, 'src/App.tsx'), 'utf8');
-  assert.match(appTsx, /<LearnWorkspace[\s\S]*?desktopChatMode=\{desktopChatMode\}/);
+  assert.match(
+    appTsx,
+    /<LearnWorkspace[\s\S]*?desktopChatMode=\{effectiveDesktopChatMode\}/,
+  );
+  assert.match(
+    appTsx,
+    /<LearnWorkspace[\s\S]*?onSelectDesktopChatMode=\{handleSelectDesktopChatMode\}/,
+  );
 });
 
 test('University background study jobs route through runBackgroundStudyJob instead of duplicating streamChat', () => {

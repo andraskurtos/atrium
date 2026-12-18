@@ -8,6 +8,7 @@ import type {
   LearnSessionDetail,
   LearnStage,
 } from '../../types/atrium.ts';
+import { applyDesktopChatShortcut } from '../chat/chatModeHelpers.ts';
 
 export const LEARN_STAGE_PIPELINE: ReadonlyArray<{
   stage: LearnStage;
@@ -108,17 +109,34 @@ export function buildLearnScopeSummary(
   return chips;
 }
 
+export function isHiddenLearnMessage(
+  message: Pick<ChatMessage, 'learnEventKind'>,
+): boolean {
+  return message.learnEventKind === 'page_generation';
+}
+
+/**
+ * Page-generation failures must surface inline near the generation control
+ * without appending an assistant error bubble to Tutor Q&A.
+ */
+export function shouldAppendChatErrorBubble(
+  eventKind: LearnEventKind | null | undefined,
+): boolean {
+  return eventKind !== 'page_generation';
+}
+
 export function filterMessagesForLearnPage<
-  T extends Pick<ChatMessage, 'learnPageIndex'>,
+  T extends Pick<ChatMessage, 'learnPageIndex' | 'learnEventKind'>,
 >(
   messages: readonly T[],
   activePageIndex: number | null,
   showAll: boolean,
 ): T[] {
+  const visible = messages.filter((m) => !isHiddenLearnMessage(m));
   if (showAll || activePageIndex === null) {
-    return [...messages];
+    return visible;
   }
-  return messages.filter((m) => m.learnPageIndex === activePageIndex);
+  return visible.filter((m) => m.learnPageIndex === activePageIndex);
 }
 
 export function formatQuotedSelection(rawSelection: string): string {
@@ -253,7 +271,10 @@ export interface LearnQuizCardState {
 export function buildNextPageAdvancePrompt(
   currentPage: Pick<LearnPage, 'pageIndex' | 'title'> | null | undefined,
   nextPage: Pick<LearnPage, 'pageIndex' | 'title' | 'objective'>,
-  pageMessages: readonly Pick<ChatMessage, 'role' | 'content' | 'learnPageIndex'>[] = [],
+  pageMessages: readonly Pick<
+    ChatMessage,
+    'role' | 'content' | 'learnPageIndex' | 'learnEventKind'
+  >[] = [],
 ): string {
   const nextPageNumber = nextPage.pageIndex + 1;
   const header = `Please teach Page ${nextPageNumber}: "${nextPage.title}" (objective: ${nextPage.objective}).`;
@@ -262,6 +283,7 @@ export function buildNextPageAdvancePrompt(
     .filter(
       (m) =>
         m.role === 'user' &&
+        !isHiddenLearnMessage(m) &&
         (currentPage == null ||
           m.learnPageIndex === undefined ||
           m.learnPageIndex === null ||
@@ -296,6 +318,262 @@ export function buildNextPageAdvancePrompt(
 
   const result = assembled.trim();
   return result.length <= 800 ? result : `${result.slice(0, 799).trimEnd()}…`;
+}
+
+export type LearnPageGenerationPhase = 'generating' | 'ready' | 'failed';
+
+export interface LearnPageGenerationEntry {
+  phase: LearnPageGenerationPhase;
+  error: string | null;
+}
+
+export type LearnPageGenerationState = Readonly<
+  Record<number, LearnPageGenerationEntry>
+>;
+
+export function beginPageGeneration(
+  state: LearnPageGenerationState,
+  targetPageIndex: number,
+): LearnPageGenerationState {
+  return {
+    ...state,
+    [targetPageIndex]: { phase: 'generating', error: null },
+  };
+}
+
+export function completePageGeneration(
+  state: LearnPageGenerationState,
+  targetPageIndex: number,
+): LearnPageGenerationState {
+  return {
+    ...state,
+    [targetPageIndex]: { phase: 'ready', error: null },
+  };
+}
+
+export function failPageGeneration(
+  state: LearnPageGenerationState,
+  targetPageIndex: number,
+  error: string,
+): LearnPageGenerationState {
+  return {
+    ...state,
+    [targetPageIndex]: {
+      phase: 'failed',
+      error: error.trim() || `Could not generate Page ${targetPageIndex + 1}.`,
+    },
+  };
+}
+
+export function isPageGenerating(
+  state: LearnPageGenerationState,
+  pageIndex: number,
+): boolean {
+  return state[pageIndex]?.phase === 'generating';
+}
+
+export function hasInFlightPageGeneration(
+  state: LearnPageGenerationState,
+): boolean {
+  return Object.values(state).some((entry) => entry.phase === 'generating');
+}
+
+export type LearnFooterActionKind =
+  | 'generate'
+  | 'generating'
+  | 'turn-page'
+  | 'wrap-up';
+
+export interface LearnFooterAction {
+  kind: LearnFooterActionKind;
+  label: string;
+  disabled: boolean;
+  targetPageIndex: number | null;
+  error: string | null;
+}
+
+export interface ResolveLearnFooterActionInput {
+  stage: LearnStage;
+  pageCount: number;
+  activePageIndex: number;
+  nextPagePublished?: boolean | null;
+  generationState?: LearnPageGenerationState;
+}
+
+export function resolveLearnFooterAction(
+  input: ResolveLearnFooterActionInput,
+): LearnFooterAction | null {
+  if (
+    input.stage !== 'teaching' ||
+    input.pageCount <= 0 ||
+    input.activePageIndex < 0 ||
+    input.activePageIndex >= input.pageCount
+  ) {
+    return null;
+  }
+
+  const nextIdx = input.activePageIndex + 1;
+  if (nextIdx >= input.pageCount) {
+    return {
+      kind: 'wrap-up',
+      label: 'Wrap Up & Verify →',
+      disabled: false,
+      targetPageIndex: null,
+      error: null,
+    };
+  }
+
+  const nextPageNumber = nextIdx + 1;
+  const entry = input.generationState?.[nextIdx];
+  if (entry?.phase === 'generating') {
+    return {
+      kind: 'generating',
+      label: `Generating Page ${nextPageNumber}…`,
+      disabled: true,
+      targetPageIndex: nextIdx,
+      error: null,
+    };
+  }
+
+  if (entry?.phase === 'ready' || input.nextPagePublished) {
+    return {
+      kind: 'turn-page',
+      label: `Page ${nextPageNumber} →`,
+      disabled: false,
+      targetPageIndex: nextIdx,
+      error: null,
+    };
+  }
+
+  const error =
+    entry?.phase === 'failed'
+      ? (entry.error ?? `Could not generate Page ${nextPageNumber}. Please retry.`)
+      : null;
+  return {
+    kind: 'generate',
+    label: `Generate Page ${nextPageNumber}`,
+    disabled: false,
+    targetPageIndex: nextIdx,
+    error,
+  };
+}
+
+export function shouldShowFullStudyPlanPreview(
+  stage: LearnStage,
+  hasPages: boolean,
+): boolean {
+  return stage === 'planning' || (stage === 'teaching' && !hasPages);
+}
+
+export interface LearnPagePlaceholderView {
+  kicker: string;
+  heading: string;
+  objective: string | null;
+  buttonLabel: string;
+  buttonDisabled: boolean;
+  generating: boolean;
+  error: string | null;
+}
+
+export interface ResolveLearnPagePlaceholderInput {
+  stage: LearnStage;
+  pageCount: number;
+  activePage: Pick<
+    LearnPage,
+    'pageIndex' | 'title' | 'objective' | 'markdownContent'
+  > | null;
+  generationState?: LearnPageGenerationState;
+}
+
+export function resolveLearnPagePlaceholderView(
+  input: ResolveLearnPagePlaceholderInput,
+): LearnPagePlaceholderView | null {
+  if (
+    input.stage !== 'teaching' ||
+    !input.activePage ||
+    input.activePage.markdownContent
+  ) {
+    return null;
+  }
+
+  const state = input.generationState ?? {};
+  const pageIndex = input.activePage.pageIndex;
+  const pageNumber = pageIndex + 1;
+  const entry = state[pageIndex];
+  const generating = entry?.phase === 'generating';
+  const otherGenerating = hasInFlightPageGeneration(state) && !generating;
+  const title = input.activePage.title?.trim();
+  const objective = input.activePage.objective?.trim();
+
+  return {
+    kicker: `Page ${pageNumber} of ${input.pageCount} · Not yet published`,
+    heading: title ? `Page ${pageNumber}: ${title}` : `Page ${pageNumber}`,
+    objective: objective || null,
+    buttonLabel: generating
+      ? `Generating Page ${pageNumber}…`
+      : `Generate Page ${pageNumber}`,
+    buttonDisabled: generating || otherGenerating,
+    generating,
+    error:
+      entry?.phase === 'failed'
+        ? (entry.error ?? `Could not generate Page ${pageNumber}. Please retry.`)
+        : null,
+  };
+}
+
+export interface ResolveLearnPlanPreviewActionInput {
+  stage: LearnStage;
+  pageCount: number;
+  activePageIndex: number;
+  generationState?: LearnPageGenerationState;
+}
+
+export interface LearnPlanPreviewAction {
+  targetPageIndex: number;
+  label: string;
+  disabled: boolean;
+  generating: boolean;
+  error: string | null;
+}
+
+/**
+ * Plan-preview generate control state. Plan-preview generation is a silent
+ * page_generation turn (no chat bubble); failures stay inline near the button.
+ */
+export function resolveLearnPlanPreviewAction(
+  input: ResolveLearnPlanPreviewActionInput,
+): LearnPlanPreviewAction | null {
+  if (
+    !shouldShowFullStudyPlanPreview(input.stage, input.pageCount > 0) ||
+    input.pageCount <= 0
+  ) {
+    return null;
+  }
+
+  const targetPageIndex =
+    input.activePageIndex >= 0 && input.activePageIndex < input.pageCount
+      ? input.activePageIndex
+      : 0;
+  const pageNumber = targetPageIndex + 1;
+  const state = input.generationState ?? {};
+  const entry = state[targetPageIndex];
+  const generating = entry?.phase === 'generating';
+  const otherGenerating = hasInFlightPageGeneration(state) && !generating;
+  const failed = entry?.phase === 'failed';
+
+  return {
+    targetPageIndex,
+    label: generating
+      ? `Generating Page ${pageNumber}…`
+      : targetPageIndex === 0
+        ? 'Approve Plan & Start Page 1'
+        : `Generate Page ${pageNumber}`,
+    disabled: generating || otherGenerating,
+    generating,
+    error: failed
+      ? (entry.error ?? `Could not generate Page ${pageNumber}. Please retry.`)
+      : null,
+  };
 }
 
 export function resolveLearnQuizCardState(
@@ -448,26 +726,189 @@ export function buildLearnScopeFromTarget(target: {
   }
 }
 
+export type LearnRightPaneOccupant = 'chat' | 'scratchpad' | null;
+
+export interface LearnWorkspaceChatLayoutInput {
+  desktopChatMode: DesktopChatMode;
+  isMobile?: boolean;
+  isSidecarOpen?: boolean;
+  isSpotlightOpen?: boolean;
+  isScratchpadOpen?: boolean;
+}
+
 export interface LearnWorkspaceChatLayout {
+  effectiveMode: DesktopChatMode;
+  isMobile: boolean;
+  isSidecarMode: boolean;
   isSpotlightMode: boolean;
+  isSidecarOpen: boolean;
+  isSpotlightOpen: boolean;
   isChatVisible: boolean;
+  rightPaneOccupant: LearnRightPaneOccupant;
   isTextbookFullWidth: boolean;
 }
 
 export function resolveLearnWorkspaceChatLayout(
-  desktopChatMode: DesktopChatMode,
-  isSpotlightChatOpen: boolean,
+  input: LearnWorkspaceChatLayoutInput,
 ): LearnWorkspaceChatLayout {
-  if (desktopChatMode === 'spotlight') {
+  const isMobile = input.isMobile ?? false;
+  const effectiveMode = isMobile ? 'sidecar' : input.desktopChatMode;
+  const isSidecarOpen = input.isSidecarOpen ?? true;
+  const isSpotlightOpen = input.isSpotlightOpen ?? false;
+  const isScratchpadOpen = input.isScratchpadOpen ?? false;
+
+  if (isMobile) {
     return {
-      isSpotlightMode: true,
-      isChatVisible: isSpotlightChatOpen,
-      isTextbookFullWidth: !isSpotlightChatOpen,
+      effectiveMode: 'sidecar',
+      isMobile: true,
+      isSidecarMode: true,
+      isSpotlightMode: false,
+      isSidecarOpen: true,
+      isSpotlightOpen: false,
+      isChatVisible: true,
+      rightPaneOccupant: 'chat',
+      isTextbookFullWidth: false,
     };
   }
+
+  if (effectiveMode === 'spotlight') {
+    const rightPaneOccupant: LearnRightPaneOccupant = isScratchpadOpen
+      ? 'scratchpad'
+      : null;
+    return {
+      effectiveMode,
+      isMobile: false,
+      isSidecarMode: false,
+      isSpotlightMode: true,
+      isSidecarOpen,
+      isSpotlightOpen,
+      isChatVisible: isSpotlightOpen,
+      rightPaneOccupant,
+      isTextbookFullWidth: rightPaneOccupant === null,
+    };
+  }
+
+  const rightPaneOccupant: LearnRightPaneOccupant = isScratchpadOpen
+    ? 'scratchpad'
+    : isSidecarOpen
+      ? 'chat'
+      : null;
   return {
+    effectiveMode,
+    isMobile: false,
+    isSidecarMode: true,
     isSpotlightMode: false,
-    isChatVisible: true,
-    isTextbookFullWidth: false,
+    isSidecarOpen,
+    isSpotlightOpen: false,
+    isChatVisible: isSidecarOpen && !isScratchpadOpen,
+    rightPaneOccupant,
+    isTextbookFullWidth: rightPaneOccupant === null,
+  };
+}
+
+/**
+ * Entering a Learn Session always opens the visible Sidecar with Tutor Q&A,
+ * regardless of the persisted desktop chat presentation. The persisted global
+ * mode is left untouched until an explicit shortcut/mode switch inside Learn.
+ */
+export interface LearnChatEntryState extends LearnChatShortcutState {
+  persistedDesktopChatMode: DesktopChatMode;
+}
+
+export function resolveLearnChatEntryState(
+  persistedDesktopChatMode: DesktopChatMode,
+): LearnChatEntryState {
+  return {
+    desktopChatMode: 'sidecar',
+    isSidecarOpen: true,
+    isSpotlightOpen: false,
+    persistedDesktopChatMode,
+  };
+}
+
+export interface LearnTutorQaToggleState extends LearnChatShortcutState {
+  isScratchpadOpen: boolean;
+}
+
+/**
+ * Toggles the Tutor Q&A control from the header/overflow sheet. Spotlight
+ * toggles its floating overlay; when the Scratchpad occupies the right pane,
+ * clicking Tutor Q&A reveals the Sidecar by closing the Scratchpad instead of
+ * flipping a hidden Sidecar flag behind it.
+ */
+export function applyLearnTutorQaToggle(
+  state: LearnTutorQaToggleState,
+): LearnTutorQaToggleState {
+  const layout = resolveLearnWorkspaceChatLayout({
+    desktopChatMode: state.desktopChatMode,
+    isSidecarOpen: state.isSidecarOpen,
+    isSpotlightOpen: state.isSpotlightOpen,
+    isScratchpadOpen: state.isScratchpadOpen,
+  });
+
+  if (layout.isSpotlightMode) {
+    return {
+      ...state,
+      isSpotlightOpen: !state.isSpotlightOpen,
+    };
+  }
+
+  if (layout.rightPaneOccupant === 'scratchpad') {
+    return {
+      ...state,
+      isScratchpadOpen: false,
+      isSidecarOpen: true,
+    };
+  }
+
+  return {
+    ...state,
+    isSidecarOpen: !state.isSidecarOpen,
+  };
+}
+
+export interface LearnChatShortcutState {
+  desktopChatMode: DesktopChatMode;
+  isSidecarOpen: boolean;
+  isSpotlightOpen: boolean;
+}
+
+export interface LearnChatShortcutTransition extends LearnChatShortcutState {
+  persistDesktopChatMode: boolean;
+}
+
+export function applyLearnChatShortcut(
+  state: LearnChatShortcutState,
+  shortcutMode: 'sidecar' | 'spotlight',
+): LearnChatShortcutTransition {
+  if (shortcutMode === 'sidecar') {
+    const next = applyDesktopChatShortcut(
+      {
+        isOpen: state.isSidecarOpen,
+        mode: state.desktopChatMode === 'sidecar' ? 'sidecar' : state.desktopChatMode,
+      },
+      'sidecar',
+    );
+    return {
+      desktopChatMode: next.mode,
+      isSidecarOpen: next.isOpen,
+      isSpotlightOpen: false,
+      persistDesktopChatMode: next.mode !== state.desktopChatMode,
+    };
+  }
+
+  const next = applyDesktopChatShortcut(
+    {
+      isOpen:
+        state.desktopChatMode === 'spotlight' ? state.isSpotlightOpen : false,
+      mode: state.desktopChatMode,
+    },
+    'spotlight',
+  );
+  return {
+    desktopChatMode: next.mode,
+    isSidecarOpen: state.isSidecarOpen,
+    isSpotlightOpen: next.mode === 'spotlight' ? next.isOpen : false,
+    persistDesktopChatMode: next.mode !== state.desktopChatMode,
   };
 }

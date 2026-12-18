@@ -31,6 +31,7 @@ public static class LearnEndpoints
         LearnConstants.EventStageTransition,
         LearnConstants.EventSideQuestion,
         LearnConstants.EventCheckIn,
+        LearnConstants.EventPageGeneration,
     };
 
     public static void MapLearnEndpoints(this IEndpointRouteBuilder app)
@@ -189,15 +190,19 @@ public static class LearnEndpoints
                 });
             }
 
+            var isPageGenerationTurn = string.Equals(
+                normalizedEventKind,
+                LearnConstants.EventPageGeneration,
+                StringComparison.Ordinal);
             string? pageQaSummary = null;
-            if (request.AdvanceToPageIndex.HasValue)
+            if (request.AdvanceToPageIndex.HasValue && !isPageGenerationTurn)
             {
                 var sourcePageIndex = request.PageIndex ?? session.CurrentPageIndex;
                 pageQaSummary = await BuildPageQaSummaryAsync(db, userId.Value, session.ChatThreadId, sourcePageIndex, ct);
                 session.CurrentPageIndex = request.AdvanceToPageIndex.Value;
             }
 
-            int? userLearnPageIndex = request.AdvanceToPageIndex.HasValue
+            int? userLearnPageIndex = request.AdvanceToPageIndex.HasValue && !isPageGenerationTurn
                 ? request.AdvanceToPageIndex.Value
                 : request.PageIndex.HasValue
                     ? request.PageIndex.Value
@@ -423,7 +428,8 @@ public static class LearnEndpoints
             supportsVision: resolvedModel.Model.SupportsVision,
             userTimezone: userTimezone,
             enableWebSearch: enableWebSearch,
-            pageQaSummary: pageQaSummary);
+            pageQaSummary: pageQaSummary,
+            eventKind: eventKind);
 
         var trimmedReply = summary.AssistantText.Trim();
         var trimmedReasoning = string.IsNullOrWhiteSpace(summary.ReasoningText) ? null : summary.ReasoningText.Trim();
@@ -447,6 +453,7 @@ public static class LearnEndpoints
                     ? JsonSerializer.Serialize(summary.Citations, JsonOptions)
                     : null,
                 LearnPageIndex = assistantPageIndex,
+                LearnEventKind = eventKind,
                 CreatedAt = replyTime,
             });
             session.ChatThread.UpdatedAt = replyTime;
@@ -474,7 +481,7 @@ public static class LearnEndpoints
         if (pageMessages.Count == 0) return null;
 
         var userOrQa = pageMessages
-            .Where(m => m.Role == "user")
+            .Where(m => m.Role == "user" && m.LearnEventKind != LearnConstants.EventPageGeneration)
             .TakeLast(6)
             .ToList();
         if (userOrQa.Count == 0) return null;

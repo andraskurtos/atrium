@@ -754,8 +754,7 @@
 }
 
 .notes-mobile-only,
-.notes-label-mobile,
-.notes-split-mobile-back {
+.notes-label-mobile {
   display: none;
 }
 
@@ -768,9 +767,7 @@
 
   .notes-desktop-only,
   .notes-label-desktop,
-  .notes-statusbar-hint,
-  .notes-split-swap-btn,
-  .notes-split-close-desktop {
+  .notes-statusbar-hint {
     display: none !important;
   }
 

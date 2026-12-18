@@ -15,6 +15,11 @@ import { FormField } from '../../shared/components/FormField';
 import { FormFooter } from '../../shared/components/FormFooter';
 import { FormGrid } from '../../shared/components/FormGrid';
 import { SecretField } from '../../shared/components/SecretField';
+import {
+  MicIcon,
+  SpeakerIcon,
+  StopIcon,
+} from '../../shared/components/Icons';
 import { errorMessage } from '../../shared/lib/errorMessage';
 
 interface VoiceSettingsCardProps {
@@ -542,11 +547,19 @@ export function VoiceSettingsCard({
               }
               onClick={handleTestVoice}
             >
-              {voice.ttsLoadingId === 'settings-test'
-                ? 'Loading…'
-                : voice.speakingId === 'settings-test'
-                  ? '⏹ Stop Test'
-                  : '🔊 Test Voice'}
+              {voice.ttsLoadingId === 'settings-test' ? (
+                'Loading…'
+              ) : voice.speakingId === 'settings-test' ? (
+                <>
+                  <StopIcon width={13} height={13} />
+                  Stop Test
+                </>
+              ) : (
+                <>
+                  <SpeakerIcon width={13} height={13} />
+                  Test Voice
+                </>
+              )}
             </button>
           </div>
           {ttsApiConfigDirty && (
@@ -670,11 +683,19 @@ export function VoiceSettingsCard({
               }
               onClick={handleTestMic}
             >
-              {voice.sttBusy
-                ? 'Transcribing…'
-                : voice.isListening
-                  ? '⏹ Stop Mic'
-                  : '🎤 Test Mic'}
+              {voice.sttBusy ? (
+                'Transcribing…'
+              ) : voice.isListening ? (
+                <>
+                  <StopIcon width={13} height={13} />
+                  Stop Mic
+                </>
+              ) : (
+                <>
+                  <MicIcon width={13} height={13} />
+                  Test Mic
+                </>
+              )}
             </button>
           </div>
           {sttApiConfigDirty && (

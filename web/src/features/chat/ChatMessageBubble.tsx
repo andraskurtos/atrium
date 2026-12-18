@@ -32,6 +32,7 @@ import {
   sanitizeMarkdownUrl,
 } from '../notes/markdownUtils';
 import { downloadChatAttachment } from './chatClient';
+import { SpeakerIcon, StopIcon } from '../../shared/components/Icons';
 
 const CHAT_REMARK_PLUGINS = [remarkGfm, remarkMath];
 const CHAT_REHYPE_PLUGINS = [rehypeKatex];
@@ -340,11 +341,19 @@ export function ChatMessageBubble({
                     }
                   }}
                 >
-                  {voice.ttsLoadingId === id
-                    ? 'Loading…'
-                    : voice.speakingId === id
-                      ? '⏹ Stop'
-                      : '🔊 Listen'}
+                  {voice.ttsLoadingId === id ? (
+                    'Loading…'
+                  ) : voice.speakingId === id ? (
+                    <>
+                      <StopIcon width={12} height={12} />
+                      Stop
+                    </>
+                  ) : (
+                    <>
+                      <SpeakerIcon width={12} height={12} />
+                      Listen
+                    </>
+                  )}
                 </button>
               </div>
             )}

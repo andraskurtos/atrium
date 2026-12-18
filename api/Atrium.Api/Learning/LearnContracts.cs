@@ -27,6 +27,7 @@ public static class LearnConstants
     public const string EventStageTransition = "stage_transition";
     public const string EventSideQuestion = "side_question";
     public const string EventCheckIn = "check_in";
+    public const string EventPageGeneration = "page_generation";
 
     public static readonly IReadOnlyList<string> OrderedStages =
     [

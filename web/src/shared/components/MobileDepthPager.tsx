@@ -146,6 +146,7 @@ export function MobileDepthPager({
           return (
             <section
               key={page.id}
+              data-mobile-page={page.id}
               className={`mobile-depth-card ${isFullPage ? 'is-fullpage' : ''} ${card.isInteractive ? 'is-active' : ''}`}
               aria-label={page.label}
               aria-hidden={!card.isInteractive}

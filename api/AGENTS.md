@@ -11,6 +11,7 @@ Load this guide only when modifying files under `api/`. See root [`AGENTS.md`](.
 - **Entities by domain:** Entities live under `api/Atrium.Api/Data/Entities/<Domain>/` and keep `namespace Atrium.Api.Data.Entities;` so EF Core migrations and `AppDbContextModelSnapshot.cs` stay stable.
 - **Wiring:** Register new DI services, hosted workers, HttpClients, and `app.Map*Endpoints()` in `api/Atrium.Api/Program.cs`.
 - **MCP tools:** All external agent MCP tools live in `api/Atrium.Api/Mcp/AtriumMcpTools.cs` (mapped at `/mcp` with `AgentPatOnlyPolicy`). Delegate business logic to `KnowledgeReadService`, `KnowledgeWriteService`, or domain services rather than duplicating queries.
+- **Learn stream event kinds:** Client event kinds are allow-listed in `LearnConstants` and `LearnEndpoints.AllowedClientEventKinds` (unknown kinds → 400). Persist the turn's event kind on both the synthetic user prompt and assistant reply; `page_generation` turns (silent next-Page generation) must preserve the session's active Page index and the active Page's status.
 
 ---
 

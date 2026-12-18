@@ -38,6 +38,17 @@ body {
   overscroll-behavior-x: none;
 }
 
+/* Hide scrollbars app-wide while keeping every scroll container functional. */
+*,
+*::before,
+*::after {
+  scrollbar-width: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+}
+
 .topbar,
 .mobile-tabbar,
 .btn,
@@ -330,6 +341,17 @@ select {
 }
 
 .btn-secondary:hover:not(:disabled) {
+  background-color: var(--surface-subtle);
+  border-color: var(--border-strong);
+}
+
+.btn-outline {
+  background-color: transparent;
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.btn-outline:hover:not(:disabled) {
   background-color: var(--surface-subtle);
   border-color: var(--border-strong);
 }

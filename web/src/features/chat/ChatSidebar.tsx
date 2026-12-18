@@ -19,11 +19,16 @@ import type {
 } from '../../types/atrium';
 import { CloseIcon, PlusIcon } from '../../shared/components/Icons';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
+import {
+  formatChatModeShortcut,
+  resolveEffectiveDesktopChatMode,
+} from './chatModeHelpers';
 import { ChatMessageBubble } from './ChatMessageBubble';
 
 interface ChatSidebarProps {
   isOpen: boolean;
   mode?: DesktopChatMode;
+  isMobile?: boolean;
   isFullscreen: boolean;
   scope: ChatScope;
   isConfigured: boolean;
@@ -62,6 +67,7 @@ interface ChatSidebarProps {
 export function ChatSidebar({
   isOpen,
   mode,
+  isMobile = false,
   isFullscreen,
   scope,
   isConfigured,
@@ -309,7 +315,10 @@ export function ChatSidebar({
 
   const isCourseScoped = Boolean(scope.courseId);
 
-  const resolvedMode: DesktopChatMode = mode ?? (isFullscreen ? 'studio' : 'sidecar');
+  const resolvedMode: DesktopChatMode = resolveEffectiveDesktopChatMode(
+    mode ?? (isFullscreen ? 'studio' : 'sidecar'),
+    isMobile,
+  );
   const isStudio = resolvedMode === 'studio';
   const isSpotlight = resolvedMode === 'spotlight';
 
@@ -331,7 +340,7 @@ export function ChatSidebar({
             {resolvedMode === 'studio'
               ? 'Full-Focus Studio'
               : resolvedMode === 'spotlight'
-                ? 'Spotlight · ⌘J'
+                ? `Spotlight · ${formatChatModeShortcut('spotlight')}`
                 : 'Sidecar'}
           </span>
         </div>
@@ -377,7 +386,7 @@ export function ChatSidebar({
             <span>New</span>
           </button>
         )}
-        {onSelectMode && (
+        {onSelectMode && !isMobile && (
           <SegmentedToggle
             value={resolvedMode}
             onChange={onSelectMode}
@@ -387,22 +396,22 @@ export function ChatSidebar({
               {
                 id: 'spotlight',
                 label: 'Spotlight',
-                title: 'Floating Spotlight (⌘J / Ctrl+J)',
+                title: `Floating Spotlight (${formatChatModeShortcut('spotlight', 'full')})`,
               },
               {
                 id: 'sidecar',
                 label: 'Sidecar',
-                title: 'Split Sidecar (⌘⇧J / Ctrl+Shift+J)',
+                title: `Split Sidecar (${formatChatModeShortcut('sidecar', 'full')})`,
               },
               {
                 id: 'studio',
                 label: 'Studio',
-                title: 'Full-Focus Studio (⌘⌥J / Ctrl+Alt+J)',
+                title: `Full-Focus Studio (${formatChatModeShortcut('studio', 'full')})`,
               },
             ]}
           />
         )}
-        {!onSelectMode && (
+        {!onSelectMode && !isMobile && (
           <button
             type="button"
             className="btn btn-ghost btn-xs chat-fullscreen-toggle"
@@ -410,8 +419,8 @@ export function ChatSidebar({
             aria-pressed={isStudio}
             title={
               isStudio
-                ? 'Exit Studio mode (⌘⌥J)'
-                : 'Expand to Full-Focus Studio (⌘⌥J)'
+                ? `Exit Studio mode (${formatChatModeShortcut('studio')})`
+                : `Expand to Full-Focus Studio (${formatChatModeShortcut('studio')})`
             }
           >
             <span>{isStudio ? 'Compact' : 'Studio'}</span>

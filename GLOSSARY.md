@@ -37,3 +37,32 @@ _Avoid_: Exam window, syllabus range
 **Deadline**:
 A dated non-exam deliverable — such as a homework or semester assignment — surfaced in upcoming reminders and dashboard priorities without entering the **FSRS** review cycle.
 _Avoid_: Review item, study target
+
+### Learning Workspace & Chat
+
+**Learn Session**:
+A guided, source-grounded tutoring session that moves from goal intake through diagnostic, teaching, and verification, ending in a verification quiz that counts as a **Study Activity**.
+
+**Page**:
+One unit of textbook content in a **Learn Session**, published by the tutor during the teaching stage.
+_Avoid_: Lesson, slide
+
+**Study Plan**:
+The ordered, prerequisite-linked list of **Pages** that structures a **Learn Session**.
+_Avoid_: Roadmap, outline
+
+**Tutor Q&A**:
+The page-anchored chat inside a **Learn Session**, displayed in the **Sidecar** by default and scoped to the active **Page** unless the learner switches to all messages.
+_Avoid_: Tutor sidebar, learn chat
+
+**Sidecar**:
+The docked chat panel that shares the screen with the current workspace; on mobile it is the only chat presentation and fills the viewport.
+_Avoid_: Split chat, dock
+
+**Spotlight**:
+The floating chat window overlaid on the current workspace; unavailable on mobile.
+_Avoid_: Float mode, floating window
+
+**Studio**:
+The full-focus chat workspace with the saved conversation history rail.
+_Avoid_: Fullscreen chat, full-focus mode

@@ -143,6 +143,7 @@ import { NoteSourcesFooter } from './NoteSourcesFooter';
 import { ReadAloudScriptPanel } from './ReadAloudScriptPanel';
 import { RecipeIngredientsPanel } from './RecipeIngredientsPanel';
 import { NoteReadPane, PdfViewerPane } from './SplitPanes';
+import { SplitView } from '../../shared/components/SplitView';
 import { errorMessage } from '../../shared/lib/errorMessage';
 
 type SplitPaneState =
@@ -3417,9 +3418,7 @@ export function NotesPage({
           onDeleteFolder={handleDeleteFolder}
         />
 
-        <div className={`notes-main-area ${splitPane ? 'is-split' : ''}`}>
-
-        {splitPane && splitSide === 'left' && splitPaneNode}
+        <SplitView pane={splitPaneNode} side={splitSide}>
 
         <div className={`notes-canvas-scroll ${activeFileDropKey === 'canvas' ? 'is-file-drag' : ''}`}
           {...canvasDropProps}
@@ -4034,8 +4033,7 @@ export function NotesPage({
             )}
           </div>
         </div>
-        {splitPane && splitSide === 'right' && splitPaneNode}
-      </div>
+        </SplitView>
       </div>
 
       <footer className="notes-statusbar">

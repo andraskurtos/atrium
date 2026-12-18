@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   downloadAttachment,
   formatFileSize,
@@ -17,71 +17,9 @@ import {
 } from './noteWikilinks';
 import { getNote } from './notesClient';
 import type { AttachmentSummary, NoteDetail } from '../../types/atrium';
-import { ArrowLeftIcon } from '../../shared/components/Icons';
+import { SplitPane } from '../../shared/components/SplitView';
 import { NoteSourcesFooter } from './NoteSourcesFooter';
 import { errorMessage } from '../../shared/lib/errorMessage';
-
-interface PaneChromeProps {
-  title: string;
-  subtitle?: string;
-  actions?: ReactNode;
-  onSwap: () => void;
-  onClose: () => void;
-  children: ReactNode;
-}
-
-function PaneChrome({
-  title,
-  subtitle,
-  actions,
-  onSwap,
-  onClose,
-  children,
-}: PaneChromeProps) {
-  return (
-    <section className="notes-split-pane" aria-label={title}>
-      <header className="notes-split-pane-header">
-        <button
-          type="button"
-          className="btn btn-ghost btn-xs notes-split-mobile-back"
-          onClick={onClose}
-          aria-label="Back to note"
-        >
-          <ArrowLeftIcon />
-          <span>Back</span>
-        </button>
-        <div className="notes-split-pane-title">
-          <span className="notes-split-pane-name" title={title}>
-            {title}
-          </span>
-          {subtitle && <span className="meta-text">{subtitle}</span>}
-        </div>
-        <div className="notes-split-pane-actions">
-          {actions}
-          <button
-            type="button"
-            className="btn btn-ghost btn-xs notes-split-swap-btn"
-            onClick={onSwap}
-            title="Swap sides"
-            aria-label="Swap sides"
-          >
-            ⇄
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-xs notes-split-close-desktop"
-            onClick={onClose}
-            title="Close split view"
-            aria-label="Close split view"
-          >
-            ×
-          </button>
-        </div>
-      </header>
-      <div className="notes-split-pane-body">{children}</div>
-    </section>
-  );
-}
 
 export function PdfViewerPane({
   attachment,
@@ -132,11 +70,12 @@ export function PdfViewerPane({
     .join(' · ');
 
   return (
-    <PaneChrome
+    <SplitPane
       title={attachment.fileName}
       subtitle={subtitle}
       onSwap={onSwap}
       onClose={onClose}
+      backAriaLabel="Back to note"
       actions={
         <button
           type="button"
@@ -175,7 +114,7 @@ export function PdfViewerPane({
           title={attachment.fileName}
         />
       )}
-    </PaneChrome>
+    </SplitPane>
   );
 }
 
@@ -343,11 +282,12 @@ export function NoteReadPane({
   }, [note, noteId, targetSection, highlightQuote, jumpKey]);
 
   return (
-    <PaneChrome
+    <SplitPane
       title={note?.title ?? 'Note'}
       subtitle={note?.linkLabel ?? 'Read-only'}
       onSwap={onSwap}
       onClose={onClose}
+      backAriaLabel="Back to note"
       actions={
         <button
           type="button"
@@ -392,6 +332,6 @@ export function NoteReadPane({
           />
         </article>
       )}
-    </PaneChrome>
+    </SplitPane>
   );
 }
