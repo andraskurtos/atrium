@@ -1,15 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
 import { InlineConfirm } from '../../shared/components/InlineConfirm';
 import { useBusyIds } from '../../shared/hooks/useBusyIds';
 import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
 import { useSubmitAction } from '../../shared/hooks/useSubmitAction';
-import { errorMessage } from '../../shared/lib/errorMessage';
 import type { ProposalRecord } from '../../types/email';
-import {
-  approveProposal,
-  listProposals,
-  rejectProposal,
-} from '../email/proposalsClient';
 import {
   describeProposalAction,
   formatProposalAge,
@@ -18,51 +11,49 @@ import {
   groupProposalsByTarget,
 } from '../email/proposalHelpers';
 
-export function AgentProposalsCard() {
-  const [proposals, setProposals] = useState<ProposalRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+export interface AgentProposalsCardProps {
+  proposals: ProposalRecord[];
+  loading: boolean;
+  loadError: string | null;
+  onRetry: () => Promise<void>;
+  onApprove: (id: string) => Promise<void>;
+  onReject: (id: string) => Promise<void>;
+}
+
+export function AgentProposalsCard({
+  proposals,
+  loading,
+  loadError,
+  onRetry,
+  onApprove,
+  onReject,
+}: AgentProposalsCardProps) {
   const submit = useSubmitAction();
   const busy = useBusyIds();
   const confirm = useConfirmTarget<string>();
 
-  const loadProposals = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const data = await listProposals('pending');
-      setProposals(data);
-    } catch (err) {
-      setLoadError(errorMessage(err, 'Could not load proposals.'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadProposals();
-  }, [loadProposals]);
-
   const handleApprove = (id: string) => {
     void busy.run(id, async () => {
-      const updated = await submit.run(
-        () => approveProposal(id),
+      await submit.run(
+        async () => {
+          await onApprove(id);
+          return true;
+        },
         'Could not approve proposal.',
       );
-      if (updated) {
-        setProposals((prev) => prev.filter((p) => p.id !== id));
-      }
     });
   };
 
   const handleReject = (id: string) => {
     void busy.run(id, async () => {
-      const updated = await submit.run(
-        () => rejectProposal(id),
+      const resolved = await submit.run(
+        async () => {
+          await onReject(id);
+          return true;
+        },
         'Could not reject proposal.',
       );
-      if (updated) {
-        setProposals((prev) => prev.filter((p) => p.id !== id));
+      if (resolved) {
         confirm.cancel();
       }
     });
@@ -107,7 +98,7 @@ export function AgentProposalsCard() {
           <button
             type="button"
             className="btn btn-secondary btn-compact"
-            onClick={() => void loadProposals()}
+            onClick={() => void onRetry()}
           >
             Retry
           </button>

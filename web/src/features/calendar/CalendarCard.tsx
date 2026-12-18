@@ -68,6 +68,12 @@ import {
   CalendarMonthNav,
 } from './CalendarExpandedShell';
 import { errorMessage } from '../../shared/lib/errorMessage';
+import { ProposalBadge } from '../email/ProposalBadge';
+import {
+  buildPendingProposalIndex,
+  pendingProposalsFor,
+} from '../email/proposalHelpers';
+import type { ProposalRecord } from '../../types/email';
 interface CalendarCardProps {
   todayKey: string;
   selectedDateKey: string;
@@ -92,6 +98,9 @@ interface CalendarCardProps {
   onExportIcs: (calendar: UserCalendar) => Promise<void>;
   onToggleExpanded: (open: boolean) => void;
   onOpenLinkedNote?: (target: PendingNoteTarget) => void;
+  pendingProposals: ProposalRecord[];
+  onApproveProposal: (id: string) => Promise<void>;
+  onRejectProposal: (id: string) => Promise<void>;
 }
 
 export function CalendarCard({
@@ -115,6 +124,9 @@ export function CalendarCard({
   onExportIcs,
   onToggleExpanded,
   onOpenLinkedNote,
+  pendingProposals,
+  onApproveProposal,
+  onRejectProposal,
 }: CalendarCardProps) {
   const selectedDate = parseDateKey(selectedDateKey);
   const [viewYear, setViewYear] = useState(selectedDate.getFullYear());
@@ -239,6 +251,11 @@ export function CalendarCard({
   const selectedDayEvents = useMemo(
     () => visibleEvents.filter((evt) => eventOccursOnDateKey(evt, selectedDateKey)),
     [visibleEvents, selectedDateKey],
+  );
+
+  const pendingProposalIndex = useMemo(
+    () => buildPendingProposalIndex(pendingProposals),
+    [pendingProposals],
   );
 
   const overlappingEventKeys = useMemo(() => {
@@ -957,6 +974,11 @@ export function CalendarCard({
     const timeLabels = formatEventTimeLabels(evt, timeFormat);
     const hasOverlap = overlappingEventKeys.has(instanceKey);
     const isConfirmingDelete = eventDeleteConfirm.isConfirming(instanceKey);
+    const eventProposals = pendingProposalsFor(
+      pendingProposalIndex,
+      'calendar_event',
+      evt.id,
+    );
     const Heading = headingLevel;
 
     return (
@@ -1000,6 +1022,13 @@ export function CalendarCard({
               {evt.source && evt.source !== 'Manual' && (
                 <span className="pill-accent">{evt.source}</span>
               )}
+              <ProposalBadge
+                proposals={eventProposals}
+                onApprove={onApproveProposal}
+                onReject={onRejectProposal}
+                targetTitle={evt.title}
+                headingLevel={headingLevel}
+              />
             </div>
             {evt.description && (
               <p className="meta-text event-description">{evt.description}</p>

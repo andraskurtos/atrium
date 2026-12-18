@@ -164,6 +164,73 @@ export function formatProposalAge(createdAt: string, nowMs: number): string {
   return formatUtcDateTime(new Date(createdMs));
 }
 
+const KNOWN_TARGET_TYPES = new Set<string>(TARGET_ORDER);
+
+export type PendingProposalIndex = Map<string, ProposalRecord[]>;
+
+function proposalTargetKey(targetType: string, targetId: string): string {
+  return `${targetType}:${targetId}`;
+}
+
+/**
+ * Indexes pending proposals by exact (targetType, targetId). Create proposals
+ * (`targetId === null`) have no rendered target to attach to, so they are
+ * excluded here and surface only in the dashboard proposals card. Unknown
+ * target types are dropped defensively.
+ */
+export function buildPendingProposalIndex(
+  proposals: readonly ProposalRecord[],
+): PendingProposalIndex {
+  const index: PendingProposalIndex = new Map();
+  for (const proposal of proposals) {
+    if (proposal.status !== 'pending') continue;
+    if (!proposal.targetId) continue;
+    if (!KNOWN_TARGET_TYPES.has(proposal.targetType)) continue;
+    const key = proposalTargetKey(proposal.targetType, proposal.targetId);
+    const bucket = index.get(key);
+    if (bucket) {
+      bucket.push(proposal);
+    } else {
+      index.set(key, [proposal]);
+    }
+  }
+  for (const bucket of index.values()) {
+    bucket.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+  return index;
+}
+
+export function pendingProposalsFor(
+  index: PendingProposalIndex,
+  targetType: string,
+  targetId: string | null | undefined,
+): ProposalRecord[] {
+  if (!targetId) return [];
+  if (!KNOWN_TARGET_TYPES.has(targetType)) return [];
+  const bucket = index.get(proposalTargetKey(targetType, targetId));
+  return bucket ? [...bucket] : [];
+}
+
+export interface ProposalDiffRow {
+  label: string;
+  before: string | null;
+  after: string;
+}
+
+export function summarizeProposalDiff(
+  proposal: Pick<ProposalRecord, 'targetId' | 'changes'>,
+): ProposalDiffRow[] {
+  const isCreate = proposal.targetId === null;
+  return (proposal.changes ?? []).map((change) => {
+    const formatted = formatProposalChange(change, isCreate);
+    return {
+      label: formatted.fieldLabel,
+      before: formatted.before,
+      after: formatted.after,
+    };
+  });
+}
+
 export interface ProposalGroup {
   targetType: ProposalTargetType;
   label: string;

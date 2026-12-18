@@ -163,3 +163,125 @@
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+
+/* ========================
+   Inline Proposal Badges (Calendar & University)
+   ======================== */
+.proposal-badge {
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+}
+
+.proposal-badge:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.proposal-badge-panel {
+  flex: 1 0 100%;
+  width: 100%;
+  min-width: 0;
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  cursor: default;
+}
+
+.proposal-badge-heading {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.proposal-badge-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.proposal-badge-item:first-of-type {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.proposal-badge-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.proposal-badge-summary {
+  margin: 0;
+}
+
+.proposal-badge-diff {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.proposal-badge-diff-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-size: 0.8125rem;
+}
+
+.proposal-badge-field {
+  min-width: 84px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.proposal-badge-values {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.proposal-badge-before {
+  color: var(--text-muted);
+  text-decoration: line-through;
+  overflow-wrap: anywhere;
+}
+
+.proposal-badge-arrow {
+  color: var(--text-faint);
+}
+
+.proposal-badge-after {
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.proposal-badge-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.proposal-badge-error {
+  margin: 0;
+  color: var(--danger);
+}
