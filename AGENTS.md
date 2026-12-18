@@ -49,6 +49,7 @@ Functional overview of all modules: [`docs/architecture/modules.md`](docs/archit
   - Always scope DB queries by authenticated `userId` (except explicit household-shared resources like canonical ingredients, shared recipes, or Owner AI/voice config when opted in).
   - Every PAT-accessible endpoint and MCP tool MUST enforce both `AuthConstants.AllowedScopes` and per-note/folder `effectiveAllowAgentRead`.
   - Encrypt persisted third-party API keys via `SecretProtector`; never return raw secrets in DTOs.
+  - **Email & proposals (read-only, suggestion-based):** IMAP access is read-only with no SMTP anywhere; raw email bodies are never persisted or logged; mailbox app passwords are `SecretProtector`-encrypted and never returned (`HasPassword` only); `/api/email/*` and `/api/proposals/*` are `HumanJwtOnlyPolicy`; chat email tools are gated by `EnableEmailRead` / `AllowEmailSuggestions` (both default off) and excluded from the Learn harness; only an explicitly approved `AgentProposal` may mutate calendar/university data (approve is the sole write path, with room/location mapping to the activity's default location + linked calendar event location).
 - **Incremental Decomposition:** When making non-trivial changes in a >1,500-line file, extract cohesive helpers or subcomponents into the same feature folder instead of growing the monolith further.
 
 ---
