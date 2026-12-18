@@ -7,6 +7,9 @@ namespace Atrium.Api.Notifications;
 
 public sealed class PushSubscriptionValidationException(string message) : Exception(message);
 
+/// <summary>A device target together with its subscription id (for dead-device cleanup).</summary>
+public sealed record PushDeviceTarget(Guid SubscriptionId, PushTarget Target);
+
 public sealed class PushSubscriptionService(
     AppDbContext db,
     IPushSender pushSender,
@@ -87,6 +90,25 @@ public sealed class PushSubscriptionService(
             .OrderBy(s => s.CreatedAt)
             .ThenBy(s => s.Id)
             .Select(ToDto)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Lists the delivery targets for a user's registered devices, ordered oldest first.
+    /// Used by the notification dispatcher; keeps key material out of DTOs.
+    /// </summary>
+    public async Task<List<PushDeviceTarget>> ListTargetsAsync(Guid userId, CancellationToken ct)
+    {
+        var subscriptions = await db.PushSubscriptions
+            .AsNoTracking()
+            .Where(s => s.UserId == userId)
+            .ToListAsync(ct);
+        return subscriptions
+            .OrderBy(s => s.CreatedAt)
+            .ThenBy(s => s.Id)
+            .Select(s => new PushDeviceTarget(
+                s.Id,
+                new PushTarget(s.Endpoint, s.P256dh, s.Auth)))
             .ToList();
     }
 

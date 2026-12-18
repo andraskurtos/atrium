@@ -155,6 +155,10 @@ public sealed class MigrationModelTests
         Assert.Contains("notify_window_end", sql, StringComparison.Ordinal);
         Assert.Contains("notify_exam_horizon_days", sql, StringComparison.Ordinal);
         Assert.Contains("notify_deadline_horizon_days", sql, StringComparison.Ordinal);
+        Assert.Contains("20261223120000_AddNotifications", sql, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE notifications", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_notifications_user_id", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_notifications_user_id_dedup_key", sql, StringComparison.Ordinal);
     }
 
     [Fact]
