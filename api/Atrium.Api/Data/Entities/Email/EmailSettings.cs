@@ -23,7 +23,7 @@ public sealed class EmailSettings
     public DateTimeOffset? ExtractionLastRunAt { get; set; }
 
     public int ImportanceWindowDays { get; set; } = 1;
-    public string ExcludedCategoriesJson { get; set; } = "[\"newsletter\",\"social\",\"ad\"]";
+    public string ExcludedCategoriesJson { get; set; } = "[\"newsletter\",\"social\",\"ad\",\"security\",\"notification\"]";
 
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
@@ -43,7 +43,7 @@ public sealed class EmailSettings
         ExtractionIntervalHours = 6,
         ExtractionTime = new TimeOnly(7, 0),
         ImportanceWindowDays = 1,
-        ExcludedCategoriesJson = "[\"newsletter\",\"social\",\"ad\"]",
+        ExcludedCategoriesJson = "[\"newsletter\",\"social\",\"ad\",\"security\",\"notification\"]",
         CreatedAt = now,
         UpdatedAt = now,
     };

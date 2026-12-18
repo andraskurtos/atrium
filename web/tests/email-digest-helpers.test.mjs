@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DIGEST_CATEGORIES,
+  DIGEST_CATEGORY_LABELS,
   buildUpdateEmailSettingsPayload,
   emptyDigestMessage,
   formatDigestRelativeDay,
@@ -93,6 +95,26 @@ test('visibleDigestItems returns preview when collapsed and full sorted list whe
     expanded.map((i) => i.subject),
     ['b', 'd', 'c', 'a'],
   );
+});
+
+test('digest categories include security, notifications, university and work with labels', () => {
+  for (const category of ['personal', 'university', 'work', 'security', 'notification']) {
+    assert.ok(DIGEST_CATEGORIES.includes(category), `missing category ${category}`);
+    assert.equal(typeof DIGEST_CATEGORY_LABELS[category], 'string');
+  }
+  assert.equal(DIGEST_CATEGORY_LABELS.security, 'Security alerts');
+  assert.equal(DIGEST_CATEGORY_LABELS.notification, 'Updates & notifications');
+  assert.equal(DIGEST_CATEGORY_LABELS.university, 'University');
+  assert.equal(DIGEST_CATEGORY_LABELS.work, 'Work');
+
+  const withNewCategories = {
+    ...draft,
+    excludedCategories: ['security', 'notification'],
+  };
+  assert.equal(validateDigestScheduleDraft(withNewCategories), null);
+
+  const payload = buildUpdateEmailSettingsPayload(baseSettings, withNewCategories);
+  assert.deepEqual(payload.importance.excludedCategories, ['security', 'notification']);
 });
 
 test('urgencyTone and urgencyLabel map thresholds', () => {

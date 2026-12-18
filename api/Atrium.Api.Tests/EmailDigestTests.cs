@@ -242,7 +242,7 @@ public sealed class EmailDigestTests
         new(
             new EmailScheduleDto(digestEnabled, digestFrequency, digestIntervalHours, digestTime),
             new EmailScheduleDto(extractionEnabled, extractionFrequency, extractionIntervalHours, extractionTime),
-            new EmailImportanceDto(windowDays, excludedCategories ?? ["newsletter", "social", "ad"]));
+            new EmailImportanceDto(windowDays, excludedCategories ?? ["newsletter", "social", "ad", "security", "notification"]));
 
     private static ImapRecentMessage Message(
         string fromName,
@@ -442,6 +442,65 @@ public sealed class EmailDigestTests
     }
 
     [Fact]
+    public async Task DefaultDigest_HidesSecurityAndNotificationEmails_AndTheyCanBeReenabled()
+    {
+        var handler = new FakeOpenAiHandler((_, _, _) => JsonChatCompletion("""
+            {
+              "overallSummary": "Classified.",
+              "items": [
+                { "index": 0, "category": "personal", "urgency": 80, "summary": "From a person." },
+                { "index": 1, "category": "security", "urgency": 95, "summary": "New sign in." },
+                { "index": 2, "category": "notification", "urgency": 60, "summary": "PR check." },
+                { "index": 3, "category": "university", "urgency": 70, "summary": "Course notice." }
+              ]
+            }
+            """));
+        var imap = new FakeDigestImapConnectionService();
+        imap.MessagesByHost["imap.summaries.edu"] =
+        [
+            Message("Dr. Ada", "ada@uni.edu", "Lab safety update", new DateTimeOffset(2026, 12, 18, 10, 3, 0, TimeSpan.Zero)),
+            Message("Security", "noreply@accounts.example", "New sign in detected", new DateTimeOffset(2026, 12, 18, 10, 2, 0, TimeSpan.Zero)),
+            Message("GitHub", "notifications@github.com", "PR check failed", new DateTimeOffset(2026, 12, 18, 10, 1, 0, TimeSpan.Zero)),
+            Message("Registrar", "registrar@uni.edu", "Course notice", new DateTimeOffset(2026, 12, 18, 10, 0, 0, TimeSpan.Zero)),
+        ];
+        await using var factory = new TestAppFactory().WithWebHostBuilder(builder =>
+            ConfigureServices(builder, imap, handler, new FakeTimeProvider(FixedNow)));
+        using var client = factory.CreateClient();
+        var owner = await SetupOwnerAsync(client);
+        await SeedAiConfigAsync(factory, owner.User.Id);
+        await CreateMailboxAsync(client, "Uni Mail", "imap.summaries.edu");
+
+        // Defaults hide security + notification, keeping personal/university mail.
+        var runRes = await client.PostAsJsonAsync(
+            "/api/email/digests/run",
+            new RunEmailDigestRequest("2026-12-18"));
+        Assert.Equal(HttpStatusCode.OK, runRes.StatusCode);
+        var digest = await runRes.Content.ReadFromJsonAsync<EmailDigestDto>();
+        Assert.NotNull(digest);
+        Assert.Equal(2, digest.Items.Count);
+        Assert.Contains(digest.Items, i => i.Subject == "Lab safety update");
+        Assert.Contains(digest.Items, i => i.Subject == "Course notice");
+        Assert.DoesNotContain(digest.Items, i => i.Category == "security");
+        Assert.DoesNotContain(digest.Items, i => i.Category == "notification");
+
+        // Unchecking security and notification includes them again.
+        var putRes = await client.PutAsJsonAsync(
+            "/api/email/settings",
+            SettingsRequest(excludedCategories: ["newsletter", "social", "ad"]));
+        Assert.Equal(HttpStatusCode.OK, putRes.StatusCode);
+
+        var runRes2 = await client.PostAsJsonAsync(
+            "/api/email/digests/run",
+            new RunEmailDigestRequest("2026-12-18"));
+        Assert.Equal(HttpStatusCode.OK, runRes2.StatusCode);
+        var digest2 = await runRes2.Content.ReadFromJsonAsync<EmailDigestDto>();
+        Assert.NotNull(digest2);
+        Assert.Equal(4, digest2.Items.Count);
+        Assert.Contains(digest2.Items, i => i.Category == "security");
+        Assert.Contains(digest2.Items, i => i.Category == "notification");
+    }
+
+    [Fact]
     public async Task Settings_ConfigureExcludedCategoriesAndImportanceWindow()
     {
         var handler = new FakeOpenAiHandler((_, _, _) => JsonChatCompletion("""
@@ -516,7 +575,7 @@ public sealed class EmailDigestTests
         Assert.Equal(6, defaults.Extraction.IntervalHours);
         Assert.Equal("07:00", defaults.Extraction.Time);
         Assert.Equal(1, defaults.Importance.WindowDays);
-        Assert.Equal(["newsletter", "social", "ad"], defaults.Importance.ExcludedCategories);
+        Assert.Equal(["newsletter", "social", "ad", "security", "notification"], defaults.Importance.ExcludedCategories);
 
         using (var scope = factory.Services.CreateScope())
         {

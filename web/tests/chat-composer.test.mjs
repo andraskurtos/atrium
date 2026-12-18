@@ -85,6 +85,21 @@ test('ChatSidebar migrates onto the shared attachment hook and composer chrome',
   assert.match(src, /chat-drop-overlay/);
 });
 
+test('Chat options live in one openable ChatOptionsMenu without an email suggestions toggle', () => {
+  const sidebar = readSrc('features/chat/ChatSidebar.tsx');
+  const menu = readSrc('features/chat/ChatOptionsMenu.tsx');
+  assert.match(sidebar, /import \{ ChatOptionsMenu \} from '\.\/ChatOptionsMenu';/);
+  assert.match(sidebar, /<ChatOptionsMenu/);
+  assert.doesNotMatch(sidebar, /Email suggestions/);
+  assert.doesNotMatch(sidebar, /allowEmailSuggestions/);
+  assert.match(menu, /aria-haspopup="menu"/);
+  assert.match(menu, /role="menu"/);
+  assert.match(menu, /Web search/);
+  assert.match(menu, /Write tools/);
+  assert.match(menu, /Email \(read-only\)/);
+  assert.match(menu, /Learn mode/);
+});
+
 test('LearnWorkspace adopts shared hook and chrome without gaining chat model/context controls', () => {
   const src = readSrc('features/learning/LearnWorkspace.tsx');
   const tutorPaneSrc = readSrc('features/learning/LearnTutorQaPane.tsx');

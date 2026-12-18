@@ -191,6 +191,9 @@ export function EmailDigestScheduleCard({ onAnnounce }: EmailDigestScheduleCardP
 
           <fieldset className="email-schedule-toggle">
             <legend className="field-label">Excluded categories</legend>
+            <p className="meta-text">
+              Checked categories are hidden from the digest. Uncheck any to include them.
+            </p>
             <div className="email-mailbox-toggles">
               {DIGEST_CATEGORIES.map((category) => (
                 <label key={category} className="email-toggle">

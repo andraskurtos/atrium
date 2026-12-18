@@ -24,6 +24,7 @@ import {
   resolveEffectiveDesktopChatMode,
 } from './chatModeHelpers';
 import { ChatMessageBubble } from './ChatMessageBubble';
+import { ChatOptionsMenu } from './ChatOptionsMenu';
 
 interface ChatSidebarProps {
   isOpen: boolean;
@@ -39,7 +40,6 @@ interface ChatSidebarProps {
   enableWebSearch: boolean;
   allowWriteTools: boolean;
   enableEmailRead: boolean;
-  allowEmailSuggestions: boolean;
   messages: ChatMessage[];
   threads: ChatThreadSummary[];
   activeThreadId: string | null;
@@ -57,7 +57,6 @@ interface ChatSidebarProps {
   onToggleWebSearch: () => void;
   onToggleWriteTools: () => void;
   onToggleEmailRead: () => void;
-  onToggleEmailSuggestions: () => void;
   onSend: (prompt: string, attachments: ChatAttachment[]) => void;
   onStop: () => void;
   onOpenSettings: () => void;
@@ -81,7 +80,6 @@ export function ChatSidebar({
   enableWebSearch,
   allowWriteTools,
   enableEmailRead,
-  allowEmailSuggestions,
   messages,
   threads,
   activeThreadId,
@@ -99,7 +97,6 @@ export function ChatSidebar({
   onToggleWebSearch,
   onToggleWriteTools,
   onToggleEmailRead,
-  onToggleEmailSuggestions,
   onSend,
   onStop,
   onOpenSettings,
@@ -717,77 +714,24 @@ export function ChatSidebar({
                   </svg>
                 )}
               </button>
-              <button
-                type="button"
-                className={`chat-mode-toggle ${enableWebSearch ? 'is-active' : ''}`}
+              <ChatOptionsMenu
+                enableWebSearch={enableWebSearch}
+                allowWriteTools={allowWriteTools}
+                enableEmailRead={enableEmailRead}
                 disabled={streaming}
-                aria-pressed={enableWebSearch}
-                onClick={onToggleWebSearch}
-                title={
-                  enableWebSearch
-                    ? 'Web search enabled (click to disable)'
-                    : 'Web search disabled (click to enable)'
+                onToggleWebSearch={onToggleWebSearch}
+                onToggleWriteTools={onToggleWriteTools}
+                onToggleEmailRead={onToggleEmailRead}
+                onLearn={
+                  onOpenLearnPicker
+                    ? () =>
+                        onOpenLearnPicker(
+                          scope.courseId ? { courseIds: [scope.courseId] } : undefined,
+                        )
+                    : undefined
                 }
-              >
-                Web
-              </button>
-              <button
-                type="button"
-                className={`chat-mode-toggle ${allowWriteTools ? 'is-active' : ''}`}
-                disabled={streaming}
-                aria-pressed={allowWriteTools}
-                onClick={onToggleWriteTools}
-                title={
-                  allowWriteTools
-                    ? 'Assistant can read and create/edit items (click for Read-only)'
-                    : 'Assistant is Read-only (click to allow Read + Write)'
-                }
-              >
-                {allowWriteTools ? 'Write' : 'Read-only'}
-              </button>
-              <button
-                type="button"
-                className={`chat-mode-toggle ${enableEmailRead ? 'is-active' : ''}`}
-                disabled={streaming}
-                aria-pressed={enableEmailRead}
-                onClick={onToggleEmailRead}
-                title={
-                  enableEmailRead
-                    ? 'Email reading enabled for connected mailboxes (read-only; click to disable)'
-                    : 'Email reading is off by default (click to let the assistant read your connected mailboxes; read-only, never sends)'
-                }
-              >
-                Email
-              </button>
-              <button
-                type="button"
-                className={`chat-mode-toggle ${allowEmailSuggestions ? 'is-active' : ''}`}
-                disabled={streaming}
-                aria-pressed={allowEmailSuggestions}
-                onClick={onToggleEmailSuggestions}
-                title={
-                  allowEmailSuggestions
-                    ? 'Email suggestions on: assistant may propose calendar/university changes for your approval (click to turn off)'
-                    : 'Email suggestions off (default): assistant cannot propose changes (click to turn on)'
-                }
-              >
-                Email suggestions
-              </button>
-              {onOpenLearnPicker && (
-                <button
-                  type="button"
-                  className="chat-mode-toggle"
-                  disabled={!isConfigured || streaming}
-                  onClick={() =>
-                    onOpenLearnPicker(
-                      scope.courseId ? { courseIds: [scope.courseId] } : undefined,
-                    )
-                  }
-                  title="Launch structured Learn Mode with split-view textbook & diagnostic check"
-                >
-                  Learn
-                </button>
-              )}
+                learnDisabled={!isConfigured || streaming}
+              />
               {models.length > 0 && (
                 <select
                   className="chat-model-picker"

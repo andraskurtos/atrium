@@ -931,7 +931,6 @@ export function App() {
   const [chatEnableWebSearch, setChatEnableWebSearch] = useState(true);
   const [chatAllowWriteTools, setChatAllowWriteTools] = useState(true);
   const [chatEnableEmailRead, setChatEnableEmailRead] = useState(false);
-  const [chatAllowEmailSuggestions, setChatAllowEmailSuggestions] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [desktopChatMode, setDesktopChatMode] = useState(() => loadDesktopChatMode());
   const effectiveDesktopChatMode = resolveEffectiveDesktopChatMode(
@@ -1342,7 +1341,6 @@ export function App() {
           enableWebSearch: chatEnableWebSearch,
           allowWriteTools: chatAllowWriteTools,
           enableEmailRead: chatEnableEmailRead,
-          allowEmailSuggestions: chatAllowEmailSuggestions,
           signal: controller.signal,
           onThread: (thread) => {
             setActiveChatThreadId(thread.id);
@@ -1413,7 +1411,6 @@ export function App() {
     },
     [
       activeChatThreadId,
-      chatAllowEmailSuggestions,
       chatAllowWriteTools,
       chatEnableEmailRead,
       chatEnableWebSearch,
@@ -3442,7 +3439,6 @@ export function App() {
                 enableWebSearch={chatEnableWebSearch}
                 allowWriteTools={chatAllowWriteTools}
                 enableEmailRead={chatEnableEmailRead}
-                allowEmailSuggestions={chatAllowEmailSuggestions}
                 messages={chatMessages}
                 threads={chatThreads}
                 activeThreadId={activeChatThreadId}
@@ -3464,7 +3460,6 @@ export function App() {
                 onToggleWebSearch={() => setChatEnableWebSearch((prev) => !prev)}
                 onToggleWriteTools={() => setChatAllowWriteTools((prev) => !prev)}
                 onToggleEmailRead={() => setChatEnableEmailRead((prev) => !prev)}
-                onToggleEmailSuggestions={() => setChatAllowEmailSuggestions((prev) => !prev)}
                 onSend={(prompt, attachments) => void handleSendChat(prompt, attachments)}
                 onStop={handleStopChat}
                 onOpenSettings={() => {
@@ -4149,7 +4144,6 @@ export function App() {
         enableWebSearch={chatEnableWebSearch}
         allowWriteTools={chatAllowWriteTools}
         enableEmailRead={chatEnableEmailRead}
-        allowEmailSuggestions={chatAllowEmailSuggestions}
         messages={chatMessages}
         threads={chatThreads}
         activeThreadId={activeChatThreadId}
@@ -4173,7 +4167,6 @@ export function App() {
         onToggleWebSearch={() => setChatEnableWebSearch((prev) => !prev)}
         onToggleWriteTools={() => setChatAllowWriteTools((prev) => !prev)}
         onToggleEmailRead={() => setChatEnableEmailRead((prev) => !prev)}
-        onToggleEmailSuggestions={() => setChatAllowEmailSuggestions((prev) => !prev)}
         onSend={(prompt, attachments) => void handleSendChat(prompt, attachments)}
         onStop={handleStopChat}
         onOpenSettings={() => {

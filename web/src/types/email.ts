@@ -63,7 +63,16 @@ export interface ProposalRecord {
   resolvedAt: string | null;
 }
 
-export type EmailDigestCategory = 'newsletter' | 'social' | 'ad' | 'personal' | 'other';
+export type EmailDigestCategory =
+  | 'personal'
+  | 'university'
+  | 'work'
+  | 'newsletter'
+  | 'social'
+  | 'ad'
+  | 'security'
+  | 'notification'
+  | 'other';
 
 export interface EmailDigestItem {
   senderName: string;

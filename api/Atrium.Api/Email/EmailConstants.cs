@@ -9,10 +9,10 @@ public static class EmailConstants
         [FrequencyDaily, FrequencyEveryNHours];
 
     public static readonly IReadOnlyList<string> Categories =
-        ["newsletter", "social", "ad", "personal", "other"];
+        ["personal", "university", "work", "newsletter", "social", "ad", "security", "notification", "other"];
 
     public static readonly IReadOnlyList<string> DefaultExcludedCategories =
-        ["newsletter", "social", "ad"];
+        ["newsletter", "social", "ad", "security", "notification"];
 
     public const int MinIntervalHours = 1;
     public const int MaxIntervalHours = 24;

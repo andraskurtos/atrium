@@ -29,10 +29,14 @@ public sealed partial class EmailDigestService(
 
     private const string DigestSystemPrompt =
         "You triage email for a personal assistant app. Classify each email into exactly one category: " +
-        "newsletter, social, ad, personal, or other. Score urgency from 0 (not important) to 100 " +
+        "personal (genuine email from a person), university (university course or admin info), " +
+        "work (work-related info), newsletter, social, ad, " +
+        "security (sign-in alerts, password resets, verification codes), " +
+        "notification (automated notifications or updates such as GitHub PR/CI checks, order or shipping updates, app notices), " +
+        "or other. Score urgency from 0 (not important) to 100 " +
         "(urgent action required today). Write a one-sentence summary. Return STRICT JSON only, with no " +
         "markdown fences or commentary, matching this shape: " +
-        "{\"overallSummary\":\"...\",\"items\":[{\"index\":0,\"category\":\"newsletter\",\"urgency\":0,\"summary\":\"...\"}]}. " +
+        "{\"overallSummary\":\"...\",\"items\":[{\"index\":0,\"category\":\"personal\",\"urgency\":0,\"summary\":\"...\"}]}. " +
         "Include every email index exactly once.";
 
     private sealed record DigestCandidate(

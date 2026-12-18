@@ -15,18 +15,26 @@ import {
 export { SCHEDULE_FREQUENCIES, MIN_SCHEDULE_INTERVAL_HOURS, MAX_SCHEDULE_INTERVAL_HOURS } from './scheduleHelpers.ts';
 
 export const DIGEST_CATEGORIES: EmailDigestCategory[] = [
+  'personal',
+  'university',
+  'work',
   'newsletter',
   'social',
   'ad',
-  'personal',
+  'security',
+  'notification',
   'other',
 ];
 
 export const DIGEST_CATEGORY_LABELS: Record<EmailDigestCategory, string> = {
+  personal: 'Personal (from people)',
+  university: 'University',
+  work: 'Work',
   newsletter: 'Newsletter',
   social: 'Social',
   ad: 'Ad',
-  personal: 'Personal',
+  security: 'Security alerts',
+  notification: 'Updates & notifications',
   other: 'Other',
 };
 

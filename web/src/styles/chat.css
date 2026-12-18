@@ -1357,3 +1357,83 @@
   opacity: 0.55;
   cursor: not-allowed;
 }
+
+.chat-options-menu {
+  position: relative;
+  display: inline-flex;
+}
+
+.chat-options-trigger {
+  gap: 0.35rem;
+}
+
+.chat-options-trigger.is-open {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.chat-options-count {
+  font-size: 0.66rem;
+  color: var(--text-faint);
+}
+
+.chat-options-panel {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.chat-options-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--dur-fast) var(--ease-spring),
+    color var(--dur-fast) var(--ease-spring);
+}
+
+.chat-options-item:hover:not(:disabled) {
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
+.chat-options-item.is-checked {
+  color: var(--text);
+}
+
+.chat-options-item:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.chat-options-item input[type='checkbox'] {
+  margin: 0;
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.chat-options-action {
+  width: 100%;
+}

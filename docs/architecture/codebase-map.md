@@ -284,7 +284,7 @@
 | `Data/Entities/Recipes/` | `Ingredient`, `Recipe`, `RecipeIngredient` |
 | `Data/Entities/University/` | `UniversityActivityItem`, `UniversityCourse`, `UniversityCourseActivity`, `UniversityExplainer`, `UniversityFlashcardDeck`, `UniversityQuiz` |
 
-## 4. EF Core Migrations (32 total)
+## 4. EF Core Migrations (33 total)
 
 - `20261125222000_InitialAuthAndAccounts`
 - `20261126120000_AddCalendarsAndEvents`
@@ -318,6 +318,7 @@
 - `20261218120000_AddEmailMailboxes`
 - `20261219120000_AddAgentProposals`
 - `20261220120000_AddEmailDigestsAndSettings`
+- `20261221120000_BackfillDefaultEmailExcludedCategories`
 
 ## 5. MCP Server Tools (32 tools on `/mcp`)
 
@@ -366,7 +367,7 @@
 | :--- | :--- |
 | `web/src/features/account/` | `AccountPage.tsx`, `authClient.ts`, `AuthScreen.tsx`, `passwordRules.ts`, `PasswordRules.tsx` |
 | `web/src/features/calendar/` | `CalendarCard.tsx`, `calendarClient.ts`, `CalendarExpandedShell.tsx`, `calendarGridHelpers.ts`, `CalendarMonthGrid.tsx` |
-| `web/src/features/chat/` | `aiConfigClient.ts`, `chatClient.ts`, `ChatComposer.tsx`, `ChatMessageBubble.tsx`, `chatModeHelpers.ts`, `ChatSidebar.tsx`, `useChatAttachments.ts`, `useVoice.ts`, `voiceClient.ts`, `voiceHelpers.ts`, `VoiceSettingsCard.tsx` |
+| `web/src/features/chat/` | `aiConfigClient.ts`, `chatClient.ts`, `ChatComposer.tsx`, `ChatMessageBubble.tsx`, `chatModeHelpers.ts`, `ChatOptionsMenu.tsx`, `ChatSidebar.tsx`, `useChatAttachments.ts`, `useVoice.ts`, `voiceClient.ts`, `voiceHelpers.ts`, `VoiceSettingsCard.tsx` |
 | `web/src/features/dashboard/` | `AgentProposalsCard.tsx`, `bentoDashboardHelpers.ts`, `ChecklistCard.tsx`, `DailyNoteCard.tsx`, `dayClient.ts`, `LocalStatusCard.tsx`, `NotesCard.tsx`, `QuickCapture.tsx`, `StudyNextCard.tsx`, `studyNextHelpers.ts`, `TodayProgressRing.tsx`, `TodayTimelineCard.tsx`, `VaultCard.tsx` |
 | `web/src/features/email/` | `digestHelpers.ts`, `emailClient.ts`, `EmailDigestCard.tsx`, `EmailDigestScheduleCard.tsx`, `EmailExtractionScheduleCard.tsx`, `emailHelpers.ts`, `EmailSettingsCard.tsx`, `EmailSummariesPage.tsx`, `extractionHelpers.ts`, `ProposalBadge.tsx`, `proposalHelpers.ts`, `proposalsClient.ts`, `scheduleHelpers.ts`, `usePendingProposals.ts` |
 | `web/src/features/learning/` | `CurriculumFormModal.tsx`, `knowledgeGraphClient.ts`, `knowledgeGraphHelpers.ts`, `KnowledgeMapView.tsx`, `learnClient.ts`, `learnHelpers.ts`, `learningClient.ts`, `learningHelpers.ts`, `LearningPage.tsx`, `LearnMobileHeader.ts`, `LearnMobileOverflowSheet.tsx`, `learnMobileSheet.ts`, `LearnPageGenerationControls.ts`, `LearnScratchpadMobileDialog.tsx`, `LearnScratchpadPane.tsx`, `LearnSourcePickerModal.tsx`, `LearnStagePills.tsx`, `LearnStudyPlanDrawer.tsx`, `LearnTextbookFooter.tsx`, `LearnTutorQaPane.tsx`, `LearnWorkspace.tsx`, `ModuleFormModal.tsx`, `TopicFormModal.tsx` |
