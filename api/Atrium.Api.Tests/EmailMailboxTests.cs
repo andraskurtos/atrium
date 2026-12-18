@@ -32,6 +32,28 @@ public sealed class EmailMailboxTests
             Calls.Add(settings);
             return Task.FromResult(Result);
         }
+
+        public Task<ImapReadResult<IReadOnlyList<ImapEmailSummary>>> SearchMessagesAsync(
+            ImapConnectionSettings settings,
+            string? query,
+            int limit,
+            CancellationToken cancellationToken)
+        {
+            Calls.Add(settings);
+            return Task.FromResult(new ImapReadResult<IReadOnlyList<ImapEmailSummary>>(true, [], null));
+        }
+
+        public Task<ImapReadResult<ImapEmailBody>> ReadMessageAsync(
+            ImapConnectionSettings settings,
+            string uid,
+            CancellationToken cancellationToken)
+        {
+            Calls.Add(settings);
+            return Task.FromResult(new ImapReadResult<ImapEmailBody>(
+                false,
+                null,
+                "Read is not used by mailbox management tests."));
+        }
     }
 
     private static WebApplicationFactory<Program> CreateFactory(

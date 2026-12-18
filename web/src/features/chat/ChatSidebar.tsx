@@ -38,6 +38,7 @@ interface ChatSidebarProps {
   defaultVisionModelId: string | null;
   enableWebSearch: boolean;
   allowWriteTools: boolean;
+  enableEmailRead: boolean;
   messages: ChatMessage[];
   threads: ChatThreadSummary[];
   activeThreadId: string | null;
@@ -54,6 +55,7 @@ interface ChatSidebarProps {
   onSelectModel: (modelId: string) => void;
   onToggleWebSearch: () => void;
   onToggleWriteTools: () => void;
+  onToggleEmailRead: () => void;
   onSend: (prompt: string, attachments: ChatAttachment[]) => void;
   onStop: () => void;
   onOpenSettings: () => void;
@@ -76,6 +78,7 @@ export function ChatSidebar({
   defaultVisionModelId,
   enableWebSearch,
   allowWriteTools,
+  enableEmailRead,
   messages,
   threads,
   activeThreadId,
@@ -92,6 +95,7 @@ export function ChatSidebar({
   onSelectModel,
   onToggleWebSearch,
   onToggleWriteTools,
+  onToggleEmailRead,
   onSend,
   onStop,
   onOpenSettings,
@@ -736,6 +740,20 @@ export function ChatSidebar({
                 }
               >
                 {allowWriteTools ? 'Write' : 'Read-only'}
+              </button>
+              <button
+                type="button"
+                className={`chat-mode-toggle ${enableEmailRead ? 'is-active' : ''}`}
+                disabled={streaming}
+                aria-pressed={enableEmailRead}
+                onClick={onToggleEmailRead}
+                title={
+                  enableEmailRead
+                    ? 'Email reading enabled for connected mailboxes (read-only; click to disable)'
+                    : 'Email reading is off by default (click to let the assistant read your connected mailboxes; read-only, never sends)'
+                }
+              >
+                Email
               </button>
               {onOpenLearnPicker && (
                 <button
