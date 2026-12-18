@@ -18,8 +18,8 @@ import {
   type MobileDepthPageId,
 } from '../lib/mobileDepthPager';
 import {
-  AgentIcon,
   CalendarIcon,
+  ChatIcon,
   GraduationCapIcon,
   LearningIcon,
   MailIcon,
@@ -34,7 +34,7 @@ const PAGE_ICONS: Record<MobileDepthPageId, (props: SVGProps<SVGSVGElement>) => 
   notes: NoteIcon,
   uni: GraduationCapIcon,
   learning: LearningIcon,
-  ai: AgentIcon,
+  ai: ChatIcon,
 };
 
 const BOTTOM_EDGE_ZONE_PX = 76;

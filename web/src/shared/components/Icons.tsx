@@ -274,7 +274,7 @@ export function MailIcon(props: IconProps) {
   );
 }
 
-export function ChatIcon({ className }: IconProps) {
+export function ChatIcon({ className, ...props }: IconProps) {
   return (
     <svg
       width="16"
@@ -287,6 +287,7 @@ export function ChatIcon({ className }: IconProps) {
       strokeLinejoin="round"
       className={className}
       aria-hidden="true"
+      {...props}
     >
       <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
       <path d="M8 9h8" />
