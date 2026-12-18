@@ -12,6 +12,7 @@ using Atrium.Api.Learning;
 using Atrium.Api.Mcp;
 using Atrium.Api.Notes;
 using Atrium.Api.Notifications;
+using Atrium.Api.Notifications.Triggers;
 using Atrium.Api.Proposals;
 using Atrium.Api.Recipes;
 using Atrium.Api.Storage;
@@ -80,6 +81,8 @@ builder.Services.AddScoped<EmailChangeExtractionService>();
 builder.Services.AddScoped<ProposalService>();
 builder.Services.AddScoped<PushSubscriptionService>();
 builder.Services.AddScoped<IPushSender, WebPushSender>();
+builder.Services.AddScoped<NotificationDeliveryService>();
+builder.Services.AddScoped<INotificationTrigger, StudyNextTrigger>();
 builder.Services.AddHttpClient(PlotRunnerService.HttpClientName, client =>
 {
     client.Timeout = TimeSpan.FromSeconds(70);

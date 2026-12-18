@@ -17,7 +17,7 @@
 | `api/Atrium.Api/Learning/` | `ExamScopeResolver.cs`, `FsrsScheduler.cs`, `KnowledgeGraphContracts.cs`, `KnowledgeGraphEndpoints.cs`, `KnowledgeGraphExtractionSignal.cs`, `KnowledgeGraphExtractionWorker.cs`, `KnowledgeGraphExtractor.cs`, `KnowledgeGraphService.cs`, `LearnCitationSanitizer.cs`, `LearnContracts.cs`, `LearnEndpoints.cs`, `LearnHarnessService.cs`, `LearningContracts.cs`, `LearningEndpoints.cs`, `LearningService.cs`, `LearnScopeFilter.cs`, `LearnSessionService.cs`, `MasteryService.cs`, `ReviewQueueBuilder.cs` |
 | `api/Atrium.Api/Mcp/` | `AtriumMcpTools.cs` |
 | `api/Atrium.Api/Notes/` | `NoteContracts.cs`, `NoteEndpoints.cs`, `NoteFrontmatter.cs`, `NoteSketchContracts.cs`, `NoteSketchEndpoints.cs`, `NoteSketchService.cs` |
-| `api/Atrium.Api/Notifications/` | `IPushSender.cs`, `NotificationConstants.cs`, `NotificationDispatcher.cs`, `NotificationScheduleCalculator.cs`, `PushContracts.cs`, `PushEndpoints.cs`, `PushOptions.cs`, `PushSubscriptionService.cs`, `WebPushSender.cs` |
+| `api/Atrium.Api/Notifications/` | `INotificationTrigger.cs`, `IPushSender.cs`, `NotificationConstants.cs`, `NotificationDeliveryService.cs`, `NotificationDispatcher.cs`, `NotificationScheduleCalculator.cs`, `PushContracts.cs`, `PushEndpoints.cs`, `PushOptions.cs`, `PushSubscriptionService.cs`, `WebPushSender.cs` |
 | `api/Atrium.Api/Proposals/` | `ProposalContracts.cs`, `ProposalEndpoints.cs`, `ProposalService.cs` |
 | `api/Atrium.Api/Recipes/` | `RecipeContracts.cs`, `RecipeEndpoints.cs`, `RecipeMarkdownSync.cs`, `RecipeService.cs` |
 | `api/Atrium.Api/Storage/` | `AttachmentContracts.cs`, `AttachmentEndpoints.cs`, `IAttachmentStorage.cs`, `StorageOptions.cs` |

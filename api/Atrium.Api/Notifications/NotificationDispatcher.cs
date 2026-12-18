@@ -1,24 +1,22 @@
 using Atrium.Api.Data;
 using Atrium.Api.Data.Entities;
 using Atrium.Api.Email;
-using Atrium.Api.Learning;
 using Microsoft.EntityFrameworkCore;
 
 namespace Atrium.Api.Notifications;
 
 /// <summary>
 /// Unified push-notification dispatcher. Polls on a short periodic timer and,
-/// for each eligible user, evaluates the recurring Notification Schedule in
-/// that user's local timezone, persists produced notifications for dedup, and
-/// delivers them through <see cref="IPushSender"/>.
+/// for each eligible user, resolves the recurring Notification Schedule in that
+/// user's local timezone and runs every registered <see cref="INotificationTrigger"/>,
+/// which persist produced notifications for dedup and deliver through
+/// <see cref="NotificationDeliveryService"/>.
 /// </summary>
 public sealed partial class NotificationDispatcher(
     IServiceScopeFactory scopeFactory,
     IConfiguration configuration,
     ILogger<NotificationDispatcher> logger) : BackgroundService
 {
-    public const string StudyNextTargetUrl = "/#learning/review";
-    private const int StudyNextRecommendationLimit = 50;
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(60);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -56,6 +54,8 @@ public sealed partial class NotificationDispatcher(
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var pushSender = scope.ServiceProvider.GetRequiredService<IPushSender>();
         var pushSubscriptions = scope.ServiceProvider.GetRequiredService<PushSubscriptionService>();
+        var delivery = scope.ServiceProvider.GetRequiredService<NotificationDeliveryService>();
+        var triggers = scope.ServiceProvider.GetRequiredService<IEnumerable<INotificationTrigger>>().ToList();
         var timeProvider = scope.ServiceProvider.GetRequiredService<TimeProvider>();
 
         if (!pushSender.IsConfigured)
@@ -73,13 +73,7 @@ public sealed partial class NotificationDispatcher(
         {
             try
             {
-                await ProcessUserAsync(
-                    db,
-                    pushSender,
-                    pushSubscriptions,
-                    preferences,
-                    now,
-                    ct);
+                await ProcessUserAsync(db, delivery, pushSubscriptions, triggers, preferences, now, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -95,20 +89,20 @@ public sealed partial class NotificationDispatcher(
 
     private static async Task ProcessUserAsync(
         AppDbContext db,
-        IPushSender pushSender,
+        NotificationDeliveryService delivery,
         PushSubscriptionService pushSubscriptions,
+        IReadOnlyList<INotificationTrigger> triggers,
         UserPreferences preferences,
         DateTimeOffset now,
         CancellationToken ct)
     {
-        // Only recurring triggers respect the shared schedule window; future
-        // event-driven triggers will branch before the schedule check.
-        if (!preferences.NotifyStudyNext)
+        var userId = preferences.UserId;
+        var targets = await pushSubscriptions.ListTargetsAsync(userId, ct);
+        if (targets.Count == 0)
         {
             return;
         }
 
-        var userId = preferences.UserId;
         var timeZone = await EmailUserTimeZone.ResolveForUserAsync(db, userId, ct);
         var tick = NotificationScheduleCalculator.ResolveActiveTick(
             now,
@@ -116,132 +110,23 @@ public sealed partial class NotificationDispatcher(
             preferences.NotifyIntervalHours,
             preferences.NotifyWindowStart,
             preferences.NotifyWindowEnd);
-        if (tick is null)
+
+        var context = new NotificationTriggerContext
         {
-            return;
-        }
-
-        var targets = await pushSubscriptions.ListTargetsAsync(userId, ct);
-        if (targets.Count == 0)
-        {
-            return;
-        }
-
-        await DispatchStudyNextAsync(db, pushSender, userId, now, tick.Value, targets, ct);
-    }
-
-    private static async Task DispatchStudyNextAsync(
-        AppDbContext db,
-        IPushSender pushSender,
-        Guid userId,
-        DateTimeOffset now,
-        NotificationScheduleTick tick,
-        IReadOnlyList<PushDeviceTarget> targets,
-        CancellationToken ct)
-    {
-        var dedupKey = BuildDedupKey(NotificationTriggerTypes.StudyNext, "queue", tick);
-        var alreadyProduced = await db.Notifications
-            .AsNoTracking()
-            .AnyAsync(n => n.UserId == userId && n.DedupKey == dedupKey, ct);
-        if (alreadyProduced)
-        {
-            return;
-        }
-
-        var studyNext = await ReviewQueueBuilder.BuildStudyNextAsync(
-            db,
-            userId,
-            now,
-            StudyNextRecommendationLimit,
-            includeUniversityItems: true,
-            ct);
-        var dueCount = studyNext.Recommendations.Count(r => r.IsDue);
-        if (dueCount == 0)
-        {
-            return;
-        }
-
-        const string title = "Study next";
-        var body = dueCount == 1
-            ? "1 review item is due."
-            : $"{dueCount} review items are due.";
-        var payload = new PushPayload(title, body, StudyNextTargetUrl, "atrium-study-next");
-
-        await DeliverAsync(
-            db,
-            pushSender,
-            userId,
-            NotificationTriggerTypes.StudyNext,
-            dedupKey,
-            title,
-            body,
-            StudyNextTargetUrl,
-            payload,
-            targets,
-            now,
-            ct);
-    }
-
-    private static string BuildDedupKey(string triggerType, string itemKey, NotificationScheduleTick tick) =>
-        $"{triggerType}:{itemKey}:{tick.SlotKey}";
-
-    private static async Task DeliverAsync(
-        AppDbContext db,
-        IPushSender pushSender,
-        Guid userId,
-        string triggerType,
-        string dedupKey,
-        string title,
-        string body,
-        string targetUrl,
-        PushPayload payload,
-        IReadOnlyList<PushDeviceTarget> targets,
-        DateTimeOffset now,
-        CancellationToken ct)
-    {
-        var notification = new Notification
-        {
-            Id = Guid.NewGuid(),
+            Db = db,
             UserId = userId,
-            TriggerType = triggerType,
-            DedupKey = dedupKey,
-            Title = title,
-            Body = body,
-            TargetUrl = targetUrl,
-            DeliveryState = NotificationDeliveryStates.Pending,
-            CreatedAt = now,
+            Preferences = preferences,
+            Now = now,
+            TimeZone = timeZone,
+            ScheduleTick = tick,
+            Targets = targets,
+            Delivery = delivery,
         };
-        db.Notifications.Add(notification);
-        await db.SaveChangesAsync(ct);
 
-        var sentAny = false;
-        var deadSubscriptionIds = new List<Guid>();
-        foreach (var device in targets)
+        foreach (var trigger in triggers)
         {
-            var result = await pushSender.SendAsync(device.Target, payload, ct);
-            if (result.IsSuccess)
-            {
-                sentAny = true;
-            }
-            else if (result.IsDead)
-            {
-                deadSubscriptionIds.Add(device.SubscriptionId);
-            }
+            await trigger.EvaluateAsync(context, ct);
         }
-
-        if (deadSubscriptionIds.Count > 0)
-        {
-            var deadSubscriptions = await db.PushSubscriptions
-                .Where(s => s.UserId == userId && deadSubscriptionIds.Contains(s.Id))
-                .ToListAsync(ct);
-            db.PushSubscriptions.RemoveRange(deadSubscriptions);
-        }
-
-        notification.DeliveryState = sentAny
-            ? NotificationDeliveryStates.Sent
-            : NotificationDeliveryStates.Failed;
-        notification.DeliveredAt = sentAny ? now : null;
-        await db.SaveChangesAsync(ct);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Notification dispatcher stopped with an error.")]
