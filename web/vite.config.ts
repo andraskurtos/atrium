@@ -11,7 +11,7 @@ const devHttpsKey = devEnv.ATRIUM_DEV_HTTPS_KEY;
 const devHttps =
   devHttpsCert && devHttpsKey ? { cert: devHttpsCert, key: devHttpsKey } : undefined;
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [
     react(),
     VitePWA({
@@ -22,6 +22,9 @@ export default defineConfig({
       },
       includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
       workbox: {
+        // Dev SW must not precache/index-fallback: a stale cached index.html
+        // breaks Safari after dev-server restarts. Builds keep SPA fallback.
+        navigateFallback: command === 'serve' ? '' : 'index.html',
         navigateFallbackDenylist: [/^\/api/, /^\/mcp/],
         importScripts: ['push-sw.js'],
       },
@@ -109,4 +112,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));
