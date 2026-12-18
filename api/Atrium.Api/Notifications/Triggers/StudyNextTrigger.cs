@@ -8,7 +8,7 @@ namespace Atrium.Api.Notifications.Triggers;
 /// </summary>
 public sealed class StudyNextTrigger(NotificationDeliveryService delivery) : INotificationTrigger
 {
-    public const string TargetUrl = "/#learning/review";
+    public const string TargetUrl = "/";
     private const int RecommendationLimit = 50;
 
     public string TriggerType => NotificationTriggerTypes.StudyNext;

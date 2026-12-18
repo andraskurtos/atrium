@@ -92,7 +92,7 @@ test('push handler shows a notification with a safe deep-link payload', async ()
     json: () => ({
       title: 'Study next',
       body: '3 items due for review',
-      url: '#learning/review',
+      url: '/',
       tag: 'study-next',
     }),
   });
@@ -101,7 +101,7 @@ test('push handler shows a notification with a safe deep-link payload', async ()
   assert.equal(sw.notifications[0].title, 'Study next');
   assert.equal(sw.notifications[0].options.body, '3 items due for review');
   assert.equal(sw.notifications[0].options.tag, 'study-next');
-  assert.equal(sw.notifications[0].options.data.url, '#learning/review');
+  assert.equal(sw.notifications[0].options.data.url, '/');
 });
 
 test('push handler falls back to plain text payloads and defaults missing titles', async () => {
@@ -142,6 +142,64 @@ test('notificationclick focuses an existing client and navigates to the mapped h
   assert.equal(sw.openedWindows.length, 0);
 });
 
+test('notificationclick skips foreign-origin clients and focuses a same-origin window', async () => {
+  const sw = loadServiceWorker();
+  const foreign = {
+    url: 'https://evil.example/#account',
+    focused: false,
+    navigatedTo: null,
+    async focus() {
+      this.focused = true;
+      return this;
+    },
+    async navigate(url) {
+      this.navigatedTo = url;
+    },
+  };
+  const sameOrigin = {
+    url: 'https://atrium.test/',
+    focused: false,
+    navigatedTo: null,
+    async focus() {
+      this.focused = true;
+      return this;
+    },
+    async navigate(url) {
+      this.navigatedTo = url;
+    },
+  };
+  sw.setClients([foreign, sameOrigin]);
+
+  await dispatchClick(sw, { url: '/#email' });
+  assert.equal(foreign.focused, false);
+  assert.equal(foreign.navigatedTo, null);
+  assert.equal(sameOrigin.focused, true);
+  assert.equal(sameOrigin.navigatedTo, 'https://atrium.test/#email');
+  assert.equal(sw.openedWindows.length, 0);
+});
+
+test('notificationclick focuses without navigating when the client is already on the route', async () => {
+  const sw = loadServiceWorker();
+  const client = {
+    url: 'https://atrium.test/',
+    focused: false,
+    navigatedTo: null,
+    async focus() {
+      this.focused = true;
+      return this;
+    },
+    async navigate(url) {
+      this.navigatedTo = url;
+    },
+  };
+  sw.setClients([client]);
+
+  await dispatchClick(sw, { url: '/' });
+  assert.equal(client.focused, true);
+  assert.equal(client.navigatedTo, null);
+  assert.equal(sw.openedWindows.length, 0);
+});
+
 test('notificationclick opens a new window when nothing is focused and blocks external URLs', async () => {
   const sw = loadServiceWorker();
   sw.setClients([]);
@@ -151,6 +209,28 @@ test('notificationclick opens a new window when nothing is focused and blocks ex
 
   await dispatchClick(sw, { url: 'https://evil.example/phish' });
   assert.deepEqual(sw.openedWindows, ['https://atrium.test/#email', 'https://atrium.test/']);
+});
+
+test('notificationclick falls back to the Today dashboard for external URLs on an existing client', async () => {
+  const sw = loadServiceWorker();
+  const client = {
+    url: 'https://atrium.test/#university',
+    focused: false,
+    navigatedTo: null,
+    async focus() {
+      this.focused = true;
+      return this;
+    },
+    async navigate(url) {
+      this.navigatedTo = url;
+    },
+  };
+  sw.setClients([client]);
+
+  await dispatchClick(sw, { url: 'https://evil.example/phish' });
+  assert.equal(client.focused, true);
+  assert.equal(client.navigatedTo, 'https://atrium.test/');
+  assert.equal(sw.openedWindows.length, 0);
 });
 
 test('vite-plugin-pwa imports the push service worker handlers', () => {

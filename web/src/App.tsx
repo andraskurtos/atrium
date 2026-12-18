@@ -669,6 +669,8 @@ export function App() {
         setActiveView('learning');
       } else if (hash === '#notes') {
         setActiveView('notes');
+      } else if (hash === '#email') {
+        setActiveView('email');
       } else {
         setActiveView('dashboard');
         const hashDate = readDateKeyFromHash();

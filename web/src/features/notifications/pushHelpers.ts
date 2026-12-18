@@ -1,3 +1,5 @@
+import { resolveNotificationRoute } from './notificationRoutes.ts';
+
 export const PUSH_SUBSCRIPTION_STORAGE_KEY = 'atrium.pushSubscriptionId';
 export const PUSH_DEVICE_LABEL_STORAGE_KEY = 'atrium.pushDeviceLabel';
 export const DEFAULT_DEVICE_LABEL = 'This device';
@@ -70,10 +72,15 @@ export function resolveNotificationClickUrl(data: unknown, origin: string): stri
   let raw = '';
   if (typeof data === 'string') {
     raw = data;
-  } else if (data && typeof data === 'object' && 'url' in data) {
-    const candidate = (data as { url?: unknown }).url;
-    if (typeof candidate === 'string') {
-      raw = candidate.trim();
+  } else if (data && typeof data === 'object') {
+    const { url, triggerType } = data as { url?: unknown; triggerType?: unknown };
+    if (typeof url === 'string') {
+      raw = url.trim();
+    }
+    // Runtime source of truth is the backend-supplied payload `url`; the trigger
+    // mapping is a client-side fallback when only the trigger type is present.
+    if (!raw && typeof triggerType === 'string') {
+      raw = resolveNotificationRoute(triggerType);
     }
   }
   if (!raw) {
