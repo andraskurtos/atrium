@@ -2,12 +2,18 @@ using System.Globalization;
 using System.Text.Json;
 using Atrium.Api.Data;
 using Atrium.Api.Data.Entities;
+using Atrium.Api.Notifications;
+using Atrium.Api.Notifications.Triggers;
 using Atrium.Api.University;
 using Microsoft.EntityFrameworkCore;
 
 namespace Atrium.Api.Proposals;
 
-public sealed class ProposalService(AppDbContext db)
+public sealed class ProposalService(
+    AppDbContext db,
+    NotificationDeliveryService delivery,
+    PushSubscriptionService pushSubscriptions,
+    IPushSender pushSender)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -141,7 +147,70 @@ public sealed class ProposalService(AppDbContext db)
 
         db.AgentProposals.Add(proposal);
         await db.SaveChangesAsync(ct);
+        await NotifyProposalCreatedAsync(proposal, ct);
         return ToDto(proposal, normalizedChanges);
+    }
+
+    private async Task NotifyProposalCreatedAsync(AgentProposal proposal, CancellationToken ct)
+    {
+        if (!pushSender.IsConfigured)
+        {
+            return;
+        }
+
+        var preferences = await db.UserPreferences
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.UserId == proposal.UserId, ct);
+        if (preferences is null || !preferences.EnablePushNotifications || !preferences.NotifyProposals)
+        {
+            return;
+        }
+
+        var targets = await pushSubscriptions.ListTargetsAsync(proposal.UserId, ct);
+        if (targets.Count == 0)
+        {
+            return;
+        }
+
+        var dedupKey = $"{ProposalNotification.TriggerTypeValue}:{proposal.Id}";
+        if (await delivery.HasProducedAsync(proposal.UserId, dedupKey, ct))
+        {
+            return;
+        }
+
+        const string title = "New proposal to review";
+        var body = BuildProposalNotificationBody(proposal);
+        var payload = new PushPayload(title, body, ProposalNotification.TargetUrl, ProposalNotification.PayloadTag);
+        await delivery.DeliverAsync(
+            proposal.UserId,
+            ProposalNotification.TriggerTypeValue,
+            dedupKey,
+            title,
+            body,
+            ProposalNotification.TargetUrl,
+            payload,
+            targets,
+            proposal.CreatedAt,
+            ct);
+    }
+
+    private static string BuildProposalNotificationBody(AgentProposal proposal)
+    {
+        var targetLabel = NormalizeTargetType(proposal.TargetType) switch
+        {
+            ProposalConstants.TargetCalendarEvent => "calendar event",
+            ProposalConstants.TargetCourse => "course",
+            ProposalConstants.TargetActivityItem => "course activity",
+            _ => "record",
+        };
+
+        var summary = !string.IsNullOrWhiteSpace(proposal.SourceSubject)
+            ? proposal.SourceSubject.Trim()
+            : !string.IsNullOrWhiteSpace(proposal.SourceSnippet)
+                ? proposal.SourceSnippet.Trim()
+                : "Tap to review.";
+        var body = $"New pending {targetLabel} proposal: {summary}";
+        return body.Length <= 200 ? body : body[..200];
     }
 
     public async Task<AgentProposalDto> ApproveAsync(Guid userId, Guid proposalId, CancellationToken ct)
