@@ -43,6 +43,16 @@ public sealed class EmailMailboxTests
             return Task.FromResult(new ImapReadResult<IReadOnlyList<ImapEmailSummary>>(true, [], null));
         }
 
+        public Task<ImapReadResult<IReadOnlyList<ImapRecentMessage>>> ReadRecentMessagesAsync(
+            ImapConnectionSettings settings,
+            DateTimeOffset sinceUtc,
+            int limit,
+            CancellationToken cancellationToken)
+        {
+            Calls.Add(settings);
+            return Task.FromResult(new ImapReadResult<IReadOnlyList<ImapRecentMessage>>(true, [], null));
+        }
+
         public Task<ImapReadResult<ImapEmailBody>> ReadMessageAsync(
             ImapConnectionSettings settings,
             string uid,

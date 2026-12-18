@@ -39,6 +39,7 @@ Atrium uses **Entity Framework Core 10** (`Npgsql.EntityFrameworkCore.PostgreSQL
 | `20261217120300_AddDefaultNoteAgentVisibility` | Adds `default_allow_agent_read` boolean column (default `true`) to `user_preferences` for controlling whether newly created notes are visible to AI agents by default. |
 | `20261218120000_AddEmailMailboxes` | Creates `email_mailboxes` (`ix_email_mailboxes_user_id`) for per-user IMAP mailbox connections with encrypted app passwords, SSL, and per-mailbox summaries/suggestions toggles. |
 | `20261219120000_AddAgentProposals` | Creates `agent_proposals` (`ix_agent_proposals_user_id`, `ix_agent_proposals_user_id_status`) for the single proposal write path (source metadata, target type/id, JSON field changes, pending/approved/rejected status). |
+| `20261220120000_AddEmailDigestsAndSettings` | Creates `email_digests` (`ix_email_digests_user_id`, unique `ix_email_digests_user_date_key`) for date-keyed derived digest summaries and `email_settings` (unique `ix_email_settings_user_id`) for the shared per-user digest/extraction schedules, last-run timestamps, importance window, and excluded categories. |
 
 ---
 

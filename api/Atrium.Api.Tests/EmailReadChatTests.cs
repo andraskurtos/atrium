@@ -75,6 +75,15 @@ public sealed class EmailReadChatTests
             ReadCalls.Add((settings, uid));
             return Task.FromResult(ReadResult);
         }
+
+        public Task<ImapReadResult<IReadOnlyList<ImapRecentMessage>>> ReadRecentMessagesAsync(
+            ImapConnectionSettings settings,
+            DateTimeOffset sinceUtc,
+            int limit,
+            CancellationToken cancellationToken)
+        {
+            return Task.FromResult(new ImapReadResult<IReadOnlyList<ImapRecentMessage>>(true, [], null));
+        }
     }
 
     private static WebApplicationFactory<Program> CreateFactory(

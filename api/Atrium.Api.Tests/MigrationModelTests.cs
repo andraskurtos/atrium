@@ -140,6 +140,11 @@ public sealed class MigrationModelTests
         Assert.Contains("20261219120000_AddAgentProposals", sql, StringComparison.Ordinal);
         Assert.Contains("CREATE TABLE agent_proposals", sql, StringComparison.Ordinal);
         Assert.Contains("ix_agent_proposals_user_id_status", sql, StringComparison.Ordinal);
+        Assert.Contains("20261220120000_AddEmailDigestsAndSettings", sql, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE email_digests", sql, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE email_settings", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_email_digests_user_date_key", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_email_settings_user_id", sql, StringComparison.Ordinal);
     }
 
     [Fact]

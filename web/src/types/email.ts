@@ -62,3 +62,52 @@ export interface ProposalRecord {
   createdAt: string;
   resolvedAt: string | null;
 }
+
+export type EmailDigestCategory = 'newsletter' | 'social' | 'ad' | 'personal' | 'other';
+
+export interface EmailDigestItem {
+  senderName: string;
+  senderAddress: string;
+  subject: string;
+  category: EmailDigestCategory;
+  urgency: number;
+  summary: string;
+  receivedAt: string;
+  mailboxLabel: string;
+}
+
+export interface EmailDigest {
+  id: string;
+  dateKey: string;
+  overallSummary: string;
+  items: EmailDigestItem[];
+  generatedAt: string;
+  trigger: string;
+  itemCount: number;
+}
+
+export type EmailScheduleFrequency = 'daily' | 'every_n_hours';
+
+export interface EmailSchedule {
+  enabled: boolean;
+  frequency: EmailScheduleFrequency;
+  intervalHours: number;
+  time: string;
+}
+
+export interface EmailImportance {
+  windowDays: number;
+  excludedCategories: EmailDigestCategory[];
+}
+
+export interface EmailSettings {
+  digest: EmailSchedule;
+  extraction: EmailSchedule;
+  importance: EmailImportance;
+}
+
+export interface UpdateEmailSettingsPayload {
+  digest: EmailSchedule;
+  extraction: EmailSchedule;
+  importance: EmailImportance;
+}

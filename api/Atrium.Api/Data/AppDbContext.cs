@@ -11,6 +11,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Invite> Invites => Set<Invite>();
     public DbSet<AgentToken> AgentTokens => Set<AgentToken>();
     public DbSet<EmailMailbox> EmailMailboxes => Set<EmailMailbox>();
+    public DbSet<EmailDigest> EmailDigests => Set<EmailDigest>();
+    public DbSet<EmailSettings> EmailSettings => Set<EmailSettings>();
     public DbSet<AgentProposal> AgentProposals => Set<AgentProposal>();
     public DbSet<UserCalendar> Calendars => Set<UserCalendar>();
     public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
@@ -239,6 +241,62 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasOne(m => m.User)
                 .WithMany()
                 .HasForeignKey(m => m.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<EmailDigest>(entity =>
+        {
+            entity.ToTable("email_digests");
+            entity.HasKey(d => d.Id);
+            entity.Property(d => d.Id).HasColumnName("id");
+            entity.Property(d => d.UserId).HasColumnName("user_id");
+            entity.Property(d => d.DateKey).HasColumnName("date_key").HasColumnType("date");
+            entity.Property(d => d.OverallSummary).HasColumnName("overall_summary").HasColumnType("text").IsRequired();
+            entity.Property(d => d.ItemsJson).HasColumnName("items_json").HasColumnType("text").IsRequired();
+            entity.Property(d => d.Trigger).HasColumnName("trigger").HasMaxLength(16).IsRequired();
+            entity.Property(d => d.GeneratedAt).HasColumnName("generated_at");
+            entity.Property(d => d.CreatedAt).HasColumnName("created_at");
+            entity.Property(d => d.UpdatedAt).HasColumnName("updated_at");
+
+            entity.HasIndex(d => d.UserId);
+            entity.HasIndex(d => new { d.UserId, d.DateKey })
+                .IsUnique()
+                .HasDatabaseName("ix_email_digests_user_date_key");
+
+            entity.HasOne(d => d.User)
+                .WithMany()
+                .HasForeignKey(d => d.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<EmailSettings>(entity =>
+        {
+            entity.ToTable("email_settings");
+            entity.HasKey(s => s.Id);
+            entity.Property(s => s.Id).HasColumnName("id");
+            entity.Property(s => s.UserId).HasColumnName("user_id");
+            entity.Property(s => s.DigestEnabled).HasColumnName("digest_enabled");
+            entity.Property(s => s.DigestFrequency).HasColumnName("digest_frequency").HasMaxLength(16).IsRequired();
+            entity.Property(s => s.DigestIntervalHours).HasColumnName("digest_interval_hours");
+            entity.Property(s => s.DigestTime).HasColumnName("digest_time").HasColumnType("time");
+            entity.Property(s => s.DigestLastRunAt).HasColumnName("digest_last_run_at");
+            entity.Property(s => s.ExtractionEnabled).HasColumnName("extraction_enabled");
+            entity.Property(s => s.ExtractionFrequency).HasColumnName("extraction_frequency").HasMaxLength(16).IsRequired();
+            entity.Property(s => s.ExtractionIntervalHours).HasColumnName("extraction_interval_hours");
+            entity.Property(s => s.ExtractionTime).HasColumnName("extraction_time").HasColumnType("time");
+            entity.Property(s => s.ExtractionLastRunAt).HasColumnName("extraction_last_run_at");
+            entity.Property(s => s.ImportanceWindowDays).HasColumnName("importance_window_days");
+            entity.Property(s => s.ExcludedCategoriesJson).HasColumnName("excluded_categories_json").HasColumnType("text").IsRequired();
+            entity.Property(s => s.CreatedAt).HasColumnName("created_at");
+            entity.Property(s => s.UpdatedAt).HasColumnName("updated_at");
+
+            entity.HasIndex(s => s.UserId)
+                .IsUnique()
+                .HasDatabaseName("ix_email_settings_user_id");
+
+            entity.HasOne(s => s.User)
+                .WithMany()
+                .HasForeignKey(s => s.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
