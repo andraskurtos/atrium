@@ -99,6 +99,7 @@ interface AccountPageProps {
   onSignOut: () => void;
   onRefreshHealth: () => void;
   onAnnounce: (message: string) => void;
+  onRefreshProposals: () => Promise<void> | void;
 }
 
 const COMMON_TIMEZONES = [
@@ -181,6 +182,7 @@ export function AccountPage({
   onSignOut,
   onRefreshHealth,
   onAnnounce,
+  onRefreshProposals,
 }: AccountPageProps) {
   const isOwner = profile.role === 'Owner';
 
@@ -1528,7 +1530,10 @@ export function AccountPage({
 
         <EmailSettingsCard onAnnounce={onAnnounce} />
         <EmailDigestScheduleCard onAnnounce={onAnnounce} />
-        <EmailExtractionScheduleCard onAnnounce={onAnnounce} />
+        <EmailExtractionScheduleCard
+          onAnnounce={onAnnounce}
+          onProposalsChanged={onRefreshProposals}
+        />
 
         <section className="card" aria-labelledby="defaults-ai-heading">
           <div className="card-header">

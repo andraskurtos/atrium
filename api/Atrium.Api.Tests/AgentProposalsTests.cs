@@ -313,6 +313,34 @@ public sealed class AgentProposalsTests
         return proposal;
     }
 
+    private static async Task<Guid> SeedMailboxAsync(
+        TestAppFactory factory,
+        Guid userId,
+        bool suggestionsEnabled)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var mailbox = new EmailMailbox
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Label = suggestionsEnabled ? "Suggestions On" : "Suggestions Off",
+            Host = "imap.example.edu",
+            Port = 993,
+            Username = "student@example.edu",
+            PasswordEncrypted = "encrypted",
+            UseSsl = true,
+            SummariesEnabled = true,
+            SuggestionsEnabled = suggestionsEnabled,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        db.EmailMailboxes.Add(mailbox);
+        await db.SaveChangesAsync();
+        return mailbox.Id;
+    }
+
     [Fact]
     public async Task Approve_UpdateCalendarEvent_AppliesExactFieldDiff_AndShowsBeforeAfter()
     {
@@ -697,7 +725,7 @@ public sealed class AgentProposalsTests
                 return SseResponse(toolCall);
             }
 
-            Assert.Contains("Email suggestions are disabled", body, StringComparison.Ordinal);
+            Assert.Contains("Suggestions are disabled for this chat.", body, StringComparison.Ordinal);
             return SseResponse(JsonSerializer.Serialize(new
             {
                 choices = new[] { new { delta = new { content = "Suggestions are off." } } },
@@ -819,5 +847,82 @@ public sealed class AgentProposalsTests
             var evt = await db.CalendarEvents.SingleAsync(e => e.Id == eventId);
             Assert.Equal("Proposed Lecture", evt.Title);
         }
+    }
+
+    [Fact]
+    public async Task CreateProposal_RequiresOwnedSuggestionsEnabledSourceMailbox()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        var session = await SetupOwnerAsync(client);
+        var userId = session.User.Id;
+        var (_, eventId) = await SeedCalendarEventAsync(factory, userId);
+
+        using var memberClient = await RegisterMemberAsync(factory, client);
+        Guid memberId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            memberId = await db.Users
+                .Where(u => u.Id != userId)
+                .Select(u => u.Id)
+                .SingleAsync();
+        }
+
+        var ownerDisabled = await SeedMailboxAsync(factory, userId, suggestionsEnabled: false);
+        var memberEnabled = await SeedMailboxAsync(factory, memberId, suggestionsEnabled: true);
+        var ownerEnabled = await SeedMailboxAsync(factory, userId, suggestionsEnabled: true);
+
+        CreateProposalInput Input(Guid mailboxId) => new(
+            "email",
+            mailboxId,
+            "advisor@example.edu",
+            "Room change",
+            "We moved to room C",
+            ProposalConstants.TargetCalendarEvent,
+            eventId,
+            [new ProposalChangeDto("Location", null, "Room C")]);
+
+        using var proposalScope = factory.Services.CreateScope();
+        var service = proposalScope.ServiceProvider.GetRequiredService<ProposalService>();
+
+        await Assert.ThrowsAsync<ProposalValidationException>(() =>
+            service.CreateProposalAsync(userId, Input(ownerDisabled), CancellationToken.None));
+        await Assert.ThrowsAsync<ProposalValidationException>(() =>
+            service.CreateProposalAsync(userId, Input(memberEnabled), CancellationToken.None));
+
+        var created = await service.CreateProposalAsync(userId, Input(ownerEnabled), CancellationToken.None);
+        Assert.Equal(ownerEnabled, created.SourceMailboxId);
+    }
+
+    [Fact]
+    public async Task ChatFallbackRagPrompt_IncludesEmailSuggestions_WhenEnabled()
+    {
+        var handler = new FakeOpenAiHandler((_, _, idx) => idx == 0
+            ? new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = new StringContent("tools unsupported", Encoding.UTF8, "text/plain"),
+            }
+            : SseResponse(JsonSerializer.Serialize(new
+            {
+                choices = new[] { new { delta = new { content = "Fallback answer." } } },
+            })));
+
+        using var baseFactory = new TestAppFactory();
+        using var client = CreateChatClient(baseFactory, handler);
+        await SetupOwnerAsync(client);
+        await ConfigureAiAsync(client);
+
+        var res = await client.PostAsJsonAsync(
+            "/api/chat/stream",
+            new ChatStreamRequest(
+                [new ChatMessageInput("user", "Move my lecture")],
+                AllowEmailSuggestions: true));
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var sse = await res.Content.ReadAsStringAsync();
+        Assert.Contains("Fallback answer.", sse, StringComparison.Ordinal);
+        Assert.True(handler.RecordedBodies.Count >= 2);
+        Assert.Contains("EMAIL SUGGESTIONS", handler.RecordedBodies[1], StringComparison.Ordinal);
+        Assert.Contains("propose_change", handler.RecordedBodies[1], StringComparison.Ordinal);
     }
 }

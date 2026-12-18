@@ -6,6 +6,13 @@ import type {
   EmailSettings,
   UpdateEmailSettingsPayload,
 } from '../../types/email';
+import {
+  mergeEmailSettingsPayload,
+  scheduleFromDraft,
+  validateScheduleDraft,
+} from './scheduleHelpers.ts';
+
+export { SCHEDULE_FREQUENCIES, MIN_SCHEDULE_INTERVAL_HOURS, MAX_SCHEDULE_INTERVAL_HOURS } from './scheduleHelpers.ts';
 
 export const DIGEST_CATEGORIES: EmailDigestCategory[] = [
   'newsletter',
@@ -23,14 +30,12 @@ export const DIGEST_CATEGORY_LABELS: Record<EmailDigestCategory, string> = {
   other: 'Other',
 };
 
-export const SCHEDULE_FREQUENCIES: EmailScheduleFrequency[] = ['daily', 'every_n_hours'];
-
-export const MIN_SCHEDULE_INTERVAL_HOURS = 1;
-export const MAX_SCHEDULE_INTERVAL_HOURS = 24;
 export const MIN_IMPORTANCE_WINDOW_DAYS = 1;
 export const MAX_IMPORTANCE_WINDOW_DAYS = 7;
 
 export const DEFAULT_DIGEST_PREVIEW_COUNT = 3;
+export const DIGEST_HISTORY_PAGE_SIZE = 30;
+export const DIGEST_HISTORY_MAX_LIMIT = 90;
 
 export type UrgencyTone = 'high' | 'medium' | 'low';
 
@@ -126,22 +131,8 @@ export function scheduleDraftFromSettings(settings: EmailSettings): DigestSchedu
 }
 
 export function validateDigestScheduleDraft(draft: DigestScheduleDraft): string | null {
-  if (!SCHEDULE_FREQUENCIES.includes(draft.frequency)) {
-    return 'Frequency must be daily or every N hours.';
-  }
-
-  const intervalRaw = draft.intervalHours.trim();
-  if (!/^\d+$/.test(intervalRaw)) {
-    return 'Interval hours must be a whole number between 1 and 24.';
-  }
-  const interval = Number.parseInt(intervalRaw, 10);
-  if (interval < MIN_SCHEDULE_INTERVAL_HOURS || interval > MAX_SCHEDULE_INTERVAL_HOURS) {
-    return 'Interval hours must be between 1 and 24.';
-  }
-
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.time.trim())) {
-    return 'Time must be formatted as HH:mm.';
-  }
+  const scheduleError = validateScheduleDraft(draft);
+  if (scheduleError) return scheduleError;
 
   const windowRaw = draft.windowDays.trim();
   if (!/^\d+$/.test(windowRaw)) {
@@ -165,21 +156,15 @@ export function buildUpdateEmailSettingsPayload(
   settings: EmailSettings,
   draft: DigestScheduleDraft,
 ): UpdateEmailSettingsPayload {
-  return {
-    digest: {
-      enabled: draft.enabled,
-      frequency: draft.frequency,
-      intervalHours: Number.parseInt(draft.intervalHours.trim(), 10),
-      time: draft.time.trim(),
-    },
-    extraction: { ...settings.extraction },
+  return mergeEmailSettingsPayload(settings, {
+    digest: scheduleFromDraft(draft),
     importance: {
       windowDays: Number.parseInt(draft.windowDays.trim(), 10),
       excludedCategories: DIGEST_CATEGORIES.filter((category) =>
         draft.excludedCategories.includes(category),
       ),
     },
-  };
+  });
 }
 
 export function emptyDigestMessage(
@@ -194,6 +179,52 @@ export function emptyDigestMessage(
 
 export function digestDayHeading(dateKey: string, todayKey: string): string {
   return `${formatDigestRelativeDay(dateKey, todayKey)} · ${dateKey}`;
+}
+
+export interface DigestCardResolution {
+  digest: EmailDigest | null;
+  isLatestFallback: boolean;
+  badgeLabel: string;
+  fallbackNotice: string | null;
+}
+
+export function resolveDigestCardView(
+  dateLabel: string,
+  requestedDigest: EmailDigest | null,
+  latestDigest: EmailDigest | null | undefined,
+): DigestCardResolution {
+  if (requestedDigest) {
+    return {
+      digest: requestedDigest,
+      isLatestFallback: false,
+      badgeLabel: dateLabel,
+      fallbackNotice: null,
+    };
+  }
+
+  if (latestDigest) {
+    return {
+      digest: latestDigest,
+      isLatestFallback: true,
+      badgeLabel: `Latest · ${latestDigest.dateKey}`,
+      fallbackNotice: `Showing the latest digest from ${latestDigest.dateKey}.`,
+    };
+  }
+
+  return {
+    digest: null,
+    isLatestFallback: false,
+    badgeLabel: dateLabel,
+    fallbackNotice: null,
+  };
+}
+
+export function nextDigestHistoryLimit(currentLimit: number): number {
+  return Math.min(currentLimit + DIGEST_HISTORY_PAGE_SIZE, DIGEST_HISTORY_MAX_LIMIT);
+}
+
+export function showLoadMoreDigestHistory(loadedCount: number, currentLimit: number): boolean {
+  return currentLimit < DIGEST_HISTORY_MAX_LIMIT && loadedCount >= currentLimit;
 }
 
 export function digestItemCountLabel(count: number): string {

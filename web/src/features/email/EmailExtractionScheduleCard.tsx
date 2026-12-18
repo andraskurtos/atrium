@@ -17,9 +17,13 @@ import {
 
 interface EmailExtractionScheduleCardProps {
   onAnnounce: (message: string) => void;
+  onProposalsChanged?: () => Promise<void> | void;
 }
 
-export function EmailExtractionScheduleCard({ onAnnounce }: EmailExtractionScheduleCardProps) {
+export function EmailExtractionScheduleCard({
+  onAnnounce,
+  onProposalsChanged,
+}: EmailExtractionScheduleCardProps) {
   const [settings, setSettings] = useState<EmailSettings | null>(null);
   const [draft, setDraft] = useState<ExtractionScheduleDraft | null>(null);
   const [loading, setLoading] = useState(true);
@@ -60,9 +64,12 @@ export function EmailExtractionScheduleCard({ onAnnounce }: EmailExtractionSched
       return;
     }
 
-    const payload = buildUpdateExtractionSettingsPayload(settings, draft);
     const saved = await submit.run(
-      () => updateEmailSettings(payload),
+      async () => {
+        const latest = await getEmailSettings();
+        const payload = buildUpdateExtractionSettingsPayload(latest, draft);
+        return updateEmailSettings(payload);
+      },
       'Could not save extraction schedule.',
     );
     if (!saved) return;
@@ -81,6 +88,7 @@ export function EmailExtractionScheduleCard({ onAnnounce }: EmailExtractionSched
 
     setRunStatus(formatExtractionRunSummary(result));
     setRunErrors(result.errors);
+    void onProposalsChanged?.();
     onAnnounce(
       result.proposalsCreated === 0
         ? 'Change extraction finished with no new proposals'

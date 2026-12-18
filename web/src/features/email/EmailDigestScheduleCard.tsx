@@ -70,9 +70,12 @@ export function EmailDigestScheduleCard({ onAnnounce }: EmailDigestScheduleCardP
       return;
     }
 
-    const payload = buildUpdateEmailSettingsPayload(settings, draft);
     const saved = await submit.run(
-      () => updateEmailSettings(payload),
+      async () => {
+        const latest = await getEmailSettings();
+        const payload = buildUpdateEmailSettingsPayload(latest, draft);
+        return updateEmailSettings(payload);
+      },
       'Could not save digest schedule.',
     );
     if (!saved) return;

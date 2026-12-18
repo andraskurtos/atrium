@@ -14,8 +14,6 @@ public static class EmailConstants
     public static readonly IReadOnlyList<string> DefaultExcludedCategories =
         ["newsletter", "social", "ad"];
 
-    public const string DefaultExcludedCategoriesJson = "[\"newsletter\",\"social\",\"ad\"]";
-
     public const int MinIntervalHours = 1;
     public const int MaxIntervalHours = 24;
     public const int DefaultIntervalHours = 6;

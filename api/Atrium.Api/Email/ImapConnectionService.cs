@@ -1,4 +1,5 @@
 using System.Globalization;
+using Atrium.Api.Data.Entities;
 using MailKit;
 using MailKit.Net.Imap;
 using MailKit.Search;
@@ -13,6 +14,16 @@ public sealed record ImapConnectionSettings(
     string Username,
     string Password,
     bool UseSsl);
+
+/// <summary>
+/// Shared construction of <see cref="ImapConnectionSettings"/> from a stored
+/// mailbox row plus its decrypted app password.
+/// </summary>
+public static class EmailImapSettings
+{
+    public static ImapConnectionSettings FromMailbox(EmailMailbox mailbox, string password) =>
+        new(mailbox.Host, mailbox.Port, mailbox.Username, password, mailbox.UseSsl);
+}
 
 public sealed record ImapConnectionTestResult(bool Success, string? Error);
 

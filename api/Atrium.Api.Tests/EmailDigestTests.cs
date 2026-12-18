@@ -314,7 +314,8 @@ public sealed class EmailDigestTests
         Assert.DoesNotContain("Old unread", handler.RecordedBodies[0], StringComparison.Ordinal);
         Assert.Contains("\"model\":\"mini\"", handler.RecordedBodies[0], StringComparison.Ordinal);
 
-        // Persisted digest, settings last-run timestamp and mailbox sync timestamp.
+        // Persisted digest and settings last-run timestamp; digest runs never
+        // advance the mailbox fetch watermark (change extraction owns it).
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -323,7 +324,7 @@ public sealed class EmailDigestTests
             var settings = await db.EmailSettings.SingleAsync(s => s.UserId == owner.User.Id);
             Assert.Equal(FixedNow, settings.DigestLastRunAt);
             var storedMailbox = await db.EmailMailboxes.SingleAsync(m => m.Id == mailbox.Id);
-            Assert.Equal(FixedNow, storedMailbox.LastSyncAt);
+            Assert.Null(storedMailbox.LastSyncAt);
         }
 
         var getRes = await client.GetAsync("/api/email/digests/2026-12-18");
@@ -394,7 +395,7 @@ public sealed class EmailDigestTests
     }
 
     [Fact]
-    public async Task Digest_OnlyAggregatesSummariesEnabledMailboxes_AndUpdatesTheirSyncTimestamp()
+    public async Task Digest_OnlyAggregatesSummariesEnabledMailboxes_AndDoesNotAdvanceSyncTimestamp()
     {
         var handler = new FakeOpenAiHandler((_, _, _) => JsonChatCompletion("""
             {
@@ -436,7 +437,7 @@ public sealed class EmailDigestTests
 
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        Assert.Equal(FixedNow, (await db.EmailMailboxes.SingleAsync(m => m.Id == enabled.Id)).LastSyncAt);
+        Assert.Null((await db.EmailMailboxes.SingleAsync(m => m.Id == enabled.Id)).LastSyncAt);
         Assert.Null((await db.EmailMailboxes.SingleAsync(m => m.Id == disabled.Id)).LastSyncAt);
     }
 

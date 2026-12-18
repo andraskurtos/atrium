@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
 using Atrium.Api.Auth;
 using Atrium.Api.Chat;
@@ -14,6 +12,9 @@ namespace Atrium.Api.Email;
 /// Produces a date-keyed digest from unread mail in the configured importance
 /// window. Only derived item fields (sender/subject/category/urgency/summary)
 /// are persisted; raw message bodies stay in memory for the single LLM call.
+/// Digest runs never advance <see cref="EmailMailbox.LastSyncAt"/>: change
+/// extraction owns that fetch watermark so a digest cannot hide mail from
+/// extraction.
 /// </summary>
 public sealed partial class EmailDigestService(
     AppDbContext db,
@@ -24,9 +25,6 @@ public sealed partial class EmailDigestService(
     ILogger<EmailDigestService> logger,
     TimeProvider? timeProvider = null)
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private static readonly JsonSerializerOptions PromptJsonOptions = new(JsonSerializerDefaults.Web);
-
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     private const string DigestSystemPrompt =
@@ -73,12 +71,7 @@ public sealed partial class EmailDigestService(
         var settings = await db.EmailSettings.FirstOrDefaultAsync(s => s.UserId == userId, ct);
         var effectiveSettings = settings ?? EmailSettings.CreateDefault(userId, now);
 
-        var timezoneId = await db.Users
-            .AsNoTracking()
-            .Where(u => u.Id == userId)
-            .Select(u => u.Timezone)
-            .FirstOrDefaultAsync(ct);
-        var timeZone = EmailScheduleCalculator.ResolveTimeZone(timezoneId);
+        var timeZone = await EmailUserTimeZone.ResolveForUserAsync(db, userId, ct);
         var windowDays = Math.Clamp(
             effectiveSettings.ImportanceWindowDays,
             EmailConstants.MinImportanceWindowDays,
@@ -90,7 +83,6 @@ public sealed partial class EmailDigestService(
             .ToHashSet(StringComparer.Ordinal);
 
         var candidates = new List<DigestCandidate>();
-        var touchedMailboxes = new List<EmailMailbox>();
 
         foreach (var mailbox in mailboxes)
         {
@@ -102,12 +94,7 @@ public sealed partial class EmailDigestService(
             }
 
             var fetchResult = await imap.ReadRecentMessagesAsync(
-                new ImapConnectionSettings(
-                    mailbox.Host,
-                    mailbox.Port,
-                    mailbox.Username,
-                    password,
-                    mailbox.UseSsl),
+                EmailImapSettings.FromMailbox(mailbox, password),
                 window.StartUtc,
                 EmailConstants.MaxMessagesPerMailbox,
                 ct);
@@ -117,7 +104,6 @@ public sealed partial class EmailDigestService(
                 continue;
             }
 
-            touchedMailboxes.Add(mailbox);
             foreach (var message in fetchResult.Value)
             {
                 if (message.IsRead)
@@ -230,7 +216,7 @@ public sealed partial class EmailDigestService(
         }
 
         digest.OverallSummary = overallSummary;
-        digest.ItemsJson = JsonSerializer.Serialize(items, JsonOptions);
+        digest.ItemsJson = JsonSerializer.Serialize(items, OpenAiStructuredJson.JsonOptions);
         digest.Trigger = trigger;
         digest.GeneratedAt = now;
         digest.UpdatedAt = now;
@@ -243,11 +229,6 @@ public sealed partial class EmailDigestService(
 
         settings.DigestLastRunAt = now;
         settings.UpdatedAt = now;
-
-        foreach (var mailbox in touchedMailboxes)
-        {
-            mailbox.LastSyncAt = now;
-        }
 
         await db.SaveChangesAsync(ct);
 
@@ -269,7 +250,6 @@ public sealed partial class EmailDigestService(
         List<DigestCandidate> candidates,
         CancellationToken ct)
     {
-        var url = ResolveChatCompletionsUrl(model.BaseUrl);
         var promptCandidates = candidates
             .Select((c, index) => new
             {
@@ -279,108 +259,20 @@ public sealed partial class EmailDigestService(
                 senderAddress = c.SenderAddress,
                 subject = c.Subject,
                 receivedAt = c.ReceivedAt,
-                bodyText = Truncate(c.BodyText, EmailConstants.MaxPromptBodyChars),
+                bodyText = OpenAiStructuredJson.Truncate(c.BodyText, EmailConstants.MaxPromptBodyChars),
             })
             .ToList();
 
-        var userContent = "Emails:\n" + JsonSerializer.Serialize(promptCandidates, PromptJsonOptions);
-        var body = new
-        {
-            model = model.ModelId,
-            stream = false,
-            messages = new object[]
-            {
-                new { role = "system", content = DigestSystemPrompt },
-                new { role = "user", content = userContent },
-            },
-        };
-
-        try
-        {
-            var client = httpClientFactory.CreateClient(OpenAiChatService.HttpClientName);
-            using var request = new HttpRequestMessage(HttpMethod.Post, url);
-            request.Content = new StringContent(
-                JsonSerializer.Serialize(body, JsonOptions),
-                Encoding.UTF8,
-                "application/json");
-            if (!string.IsNullOrWhiteSpace(model.ApiKey))
-            {
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", model.ApiKey);
-            }
-
-            using var response = await client.SendAsync(request, ct);
-            var responseText = await response.Content.ReadAsStringAsync(ct);
-            if (!response.IsSuccessStatusCode)
-            {
-                LogDigestModelHttpFailure(logger, (int)response.StatusCode);
-                return null;
-            }
-
-            return ParseDigestResponse(responseText);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            LogDigestModelCallFailed(logger, ex.Message);
-            return null;
-        }
-    }
-
-    private DigestModelPayload? ParseDigestResponse(string responseText)
-    {
-        var json = responseText;
-        try
-        {
-            using var doc = JsonDocument.Parse(responseText);
-            if (doc.RootElement.TryGetProperty("choices", out var choices)
-                && choices.ValueKind == JsonValueKind.Array
-                && choices.GetArrayLength() > 0
-                && choices[0].TryGetProperty("message", out var message)
-                && message.TryGetProperty("content", out var content))
-            {
-                json = content.GetString() ?? responseText;
-            }
-        }
-        catch (JsonException)
-        {
-            json = responseText;
-        }
-
-        json = StripMarkdownFence(json);
-
-        try
-        {
-            return JsonSerializer.Deserialize<DigestModelPayload>(json, JsonOptions);
-        }
-        catch (JsonException)
-        {
-            LogInvalidDigestJson(logger, Truncate(json, 500));
-            return null;
-        }
-    }
-
-    private static string StripMarkdownFence(string json)
-    {
-        var trimmed = json.Trim();
-        if (trimmed.StartsWith("```", StringComparison.Ordinal))
-        {
-            var firstNewline = trimmed.IndexOf('\n');
-            if (firstNewline >= 0)
-            {
-                trimmed = trimmed[(firstNewline + 1)..];
-            }
-
-            var lastFence = trimmed.LastIndexOf("```", StringComparison.Ordinal);
-            if (lastFence >= 0)
-            {
-                trimmed = trimmed[..lastFence];
-            }
-        }
-
-        return trimmed.Trim();
+        var userContent = "Emails:\n" + JsonSerializer.Serialize(promptCandidates, OpenAiStructuredJson.JsonOptions);
+        return await OpenAiStructuredJson.CallAsync<DigestModelPayload>(
+            httpClientFactory,
+            model,
+            DigestSystemPrompt,
+            userContent,
+            status => LogDigestModelHttpFailure(logger, status),
+            error => LogDigestModelCallFailed(logger, error),
+            json => LogInvalidDigestJson(logger, OpenAiStructuredJson.Truncate(json, 500) ?? string.Empty),
+            ct);
     }
 
     private static string NormalizeCategory(string? category)
@@ -390,17 +282,6 @@ public sealed partial class EmailDigestService(
             ? normalized
             : "other";
     }
-
-    private static string ResolveChatCompletionsUrl(string baseUrl)
-    {
-        var trimmed = baseUrl.Trim().TrimEnd('/');
-        return trimmed.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)
-            ? trimmed
-            : $"{trimmed}/chat/completions";
-    }
-
-    private static string Truncate(string value, int maxLen) =>
-        value.Length <= maxLen ? value : value[..maxLen];
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Email mailbox '{MailboxLabel}' credentials could not be decrypted.")]
     private static partial void LogCredentialsUndecryptable(ILogger logger, string mailboxLabel);

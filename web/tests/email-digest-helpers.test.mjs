@@ -170,6 +170,26 @@ test('buildUpdateEmailSettingsPayload preserves extraction schedule and canonica
   });
 });
 
+test('buildUpdateEmailSettingsPayload merges over the latest settings so the other card is not reverted', () => {
+  const latest = {
+    digest: { enabled: true, frequency: 'daily', intervalHours: 6, time: '07:00' },
+    extraction: { enabled: true, frequency: 'every_n_hours', intervalHours: 3, time: '22:00' },
+    importance: { windowDays: 5, excludedCategories: ['personal'] },
+  };
+  const payload = buildUpdateEmailSettingsPayload(latest, draft);
+  assert.deepEqual(payload.extraction, latest.extraction);
+  assert.deepEqual(payload.digest, {
+    enabled: true,
+    frequency: 'every_n_hours',
+    intervalHours: 4,
+    time: '08:30',
+  });
+  assert.deepEqual(payload.importance, {
+    windowDays: 3,
+    excludedCategories: ['social', 'ad'],
+  });
+});
+
 test('emptyDigestMessage distinguishes today from past dates', () => {
   assert.equal(emptyDigestMessage('2026-12-18', '2026-12-18', true), 'No digest for today yet.');
   assert.equal(

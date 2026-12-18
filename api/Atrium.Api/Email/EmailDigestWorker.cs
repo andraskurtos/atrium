@@ -56,12 +56,7 @@ public sealed partial class EmailDigestWorker(
         {
             try
             {
-                var timezoneId = await db.Users
-                    .AsNoTracking()
-                    .Where(u => u.Id == settings.UserId)
-                    .Select(u => u.Timezone)
-                    .FirstOrDefaultAsync(ct);
-                var timeZone = EmailScheduleCalculator.ResolveTimeZone(timezoneId);
+                var timeZone = await EmailUserTimeZone.ResolveForUserAsync(db, settings.UserId, ct);
                 if (!EmailScheduleCalculator.IsDue(settings, now, timeZone))
                 {
                     continue;

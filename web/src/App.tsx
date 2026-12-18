@@ -101,11 +101,7 @@ import {
   type UpdateEventInput,
 } from './features/calendar/calendarClient';
 import { eventOccursOnDateKey } from './shared/lib/dateTime';
-import {
-  approveProposal,
-  listProposals,
-  rejectProposal,
-} from './features/email/proposalsClient';
+import { usePendingProposals } from './features/email/usePendingProposals';
 import {
   createDailyCheckItem,
   deleteDailyCheckItem,
@@ -179,7 +175,6 @@ import type {
   LearningCurriculumSummary,
   LearningTopic,
   PendingNoteTarget,
-  ProposalRecord,
   QuizGenerateOptions,
   RecurrenceScope,
   ReviewRecommendation,
@@ -316,9 +311,6 @@ export function App() {
   const [universitySemesters, setUniversitySemesters] = useState<string[]>([]);
   const [universityCourses, setUniversityCourses] = useState<UniversityCourse[]>([]);
   const [universityLoading, setUniversityLoading] = useState(false);
-  const [pendingProposals, setPendingProposals] = useState<ProposalRecord[]>([]);
-  const [proposalsLoading, setProposalsLoading] = useState(false);
-  const [proposalsLoadError, setProposalsLoadError] = useState<string | null>(null);
   const [focusedUniversityCourseId, setFocusedUniversityCourseId] = useState<string | null>(null);
   const [focusedUniversityItemId, setFocusedUniversityItemId] = useState<string | null>(null);
   const [learningCurriculums, setLearningCurriculums] = useState<LearningCurriculumSummary[]>([]);
@@ -391,9 +383,6 @@ export function App() {
     setUniversityCalendar(null);
     setUniversitySemesters([]);
     setUniversityCourses([]);
-    setPendingProposals([]);
-    setProposalsLoading(false);
-    setProposalsLoadError(null);
     setFocusedUniversityCourseId(null);
     setLearningCurriculums([]);
     setFocusedLearningCurriculumId(null);
@@ -537,39 +526,22 @@ export function App() {
     }
   }, []);
 
-  const loadPendingProposals = useCallback(async () => {
-    setProposalsLoading(true);
-    setProposalsLoadError(null);
-    try {
-      const data = await listProposals('pending');
-      setPendingProposals(data);
-    } catch (err) {
-      setProposalsLoadError(errorMessage(err, 'Could not load proposals.'));
-    } finally {
-      setProposalsLoading(false);
-    }
-  }, []);
+  const refreshAfterProposalApplied = useCallback(async () => {
+    await Promise.all([reloadEvents(), loadUniversityData()]);
+  }, [reloadEvents, loadUniversityData]);
 
-  const handleApproveProposal = useCallback(
-    async (id: string) => {
-      await approveProposal(id);
-      setPendingProposals((prev) => prev.filter((p) => p.id !== id));
-      await Promise.all([reloadEvents(), loadUniversityData()]).catch(
-        () => undefined,
-      );
-      announce('Approved proposal');
-    },
-    [reloadEvents, loadUniversityData, announce],
-  );
-
-  const handleRejectProposal = useCallback(
-    async (id: string) => {
-      await rejectProposal(id);
-      setPendingProposals((prev) => prev.filter((p) => p.id !== id));
-      announce('Rejected proposal');
-    },
-    [announce],
-  );
+  const {
+    pendingProposals,
+    proposalsLoading,
+    proposalsLoadError,
+    loadPendingProposals,
+    handleApproveProposal,
+    handleRejectProposal,
+  } = usePendingProposals({
+    scopeKey: profile?.id ?? null,
+    onApproveApplied: refreshAfterProposalApplied,
+    announce,
+  });
 
   const loadLearningCurriculums = useCallback(async () => {
     setLearningLoading(true);
@@ -1436,6 +1408,7 @@ export function App() {
         setChatStreaming(false);
         setChatStatusText(null);
         void refreshChatThreads();
+        void loadPendingProposals();
       }
     },
     [
@@ -1447,6 +1420,7 @@ export function App() {
       chatMessages,
       chatScope.courseId,
       chatStreaming,
+      loadPendingProposals,
       refreshChatThreads,
       refreshAiDomain,
       selectedChatModelId,
@@ -3058,6 +3032,7 @@ export function App() {
       onSignOut={() => void handleSignOut()}
       onRefreshHealth={refreshHealth}
       onAnnounce={announce}
+      onRefreshProposals={loadPendingProposals}
     />
   );
 
@@ -3229,6 +3204,7 @@ export function App() {
                 />
                 <EmailDigestCard
                   dateKey={selectedDateKey}
+                  todayKey={todayKey}
                   dateLabel={selectedDateLabel}
                   isToday={isViewingToday}
                   onOpenSummaries={() => navigateTo('email')}
@@ -3566,6 +3542,7 @@ export function App() {
             onSignOut={() => void handleSignOut()}
             onRefreshHealth={refreshHealth}
             onAnnounce={announce}
+            onRefreshProposals={loadPendingProposals}
           />
         ) : activeView === 'university' ? (
           <UniversityPage
@@ -4101,6 +4078,7 @@ export function App() {
               <div data-mobile-section="stream">
                 <EmailDigestCard
                   dateKey={selectedDateKey}
+                  todayKey={todayKey}
                   dateLabel={selectedDateLabel}
                   isToday={isViewingToday}
                   onOpenSummaries={() => navigateTo('email')}

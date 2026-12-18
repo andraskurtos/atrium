@@ -85,6 +85,20 @@ public sealed class ProposalService(AppDbContext db)
     {
         var sourceType = NormalizeSourceType(input.SourceType);
         var targetType = NormalizeTargetType(input.TargetType);
+        if (input.SourceMailboxId.HasValue)
+        {
+            var sourceMailbox = await db.EmailMailboxes
+                .AsNoTracking()
+                .FirstOrDefaultAsync(
+                    m => m.Id == input.SourceMailboxId.Value && m.UserId == userId,
+                    ct);
+            if (sourceMailbox is null || !sourceMailbox.SuggestionsEnabled)
+            {
+                throw new ProposalValidationException(
+                    "Source mailbox was not found or has suggestions disabled.");
+            }
+        }
+
         if (input.Changes is null || input.Changes.Count == 0)
         {
             throw new ProposalValidationException("At least one field change is required.");

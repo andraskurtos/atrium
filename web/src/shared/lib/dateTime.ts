@@ -59,6 +59,13 @@ export function formatClockTime(
   return formatter.format(date);
 }
 
+/** Format an ISO timestamp using the browser locale, passing invalid input through */
+export function formatDateTime(iso: string, locales?: string | string[]): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleString(locales);
+}
+
 /** Format an ISO timestamp relative to now (e.g. "Just now", "3h ago", or a short date) */
 export function formatRelativeTime(iso: string | null | undefined): string {
   if (!iso) return 'Never';
