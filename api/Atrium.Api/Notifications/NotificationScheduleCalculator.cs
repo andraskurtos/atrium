@@ -1,8 +1,8 @@
 namespace Atrium.Api.Notifications;
 
 /// <summary>
-/// One schedule slot for a user's Notification Schedule: the daily local time
-/// at which the slot starts, and that local time converted to UTC.
+/// One schedule slot for a user's Notification Schedule: the local date/time at
+/// which the slot starts, and that local time converted to UTC.
 /// </summary>
 public readonly record struct NotificationScheduleTick(
     DateOnly LocalDate,
@@ -20,8 +20,14 @@ public readonly record struct NotificationScheduleTick(
 /// </summary>
 public static class NotificationScheduleCalculator
 {
-    public const int MinIntervalHours = 1;
-    public const int MaxIntervalHours = 168;
+    public const int MinIntervalHours = NotificationLimits.MinIntervalHours;
+    public const int MaxIntervalHours = NotificationLimits.MaxIntervalHours;
+
+    /// <summary>
+    /// Fixed local anchor so multi-day cadences (48h, 168h, …) keep a stable phase
+    /// across calls and days instead of resetting at each local midnight.
+    /// </summary>
+    private static readonly DateTime ScheduleAnchorLocal = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
 
     /// <summary>
     /// Daily local tick times: the first tick is always at <paramref name="windowStart"/>,
@@ -57,6 +63,11 @@ public static class NotificationScheduleCalculator
     /// <paramref name="nowUtc"/>: the latest tick at or before the local wall-clock
     /// time, provided local time is inside the inclusive window. Returns null
     /// outside the window (or for an invalid window).
+    /// Ticks step continuously by <paramref name="intervalHours"/> from the previous
+    /// tick; when the next tick's local time-of-day falls outside the window it snaps
+    /// to the next <paramref name="windowStart"/>, so intervals wider than the daily
+    /// window (24/48/168h) keep their multi-day cadence rather than collapsing to a
+    /// single daily tick.
     /// </summary>
     public static NotificationScheduleTick? ResolveActiveTick(
         DateTimeOffset nowUtc,
@@ -67,34 +78,69 @@ public static class NotificationScheduleCalculator
     {
         ArgumentNullException.ThrowIfNull(timeZone);
 
+        var start = windowStart.ToTimeSpan();
+        var end = windowEnd.ToTimeSpan();
+        if (start >= end)
+        {
+            return null;
+        }
+
         var localNow = TimeZoneInfo.ConvertTime(nowUtc, timeZone);
-        var localDate = DateOnly.FromDateTime(localNow.DateTime);
         var localTime = TimeOnly.FromDateTime(localNow.DateTime);
         if (localTime < windowStart || localTime > windowEnd)
         {
             return null;
         }
 
-        var ticks = GetDailyTickTimes(intervalHours, windowStart, windowEnd);
-        if (ticks.Count == 0)
-        {
-            return null;
-        }
+        var interval = TimeSpan.FromHours(Math.Clamp(intervalHours, MinIntervalHours, MaxIntervalHours));
+        var localNowDateTime = DateTime.SpecifyKind(localNow.DateTime, DateTimeKind.Unspecified);
 
-        var activeTick = ticks[0];
-        foreach (var tick in ticks)
+        var current = ScheduleAnchorLocal + start;
+        while (true)
         {
-            if (tick > localTime)
+            var next = AdvanceTick(current, interval, start, end);
+            if (next > localNowDateTime)
             {
                 break;
             }
 
-            activeTick = tick;
+            current = next;
         }
 
-        var localDateTime = localDate.ToDateTime(activeTick, DateTimeKind.Unspecified);
-        var scheduledUtc = new DateTimeOffset(localDateTime, timeZone.GetUtcOffset(localDateTime))
+        if (current > localNowDateTime)
+        {
+            return null;
+        }
+
+        var tickDate = DateOnly.FromDateTime(current);
+        var tickTime = TimeOnly.FromDateTime(current);
+        var localTickDateTime = tickDate.ToDateTime(tickTime, DateTimeKind.Unspecified);
+        var scheduledUtc = new DateTimeOffset(localTickDateTime, timeZone.GetUtcOffset(localTickDateTime))
             .ToUniversalTime();
-        return new NotificationScheduleTick(localDate, activeTick, scheduledUtc);
+        return new NotificationScheduleTick(tickDate, tickTime, scheduledUtc);
+    }
+
+    private static DateTime AdvanceTick(
+        DateTime current,
+        TimeSpan interval,
+        TimeSpan windowStart,
+        TimeSpan windowEnd)
+    {
+        var next = current + interval;
+        var timeOfDay = next.TimeOfDay;
+        if (timeOfDay >= windowStart && timeOfDay <= windowEnd)
+        {
+            return next;
+        }
+
+        // Snap outside-window ticks to the next window start. A tick after windowEnd
+        // waits until the following day; a tick before windowStart uses that same day.
+        var nextDate = next.Date;
+        if (timeOfDay > windowEnd)
+        {
+            nextDate = nextDate.AddDays(1);
+        }
+
+        return nextDate + windowStart;
     }
 }

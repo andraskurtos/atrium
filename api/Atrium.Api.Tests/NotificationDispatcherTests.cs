@@ -288,6 +288,7 @@ public sealed class NotificationDispatcherTests
             Assert.Equal(notification.Title, p.Title);
             Assert.Equal(notification.Body, p.Body);
             Assert.Equal(StudyNextUrl, p.Url);
+            Assert.Equal(notification.DedupKey, p.Tag);
         });
     }
 

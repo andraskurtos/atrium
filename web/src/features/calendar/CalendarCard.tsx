@@ -34,10 +34,10 @@ import {
   type WeekdayCode,
 } from './calendarClient';
 import {
-  alertLeadTimeOptionsFor,
   DEFAULT_ALERT_LEAD_TIME_MINUTES,
   normalizeAlertLeadTime,
 } from './calendarAlertHelpers';
+import { EventAlertField } from './EventAlertField';
 import {
   deleteAttachment,
   downloadAttachment,
@@ -620,46 +620,15 @@ export function CalendarCard({
           </label>
         </div>
 
-        <div className="calendar-alert-row">
-          <label className="calendar-alert-toggle">
-            <input
-              id={`${prefix}-event-alert`}
-              type="checkbox"
-              checked={eventAlert}
-              disabled={alertInheritedOnly}
-              onChange={(e) => setEventAlert(e.target.checked)}
-            />
-            <span>Alert me</span>
-          </label>
-          <label className="calendar-alert-lead">
-            <span className="meta-text">
-              {eventIsAllDay ? 'Remind at window start' : 'Lead time'}
-            </span>
-            <select
-              id={`${prefix}-event-alert-lead`}
-              className="input"
-              value={eventAlertLeadTime}
-              disabled={alertInheritedOnly || !eventAlert || eventIsAllDay}
-              onChange={(e) =>
-                setEventAlertLeadTime(
-                  normalizeAlertLeadTime(Number(e.target.value)),
-                )
-              }
-              aria-label="Alert lead time"
-            >
-              {alertLeadTimeOptionsFor(eventAlertLeadTime).map((option) => (
-                <option key={option.minutes} value={option.minutes}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          {alertInheritedOnly && (
-            <span className="meta-text calendar-alert-hint">
-              Alert applies to the whole series.
-            </span>
-          )}
-        </div>
+        <EventAlertField
+          idPrefix={prefix}
+          alert={eventAlert}
+          onAlertChange={setEventAlert}
+          leadTime={eventAlertLeadTime}
+          onLeadTimeChange={setEventAlertLeadTime}
+          isAllDay={eventIsAllDay}
+          inheritedOnly={alertInheritedOnly}
+        />
 
         <div className="inline-event-datetime-grid">
           <label className="calendar-field-label">

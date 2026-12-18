@@ -21,7 +21,7 @@ public sealed partial class NotificationDispatcher(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!configuration.GetValue("Atrium:Push:EnableDispatcher", true))
+        if (!configuration.GetValue(PushOptions.EnableDispatcherKey, true))
         {
             return;
         }

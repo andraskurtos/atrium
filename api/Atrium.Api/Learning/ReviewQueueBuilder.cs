@@ -64,6 +64,29 @@ internal static class ReviewQueueBuilder
         return new StudyNextResponseDto(exams, deadlines, recommendations);
     }
 
+    /// <summary>
+    /// Builds the full (uncapped) list of upcoming exam summaries for notification
+    /// triggers; the UI-facing study-next queue keeps its 6-exam display cap.
+    /// </summary>
+    public static async Task<IReadOnlyList<UpcomingExamDto>> BuildUpcomingExamsAsync(
+        AppDbContext db,
+        Guid userId,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        var (exams, _, _) = await BuildQueueCoreAsync(
+            db,
+            userId,
+            now,
+            recommendationLimit: 1,
+            includeUniversityItems: true,
+            includeExamsAndDeadlines: true,
+            ct,
+            maxUpcomingExams: null);
+
+        return exams;
+    }
+
     public static async Task<IReadOnlyList<ReviewRecommendationDto>> BuildAsync(
         AppDbContext db,
         Guid userId,
@@ -95,7 +118,8 @@ internal static class ReviewQueueBuilder
         int recommendationLimit,
         bool includeUniversityItems,
         bool includeExamsAndDeadlines,
-        CancellationToken ct)
+        CancellationToken ct,
+        int? maxUpcomingExams = 6)
     {
         var statesQuery = db.TopicMasteryStates
             .AsNoTracking()
@@ -164,11 +188,12 @@ internal static class ReviewQueueBuilder
             recommendations.Add(BuildLearningTopicRecommendation(state, topic, assets, now));
         }
 
-        var orderedExams = upcomingExams?
+        var orderedExams = (upcomingExams ?? [])
             .OrderBy(e => e.ExamAt)
-            .ThenBy(e => e.Title, StringComparer.OrdinalIgnoreCase)
-            .Take(6)
-            .ToList() ?? [];
+            .ThenBy(e => e.Title, StringComparer.OrdinalIgnoreCase);
+        var cappedExams = maxUpcomingExams is { } examCap
+            ? orderedExams.Take(examCap).ToList()
+            : orderedExams.ToList();
 
         var orderedDeadlines = upcomingDeadlines?
             .OrderBy(d => d.DueAt)
@@ -184,7 +209,7 @@ internal static class ReviewQueueBuilder
             .Take(recommendationLimit)
             .ToList();
 
-        return (orderedExams, orderedDeadlines, orderedRecs);
+        return (cappedExams, orderedDeadlines, orderedRecs);
     }
 
     private static void BuildUniversityRecommendations(

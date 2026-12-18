@@ -7,9 +7,9 @@ namespace Atrium.Api.Notifications;
 /// </summary>
 public static class EmailDigestNotification
 {
-    public const string TriggerType = "email_digest";
+    public const string TriggerTypeValue = NotificationTriggerTypes.EmailDigest;
     public const string TargetUrl = "/#email";
-    public const string PayloadTag = "atrium-email-digest";
 
-    public static string DedupKey(Guid digestId) => $"{TriggerType}:{digestId}";
+    public static string DedupKey(Guid digestId) =>
+        NotificationDedupKeys.ForItem(TriggerTypeValue, digestId);
 }

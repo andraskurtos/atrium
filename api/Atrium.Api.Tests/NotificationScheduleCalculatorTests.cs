@@ -136,4 +136,125 @@ public sealed class NotificationScheduleCalculatorTests
         Assert.Equal(new DateTimeOffset(2026, 5, 10, 6, 0, 0, TimeSpan.Zero), tick.Value.ScheduledForUtc);
         Assert.Equal("2026-05-10T08:00", tick.Value.SlotKey);
     }
+
+    private static List<(DateOnly Date, TimeOnly Time)> DistinctTicksInWindow(
+        TimeZoneInfo timeZone,
+        int intervalHours,
+        TimeOnly start,
+        TimeOnly end,
+        DateOnly fromDate,
+        int days)
+    {
+        var ticks = new List<(DateOnly Date, TimeOnly Time)>();
+        for (var day = 0; day < days; day++)
+        {
+            var date = fromDate.AddDays(day);
+            for (var hour = start.Hour; hour <= end.Hour; hour++)
+            {
+                var now = new DateTimeOffset(date.Year, date.Month, date.Day, hour, 0, 0, TimeSpan.Zero);
+                var tick = NotificationScheduleCalculator.ResolveActiveTick(
+                    now,
+                    timeZone,
+                    intervalHours,
+                    start,
+                    end);
+                if (tick is null)
+                {
+                    continue;
+                }
+
+                var key = (tick.Value.LocalDate, tick.Value.LocalTime);
+                if (ticks.Count == 0 || ticks[^1] != key)
+                {
+                    ticks.Add(key);
+                }
+            }
+        }
+
+        return ticks;
+    }
+
+    [Fact]
+    public void ResolveActiveTick_24hInterval_KeepsDailyCadence()
+    {
+        var ticks = DistinctTicksInWindow(
+            Utc,
+            24,
+            new TimeOnly(8, 0),
+            new TimeOnly(22, 0),
+            new DateOnly(2026, 5, 10),
+            5);
+
+        Assert.Equal(5, ticks.Count);
+        for (var i = 1; i < ticks.Count; i++)
+        {
+            Assert.Equal(1, ticks[i].Date.DayNumber - ticks[i - 1].Date.DayNumber);
+        }
+        Assert.All(ticks, t => Assert.Equal(new TimeOnly(8, 0), t.Time));
+    }
+
+    [Fact]
+    public void ResolveActiveTick_48hInterval_FiresEveryOtherDayAtWindowStart()
+    {
+        var ticks = DistinctTicksInWindow(
+            Utc,
+            48,
+            new TimeOnly(8, 0),
+            new TimeOnly(22, 0),
+            new DateOnly(2026, 5, 10),
+            10);
+
+        Assert.True(ticks.Count >= 4, $"expected multiple 48h ticks, got {ticks.Count}");
+        for (var i = 1; i < ticks.Count; i++)
+        {
+            Assert.Equal(2, ticks[i].Date.DayNumber - ticks[i - 1].Date.DayNumber);
+        }
+        Assert.All(ticks, t => Assert.Equal(new TimeOnly(8, 0), t.Time));
+    }
+
+    [Fact]
+    public void ResolveActiveTick_168hInterval_FiresWeeklyAtWindowStart()
+    {
+        var ticks = DistinctTicksInWindow(
+            Utc,
+            168,
+            new TimeOnly(8, 0),
+            new TimeOnly(22, 0),
+            new DateOnly(2026, 5, 10),
+            24);
+
+        Assert.True(ticks.Count >= 3, $"expected multiple weekly ticks, got {ticks.Count}");
+        for (var i = 1; i < ticks.Count; i++)
+        {
+            Assert.Equal(7, ticks[i].Date.DayNumber - ticks[i - 1].Date.DayNumber);
+        }
+        Assert.All(ticks, t => Assert.Equal(new TimeOnly(8, 0), t.Time));
+    }
+
+    [Fact]
+    public void ResolveActiveTick_MultiDayStep_SnapsOutsideWindowTimesToNextWindowStart()
+    {
+        var start = new TimeOnly(8, 0);
+        var end = new TimeOnly(22, 0);
+        var ticks = DistinctTicksInWindow(
+            Utc,
+            30,
+            start,
+            end,
+            new DateOnly(2026, 5, 1),
+            15);
+
+        Assert.True(ticks.Count >= 4, $"expected multiple 30h ticks, got {ticks.Count}");
+        Assert.All(ticks, t => Assert.InRange(t.Time, start, end));
+        for (var i = 1; i < ticks.Count; i++)
+        {
+            var previous = ticks[i - 1].Date.ToDateTime(ticks[i - 1].Time);
+            var current = ticks[i].Date.ToDateTime(ticks[i].Time);
+            var delta = current - previous;
+            Assert.True(
+                delta == TimeSpan.FromHours(30)
+                    || (ticks[i].Time == start && delta >= TimeSpan.FromHours(30) && delta < TimeSpan.FromHours(54)),
+                $"unexpected 30h step from {previous:O} to {current:O}");
+        }
+    }
 }

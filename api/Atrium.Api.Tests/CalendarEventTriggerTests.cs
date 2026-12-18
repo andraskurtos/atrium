@@ -219,6 +219,7 @@ public sealed class CalendarEventTriggerTests
         Assert.Equal("Starts at 10:00.", notification.Body);
         Assert.Equal(CalendarEventTargetUrl, notification.TargetUrl);
         Assert.Equal(NotificationDeliveryStates.Sent, notification.DeliveryState);
+        Assert.Equal(notification.DedupKey, Assert.Single(fake.Payloads).Tag);
         Assert.Single(fake.SentTo);
 
         // Later ticks before and after start never re-notify the same occurrence.
@@ -394,5 +395,87 @@ public sealed class CalendarEventTriggerTests
         Assert.Contains(afterThird, n =>
             n.DedupKey == $"calendar_event:{master.Id}:{new DateTimeOffset(2026, 5, 12, 10, 0, 0, TimeSpan.Zero):O}");
         Assert.Equal(2, fake.SentTo.Count);
+    }
+
+    [Fact]
+    public async Task AllDayEvent_AsiaTokyo_FiresAtLocalWindowStartOnPreviousUtcDay()
+    {
+        var eventDateStart = new DateTimeOffset(2026, 5, 10, 0, 0, 0, TimeSpan.Zero);
+        // 2026-05-09 22:59Z == 2026-05-10 07:59 JST; 23:00Z == 08:00 JST (local window start).
+        var clock = new MutableTimeProvider(new DateTimeOffset(2026, 5, 9, 22, 59, 0, TimeSpan.Zero));
+        var fake = new FakePushSender();
+        await using var baseFactory = new TestAppFactory();
+        using var factory = BuildFactory(baseFactory, clock, fake);
+        using var client = factory.CreateClient();
+        var ownerId = await SetupOwnerAsync(client);
+
+        await SetUserTimezoneAsync(factory, ownerId, "Asia/Tokyo");
+        await SetPreferencesAsync(client, windowStart: "08:00");
+        await SubscribeAsync(client, "device", "Device");
+        var evt = await CreateEventAsync(
+            client,
+            "Tokyo Holiday",
+            eventDateStart,
+            eventDateStart.AddDays(1),
+            alert: true,
+            alertLeadTime: 30,
+            isAllDay: true);
+        var worker = CreateWorker(factory);
+
+        await worker.RunTickAsync(CancellationToken.None); // local 07:59, before window
+        Assert.Empty(await ReadNotificationsAsync(factory));
+
+        clock.Set(new DateTimeOffset(2026, 5, 9, 23, 0, 0, TimeSpan.Zero)); // local May 10 08:00
+        await worker.RunTickAsync(CancellationToken.None);
+
+        var notification = Assert.Single(await ReadNotificationsAsync(factory));
+        Assert.Equal($"calendar_event:{evt.Id}:{eventDateStart:O}", notification.DedupKey);
+        Assert.Equal("Tokyo Holiday", notification.Title);
+        Assert.Equal("All day today.", notification.Body);
+        Assert.Single(fake.SentTo);
+    }
+
+    [Fact]
+    public async Task RecurringSeries_UsesCalendarTimezoneFallback_WhenMasterTimezoneIsNull()
+    {
+        // US DST starts 2026-03-08. A 10:00 America/New_York daily event moves from
+        // 15:00Z (EST) on Mar 7 to 14:00Z (EDT) on Mar 8; master.Timezone is null so
+        // the trigger must fall back to Calendar.Timezone like CalendarEndpoints.
+        var firstStart = new DateTimeOffset(2026, 3, 7, 15, 0, 0, TimeSpan.Zero);
+        var clock = new MutableTimeProvider(new DateTimeOffset(2026, 3, 8, 13, 45, 0, TimeSpan.Zero));
+        var fake = new FakePushSender();
+        await using var baseFactory = new TestAppFactory();
+        using var factory = BuildFactory(baseFactory, clock, fake);
+        using var client = factory.CreateClient();
+        var ownerId = await SetupOwnerAsync(client);
+
+        await SetPreferencesAsync(client);
+        await SubscribeAsync(client, "device", "Device");
+        var master = await CreateEventAsync(
+            client,
+            "Morning Lab",
+            firstStart,
+            firstStart.AddHours(1),
+            alert: true,
+            alertLeadTime: 15,
+            recurrenceRule: "FREQ=DAILY;COUNT=3");
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var masterEntity = await db.CalendarEvents.SingleAsync(e => e.Id == master.Id);
+            masterEntity.Timezone = null;
+            var calendar = await db.Calendars.SingleAsync(c => c.Id == master.CalendarId);
+            calendar.Timezone = "America/New_York";
+            await db.SaveChangesAsync();
+        }
+
+        var worker = CreateWorker(factory);
+        await worker.RunTickAsync(CancellationToken.None);
+
+        var expectedOccurrenceStart = new DateTimeOffset(2026, 3, 8, 14, 0, 0, TimeSpan.Zero);
+        var notification = Assert.Single(await ReadNotificationsAsync(factory));
+        Assert.Equal($"calendar_event:{master.Id}:{expectedOccurrenceStart:O}", notification.DedupKey);
+        Assert.Equal("Morning Lab", notification.Title);
     }
 }

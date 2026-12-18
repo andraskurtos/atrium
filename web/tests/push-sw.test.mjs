@@ -104,6 +104,21 @@ test('push handler shows a notification with a safe deep-link payload', async ()
   assert.equal(sw.notifications[0].options.data.url, '/');
 });
 
+test('push handler preserves per-item tags so distinct notifications do not collapse', async () => {
+  const sw = loadServiceWorker();
+  await dispatchPush(sw, {
+    json: () => ({ title: 'Deadline', body: 'HW 1 due', url: '/', tag: 'deadline:item-1:2026-05-10T08:00' }),
+  });
+  await dispatchPush(sw, {
+    json: () => ({ title: 'Deadline', body: 'HW 2 due', url: '/', tag: 'deadline:item-2:2026-05-10T08:00' }),
+  });
+
+  assert.equal(sw.notifications.length, 2);
+  const tags = sw.notifications.map((entry) => entry.options.tag);
+  assert.equal(new Set(tags).size, 2);
+  assert.ok(tags.every((tag) => typeof tag === 'string' && tag.length > 0));
+});
+
 test('push handler falls back to plain text payloads and defaults missing titles', async () => {
   const sw = loadServiceWorker();
   await dispatchPush(sw, {

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { errorMessage } from '../../shared/lib/errorMessage';
 import { FormField } from '../../shared/components/FormField';
+import { DEFAULT_DEVICE_LABEL, listPushDeviceRows } from './pushHelpers';
 import {
+  deletePushSubscription,
   disablePush,
   enablePush,
   loadPushState,
@@ -12,6 +14,7 @@ import {
 
 interface PushNotificationsCardProps {
   onAnnounce: (message: string) => void;
+  refreshToken?: number;
 }
 
 function testPushSummary(result: TestPushResult): string {
@@ -31,7 +34,7 @@ function testPushSummary(result: TestPushResult): string {
   return parts.join(' ');
 }
 
-export function PushNotificationsCard({ onAnnounce }: PushNotificationsCardProps) {
+export function PushNotificationsCard({ onAnnounce, refreshToken = 0 }: PushNotificationsCardProps) {
   const [state, setState] = useState<PushState | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -42,17 +45,15 @@ export function PushNotificationsCard({ onAnnounce }: PushNotificationsCardProps
   const refresh = useCallback(async () => {
     const next = await loadPushState();
     setState(next);
-    setDeviceLabel((current) => current || (next.deviceLabel === 'This device' ? '' : next.deviceLabel));
+    setDeviceLabel((current) =>
+      current || (next.deviceLabel === DEFAULT_DEVICE_LABEL ? '' : next.deviceLabel),
+    );
+    return next;
   }, []);
 
   useEffect(() => {
     let cancelled = false;
-    loadPushState()
-      .then((next) => {
-        if (cancelled) return;
-        setState(next);
-        setDeviceLabel(next.deviceLabel === 'This device' ? '' : next.deviceLabel);
-      })
+    refresh()
       .catch(() => {
         // Status loading is best-effort; the enable button still works.
       })
@@ -62,7 +63,7 @@ export function PushNotificationsCard({ onAnnounce }: PushNotificationsCardProps
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [refresh, refreshToken]);
 
   const handleEnable = async () => {
     setBusy(true);
@@ -94,6 +95,21 @@ export function PushNotificationsCard({ onAnnounce }: PushNotificationsCardProps
     }
   };
 
+  const handleRemoveDevice = async (id: string, label: string) => {
+    setBusy(true);
+    setError('');
+    setTestMessage('');
+    try {
+      await deletePushSubscription(id);
+      await refresh();
+      onAnnounce(`Removed push device ${label}`);
+    } catch (err) {
+      setError(errorMessage(err, 'Could not remove that device.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleTest = async () => {
     setBusy(true);
     setError('');
@@ -111,12 +127,13 @@ export function PushNotificationsCard({ onAnnounce }: PushNotificationsCardProps
 
   const subscribed = Boolean(state?.subscriptionId && state.browserSubscribed);
   const blocked = state?.permission === 'denied';
+  const deviceRows = state ? listPushDeviceRows(state.subscriptions, state.subscriptionId) : [];
 
   return (
     <section className="card" aria-labelledby="push-notifications-heading">
       <div className="card-header">
         <h2 id="push-notifications-heading" className="card-title">
-          Push notifications
+          Push notifications on this device
         </h2>
       </div>
 
@@ -201,6 +218,38 @@ export function PushNotificationsCard({ onAnnounce }: PushNotificationsCardProps
                   </button>
                 )}
               </div>
+
+              {deviceRows.length > 0 && (
+                <div>
+                  <h3 className="row-title">Registered devices</h3>
+                  <ul className="hairline-list">
+                    {deviceRows.map((row) => (
+                      <li key={row.id} className="checklist-row">
+                        <div className="checklist-content">
+                          <span className="checklist-title">
+                            {row.isCurrent ? `${row.deviceLabel} (this device)` : row.deviceLabel}
+                          </span>
+                          <span className="meta-text">
+                            {row.isCurrent
+                              ? 'This browser session receives pushes when enabled.'
+                              : 'Also receives pushes for your account.'}
+                          </span>
+                        </div>
+                        {row.canRemove && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-xs"
+                            onClick={() => void handleRemoveDevice(row.id, row.deviceLabel)}
+                            disabled={busy}
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </>
           )}
 

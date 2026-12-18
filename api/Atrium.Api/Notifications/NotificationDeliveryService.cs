@@ -4,12 +4,24 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Atrium.Api.Notifications;
 
+/// <summary>One notification to persist and deliver to the user's device targets.</summary>
+public sealed record NotificationDeliveryRequest(
+    Guid UserId,
+    string TriggerType,
+    string DedupKey,
+    PushPayload Payload,
+    IReadOnlyList<PushDeviceTarget> Targets,
+    DateTimeOffset Now);
+
 /// <summary>
 /// Shared delivery primitive for every notification trigger: dedup check, persist the
 /// <see cref="Notification"/> record, send to each of the user's push subscriptions, and
 /// drop dead (404/410) subscriptions.
 /// </summary>
-public sealed class NotificationDeliveryService(AppDbContext db, IPushSender pushSender)
+public sealed class NotificationDeliveryService(
+    AppDbContext db,
+    IPushSender pushSender,
+    PushSubscriptionService pushSubscriptions)
 {
     /// <summary>True when a notification with this dedup key was already produced for the user.</summary>
     public async Task<bool> HasProducedAsync(Guid userId, string dedupKey, CancellationToken ct) =>
@@ -18,42 +30,36 @@ public sealed class NotificationDeliveryService(AppDbContext db, IPushSender pus
             .AnyAsync(n => n.UserId == userId && n.DedupKey == dedupKey, ct);
 
     /// <summary>
-    /// Persists and delivers one notification. The record is saved before sending so the
-    /// dedup key holds even if delivery fails; dead subscriptions are removed.
+    /// Persists and delivers one notification. Title, body, and target URL all derive
+    /// from the supplied <see cref="PushPayload"/> so the device and persisted records
+    /// never diverge. The record is saved before sending so the dedup key holds even if
+    /// delivery fails; dead subscriptions are removed.
     /// Returns true when at least one device accepted the push.
     /// </summary>
-    public async Task<bool> DeliverAsync(
-        Guid userId,
-        string triggerType,
-        string dedupKey,
-        string title,
-        string body,
-        string? targetUrl,
-        PushPayload payload,
-        IReadOnlyList<PushDeviceTarget> targets,
-        DateTimeOffset now,
-        CancellationToken ct)
+    public async Task<bool> DeliverAsync(NotificationDeliveryRequest request, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(request);
+
         var notification = new Notification
         {
             Id = Guid.NewGuid(),
-            UserId = userId,
-            TriggerType = triggerType,
-            DedupKey = dedupKey,
-            Title = title,
-            Body = body,
-            TargetUrl = targetUrl,
+            UserId = request.UserId,
+            TriggerType = request.TriggerType,
+            DedupKey = request.DedupKey,
+            Title = request.Payload.Title,
+            Body = request.Payload.Body,
+            TargetUrl = request.Payload.Url,
             DeliveryState = NotificationDeliveryStates.Pending,
-            CreatedAt = now,
+            CreatedAt = request.Now,
         };
         db.Notifications.Add(notification);
         await db.SaveChangesAsync(ct);
 
         var sentAny = false;
         var deadSubscriptionIds = new List<Guid>();
-        foreach (var device in targets)
+        foreach (var device in request.Targets)
         {
-            var result = await pushSender.SendAsync(device.Target, payload, ct);
+            var result = await pushSender.SendAsync(device.Target, request.Payload, ct);
             if (result.IsSuccess)
             {
                 sentAny = true;
@@ -66,16 +72,13 @@ public sealed class NotificationDeliveryService(AppDbContext db, IPushSender pus
 
         if (deadSubscriptionIds.Count > 0)
         {
-            var deadSubscriptions = await db.PushSubscriptions
-                .Where(s => s.UserId == userId && deadSubscriptionIds.Contains(s.Id))
-                .ToListAsync(ct);
-            db.PushSubscriptions.RemoveRange(deadSubscriptions);
+            await pushSubscriptions.RemoveByIdsAsync(request.UserId, deadSubscriptionIds, ct);
         }
 
         notification.DeliveryState = sentAny
             ? NotificationDeliveryStates.Sent
             : NotificationDeliveryStates.Failed;
-        notification.DeliveredAt = sentAny ? now : null;
+        notification.DeliveredAt = sentAny ? request.Now : null;
         await db.SaveChangesAsync(ct);
 
         return sentAny;

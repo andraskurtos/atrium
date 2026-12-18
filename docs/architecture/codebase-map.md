@@ -17,7 +17,7 @@
 | `api/Atrium.Api/Learning/` | `ExamScopeResolver.cs`, `FsrsScheduler.cs`, `KnowledgeGraphContracts.cs`, `KnowledgeGraphEndpoints.cs`, `KnowledgeGraphExtractionSignal.cs`, `KnowledgeGraphExtractionWorker.cs`, `KnowledgeGraphExtractor.cs`, `KnowledgeGraphService.cs`, `LearnCitationSanitizer.cs`, `LearnContracts.cs`, `LearnEndpoints.cs`, `LearnHarnessService.cs`, `LearningContracts.cs`, `LearningEndpoints.cs`, `LearningService.cs`, `LearnScopeFilter.cs`, `LearnSessionService.cs`, `MasteryService.cs`, `ReviewQueueBuilder.cs` |
 | `api/Atrium.Api/Mcp/` | `AtriumMcpTools.cs` |
 | `api/Atrium.Api/Notes/` | `NoteContracts.cs`, `NoteEndpoints.cs`, `NoteFrontmatter.cs`, `NoteSketchContracts.cs`, `NoteSketchEndpoints.cs`, `NoteSketchService.cs` |
-| `api/Atrium.Api/Notifications/` | `EmailDigestNotification.cs`, `INotificationTrigger.cs`, `IPushSender.cs`, `NotificationConstants.cs`, `NotificationDeliveryService.cs`, `NotificationDispatcher.cs`, `NotificationScheduleCalculator.cs`, `PushContracts.cs`, `PushEndpoints.cs`, `PushOptions.cs`, `PushSubscriptionService.cs`, `WebPushSender.cs` |
+| `api/Atrium.Api/Notifications/` | `EmailDigestNotification.cs`, `EventNotificationPublisher.cs`, `INotificationTrigger.cs`, `IPushSender.cs`, `NotificationConstants.cs`, `NotificationDedupKeys.cs`, `NotificationDeliveryService.cs`, `NotificationDispatcher.cs`, `NotificationLimits.cs`, `NotificationScheduleCalculator.cs`, `PushContracts.cs`, `PushEndpoints.cs`, `PushOptions.cs`, `PushSubscriptionService.cs`, `WebPushSender.cs` |
 | `api/Atrium.Api/Proposals/` | `ProposalContracts.cs`, `ProposalEndpoints.cs`, `ProposalService.cs` |
 | `api/Atrium.Api/Recipes/` | `RecipeContracts.cs`, `RecipeEndpoints.cs`, `RecipeMarkdownSync.cs`, `RecipeService.cs` |
 | `api/Atrium.Api/Storage/` | `AttachmentContracts.cs`, `AttachmentEndpoints.cs`, `IAttachmentStorage.cs`, `StorageOptions.cs` |
@@ -379,7 +379,7 @@
 | Feature Folder | Files |
 | :--- | :--- |
 | `web/src/features/account/` | `AccountPage.tsx`, `authClient.ts`, `AuthScreen.tsx`, `notificationPreferences.ts`, `NotificationPreferencesCard.tsx`, `passwordRules.ts`, `PasswordRules.tsx` |
-| `web/src/features/calendar/` | `calendarAlertHelpers.ts`, `CalendarCard.tsx`, `calendarClient.ts`, `CalendarExpandedShell.tsx`, `calendarGridHelpers.ts`, `CalendarMonthGrid.tsx` |
+| `web/src/features/calendar/` | `calendarAlertHelpers.ts`, `CalendarCard.tsx`, `calendarClient.ts`, `CalendarExpandedShell.tsx`, `calendarGridHelpers.ts`, `CalendarMonthGrid.tsx`, `EventAlertField.tsx` |
 | `web/src/features/chat/` | `aiConfigClient.ts`, `chatClient.ts`, `ChatComposer.tsx`, `ChatMessageBubble.tsx`, `chatModeHelpers.ts`, `ChatOptionsMenu.tsx`, `ChatSidebar.tsx`, `useChatAttachments.ts`, `useVoice.ts`, `voiceClient.ts`, `voiceHelpers.ts`, `VoiceSettingsCard.tsx` |
 | `web/src/features/dashboard/` | `AgentProposalsCard.tsx`, `bentoDashboardHelpers.ts`, `ChecklistCard.tsx`, `DailyNoteCard.tsx`, `dayClient.ts`, `LocalStatusCard.tsx`, `NotesCard.tsx`, `QuickCapture.tsx`, `StudyNextCard.tsx`, `studyNextHelpers.ts`, `TodayProgressRing.tsx`, `TodayTimelineCard.tsx`, `VaultCard.tsx` |
 | `web/src/features/email/` | `digestHelpers.ts`, `emailClient.ts`, `EmailDigestCard.tsx`, `EmailDigestScheduleCard.tsx`, `EmailExtractionScheduleCard.tsx`, `emailHelpers.ts`, `EmailSettingsCard.tsx`, `EmailSummariesPage.tsx`, `extractionHelpers.ts`, `ProposalBadge.tsx`, `proposalHelpers.ts`, `proposalsClient.ts`, `scheduleHelpers.ts`, `usePendingProposals.ts` |

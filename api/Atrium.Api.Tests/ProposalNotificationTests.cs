@@ -23,7 +23,6 @@ public sealed class ProposalNotificationTests
     private const string OwnerPassword = "Atrium-Push-Owner-2026!";
     private const string ProposalTriggerType = "proposal";
     private const string ProposalTargetUrl = "/";
-    private const string ProposalPayloadTag = "atrium-proposal";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private sealed class FakePushSender : IPushSender
@@ -172,7 +171,7 @@ public sealed class ProposalNotificationTests
         Assert.Equal(notification.Title, payload.Title);
         Assert.Equal(notification.Body, payload.Body);
         Assert.Equal(ProposalTargetUrl, payload.Url);
-        Assert.Equal(ProposalPayloadTag, payload.Tag);
+        Assert.Equal(notification.DedupKey, payload.Tag);
         Assert.Single(fake.SentTo);
     }
 
@@ -195,6 +194,11 @@ public sealed class ProposalNotificationTests
         Assert.Contains(notifications, n => n.DedupKey == $"proposal:{first.Id}");
         Assert.Contains(notifications, n => n.DedupKey == $"proposal:{second.Id}");
         Assert.Equal(2, fake.SentTo.Count);
+        // Two proposals in the same instant must not collapse under a shared tag.
+        var tags = fake.Payloads.Select(p => p.Tag).ToList();
+        Assert.Equal(2, tags.Distinct(StringComparer.Ordinal).Count());
+        Assert.Contains($"proposal:{first.Id}", tags);
+        Assert.Contains($"proposal:{second.Id}", tags);
     }
 
     [Fact]

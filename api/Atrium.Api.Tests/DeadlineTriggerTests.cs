@@ -130,7 +130,8 @@ public sealed class DeadlineTriggerTests
         string courseStatus = "active",
         string activityType = "homework_assignment",
         bool isCompleted = false,
-        decimal? gradePercent = null)
+        decimal? gradePercent = null,
+        bool isAllDay = false)
     {
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -176,6 +177,7 @@ public sealed class DeadlineTriggerTests
                 Title = title,
                 StartAt = due,
                 EndAt = due.AddHours(1),
+                IsAllDay = isAllDay,
                 CreatedAt = now,
                 UpdatedAt = now,
             });
@@ -261,7 +263,7 @@ public sealed class DeadlineTriggerTests
         Assert.Equal(DeadlineUrl, first.TargetUrl);
         Assert.Equal(NotificationDeliveryStates.Sent, first.DeliveryState);
         Assert.Single(fake.SentTo);
-        Assert.Equal("atrium-deadline", fake.Payloads[0].Tag);
+        Assert.Equal(first.DedupKey, fake.Payloads[0].Tag);
 
         // Same schedule slot again -> deduplicated.
         await worker.RunTickAsync(CancellationToken.None);
@@ -453,6 +455,71 @@ public sealed class DeadlineTriggerTests
         Assert.Equal($"deadline:{dueTodayId}:2026-05-10T08:00", notification.DedupKey);
         Assert.Contains("Due Local Today", notification.Body, StringComparison.Ordinal);
         Assert.Contains("due today", notification.Body, StringComparison.Ordinal);
+        Assert.Single(fake.SentTo);
+    }
+
+    [Fact]
+    public async Task TwoDeadlinesInSameTick_GetDistinctNonCollapsingTags()
+    {
+        var now = new DateTimeOffset(2026, 5, 10, 10, 0, 0, TimeSpan.Zero);
+        var clock = new MutableTimeProvider(now);
+        var fake = new FakePushSender();
+        await using var baseFactory = new TestAppFactory();
+        using var factory = BuildFactory(baseFactory, clock, fake);
+        using var client = factory.CreateClient();
+        var ownerId = await SetupOwnerAsync(client);
+
+        await SetPreferencesAsync(client);
+        await SubscribeAsync(client, "device", "Device");
+        var firstId = await SeedDeadlineAsync(
+            factory.Services, ownerId, now, "HW 1", new DateTimeOffset(2026, 5, 13, 12, 0, 0, TimeSpan.Zero));
+        var secondId = await SeedDeadlineAsync(
+            factory.Services, ownerId, now, "HW 2", new DateTimeOffset(2026, 5, 13, 12, 0, 0, TimeSpan.Zero));
+
+        var worker = CreateWorker(factory);
+        await worker.RunTickAsync(CancellationToken.None);
+
+        var notifications = await ReadNotificationsAsync(factory);
+        Assert.Equal(2, notifications.Count);
+        Assert.Equal(2, fake.Payloads.Count);
+        var tags = fake.Payloads.Select(p => p.Tag).ToList();
+        Assert.Equal(2, tags.Distinct(StringComparer.Ordinal).Count());
+        Assert.Contains($"deadline:{firstId}:2026-05-10T08:00", tags);
+        Assert.Contains($"deadline:{secondId}:2026-05-10T08:00", tags);
+    }
+
+    [Fact]
+    public async Task AllDayDeadline_UsesStoredUtcDateKey_NotShiftedByNegativeOffset()
+    {
+        // 2026-05-11 00:30Z == 2026-05-10 20:30 EDT (America/New_York, UTC-4), inside the window.
+        var clock = new MutableTimeProvider(new DateTimeOffset(2026, 5, 11, 0, 30, 0, TimeSpan.Zero));
+        var fake = new FakePushSender();
+        await using var baseFactory = new TestAppFactory();
+        using var factory = BuildFactory(baseFactory, clock, fake);
+        using var client = factory.CreateClient();
+        var ownerId = await SetupOwnerAsync(client);
+        await SetUserTimeZoneAsync(factory.Services, ownerId, "America/New_York");
+
+        await SetPreferencesAsync(client, deadlineHorizonDays: 1);
+        await SubscribeAsync(client, "device", "Device");
+
+        // All-day deadline for calendar date 2026-05-11 stored as UTC-midnight date key.
+        // Converting to EDT would wrongly shift it to May 10 ("due today").
+        var itemId = await SeedDeadlineAsync(
+            factory.Services,
+            ownerId,
+            clock.GetUtcNow(),
+            "All-Day HW",
+            new DateTimeOffset(2026, 5, 11, 0, 0, 0, TimeSpan.Zero),
+            isAllDay: true);
+
+        var worker = CreateWorker(factory);
+        await worker.RunTickAsync(CancellationToken.None);
+
+        var notification = Assert.Single(await ReadNotificationsAsync(factory));
+        Assert.Equal($"deadline:{itemId}:2026-05-10T08:00", notification.DedupKey);
+        Assert.Contains("All-Day HW", notification.Body, StringComparison.Ordinal);
+        Assert.Contains("due tomorrow", notification.Body, StringComparison.Ordinal);
         Assert.Single(fake.SentTo);
     }
 

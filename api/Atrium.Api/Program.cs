@@ -82,6 +82,7 @@ builder.Services.AddScoped<ProposalService>();
 builder.Services.AddScoped<PushSubscriptionService>();
 builder.Services.AddScoped<IPushSender, WebPushSender>();
 builder.Services.AddScoped<NotificationDeliveryService>();
+builder.Services.AddScoped<EventNotificationPublisher>();
 builder.Services.AddScoped<INotificationTrigger, StudyNextTrigger>();
 builder.Services.AddScoped<INotificationTrigger, DeadlineTrigger>();
 builder.Services.AddScoped<INotificationTrigger, ExamRiskTrigger>();

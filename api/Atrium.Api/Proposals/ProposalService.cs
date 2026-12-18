@@ -11,9 +11,7 @@ namespace Atrium.Api.Proposals;
 
 public sealed class ProposalService(
     AppDbContext db,
-    NotificationDeliveryService delivery,
-    PushSubscriptionService pushSubscriptions,
-    IPushSender pushSender)
+    EventNotificationPublisher eventNotifications)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -153,56 +151,24 @@ public sealed class ProposalService(
 
     private async Task NotifyProposalCreatedAsync(AgentProposal proposal, CancellationToken ct)
     {
-        if (!pushSender.IsConfigured)
-        {
-            return;
-        }
-
-        var preferences = await db.UserPreferences
-            .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.UserId == proposal.UserId, ct);
-        if (preferences is null || !preferences.EnablePushNotifications || !preferences.NotifyProposals)
-        {
-            return;
-        }
-
-        var targets = await pushSubscriptions.ListTargetsAsync(proposal.UserId, ct);
-        if (targets.Count == 0)
-        {
-            return;
-        }
-
-        var dedupKey = $"{ProposalNotification.TriggerTypeValue}:{proposal.Id}";
-        if (await delivery.HasProducedAsync(proposal.UserId, dedupKey, ct))
-        {
-            return;
-        }
-
+        var dedupKey = ProposalNotification.DedupKey(proposal.Id);
         const string title = "New proposal to review";
         var body = BuildProposalNotificationBody(proposal);
-        var payload = new PushPayload(title, body, ProposalNotification.TargetUrl, ProposalNotification.PayloadTag);
-        await delivery.DeliverAsync(
+        var payload = new PushPayload(title, body, ProposalNotification.TargetUrl, dedupKey);
+        await eventNotifications.PublishAsync(
             proposal.UserId,
             ProposalNotification.TriggerTypeValue,
             dedupKey,
-            title,
-            body,
-            ProposalNotification.TargetUrl,
             payload,
-            targets,
+            preferences => preferences.NotifyProposals,
             proposal.CreatedAt,
             ct);
     }
 
     private static string BuildProposalNotificationBody(AgentProposal proposal)
     {
-        var targetLabel = NormalizeTargetType(proposal.TargetType) switch
-        {
-            ProposalConstants.TargetCalendarEvent => "calendar event",
-            ProposalConstants.TargetCourse => "course",
-            ProposalConstants.TargetActivityItem => "course activity",
-            _ => "record",
-        };
+        var targetLabel = ProposalConstants.TargetTypeDisplayLabel(
+            NormalizeTargetType(proposal.TargetType));
 
         var summary = !string.IsNullOrWhiteSpace(proposal.SourceSubject)
             ? proposal.SourceSubject.Trim()
