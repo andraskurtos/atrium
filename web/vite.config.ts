@@ -20,7 +20,7 @@ export default defineConfig({
         enabled: true,
         suppressWarnings: true,
       },
-      includeAssets: ['icon.svg', 'pwa-192x192.png', 'pwa-512x512.png'],
+      includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
       workbox: {
         navigateFallbackDenylist: [/^\/api/, /^\/mcp/],
         importScripts: ['push-sw.js'],
