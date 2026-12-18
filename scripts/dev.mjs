@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { ensurePostgres } from './ensure-postgres.mjs';
+import { ensureDevHttps } from './dev-https.mjs';
 import { COLORS, ROOT_DIR, loadAtriumEnv, logLine, pipePrefixed } from './env.mjs';
 
 function getLanIpv4Addresses() {
@@ -155,13 +156,27 @@ async function main() {
   pipePrefixed(api, 'api', COLORS.green);
 
   const lanIps = getLanIpv4Addresses();
-  logLine('web', COLORS.magenta, 'Starting Vite PWA dev server on http://localhost:5173 (LAN enabled)...');
+  const https = ensureDevHttps(lanIps);
+  const scheme = https ? 'https' : 'http';
+  const webEnv = { ...env };
+  if (https) {
+    webEnv.ATRIUM_DEV_HTTPS_CERT = https.certPem;
+    webEnv.ATRIUM_DEV_HTTPS_KEY = https.keyPem;
+  }
+  logLine('web', COLORS.magenta, `Starting Vite PWA dev server on ${scheme}://localhost:5173 (LAN enabled)...`);
   for (const ip of lanIps) {
-    logLine('dev', COLORS.cyan, `Network (iPad / LAN): http://${ip}:5173`);
+    logLine('dev', COLORS.cyan, `Network (iPhone / LAN): ${scheme}://${ip}:5173`);
+  }
+  if (https) {
+    logLine(
+      'dev',
+      COLORS.cyan,
+      `iPhone first-time setup: serve and install the CA ${https.caRootPath} (e.g. python3 -m http.server 8099 -d $(mkcert -CAROOT)), open http://<lan-ip>:8099/rootCA.pem on the iPhone, install the profile, then Settings → General → About → Certificate Trust Settings → enable full trust.`,
+    );
   }
   const web = spawn('npm', ['--prefix', 'web', 'run', 'dev', '--', '--host'], {
     cwd: ROOT_DIR,
-    env,
+    env: webEnv,
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
