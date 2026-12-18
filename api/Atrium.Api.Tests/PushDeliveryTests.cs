@@ -56,7 +56,7 @@ public sealed class PushDeliveryTests
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 
-    private const string TestVapidSubject = "mailto:test@atrium.local";
+    private const string TestVapidSubject = "mailto:test@example.com";
 
     private static VapidDetails GenerateVapid()
     {
@@ -413,6 +413,6 @@ public sealed class PushDeliveryTests
             new StubHttpClientFactory(new FakeHttpMessageHandler(HttpStatusCode.Created)));
         Assert.False(unconfigured.IsConfigured);
         Assert.True(new WebPushSender(options, new StubHttpClientFactory(new FakeHttpMessageHandler(HttpStatusCode.Created))).IsConfigured);
-        Assert.Equal("mailto:admin@atrium.local", new PushOptions().VapidSubject);
+        Assert.Equal("mailto:admin@example.com", new PushOptions().VapidSubject);
     }
 }
