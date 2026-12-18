@@ -66,3 +66,25 @@ _Avoid_: Float mode, floating window
 **Studio**:
 The full-focus chat workspace with the saved conversation history rail.
 _Avoid_: Fullscreen chat, full-focus mode
+
+### Push Notifications
+
+**Notification**:
+A native push delivered to a user's installed PWA over the Web Push protocol and surfaced by the OS outside the app.
+_Avoid_: Toast, in-app alert
+
+**Notification Trigger**:
+One of six conditions that cause a **Notification**: an **Exam** behind its **Projected Mastery** target, a non-empty study-next queue, a scheduled email digest containing new mail, a newly created agent proposal, a **Calendar Alert** falling due, or an upcoming **Deadline** within its horizon.
+_Avoid_: Notification type, reminder rule
+
+**Notification Schedule**:
+The per-user recurring-reminder cadence — a repeat interval (in hours) within a daily local-time window — that governs the recurring **Notification Trigger**s.
+_Avoid_: Notification time, reminder frequency
+
+**Calendar Alert**:
+A per-event (or per-recurring-series) flag with a lead time that opts a calendar event into a reminder **Notification** before it starts.
+_Avoid_: Event reminder, event notification
+
+**Push Subscription**:
+A per-device registration (delivery endpoint and encryption keys) tied to a user, used to deliver **Notification**s to that device.
+_Avoid_: Device token, registration
