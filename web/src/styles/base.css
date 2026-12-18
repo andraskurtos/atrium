@@ -38,14 +38,14 @@ body {
   overscroll-behavior-x: none;
 }
 
-/* Hide the root document scrollbar while keeping page scrolling functional. */
-html,
-body {
+/* Hide scrollbars app-wide while keeping every scroll container functional. */
+*,
+*::before,
+*::after {
   scrollbar-width: none;
 }
 
-html::-webkit-scrollbar,
-body::-webkit-scrollbar {
+*::-webkit-scrollbar {
   display: none;
 }
 
