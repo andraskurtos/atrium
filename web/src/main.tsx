@@ -15,3 +15,12 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 );
+
+if (import.meta.env.DEV && 'serviceWorker' in navigator) {
+  // Dev only: register the lightweight push worker directly. The Workbox
+  // service worker (built for production) stays off in dev so a stale
+  // precached index.html cannot break Safari after dev-server restarts.
+  void navigator.serviceWorker.register('/push-sw.js', { scope: '/' }).catch(() => {
+    // Push testing is optional in dev; ignore registration failures.
+  });
+}

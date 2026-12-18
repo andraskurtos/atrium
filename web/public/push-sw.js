@@ -1,9 +1,22 @@
 /* Atrium PWA push handlers.
  * Imported into the generated Workbox service worker via vite-plugin-pwa
  * `workbox.importScripts` so the generated precache/runtime SW stays intact.
+ * In dev it is registered directly as the service worker (no fetch handling).
  */
 (function () {
   'use strict';
+
+  self.addEventListener('install', function () {
+    if (typeof self.skipWaiting === 'function') {
+      self.skipWaiting();
+    }
+  });
+
+  self.addEventListener('activate', function (event) {
+    if (self.clients && typeof self.clients.claim === 'function') {
+      event.waitUntil(self.clients.claim());
+    }
+  });
 
   function resolveTargetUrl(rawUrl) {
     var origin = self.location.origin;
