@@ -1125,6 +1125,10 @@
     display: none;
   }
 
+  .learn-ws-body[data-mobile-pane='chat'] .learn-textbook-footer {
+    display: none;
+  }
+
   .learn-textbook-pane {
     border-right: 0;
   }

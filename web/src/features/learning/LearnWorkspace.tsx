@@ -350,6 +350,15 @@ export function LearnWorkspace({
     if (chatLayout.isChatVisible) cancelClosingChat();
   }, [chatLayout.isChatVisible, cancelClosingChat]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isOpen]);
+
   useEffect(
     () => () => {
       if (closingChatTimerRef.current !== null) {
@@ -2566,30 +2575,29 @@ export function LearnWorkspace({
                   </section>
                 )}
             </div>
-
-            {/* Textbook Footer Navigation */}
-            <LearnTextbookFooter
-              session={session}
-              canGoPrev={canGoPrev}
-              hasNextPage={hasNextPage}
-              streaming={streaming}
-              isPageGenerating={isPageGenerating}
-              footerAction={footerAction}
-              onPrevPage={() => void handleSelectPage(activePageIndex - 1)}
-              onNextPage={() => void handleSelectPage(activePageIndex + 1)}
-              onOpenReferenceNote={onOpenNote}
-              onSaveReferenceNote={() =>
-                void runStreamTurn(
-                  'Please save a well-structured Reference Note summarizing all key ideas and citations from this session.',
-                )
-              }
-              onFooterAction={handleFooterAction}
-              onRetryGeneration={(targetPageIndex) =>
-                void startSilentPageGeneration(targetPageIndex)
-              }
-            />
           </section>
           </SplitView>
+          {/* Textbook Footer Navigation — spans full workspace width beneath both panes */}
+          <LearnTextbookFooter
+            session={session}
+            canGoPrev={canGoPrev}
+            hasNextPage={hasNextPage}
+            streaming={streaming}
+            isPageGenerating={isPageGenerating}
+            footerAction={footerAction}
+            onPrevPage={() => void handleSelectPage(activePageIndex - 1)}
+            onNextPage={() => void handleSelectPage(activePageIndex + 1)}
+            onOpenReferenceNote={onOpenNote}
+            onSaveReferenceNote={() =>
+              void runStreamTurn(
+                'Please save a well-structured Reference Note summarizing all key ideas and citations from this session.',
+              )
+            }
+            onFooterAction={handleFooterAction}
+            onRetryGeneration={(targetPageIndex) =>
+              void startSilentPageGeneration(targetPageIndex)
+            }
+          />
           {showSpotlightOverlay && (
             <>
               <div

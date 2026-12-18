@@ -1190,4 +1190,17 @@ test('Learn workspace Tutor Q&A and textbook hide scrollbars and sidecar chat op
     ),
   );
   assert.ok(css.includes('background: var(--surface);'));
+  const footerOutsideSplit =
+    closingSource.indexOf('</SplitView>') <
+    closingSource.indexOf('<LearnTextbookFooter');
+  assert.ok(footerOutsideSplit, 'Footer must span full width outside SplitView');
+  assert.ok(
+    css.includes(
+      ".learn-ws-body[data-mobile-pane='chat'] .learn-textbook-footer {\n    display: none;",
+    ),
+  );
+  assert.ok(
+    closingSource.includes("document.body.style.overflow = 'hidden'"),
+    'Learn workspace must lock the main page scrollbar while open',
+  );
 });
