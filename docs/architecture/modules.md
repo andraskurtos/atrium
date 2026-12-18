@@ -20,7 +20,7 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 - **Refresh sessions:** Stored hashed in `refresh_sessions` with token-family reuse detection, `HttpOnly` cookie (`atrium_refresh`), and `X-Atrium-CSRF: 1` header enforcement. Every validated JWT checks live session revocation and `User.IsActive`.
 - **Encrypted secrets:** `SecretProtector` encrypts AI provider keys, web-search keys, and voice TTS/STT keys with AES-GCM using a key derived from `ATRIUM_JWT_SECRET` (`Atrium:Auth:JwtSigningKey`).
 - **PAT scopes:** Defined in `AuthConstants.AllowedScopes` (`calendar:*`, `tasks:*`, `vault:read`, `notes:read/write`, `university:*`, `learning:read/write`). Every PAT-accessible endpoint and service must enforce both scope and per-resource `allowAgentRead` privacy.
-- **Paged account settings:** `AccountPage` separates settings into domain pages via a shared `SegmentedToggle` rail: Profile (identity), Preferences (appearance, formats, notifications), Defaults (new-note agent visibility, automatic Knowledge Map extraction, MCP mutation approval, default AI models), Security (password/passkeys), Household (owner-only invites/members), AI & Voice (providers, models, web search, voice), and Developer (MCP agent tokens + data export). Active sessions and account summary remain in the persistent context rail.
+- **Paged account settings:** `AccountPage` separates settings into domain pages via a shared `SegmentedToggle` rail: Profile (identity), Preferences (appearance, formats, notifications), Defaults (new-note agent visibility, automatic Knowledge Map extraction, MCP mutation approval, email mailbox connections, default AI models), Security (password/passkeys), Household (owner-only invites/members), AI & Voice (providers, models, web search, voice), and Developer (MCP agent tokens + data export). Active sessions and account summary remain in the persistent context rail.
 - **Default note agent visibility:** `UserPreferences.DefaultAllowAgentRead` (`default_allow_agent_read`, default `true`) resolves the `AllowAgentRead` flag for newly created notes (direct, linked, and daily notes) when the client does not explicitly specify one; existing notes keep their stored visibility.
 
 ---
@@ -170,7 +170,21 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 
 ---
 
-## 11. Mobile App-Like PWA Architecture & Decomposition Backlog
+## 11. Email Mailboxes & IMAP (Read-Only)
+
+- **Backend:** `api/Atrium.Api/Email/` (`EmailEndpoints.cs`, `EmailContracts.cs`, `ImapConnectionService.cs` — `IImapConnectionService` / `MailKitImapConnectionService`)
+- **Entities:** `api/Atrium.Api/Data/Entities/Email/` (`EmailMailbox`)
+- **Frontend:** `web/src/features/email/` (`EmailSettingsCard.tsx`, `emailClient.ts`, `emailHelpers.ts`), `web/src/types/email.ts`, `web/src/styles/email.css`
+- **API routes (all `HumanJwtOnly`):** `GET/POST /api/email/mailboxes`, `PUT/DELETE /api/email/mailboxes/{id}`, `POST /api/email/mailboxes/{id}/test`, `POST /api/email/mailboxes/test`.
+- **Key mechanics & invariants:**
+  - Mailboxes are strictly scoped to the authenticated `UserId`; another user's mailbox ids resolve as `404` on update/delete/test.
+  - App passwords are encrypted at rest with `SecretProtector` and never returned in any DTO (`HasPassword` boolean only); editing with a blank password preserves the stored secret.
+  - Per-mailbox `SummariesEnabled` (daily digest opt-in) and `SuggestionsEnabled` (change-extraction opt-in) toggles persist alongside `UseSsl`, `Port`, and `LastSyncAt` (reserved for later workflow tickets).
+  - IMAP connectivity is abstracted behind `IImapConnectionService` (MailKit, read-only — no SMTP client anywhere) so tests stub connections; the test-connection action never stores a mailbox or echoes the password.
+
+---
+
+## 12. Mobile App-Like PWA Architecture & Decomposition Backlog
 
 ### Mobile PWA & Botanical Paper Invariants
 - **7-Page Mobile Depth Pager (`MobileDepthPager` + `MobileTopBar` + `mobile-pager.css`):** Full-height depth-scaled horizontal swipe pager across `Calendar`, `Today`, `Study Next`, `Notes`, `University`, `Learning`, and `AI` (landing on `Today`), with a safe-area top bar, top-right avatar button opening `AccountPage` overlay, and `[data-no-swipe]` opt-outs for `InkCanvas`, `KnowledgeMapView`, and CodeMirror. Each full-page slide stamps `data-mobile-page`; on the `ai` slide the Sidecar chat drawer is laid out as a flex child inside the pager card (`height: 100%`, `min-height: 0`) instead of a fixed `--app-height` overlay, so the composer and tool row stay above the bottom edge.

@@ -10,6 +10,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<RefreshSession> RefreshSessions => Set<RefreshSession>();
     public DbSet<Invite> Invites => Set<Invite>();
     public DbSet<AgentToken> AgentTokens => Set<AgentToken>();
+    public DbSet<EmailMailbox> EmailMailboxes => Set<EmailMailbox>();
     public DbSet<UserCalendar> Calendars => Set<UserCalendar>();
     public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
     public DbSet<UniversityCourse> UniversityCourses => Set<UniversityCourse>();
@@ -211,6 +212,32 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasOne(t => t.User)
                 .WithMany(u => u.AgentTokens)
                 .HasForeignKey(t => t.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<EmailMailbox>(entity =>
+        {
+            entity.ToTable("email_mailboxes");
+            entity.HasKey(m => m.Id);
+            entity.Property(m => m.Id).HasColumnName("id");
+            entity.Property(m => m.UserId).HasColumnName("user_id");
+            entity.Property(m => m.Label).HasColumnName("label").HasMaxLength(80).IsRequired();
+            entity.Property(m => m.Host).HasColumnName("host").HasMaxLength(255).IsRequired();
+            entity.Property(m => m.Port).HasColumnName("port");
+            entity.Property(m => m.Username).HasColumnName("username").HasMaxLength(255).IsRequired();
+            entity.Property(m => m.PasswordEncrypted).HasColumnName("password_encrypted").HasColumnType("text").IsRequired();
+            entity.Property(m => m.UseSsl).HasColumnName("use_ssl").HasDefaultValue(true);
+            entity.Property(m => m.SummariesEnabled).HasColumnName("summaries_enabled").HasDefaultValue(true);
+            entity.Property(m => m.SuggestionsEnabled).HasColumnName("suggestions_enabled").HasDefaultValue(true);
+            entity.Property(m => m.LastSyncAt).HasColumnName("last_sync_at");
+            entity.Property(m => m.CreatedAt).HasColumnName("created_at");
+            entity.Property(m => m.UpdatedAt).HasColumnName("updated_at");
+
+            entity.HasIndex(m => m.UserId);
+
+            entity.HasOne(m => m.User)
+                .WithMany()
+                .HasForeignKey(m => m.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

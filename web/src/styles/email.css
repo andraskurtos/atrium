@@ -1,0 +1,93 @@
+/* ========================
+   Email Mailbox Settings Card
+   ======================== */
+.email-settings-intro {
+  margin: 0 0 var(--space-3);
+}
+
+.email-mailbox-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.email-mailbox-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-subtle);
+  flex-wrap: wrap;
+}
+
+.email-mailbox-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.email-mailbox-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.email-mailbox-heading .meta-text {
+  overflow-wrap: anywhere;
+}
+
+.email-mailbox-toggles {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.email-toggle,
+.email-checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.email-mailbox-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.email-test-status {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.email-test-status.is-success {
+  color: var(--ok);
+}
+
+.email-test-status.is-failure {
+  color: var(--danger);
+}
+
+.email-mailbox-dialog {
+  width: min(94vw, 560px);
+}
+
+.email-mailbox-dialog .settings-form {
+  gap: var(--space-3);
+}

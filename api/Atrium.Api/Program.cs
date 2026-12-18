@@ -4,6 +4,7 @@ using Atrium.Api.Auth;
 using Atrium.Api.Chat;
 using Atrium.Api.Data;
 using Atrium.Api.Data.Entities;
+using Atrium.Api.Email;
 using Atrium.Api.Endpoints;
 using Atrium.Api.Health;
 using Atrium.Api.Knowledge;
@@ -68,6 +69,7 @@ builder.Services.AddSingleton<SafeHttpFetcher>();
 builder.Services.AddScoped<WebToolsService>();
 builder.Services.AddScoped<PlotRunnerService>();
 builder.Services.AddScoped<OpenAiChatService>();
+builder.Services.AddScoped<IImapConnectionService, MailKitImapConnectionService>();
 builder.Services.AddHttpClient(PlotRunnerService.HttpClientName, client =>
 {
     client.Timeout = TimeSpan.FromSeconds(70);
@@ -290,6 +292,7 @@ app.MapKnowledgeEndpoints();
 app.MapAiConfigEndpoints();
 app.MapVoiceEndpoints();
 app.MapChatEndpoints();
+app.MapEmailEndpoints();
 app.MapMcp("/mcp").RequireAuthorization(AuthConstants.AgentPatOnlyPolicy);
 
 var configuredDistPath = builder.Configuration["Atrium:WebDistPath"];
