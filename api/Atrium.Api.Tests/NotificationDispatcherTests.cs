@@ -22,7 +22,8 @@ namespace Atrium.Api.Tests;
 public sealed class NotificationDispatcherTests
 {
     private const string OwnerPassword = "Atrium-Push-Owner-2026!";
-    private const string StudyNextUrl = "/#learning/review";
+    // Canonical deep-link mapping: study-next notifications open the Today dashboard.
+    private const string StudyNextUrl = "/";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private sealed class MutableTimeProvider(DateTimeOffset utcNow) : TimeProvider

@@ -25,6 +25,17 @@
     return origin + '/';
   }
 
+  function isSameOrigin(rawUrl) {
+    if (typeof rawUrl !== 'string' || rawUrl.length === 0) {
+      return false;
+    }
+    try {
+      return new URL(rawUrl, self.location.origin).origin === self.location.origin;
+    } catch (err) {
+      return false;
+    }
+  }
+
   self.addEventListener('push', function (event) {
     var payload = {};
     if (event.data) {
@@ -69,6 +80,9 @@
         });
         for (var i = 0; i < clientList.length; i += 1) {
           var client = clientList[i];
+          if (!isSameOrigin(client.url)) {
+            continue;
+          }
           if ("focus" in client) {
             try {
               var focused = await client.focus();
