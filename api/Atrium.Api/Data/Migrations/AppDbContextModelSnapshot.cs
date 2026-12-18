@@ -475,6 +475,18 @@ namespace Atrium.Api.Data.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("is_all_day");
 
+                    b.Property<bool>("Alert")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("alert");
+
+                    b.Property<int>("AlertLeadTime")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(30)
+                        .HasColumnName("alert_lead_time");
+
                     b.Property<bool>("IsRecurrenceExceptionDeleted")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")

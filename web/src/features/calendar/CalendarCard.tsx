@@ -34,6 +34,11 @@ import {
   type WeekdayCode,
 } from './calendarClient';
 import {
+  alertLeadTimeOptionsFor,
+  DEFAULT_ALERT_LEAD_TIME_MINUTES,
+  normalizeAlertLeadTime,
+} from './calendarAlertHelpers';
+import {
   deleteAttachment,
   downloadAttachment,
   formatFileSize,
@@ -149,6 +154,10 @@ export function CalendarCard({
   const [eventTitle, setEventTitle] = useState('');
   const [eventCalendarId, setEventCalendarId] = useState('');
   const [eventIsAllDay, setEventIsAllDay] = useState(false);
+  const [eventAlert, setEventAlert] = useState(false);
+  const [eventAlertLeadTime, setEventAlertLeadTime] = useState(
+    DEFAULT_ALERT_LEAD_TIME_MINUTES,
+  );
   const [eventStartDate, setEventStartDate] = useState(selectedDateKey);
   const [eventStartTime, setEventStartTime] = useState('09:30');
   const [eventEndDate, setEventEndDate] = useState(selectedDateKey);
@@ -297,6 +306,8 @@ export function CalendarCard({
     setEventTitle('');
     setEventCalendarId(defaultCalendarId);
     setEventIsAllDay(false);
+    setEventAlert(false);
+    setEventAlertLeadTime(DEFAULT_ALERT_LEAD_TIME_MINUTES);
     setEventStartDate(selectedDateKey);
     setEventStartTime('09:30');
     setEventEndDate(selectedDateKey);
@@ -319,6 +330,8 @@ export function CalendarCard({
     setEventTitle(evt.title);
     setEventCalendarId(evt.calendarId);
     setEventIsAllDay(evt.isAllDay);
+    setEventAlert(Boolean(evt.alert));
+    setEventAlertLeadTime(normalizeAlertLeadTime(evt.alertLeadTime));
     setEventStartDate(fields.startDate);
     setEventStartTime(fields.startTime);
     setEventEndDate(fields.endDate);
@@ -452,6 +465,8 @@ export function CalendarCard({
           startAt,
           endAt,
           isAllDay: eventIsAllDay,
+          alert: eventAlert,
+          alertLeadTime: eventAlertLeadTime,
           location: eventLocation.trim() || null,
           description: eventDescription.trim() || null,
           recurrenceRule: rrule,
@@ -465,6 +480,8 @@ export function CalendarCard({
           startAt,
           endAt,
           isAllDay: eventIsAllDay,
+          alert: eventAlert,
+          alertLeadTime: eventAlertLeadTime,
           location: eventLocation.trim() || null,
           description: eventDescription.trim() || null,
           recurrenceRule: rrule,
@@ -528,6 +545,7 @@ export function CalendarCard({
 
   const renderEventForm = (prefix: string) => {
     const showRepeatControls = !editingIsRecurring || editScope === 'series';
+    const alertInheritedOnly = editingIsRecurring && editScope === 'single';
     const intervalUnit =
       recurrence.freq === 'DAILY'
         ? recurrence.interval === 1 ? 'day' : 'days'
@@ -600,6 +618,47 @@ export function CalendarCard({
             />
             <span>All day</span>
           </label>
+        </div>
+
+        <div className="calendar-alert-row">
+          <label className="calendar-alert-toggle">
+            <input
+              id={`${prefix}-event-alert`}
+              type="checkbox"
+              checked={eventAlert}
+              disabled={alertInheritedOnly}
+              onChange={(e) => setEventAlert(e.target.checked)}
+            />
+            <span>Alert me</span>
+          </label>
+          <label className="calendar-alert-lead">
+            <span className="meta-text">
+              {eventIsAllDay ? 'Remind at window start' : 'Lead time'}
+            </span>
+            <select
+              id={`${prefix}-event-alert-lead`}
+              className="input"
+              value={eventAlertLeadTime}
+              disabled={alertInheritedOnly || !eventAlert || eventIsAllDay}
+              onChange={(e) =>
+                setEventAlertLeadTime(
+                  normalizeAlertLeadTime(Number(e.target.value)),
+                )
+              }
+              aria-label="Alert lead time"
+            >
+              {alertLeadTimeOptionsFor(eventAlertLeadTime).map((option) => (
+                <option key={option.minutes} value={option.minutes}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {alertInheritedOnly && (
+            <span className="meta-text calendar-alert-hint">
+              Alert applies to the whole series.
+            </span>
+          )}
         </div>
 
         <div className="inline-event-datetime-grid">

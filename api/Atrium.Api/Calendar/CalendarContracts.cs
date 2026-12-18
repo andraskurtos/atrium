@@ -52,7 +52,9 @@ public sealed record CalendarEventDto(
     bool IsRecurrenceException = false,
     Guid? UniversityActivityItemId = null,
     bool HasNote = false,
-    int ArtifactCount = 0);
+    int ArtifactCount = 0,
+    bool Alert = false,
+    int AlertLeadTime = 30);
 
 public sealed record CreateEventRequest(
     Guid? CalendarId,
@@ -65,7 +67,9 @@ public sealed record CreateEventRequest(
     string? Timezone = null,
     string? Status = null,
     string? RecurrenceRule = null,
-    string? Source = null);
+    string? Source = null,
+    bool Alert = false,
+    int AlertLeadTime = 30);
 
 public sealed record UpdateEventRequest(
     Guid CalendarId,
@@ -79,7 +83,9 @@ public sealed record UpdateEventRequest(
     string? Status = null,
     string? RecurrenceRule = null,
     string? Scope = null,
-    DateTimeOffset? OccurrenceStartAt = null);
+    DateTimeOffset? OccurrenceStartAt = null,
+    bool Alert = false,
+    int AlertLeadTime = 30);
 
 public sealed record IcsImportResponse(
     CalendarDto Calendar,

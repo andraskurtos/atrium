@@ -563,4 +563,86 @@ public sealed class RecurringEventsTests
                 Source: new string('s', 81)));
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
     }
+
+    [Fact]
+    public async Task RecurringEvent_AlertLivesOnMaster_InstancesAndExceptionsInheritIt()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        await SetupOwnerAsync(client);
+
+        var firstStart = new DateTimeOffset(2026, 11, 2, 9, 0, 0, TimeSpan.Zero);
+        var createRes = await client.PostAsJsonAsync(
+            "/api/events",
+            new CreateEventRequest(
+                null,
+                "Alerted Standup",
+                firstStart,
+                firstStart.AddMinutes(30),
+                RecurrenceRule: "FREQ=WEEKLY;COUNT=3",
+                Alert: true,
+                AlertLeadTime: 20));
+        Assert.Equal(HttpStatusCode.Created, createRes.StatusCode);
+        var master = await createRes.Content.ReadFromJsonAsync<CalendarEventDto>();
+        Assert.NotNull(master);
+        Assert.True(master.Alert);
+        Assert.Equal(20, master.AlertLeadTime);
+
+        var occurrences = await client.GetFromJsonAsync<List<CalendarEventDto>>(
+            "/api/events?from=2026-11-01T00:00:00Z&to=2026-11-30T00:00:00Z");
+        Assert.NotNull(occurrences);
+        Assert.Equal(3, occurrences.Count);
+        Assert.All(occurrences, e =>
+        {
+            Assert.True(e.Alert);
+            Assert.Equal(20, e.AlertLeadTime);
+        });
+
+        // Editing a single occurrence ignores per-occurrence alert overrides; it inherits the series values.
+        var secondStart = new DateTimeOffset(2026, 11, 9, 9, 0, 0, TimeSpan.Zero);
+        var singleRes = await client.PutAsJsonAsync(
+            $"/api/events/{master.Id}",
+            new UpdateEventRequest(
+                master.CalendarId,
+                "Alerted Standup (moved)",
+                new DateTimeOffset(2026, 11, 9, 10, 0, 0, TimeSpan.Zero),
+                new DateTimeOffset(2026, 11, 9, 10, 30, 0, TimeSpan.Zero),
+                Scope: "single",
+                OccurrenceStartAt: secondStart,
+                Alert: false,
+                AlertLeadTime: 5));
+        Assert.Equal(HttpStatusCode.OK, singleRes.StatusCode);
+        var editedOccurrence = await singleRes.Content.ReadFromJsonAsync<CalendarEventDto>();
+        Assert.NotNull(editedOccurrence);
+        Assert.True(editedOccurrence.IsRecurrenceException);
+        Assert.True(editedOccurrence.Alert);
+        Assert.Equal(20, editedOccurrence.AlertLeadTime);
+
+        // Editing the whole series updates the master, and every instance reflects the new alert values.
+        var seriesRes = await client.PutAsJsonAsync(
+            $"/api/events/{master.Id}",
+            new UpdateEventRequest(
+                master.CalendarId,
+                "Alerted Standup",
+                firstStart,
+                firstStart.AddMinutes(30),
+                RecurrenceRule: "FREQ=WEEKLY;COUNT=3",
+                Scope: "series",
+                Alert: false,
+                AlertLeadTime: 60));
+        Assert.Equal(HttpStatusCode.OK, seriesRes.StatusCode);
+        var updatedMaster = await seriesRes.Content.ReadFromJsonAsync<CalendarEventDto>();
+        Assert.NotNull(updatedMaster);
+        Assert.False(updatedMaster.Alert);
+        Assert.Equal(60, updatedMaster.AlertLeadTime);
+
+        var afterSeriesEdit = await client.GetFromJsonAsync<List<CalendarEventDto>>(
+            "/api/events?from=2026-11-01T00:00:00Z&to=2026-11-30T00:00:00Z");
+        Assert.NotNull(afterSeriesEdit);
+        Assert.All(afterSeriesEdit, e =>
+        {
+            Assert.False(e.Alert);
+            Assert.Equal(60, e.AlertLeadTime);
+        });
+    }
 }
