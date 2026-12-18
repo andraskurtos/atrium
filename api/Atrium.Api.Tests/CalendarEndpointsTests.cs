@@ -578,4 +578,64 @@ public sealed class CalendarEndpointsTests
         Assert.NotNull(allEvents);
         Assert.Equal(4, allEvents.Count);
     }
+
+    [Fact]
+    public async Task Events_AlertAndLeadTime_PersistThroughCreateUpdateAndRead()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        await SetupOwnerAsync(client);
+
+        var startAt = new DateTimeOffset(2026, 5, 10, 10, 0, 0, TimeSpan.Zero);
+        var endAt = startAt.AddHours(1);
+
+        var createRes = await client.PostAsJsonAsync(
+            "/api/events",
+            new CreateEventRequest(
+                null,
+                "Alerted Event",
+                startAt,
+                endAt,
+                Alert: true,
+                AlertLeadTime: 15));
+        Assert.Equal(HttpStatusCode.Created, createRes.StatusCode);
+        var created = await createRes.Content.ReadFromJsonAsync<CalendarEventDto>();
+        Assert.NotNull(created);
+        Assert.True(created.Alert);
+        Assert.Equal(15, created.AlertLeadTime);
+
+        var events = await client.GetFromJsonAsync<List<CalendarEventDto>>(
+            "/api/events?from=2026-05-01T00:00:00Z&to=2026-05-31T00:00:00Z");
+        Assert.NotNull(events);
+        var listed = Assert.Single(events);
+        Assert.True(listed.Alert);
+        Assert.Equal(15, listed.AlertLeadTime);
+
+        var calendarId = created.CalendarId;
+        var updateRes = await client.PutAsJsonAsync(
+            $"/api/events/{created.Id}",
+            new UpdateEventRequest(
+                calendarId,
+                "Alerted Event",
+                startAt,
+                endAt,
+                Alert: false,
+                AlertLeadTime: 45));
+        Assert.Equal(HttpStatusCode.OK, updateRes.StatusCode);
+        var updated = await updateRes.Content.ReadFromJsonAsync<CalendarEventDto>();
+        Assert.NotNull(updated);
+        Assert.False(updated.Alert);
+        Assert.Equal(45, updated.AlertLeadTime);
+
+        var invalidLeadRes = await client.PostAsJsonAsync(
+            "/api/events",
+            new CreateEventRequest(
+                null,
+                "Bad Lead Event",
+                startAt,
+                endAt,
+                Alert: true,
+                AlertLeadTime: -5));
+        Assert.Equal(HttpStatusCode.BadRequest, invalidLeadRes.StatusCode);
+    }
 }

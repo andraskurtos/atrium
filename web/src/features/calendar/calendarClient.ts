@@ -64,6 +64,8 @@ export interface CreateEventInput {
   status?: CalendarEventStatus;
   recurrenceRule?: string | null;
   source?: string | null;
+  alert?: boolean;
+  alertLeadTime?: number;
 }
 
 export interface UpdateEventInput {
@@ -79,6 +81,8 @@ export interface UpdateEventInput {
   recurrenceRule?: string | null;
   scope?: RecurrenceScope;
   occurrenceStartAt?: string | null;
+  alert?: boolean;
+  alertLeadTime?: number;
 }
 
 export async function listCalendars(): Promise<UserCalendar[]> {

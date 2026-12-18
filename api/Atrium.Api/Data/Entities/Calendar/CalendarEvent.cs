@@ -11,6 +11,9 @@ public sealed class CalendarEvent
     public DateTimeOffset StartAt { get; set; }
     public DateTimeOffset EndAt { get; set; }
     public bool IsAllDay { get; set; }
+    public bool Alert { get; set; }
+    /// <summary>Minutes before <see cref="StartAt"/> to alert; defaults to 30.</summary>
+    public int AlertLeadTime { get; set; } = 30;
     public string? Timezone { get; set; }
     public string Status { get; set; } = "confirmed";
     public string? ExternalUid { get; set; }

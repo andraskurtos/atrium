@@ -436,6 +436,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(e => e.StartAt).HasColumnName("start_at");
             entity.Property(e => e.EndAt).HasColumnName("end_at");
             entity.Property(e => e.IsAllDay).HasColumnName("is_all_day").HasDefaultValue(false);
+            entity.Property(e => e.Alert).HasColumnName("alert").HasDefaultValue(false);
+            entity.Property(e => e.AlertLeadTime).HasColumnName("alert_lead_time").HasDefaultValue(30);
             entity.Property(e => e.Timezone).HasColumnName("timezone").HasMaxLength(64);
             entity.Property(e => e.Status).HasColumnName("status").HasMaxLength(16).IsRequired();
             entity.Property(e => e.ExternalUid).HasColumnName("external_uid").HasMaxLength(255);
