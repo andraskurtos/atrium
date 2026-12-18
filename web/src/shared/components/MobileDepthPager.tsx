@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode, type TouchEvent } from 'react';
 import {
   MOBILE_DEPTH_PAGES,
+  DEFAULT_MOBILE_PAGE_INDEX,
   clampMobilePageIndex,
   computeDepthCardStyle,
   resolveSwipeNavigation,
@@ -36,7 +37,6 @@ export function MobileDepthPager({
 }: MobileDepthPagerProps) {
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const clampedActive = clampMobilePageIndex(activeIndex);
-  const activePage = MOBILE_DEPTH_PAGES[clampedActive];
 
   useEffect(() => {
     if (!isAccountOpen) return;
@@ -102,24 +102,16 @@ export function MobileDepthPager({
   return (
     <div className="mobile-pager-shell">
       <header className="mobile-topbar" aria-label="Mobile navigation">
-        <div className="mobile-topbar-pill">
-          <nav className="mobile-topbar-dots" aria-label="Pages">
-            {MOBILE_DEPTH_PAGES.map((page, index) => {
-              const isActive = index === clampedActive;
-              return (
-                <button
-                  key={page.id}
-                  type="button"
-                  className={`mobile-topbar-dot ${isActive ? 'is-active' : ''}`}
-                  aria-label={page.label}
-                  aria-current={isActive ? 'page' : undefined}
-                  onClick={() => onSelectIndex(index)}
-                />
-              );
-            })}
-          </nav>
-          <span className="mobile-topbar-label">{activePage.label}</span>
-        </div>
+        <button
+          type="button"
+          className="mobile-topbar-brand"
+          onClick={() => onSelectIndex(DEFAULT_MOBILE_PAGE_INDEX)}
+          title="Go to Today"
+          aria-label="Atrium — go to Today"
+        >
+          <img src="/icon.svg" alt="" width={24} height={24} className="brand-mark" />
+          <span className="brand-name">Atrium</span>
+        </button>
 
         <button
           type="button"

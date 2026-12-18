@@ -16,10 +16,11 @@ import {
 test('MOBILE_DEPTH_PAGES defines the 7 pages in canonical order landing on today (index 1)', () => {
   assert.deepEqual(
     MOBILE_DEPTH_PAGES.map((p) => p.id),
-    ['calendar', 'today', 'study', 'notes', 'uni', 'learning', 'ai'],
+    ['calendar', 'today', 'email', 'notes', 'uni', 'learning', 'ai'],
   );
   assert.equal(DEFAULT_MOBILE_PAGE_INDEX, 1);
   assert.equal(MOBILE_DEPTH_PAGES[DEFAULT_MOBILE_PAGE_INDEX].id, 'today');
+  assert.equal(getMobilePageIndexById('email'), 2);
   assert.equal(getMobilePageIndexById('notes'), 3);
   assert.equal(getMobilePageIndexById('ai'), 6);
 });

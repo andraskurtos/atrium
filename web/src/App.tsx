@@ -3199,12 +3199,24 @@ export function App() {
                   }}
                   onSaveNote={handleSaveDailyNote}
                 />
-                <EmailDigestCard
-                  dateKey={selectedDateKey}
-                  todayKey={todayKey}
-                  dateLabel={selectedDateLabel}
-                  isToday={isViewingToday}
-                  onOpenSummaries={() => navigateTo('email')}
+                <StudyNextCard
+                  refreshKey={learningRefreshKey + quizRefreshKey + flashcardRefreshKey}
+                  onOpenUniversityItem={(courseId, itemId) =>
+                    openUniversityView(courseId, itemId)
+                  }
+                  onOpenLearningTopic={(curriculumId) =>
+                    openLearningView(curriculumId, 'curriculums')
+                  }
+                  onOpenReviewQueue={() => openLearningView(undefined, 'review')}
+                  onStartLearn={(scope, title, autoPrompt) =>
+                    void handleStartLearnDirect(scope, title, autoPrompt)
+                  }
+                  onLaunchQuiz={(quizId) =>
+                    void studyLauncher.launchQuiz(quizId)
+                  }
+                  onLaunchFlashcardDeck={(deckId) =>
+                    void studyLauncher.launchFlashcardDeck(deckId)
+                  }
                   onAnnounce={announce}
                 />
                 <AgentProposalsCard
@@ -3217,27 +3229,16 @@ export function App() {
                 />
               </>
             ),
-            study: (
-              <StudyNextCard
-                refreshKey={learningRefreshKey + quizRefreshKey + flashcardRefreshKey}
-                onOpenUniversityItem={(courseId, itemId) =>
-                  openUniversityView(courseId, itemId)
-                }
-                onOpenLearningTopic={(curriculumId) =>
-                  openLearningView(curriculumId, 'curriculums')
-                }
-                onOpenReviewQueue={() => openLearningView(undefined, 'review')}
-                onStartLearn={(scope, title, autoPrompt) =>
-                  void handleStartLearnDirect(scope, title, autoPrompt)
-                }
-                onLaunchQuiz={(quizId) =>
-                  void studyLauncher.launchQuiz(quizId)
-                }
-                onLaunchFlashcardDeck={(deckId) =>
-                  void studyLauncher.launchFlashcardDeck(deckId)
-                }
-                onAnnounce={announce}
-              />
+            email: (
+              <div className="email-summaries-mobile">
+                <EmailSummariesPage
+                  todayKey={todayKey}
+                  onBackToDashboard={() =>
+                    handleSelectMobilePage(DEFAULT_MOBILE_PAGE_INDEX)
+                  }
+                  onAnnounce={announce}
+                />
+              </div>
             ),
             notes: (
               <div className="mobile-notes-slide-wrap">

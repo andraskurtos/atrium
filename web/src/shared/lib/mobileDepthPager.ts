@@ -1,7 +1,7 @@
 export type MobileDepthPageId =
   | 'calendar'
   | 'today'
-  | 'study'
+  | 'email'
   | 'notes'
   | 'uni'
   | 'learning'
@@ -16,7 +16,7 @@ export interface MobileDepthPageDef {
 export const MOBILE_DEPTH_PAGES: readonly MobileDepthPageDef[] = [
   { id: 'calendar', label: 'Calendar', shortLabel: 'Cal' },
   { id: 'today', label: 'Today', shortLabel: 'Today' },
-  { id: 'study', label: 'Study Next', shortLabel: 'Study' },
+  { id: 'email', label: 'Email', shortLabel: 'Email' },
   { id: 'notes', label: 'Notes', shortLabel: 'Notes' },
   { id: 'uni', label: 'University', shortLabel: 'Uni' },
   { id: 'learning', label: 'Learning', shortLabel: 'Learn' },

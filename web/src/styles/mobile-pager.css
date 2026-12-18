@@ -22,42 +22,25 @@
   background: var(--bg);
 }
 
-.mobile-topbar-pill {
+.mobile-topbar-brand {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 12px;
+  gap: var(--space-2);
+  padding: 4px 10px 4px 4px;
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
-  background: var(--surface-rail);
-  border: 1px solid var(--border);
+  background: transparent;
   min-width: 0;
-}
-
-.mobile-topbar-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.mobile-topbar-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: var(--radius-pill);
-  border: none;
-  padding: 0;
-  background: var(--text-faint);
-  opacity: 0.45;
   cursor: pointer;
-  transition:
-    width var(--dur-fast) var(--ease-spring),
-    background-color var(--dur-fast) ease,
-    opacity var(--dur-fast) ease;
+  transition: background-color var(--dur-fast) var(--ease-spring);
 }
 
-.mobile-topbar-dot.is-active {
-  width: 20px;
-  background: var(--accent);
-  opacity: 1;
+.mobile-topbar-brand:hover {
+  background-color: var(--surface-rail);
+}
+
+.mobile-topbar-brand .brand-name {
+  font-size: 1rem;
 }
 
 .mobile-topbar-label {
