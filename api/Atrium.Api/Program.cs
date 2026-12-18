@@ -83,6 +83,7 @@ builder.Services.AddScoped<PushSubscriptionService>();
 builder.Services.AddScoped<IPushSender, WebPushSender>();
 builder.Services.AddScoped<NotificationDeliveryService>();
 builder.Services.AddScoped<INotificationTrigger, StudyNextTrigger>();
+builder.Services.AddScoped<INotificationTrigger, ExamRiskTrigger>();
 builder.Services.AddHttpClient(PlotRunnerService.HttpClientName, client =>
 {
     client.Timeout = TimeSpan.FromSeconds(70);
