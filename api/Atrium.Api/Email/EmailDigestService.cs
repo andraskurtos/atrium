@@ -4,6 +4,7 @@ using Atrium.Api.Auth;
 using Atrium.Api.Chat;
 using Atrium.Api.Data;
 using Atrium.Api.Data.Entities;
+using Atrium.Api.Notifications;
 using Microsoft.EntityFrameworkCore;
 
 namespace Atrium.Api.Email;
@@ -23,6 +24,9 @@ public sealed partial class EmailDigestService(
     SecretProtector secretProtector,
     IHttpClientFactory httpClientFactory,
     ILogger<EmailDigestService> logger,
+    NotificationDeliveryService notificationDelivery,
+    PushSubscriptionService pushSubscriptions,
+    IPushSender pushSender,
     TimeProvider? timeProvider = null)
 {
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
@@ -236,6 +240,12 @@ public sealed partial class EmailDigestService(
 
         await db.SaveChangesAsync(ct);
 
+        if (string.Equals(trigger, EmailConstants.TriggerScheduled, StringComparison.Ordinal)
+            && items.Count > 0)
+        {
+            await NotifyScheduledDigestAsync(userId, digest.Id, dateKey, items.Count, now, ct);
+        }
+
         return new EmailDigestResult(
             true,
             new EmailDigestDto(
@@ -247,6 +257,65 @@ public sealed partial class EmailDigestService(
                 digest.Trigger,
                 items.Count),
             null);
+    }
+
+    private async Task NotifyScheduledDigestAsync(
+        Guid userId,
+        Guid digestId,
+        DateOnly dateKey,
+        int itemCount,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        if (!pushSender.IsConfigured)
+        {
+            return;
+        }
+
+        var preferences = await db.UserPreferences
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.UserId == userId, ct);
+        if (preferences is null
+            || !preferences.EnablePushNotifications
+            || !preferences.NotifyEmailDigest)
+        {
+            return;
+        }
+
+        var dedupKey = EmailDigestNotification.DedupKey(digestId);
+        if (await notificationDelivery.HasProducedAsync(userId, dedupKey, ct))
+        {
+            return;
+        }
+
+        var targets = await pushSubscriptions.ListTargetsAsync(userId, ct);
+        if (targets.Count == 0)
+        {
+            return;
+        }
+
+        const string title = "Email digest";
+        var dateLabel = dateKey.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var body = itemCount == 1
+            ? $"1 new item in your email digest for {dateLabel}."
+            : $"{itemCount} new items in your email digest for {dateLabel}.";
+        var payload = new PushPayload(
+            title,
+            body,
+            EmailDigestNotification.TargetUrl,
+            EmailDigestNotification.PayloadTag);
+
+        await notificationDelivery.DeliverAsync(
+            userId,
+            EmailDigestNotification.TriggerType,
+            dedupKey,
+            title,
+            body,
+            EmailDigestNotification.TargetUrl,
+            payload,
+            targets,
+            now,
+            ct);
     }
 
     private async Task<DigestModelPayload?> CallDigestModelAsync(
