@@ -11,7 +11,8 @@ public sealed record ChatStreamRequest(
     Guid? ModelId = null,
     IReadOnlyList<Guid>? AttachmentIds = null,
     bool EnableWebSearch = true,
-    bool AllowWriteTools = true);
+    bool AllowWriteTools = true,
+    bool AllowEmailSuggestions = false);
 
 public sealed record ChatCitationDto(
     string SourceType,

@@ -11,6 +11,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Invite> Invites => Set<Invite>();
     public DbSet<AgentToken> AgentTokens => Set<AgentToken>();
     public DbSet<EmailMailbox> EmailMailboxes => Set<EmailMailbox>();
+    public DbSet<AgentProposal> AgentProposals => Set<AgentProposal>();
     public DbSet<UserCalendar> Calendars => Set<UserCalendar>();
     public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
     public DbSet<UniversityCourse> UniversityCourses => Set<UniversityCourse>();
@@ -238,6 +239,33 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasOne(m => m.User)
                 .WithMany()
                 .HasForeignKey(m => m.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AgentProposal>(entity =>
+        {
+            entity.ToTable("agent_proposals");
+            entity.HasKey(p => p.Id);
+            entity.Property(p => p.Id).HasColumnName("id");
+            entity.Property(p => p.UserId).HasColumnName("user_id");
+            entity.Property(p => p.SourceType).HasColumnName("source_type").HasMaxLength(16).IsRequired();
+            entity.Property(p => p.SourceMailboxId).HasColumnName("source_mailbox_id");
+            entity.Property(p => p.SourceSender).HasColumnName("source_sender").HasMaxLength(255);
+            entity.Property(p => p.SourceSubject).HasColumnName("source_subject").HasMaxLength(300);
+            entity.Property(p => p.SourceSnippet).HasColumnName("source_snippet").HasMaxLength(500);
+            entity.Property(p => p.TargetType).HasColumnName("target_type").HasMaxLength(16).IsRequired();
+            entity.Property(p => p.TargetId).HasColumnName("target_id");
+            entity.Property(p => p.ChangesJson).HasColumnName("changes_json").HasColumnType("text").IsRequired();
+            entity.Property(p => p.Status).HasColumnName("status").HasMaxLength(16).HasDefaultValue("pending").IsRequired();
+            entity.Property(p => p.CreatedAt).HasColumnName("created_at");
+            entity.Property(p => p.ResolvedAt).HasColumnName("resolved_at");
+
+            entity.HasIndex(p => p.UserId);
+            entity.HasIndex(p => new { p.UserId, p.Status });
+
+            entity.HasOne(p => p.User)
+                .WithMany()
+                .HasForeignKey(p => p.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

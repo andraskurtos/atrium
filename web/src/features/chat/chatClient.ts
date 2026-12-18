@@ -15,6 +15,7 @@ export interface StreamChatOptions {
   attachmentIds?: string[];
   enableWebSearch?: boolean;
   allowWriteTools?: boolean;
+  allowEmailSuggestions?: boolean;
   signal?: AbortSignal;
   onThread?: (thread: ChatThreadSummary) => void;
   onStatus?: (message: string) => void;
@@ -110,6 +111,7 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
           : null,
       enableWebSearch: options.enableWebSearch ?? true,
       allowWriteTools: options.allowWriteTools ?? true,
+      allowEmailSuggestions: options.allowEmailSuggestions ?? false,
     }),
     signal: options.signal,
   });
