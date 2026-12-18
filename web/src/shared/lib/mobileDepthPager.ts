@@ -25,6 +25,15 @@ export const MOBILE_DEPTH_PAGES: readonly MobileDepthPageDef[] = [
 
 export const DEFAULT_MOBILE_PAGE_INDEX = 1;
 
+export function isUpwardBottomEdgeSwipe(
+  deltaX: number,
+  deltaY: number,
+  startedNearBottom: boolean,
+  thresholdPx = 30,
+): boolean {
+  return startedNearBottom && deltaY < -thresholdPx && Math.abs(deltaY) > Math.abs(deltaX);
+}
+
 export function clampMobilePageIndex(index: number): number {
   if (!Number.isFinite(index)) return DEFAULT_MOBILE_PAGE_INDEX;
   const rounded = Math.trunc(index);

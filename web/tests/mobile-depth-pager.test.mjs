@@ -5,6 +5,7 @@ import {
   DEFAULT_MOBILE_PAGE_INDEX,
   clampMobilePageIndex,
   getMobilePageIndexById,
+  isUpwardBottomEdgeSwipe,
   createInitialVisitedIndices,
   markPageVisited,
   shouldMountMobileSlide,
@@ -23,6 +24,14 @@ test('MOBILE_DEPTH_PAGES defines the 7 pages in canonical order landing on today
   assert.equal(getMobilePageIndexById('email'), 2);
   assert.equal(getMobilePageIndexById('notes'), 3);
   assert.equal(getMobilePageIndexById('ai'), 6);
+});
+
+test('isUpwardBottomEdgeSwipe only opens the page pill on an upward swipe from the bottom edge', () => {
+  assert.equal(isUpwardBottomEdgeSwipe(5, -40, true), true);
+  assert.equal(isUpwardBottomEdgeSwipe(5, -40, false), false);
+  assert.equal(isUpwardBottomEdgeSwipe(5, 40, true), false);
+  assert.equal(isUpwardBottomEdgeSwipe(-60, -40, true), false);
+  assert.equal(isUpwardBottomEdgeSwipe(0, -10, true), false);
 });
 
 test('clampMobilePageIndex clamps out-of-range and non-finite indices to [0, 6]', () => {

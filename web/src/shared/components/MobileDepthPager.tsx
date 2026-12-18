@@ -1,14 +1,43 @@
-import { useEffect, useRef, type ReactNode, type TouchEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type SVGProps,
+  type TouchEvent,
+} from 'react';
 import {
   MOBILE_DEPTH_PAGES,
   DEFAULT_MOBILE_PAGE_INDEX,
   clampMobilePageIndex,
   computeDepthCardStyle,
+  isUpwardBottomEdgeSwipe,
   resolveSwipeNavigation,
   shouldIgnoreSwipeTarget,
   shouldMountMobileSlide,
   type MobileDepthPageId,
 } from '../lib/mobileDepthPager';
+import {
+  AgentIcon,
+  CalendarIcon,
+  GraduationCapIcon,
+  LearningIcon,
+  MailIcon,
+  NoteIcon,
+  StreamIcon,
+} from './Icons';
+
+const PAGE_ICONS: Record<MobileDepthPageId, (props: SVGProps<SVGSVGElement>) => ReactNode> = {
+  calendar: CalendarIcon,
+  today: StreamIcon,
+  email: MailIcon,
+  notes: NoteIcon,
+  uni: GraduationCapIcon,
+  learning: LearningIcon,
+  ai: AgentIcon,
+};
+
+const BOTTOM_EDGE_ZONE_PX = 76;
 
 export interface MobileDepthPagerProps {
   activeIndex: number;
@@ -35,7 +64,10 @@ export function MobileDepthPager({
   accountOverlay,
   slides,
 }: MobileDepthPagerProps) {
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number; nearBottom: boolean } | null>(null);
+  const pillTouchStartYRef = useRef<number | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [isPagePillOpen, setIsPagePillOpen] = useState(false);
   const clampedActive = clampMobilePageIndex(activeIndex);
 
   useEffect(() => {
@@ -59,7 +91,11 @@ export function MobileDepthPager({
       touchStartRef.current = null;
       return;
     }
-    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+    const rect = stageRef.current?.getBoundingClientRect();
+    const nearBottom = rect
+      ? touch.clientY >= rect.bottom - BOTTOM_EDGE_ZONE_PX
+      : false;
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY, nearBottom };
   };
 
   const handleTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
@@ -70,6 +106,10 @@ export function MobileDepthPager({
     if (!touch) return;
     const dx = touch.clientX - start.x;
     const dy = touch.clientY - start.y;
+    if (isUpwardBottomEdgeSwipe(dx, dy, start.nearBottom)) {
+      setIsPagePillOpen(true);
+      return;
+    }
     const nextIndex = resolveSwipeNavigation(dx, dy, clampedActive);
     if (nextIndex !== clampedActive) {
       onSelectIndex(nextIndex);
@@ -125,6 +165,7 @@ export function MobileDepthPager({
       </header>
 
       <div
+        ref={stageRef}
         className="mobile-depth-stage"
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
@@ -154,6 +195,49 @@ export function MobileDepthPager({
           );
         })}
       </div>
+
+      {isPagePillOpen && (
+        <nav
+          className="mobile-page-pill"
+          aria-label="Jump to page"
+          onTouchStart={(event) => {
+            const touch = event.touches[0];
+            pillTouchStartYRef.current = touch ? touch.clientY : null;
+          }}
+          onTouchEnd={(event) => {
+            const startY = pillTouchStartYRef.current;
+            pillTouchStartYRef.current = null;
+            const touch = event.changedTouches[0];
+            if (startY !== null && touch && touch.clientY - startY > 30) {
+              setIsPagePillOpen(false);
+            }
+          }}
+          onTouchCancel={() => {
+            pillTouchStartYRef.current = null;
+          }}
+        >
+          {MOBILE_DEPTH_PAGES.map((page, index) => {
+            const Icon = PAGE_ICONS[page.id];
+            const isActive = index === clampedActive;
+            return (
+              <button
+                key={page.id}
+                type="button"
+                className={`mobile-page-pill-item ${isActive ? 'is-active' : ''}`}
+                aria-label={page.label}
+                aria-current={isActive ? 'page' : undefined}
+                title={page.label}
+                onClick={() => {
+                  onSelectIndex(index);
+                  setIsPagePillOpen(false);
+                }}
+              >
+                <Icon width={17} height={17} />
+              </button>
+            );
+          })}
+        </nav>
+      )}
     </div>
   );
 }
