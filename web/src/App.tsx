@@ -22,6 +22,9 @@ import {
 import { ChecklistCard } from './features/dashboard/ChecklistCard';
 import { CommandPalette, type CommandItem } from './shared/components/CommandPalette';
 import { DailyNoteCard } from './features/dashboard/DailyNoteCard';
+import { AgentProposalsCard } from './features/dashboard/AgentProposalsCard';
+import { EmailDigestCard } from './features/email/EmailDigestCard';
+import { EmailSummariesPage } from './features/email/EmailSummariesPage';
 import { StudyNextCard } from './features/dashboard/StudyNextCard';
 import { ChevronLeftIcon, ChevronRightIcon } from './shared/components/Icons';
 import { LearnSourcePickerModal } from './features/learning/LearnSourcePickerModal';
@@ -98,6 +101,7 @@ import {
   type UpdateEventInput,
 } from './features/calendar/calendarClient';
 import { eventOccursOnDateKey } from './shared/lib/dateTime';
+import { usePendingProposals } from './features/email/usePendingProposals';
 import {
   createDailyCheckItem,
   deleteDailyCheckItem,
@@ -209,6 +213,7 @@ function readInitialView(): AppView {
     return 'learning';
   }
   if (window.location.hash === '#notes') return 'notes';
+  if (window.location.hash === '#email') return 'email';
   return 'dashboard';
 }
 
@@ -521,6 +526,23 @@ export function App() {
     }
   }, []);
 
+  const refreshAfterProposalApplied = useCallback(async () => {
+    await Promise.all([reloadEvents(), loadUniversityData()]);
+  }, [reloadEvents, loadUniversityData]);
+
+  const {
+    pendingProposals,
+    proposalsLoading,
+    proposalsLoadError,
+    loadPendingProposals,
+    handleApproveProposal,
+    handleRejectProposal,
+  } = usePendingProposals({
+    scopeKey: profile?.id ?? null,
+    onApproveApplied: refreshAfterProposalApplied,
+    announce,
+  });
+
   const loadLearningCurriculums = useCallback(async () => {
     setLearningLoading(true);
     try {
@@ -579,6 +601,7 @@ export function App() {
                 .catch(() => undefined)
                 .then(() => loadCalendarData()),
               loadLearningCurriculums().catch(() => undefined),
+              loadPendingProposals(),
             ]);
           }
         }
@@ -596,6 +619,7 @@ export function App() {
     loadAccountSecurityData,
     loadCalendarData,
     loadLearningCurriculums,
+    loadPendingProposals,
     loadUniversityData,
     setTheme,
   ]);
@@ -734,6 +758,7 @@ export function App() {
           .catch(() => undefined)
           .then(() => loadCalendarData()),
         loadLearningCurriculums().catch(() => undefined),
+        loadPendingProposals(),
       ]);
     } catch {
       // Non-fatal; individual views can refresh
@@ -765,6 +790,7 @@ export function App() {
       'university',
       'learning',
       'notes',
+      'email',
       'account',
     ];
     const prevIdx = viewOrder.indexOf(activeViewRef.current);
@@ -795,6 +821,8 @@ export function App() {
     if (isMobileViewport) {
       if (view === 'account') {
         setIsMobileAccountOpen(true);
+      } else if (view === 'email') {
+        setIsMobileAccountOpen(false);
       } else {
         setIsMobileAccountOpen(false);
         const targetIndex =
@@ -823,9 +851,11 @@ export function App() {
                   : '#learning'
               : view === 'notes'
                 ? '#notes'
-                : selectedDateKeyRef.current === todayKey
-                  ? ''
-                  : `#day/${selectedDateKeyRef.current}`;
+                : view === 'email'
+                  ? '#email'
+                  : selectedDateKeyRef.current === todayKey
+                    ? ''
+                    : `#day/${selectedDateKeyRef.current}`;
       window.history.replaceState(
         null,
         '',
@@ -900,6 +930,7 @@ export function App() {
   const [selectedChatModelId, setSelectedChatModelId] = useState<string | null>(null);
   const [chatEnableWebSearch, setChatEnableWebSearch] = useState(true);
   const [chatAllowWriteTools, setChatAllowWriteTools] = useState(true);
+  const [chatEnableEmailRead, setChatEnableEmailRead] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [desktopChatMode, setDesktopChatMode] = useState(() => loadDesktopChatMode());
   const effectiveDesktopChatMode = resolveEffectiveDesktopChatMode(
@@ -1309,6 +1340,7 @@ export function App() {
           attachmentIds: attachments.map((a) => a.id),
           enableWebSearch: chatEnableWebSearch,
           allowWriteTools: chatAllowWriteTools,
+          enableEmailRead: chatEnableEmailRead,
           signal: controller.signal,
           onThread: (thread) => {
             setActiveChatThreadId(thread.id);
@@ -1374,15 +1406,18 @@ export function App() {
         setChatStreaming(false);
         setChatStatusText(null);
         void refreshChatThreads();
+        void loadPendingProposals();
       }
     },
     [
       activeChatThreadId,
       chatAllowWriteTools,
+      chatEnableEmailRead,
       chatEnableWebSearch,
       chatMessages,
       chatScope.courseId,
       chatStreaming,
+      loadPendingProposals,
       refreshChatThreads,
       refreshAiDomain,
       selectedChatModelId,
@@ -2994,6 +3029,7 @@ export function App() {
       onSignOut={() => void handleSignOut()}
       onRefreshHealth={refreshHealth}
       onAnnounce={announce}
+      onRefreshProposals={loadPendingProposals}
     />
   );
 
@@ -3036,6 +3072,15 @@ export function App() {
       data-keyboard-open={isKeyboardOpen ? 'true' : undefined}
     >
       {isMobileViewport ? (
+        activeView === 'email' ? (
+          <div className="app-view-pane email-summaries-mobile">
+            <EmailSummariesPage
+              todayKey={todayKey}
+              onBackToDashboard={() => navigateTo('dashboard')}
+              onAnnounce={announce}
+            />
+          </div>
+        ) : (
         <MobileDepthPager
           activeIndex={mobilePageIndex}
           visitedIndices={mobileVisitedIndices}
@@ -3072,6 +3117,9 @@ export function App() {
                   onImportIcs={handleImportIcs}
                   onExportIcs={handleExportIcs}
                   onToggleExpanded={setIsCalendarExpanded}
+                  pendingProposals={pendingProposals}
+                  onApproveProposal={handleApproveProposal}
+                  onRejectProposal={handleRejectProposal}
                   onOpenLinkedNote={(target) => {
                     setPendingNoteTarget(target);
                     handleSelectMobilePage(getMobilePageIndexById('notes'));
@@ -3151,29 +3199,46 @@ export function App() {
                   }}
                   onSaveNote={handleSaveDailyNote}
                 />
+                <StudyNextCard
+                  refreshKey={learningRefreshKey + quizRefreshKey + flashcardRefreshKey}
+                  onOpenUniversityItem={(courseId, itemId) =>
+                    openUniversityView(courseId, itemId)
+                  }
+                  onOpenLearningTopic={(curriculumId) =>
+                    openLearningView(curriculumId, 'curriculums')
+                  }
+                  onOpenReviewQueue={() => openLearningView(undefined, 'review')}
+                  onStartLearn={(scope, title, autoPrompt) =>
+                    void handleStartLearnDirect(scope, title, autoPrompt)
+                  }
+                  onLaunchQuiz={(quizId) =>
+                    void studyLauncher.launchQuiz(quizId)
+                  }
+                  onLaunchFlashcardDeck={(deckId) =>
+                    void studyLauncher.launchFlashcardDeck(deckId)
+                  }
+                  onAnnounce={announce}
+                />
+                <AgentProposalsCard
+                  proposals={pendingProposals}
+                  loading={proposalsLoading}
+                  loadError={proposalsLoadError}
+                  onRetry={loadPendingProposals}
+                  onApprove={handleApproveProposal}
+                  onReject={handleRejectProposal}
+                />
               </>
             ),
-            study: (
-              <StudyNextCard
-                refreshKey={learningRefreshKey + quizRefreshKey + flashcardRefreshKey}
-                onOpenUniversityItem={(courseId, itemId) =>
-                  openUniversityView(courseId, itemId)
-                }
-                onOpenLearningTopic={(curriculumId) =>
-                  openLearningView(curriculumId, 'curriculums')
-                }
-                onOpenReviewQueue={() => openLearningView(undefined, 'review')}
-                onStartLearn={(scope, title, autoPrompt) =>
-                  void handleStartLearnDirect(scope, title, autoPrompt)
-                }
-                onLaunchQuiz={(quizId) =>
-                  void studyLauncher.launchQuiz(quizId)
-                }
-                onLaunchFlashcardDeck={(deckId) =>
-                  void studyLauncher.launchFlashcardDeck(deckId)
-                }
-                onAnnounce={announce}
-              />
+            email: (
+              <div className="email-summaries-mobile">
+                <EmailSummariesPage
+                  todayKey={todayKey}
+                  onBackToDashboard={() =>
+                    handleSelectMobilePage(DEFAULT_MOBILE_PAGE_INDEX)
+                  }
+                  onAnnounce={announce}
+                />
+              </div>
             ),
             notes: (
               <div className="mobile-notes-slide-wrap">
@@ -3205,6 +3270,9 @@ export function App() {
                 timeFormat={preferences.timeFormat}
                 onBackToDashboard={() => handleSelectMobilePage(DEFAULT_MOBILE_PAGE_INDEX)}
                 onSelectDate={(nextDate) => selectDay(nextDate, false)}
+                pendingProposals={pendingProposals}
+                onApproveProposal={handleApproveProposal}
+                onRejectProposal={handleRejectProposal}
                 onCreateCourse={handleCreateUniversityCourse}
                 onUpdateCourse={handleUpdateUniversityCourse}
                 onUpdateCourseGrading={handleUpdateUniversityCourseGrading}
@@ -3371,6 +3439,7 @@ export function App() {
                 defaultVisionModelId={aiConfig?.defaultVisionModelId ?? null}
                 enableWebSearch={chatEnableWebSearch}
                 allowWriteTools={chatAllowWriteTools}
+                enableEmailRead={chatEnableEmailRead}
                 messages={chatMessages}
                 threads={chatThreads}
                 activeThreadId={activeChatThreadId}
@@ -3391,6 +3460,7 @@ export function App() {
                 onSelectModel={(id) => setSelectedChatModelId(id)}
                 onToggleWebSearch={() => setChatEnableWebSearch((prev) => !prev)}
                 onToggleWriteTools={() => setChatAllowWriteTools((prev) => !prev)}
+                onToggleEmailRead={() => setChatEnableEmailRead((prev) => !prev)}
                 onSend={(prompt, attachments) => void handleSendChat(prompt, attachments)}
                 onStop={handleStopChat}
                 onOpenSettings={() => {
@@ -3409,6 +3479,7 @@ export function App() {
             ),
           }}
         />
+        )
       ) : (
       <>
       <TopBar
@@ -3467,6 +3538,7 @@ export function App() {
             onSignOut={() => void handleSignOut()}
             onRefreshHealth={refreshHealth}
             onAnnounce={announce}
+            onRefreshProposals={loadPendingProposals}
           />
         ) : activeView === 'university' ? (
           <UniversityPage
@@ -3482,6 +3554,9 @@ export function App() {
             timeFormat={preferences.timeFormat}
             onBackToDashboard={() => navigateTo('dashboard')}
             onSelectDate={(nextDate) => selectDay(nextDate, false)}
+            pendingProposals={pendingProposals}
+            onApproveProposal={handleApproveProposal}
+            onRejectProposal={handleRejectProposal}
             onCreateCourse={handleCreateUniversityCourse}
             onUpdateCourse={handleUpdateUniversityCourse}
             onUpdateCourseGrading={handleUpdateUniversityCourseGrading}
@@ -3681,6 +3756,12 @@ export function App() {
               onAnnounce={announce}
             />
           </Suspense>
+        ) : activeView === 'email' ? (
+          <EmailSummariesPage
+            todayKey={todayKey}
+            onBackToDashboard={() => navigateTo('dashboard')}
+            onAnnounce={announce}
+          />
         ) : (
           <div className="dashboard-container bento-dashboard">
             <aside className="bento-left-rail context-rail" aria-label="Calendar and today timeline">
@@ -3705,6 +3786,9 @@ export function App() {
                   onImportIcs={handleImportIcs}
                   onExportIcs={handleExportIcs}
                   onToggleExpanded={setIsCalendarExpanded}
+                  pendingProposals={pendingProposals}
+                  onApproveProposal={handleApproveProposal}
+                  onRejectProposal={handleRejectProposal}
                   onOpenLinkedNote={(target) => {
                     setPendingNoteTarget(target);
                     navigateTo('notes');
@@ -3988,6 +4072,17 @@ export function App() {
               </div>
 
               <div data-mobile-section="stream">
+                <EmailDigestCard
+                  dateKey={selectedDateKey}
+                  todayKey={todayKey}
+                  dateLabel={selectedDateLabel}
+                  isToday={isViewingToday}
+                  onOpenSummaries={() => navigateTo('email')}
+                  onAnnounce={announce}
+                />
+              </div>
+
+              <div data-mobile-section="stream">
                 <DailyNoteCard
                   dateKey={selectedDateKey}
                   dateLabel={selectedDateLabel}
@@ -4006,6 +4101,17 @@ export function App() {
                     navigateTo('notes');
                   }}
                   onSaveNote={handleSaveDailyNote}
+                />
+              </div>
+
+              <div data-mobile-section="stream">
+                <AgentProposalsCard
+                  proposals={pendingProposals}
+                  loading={proposalsLoading}
+                  loadError={proposalsLoadError}
+                  onRetry={loadPendingProposals}
+                  onApprove={handleApproveProposal}
+                  onReject={handleRejectProposal}
                 />
               </div>
 
@@ -4038,6 +4144,7 @@ export function App() {
         defaultVisionModelId={aiConfig?.defaultVisionModelId ?? null}
         enableWebSearch={chatEnableWebSearch}
         allowWriteTools={chatAllowWriteTools}
+        enableEmailRead={chatEnableEmailRead}
         messages={chatMessages}
         threads={chatThreads}
         activeThreadId={activeChatThreadId}
@@ -4060,6 +4167,7 @@ export function App() {
         onSelectModel={(id) => setSelectedChatModelId(id)}
         onToggleWebSearch={() => setChatEnableWebSearch((prev) => !prev)}
         onToggleWriteTools={() => setChatAllowWriteTools((prev) => !prev)}
+        onToggleEmailRead={() => setChatEnableEmailRead((prev) => !prev)}
         onSend={(prompt, attachments) => void handleSendChat(prompt, attachments)}
         onStop={handleStopChat}
         onOpenSettings={() => {

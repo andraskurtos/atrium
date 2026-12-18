@@ -55,6 +55,9 @@ import {
 } from '../../shared/components/Icons';
 import { LocalStatusCard } from '../dashboard/LocalStatusCard';
 import { VoiceSettingsCard } from '../chat/VoiceSettingsCard';
+import { EmailSettingsCard } from '../email/EmailSettingsCard';
+import { EmailDigestScheduleCard } from '../email/EmailDigestScheduleCard';
+import { EmailExtractionScheduleCard } from '../email/EmailExtractionScheduleCard';
 import { errorMessage } from '../../shared/lib/errorMessage';
 
 interface AccountPageProps {
@@ -96,6 +99,7 @@ interface AccountPageProps {
   onSignOut: () => void;
   onRefreshHealth: () => void;
   onAnnounce: (message: string) => void;
+  onRefreshProposals: () => Promise<void> | void;
 }
 
 const COMMON_TIMEZONES = [
@@ -178,6 +182,7 @@ export function AccountPage({
   onSignOut,
   onRefreshHealth,
   onAnnounce,
+  onRefreshProposals,
 }: AccountPageProps) {
   const isOwner = profile.role === 'Owner';
 
@@ -1522,6 +1527,13 @@ export function AccountPage({
             </li>
           </ul>
         </section>
+
+        <EmailSettingsCard onAnnounce={onAnnounce} />
+        <EmailDigestScheduleCard onAnnounce={onAnnounce} />
+        <EmailExtractionScheduleCard
+          onAnnounce={onAnnounce}
+          onProposalsChanged={onRefreshProposals}
+        />
 
         <section className="card" aria-labelledby="defaults-ai-heading">
           <div className="card-header">

@@ -32,6 +32,8 @@ Read this file first before exploring the repository. It is designed so you can 
 | **Personal Knowledge Graph** | `Learning/KnowledgeGraph*` | `Knowledge/Knowledge*.cs` | `learning/KnowledgeMapView.tsx`, `learning/knowledgeGraph*` | `types/knowledgeGraph.ts`, `styles/knowledge-graph.css` | `KnowledgeGraphServiceTests`, `KnowledgeGraphExtractionTests`, `KnowledgeGraphToolsAndMcpTests`, `web/tests/knowledge-graph` |
 | **AI Chat, Web Tools, Plots, Voice** | `Chat/`, `plot-runner/` | `Chat/` | `chat/` | `types/ai.ts`, `styles/chat.css`, `styles/voice.css` | `ChatEndpointsTests`, `AiConfigAndAttachmentsTests`, `WebToolsTests`, `PlotRunnerTests`, `VoiceEndpointsTests`, `plot-runner/test_plot_runner.py`, `web/tests/voice-helpers` |
 | **Knowledge Indexing & MCP (`/mcp`)** | `Knowledge/`, `Mcp/AtriumMcpTools.cs` | `Knowledge/` | *(cross-cutting)* | — | `KnowledgeAndMcpTests`, `ArtifactTextExtractionTests` |
+| **Email Mailboxes (IMAP read-only)** | `Email/` | `Email/` | `email/` | `types/email.ts`, `styles/email.css` | `EmailMailboxTests`, `EmailReadChatTests`, `web/tests/email-helpers` |
+| **Agent Proposals (suggestion write path)** | `Proposals/` | `Proposals/` | `email/proposalsClient.ts`, `dashboard/AgentProposalsCard.tsx` | `types/email.ts`, `styles/email.css` | `AgentProposalsTests`, `web/tests/email-proposals` |
 | **App Shell, Mobile UI & Shared Hooks** | `Program.cs`, `Health/` | — | `App.tsx`, `shared/` | `types/core.ts`, `styles/tokens.css`, `styles/base.css`, `styles/mobile-guard.css` | `HealthEndpointTests`, `StaticSpaServingTests`, `web/tests/mobile-ui` |
 
 Full route, entity, migration, and MCP tool inventory: [`docs/architecture/codebase-map.md`](docs/architecture/codebase-map.md).
@@ -47,6 +49,7 @@ Functional overview of all modules: [`docs/architecture/modules.md`](docs/archit
   - Always scope DB queries by authenticated `userId` (except explicit household-shared resources like canonical ingredients, shared recipes, or Owner AI/voice config when opted in).
   - Every PAT-accessible endpoint and MCP tool MUST enforce both `AuthConstants.AllowedScopes` and per-note/folder `effectiveAllowAgentRead`.
   - Encrypt persisted third-party API keys via `SecretProtector`; never return raw secrets in DTOs.
+  - **Email & proposals (read-only, suggestion-based):** IMAP access is read-only with no SMTP anywhere; raw email bodies are never persisted or logged; mailbox app passwords are `SecretProtector`-encrypted and never returned (`HasPassword` only); `/api/email/*` and `/api/proposals/*` are `HumanJwtOnlyPolicy`; chat email tools are gated by `EnableEmailRead` / `AllowEmailSuggestions` (both default off) and excluded from the Learn harness; only an explicitly approved `AgentProposal` may mutate calendar/university data (approve is the sole write path, with room/location mapping to the activity's default location + linked calendar event location).
 - **Incremental Decomposition:** When making non-trivial changes in a >1,500-line file, extract cohesive helpers or subcomponents into the same feature folder instead of growing the monolith further.
 
 ---

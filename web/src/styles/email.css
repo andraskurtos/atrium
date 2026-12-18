@@ -1,0 +1,506 @@
+/* ========================
+   Email Mailbox Settings Card
+   ======================== */
+.email-settings-intro {
+  margin: 0 0 var(--space-3);
+}
+
+.email-mailbox-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.email-mailbox-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-subtle);
+  flex-wrap: wrap;
+}
+
+.email-mailbox-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.email-mailbox-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.email-mailbox-heading .meta-text {
+  overflow-wrap: anywhere;
+}
+
+.email-mailbox-toggles {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.email-toggle,
+.email-checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.email-mailbox-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.email-test-status {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.email-test-status.is-success {
+  color: var(--ok);
+}
+
+.email-test-status.is-failure {
+  color: var(--danger);
+}
+
+.email-mailbox-dialog {
+  width: min(94vw, 560px);
+}
+
+.email-mailbox-dialog .settings-form {
+  gap: var(--space-3);
+}
+
+/* ========================
+   Agent Proposals (Proposal Record)
+   ======================== */
+.proposal-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.proposal-group-label {
+  margin: 0;
+}
+
+.proposal-change-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.proposal-change-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-size: 0.8125rem;
+}
+
+.proposal-field {
+  min-width: 84px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.proposal-diff {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.proposal-before {
+  color: var(--text-muted);
+  text-decoration: line-through;
+  overflow-wrap: anywhere;
+}
+
+.proposal-arrow {
+  color: var(--text-faint);
+}
+
+.proposal-after {
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.proposal-error {
+  margin: 0 0 var(--space-2);
+  color: var(--danger);
+}
+
+.proposal-load-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* ========================
+   Inline Proposal Badges (Calendar & University)
+   ======================== */
+.proposal-badge {
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+}
+
+.proposal-badge:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.proposal-badge-panel {
+  flex: 1 0 100%;
+  width: 100%;
+  min-width: 0;
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  cursor: default;
+}
+
+.proposal-badge-heading {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.proposal-badge-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.proposal-badge-item:first-of-type {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.proposal-badge-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.proposal-badge-summary {
+  margin: 0;
+}
+
+.proposal-badge-diff {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.proposal-badge-diff-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-size: 0.8125rem;
+}
+
+.proposal-badge-field {
+  min-width: 84px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.proposal-badge-values {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.proposal-badge-before {
+  color: var(--text-muted);
+  text-decoration: line-through;
+  overflow-wrap: anywhere;
+}
+
+.proposal-badge-arrow {
+  color: var(--text-faint);
+}
+
+.proposal-badge-after {
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.proposal-badge-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.proposal-badge-error {
+  margin: 0;
+  color: var(--danger);
+}
+
+.email-schedule-grid {
+  margin-bottom: var(--space-3);
+}
+
+.email-schedule-toggle {
+  border: 0;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.email-schedule-toggle .field-label {
+  padding: 0;
+  margin-bottom: var(--space-1);
+}
+
+.email-digest-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.email-digest-summary {
+  margin: 0;
+}
+
+.email-digest-fallback {
+  margin: 0;
+}
+
+.email-digest-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.email-digest-item {
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.email-digest-item-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.email-digest-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.email-digest-category {
+  flex-shrink: 0;
+}
+
+.email-digest-urgency {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.email-digest-urgency.is-high {
+  background-color: var(--danger-soft);
+  color: var(--danger);
+}
+
+.email-digest-urgency.is-medium {
+  background-color: var(--warn-soft);
+  color: var(--warn);
+}
+
+.email-digest-urgency.is-low {
+  background-color: var(--surface-muted);
+  color: var(--text-muted);
+}
+
+.email-digest-item-title {
+  display: block;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.email-digest-item-summary {
+  display: block;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.email-digest-item-toggle {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.email-digest-item-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.email-digest-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.email-digest-empty {
+  margin: 0;
+}
+
+.email-digest-error {
+  margin: 0;
+  color: var(--danger);
+}
+
+.email-summaries-page {
+  min-width: 0;
+}
+
+.email-summaries-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.email-summaries-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.email-summaries-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.email-summaries-day {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.email-summaries-digest {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.email-summaries-mobile {
+  width: 100%;
+}
+
+@media (max-width: 767px) {
+  .email-summaries-mobile .page-container {
+    padding: var(--space-4);
+  }
+}
+
+.email-extraction-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.email-extraction-run-status {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.email-extraction-errors {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+  color: var(--danger);
+  font-size: 0.8125rem;
+}

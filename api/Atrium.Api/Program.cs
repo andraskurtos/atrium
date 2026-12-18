@@ -4,12 +4,14 @@ using Atrium.Api.Auth;
 using Atrium.Api.Chat;
 using Atrium.Api.Data;
 using Atrium.Api.Data.Entities;
+using Atrium.Api.Email;
 using Atrium.Api.Endpoints;
 using Atrium.Api.Health;
 using Atrium.Api.Knowledge;
 using Atrium.Api.Learning;
 using Atrium.Api.Mcp;
 using Atrium.Api.Notes;
+using Atrium.Api.Proposals;
 using Atrium.Api.Recipes;
 using Atrium.Api.Storage;
 using Microsoft.AspNetCore.Authentication;
@@ -67,7 +69,13 @@ builder.Services.AddScoped<ChatAttachmentService>();
 builder.Services.AddSingleton<SafeHttpFetcher>();
 builder.Services.AddScoped<WebToolsService>();
 builder.Services.AddScoped<PlotRunnerService>();
+builder.Services.AddScoped<EmailChatToolExecutor>();
 builder.Services.AddScoped<OpenAiChatService>();
+builder.Services.AddScoped<IImapConnectionService, MailKitImapConnectionService>();
+builder.Services.AddScoped<EmailReadService>();
+builder.Services.AddScoped<EmailDigestService>();
+builder.Services.AddScoped<EmailChangeExtractionService>();
+builder.Services.AddScoped<ProposalService>();
 builder.Services.AddHttpClient(PlotRunnerService.HttpClientName, client =>
 {
     client.Timeout = TimeSpan.FromSeconds(70);
@@ -89,6 +97,8 @@ builder.Services.AddHttpClient(SafeHttpFetcher.HttpClientName, client =>
 });
 builder.Services.AddHostedService<ArtifactTextBackfillService>();
 builder.Services.AddHostedService<KnowledgeGraphExtractionWorker>();
+builder.Services.AddHostedService<EmailDigestWorker>();
+builder.Services.AddHostedService<EmailChangeExtractionWorker>();
 builder.Services.AddHttpContextAccessor();
 builder.Services
     .AddMcpServer()
@@ -290,6 +300,10 @@ app.MapKnowledgeEndpoints();
 app.MapAiConfigEndpoints();
 app.MapVoiceEndpoints();
 app.MapChatEndpoints();
+app.MapEmailEndpoints();
+app.MapEmailDigestEndpoints();
+app.MapEmailExtractionEndpoints();
+app.MapProposalEndpoints();
 app.MapMcp("/mcp").RequireAuthorization(AuthConstants.AgentPatOnlyPolicy);
 
 var configuredDistPath = builder.Configuration["Atrium:WebDistPath"];

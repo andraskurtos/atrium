@@ -23,6 +23,82 @@ namespace Atrium.Api.Data.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Atrium.Api.Data.Entities.AgentProposal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ChangesJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("changes_json");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_at");
+
+                    b.Property<Guid?>("SourceMailboxId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_mailbox_id");
+
+                    b.Property<string>("SourceSender")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("source_sender");
+
+                    b.Property<string>("SourceSnippet")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("source_snippet");
+
+                    b.Property<string>("SourceSubject")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("source_subject");
+
+                    b.Property<string>("SourceType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source_type");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("pending")
+                        .HasColumnName("status");
+
+                    b.Property<Guid?>("TargetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_id");
+
+                    b.Property<string>("TargetType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("target_type");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("UserId", "Status");
+
+                    b.ToTable("agent_proposals", (string)null);
+                });
+
             modelBuilder.Entity("Atrium.Api.Data.Entities.AgentToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -744,6 +820,216 @@ namespace Atrium.Api.Data.Migrations
                         .HasDatabaseName("ix_daily_notes_user_date");
 
                     b.ToTable("daily_notes", (string)null);
+                });
+
+            modelBuilder.Entity("Atrium.Api.Data.Entities.EmailMailbox", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Host")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("host");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("label");
+
+                    b.Property<DateTimeOffset?>("LastSyncAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_sync_at");
+
+                    b.Property<string>("PasswordEncrypted")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("password_encrypted");
+
+                    b.Property<int>("Port")
+                        .HasColumnType("integer")
+                        .HasColumnName("port");
+
+                    b.Property<bool>("SuggestionsEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("suggestions_enabled");
+
+                    b.Property<bool>("SummariesEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("summaries_enabled");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<bool>("UseSsl")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("use_ssl");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("username");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("email_mailboxes", (string)null);
+                });
+
+            modelBuilder.Entity("Atrium.Api.Data.Entities.EmailDigest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateOnly>("DateKey")
+                        .HasColumnType("date")
+                        .HasColumnName("date_key");
+
+                    b.Property<DateTimeOffset>("GeneratedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("generated_at");
+
+                    b.Property<string>("ItemsJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("items_json");
+
+                    b.Property<string>("OverallSummary")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("overall_summary");
+
+                    b.Property<string>("Trigger")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("trigger");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("UserId", "DateKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_email_digests_user_date_key");
+
+                    b.ToTable("email_digests", (string)null);
+                });
+
+            modelBuilder.Entity("Atrium.Api.Data.Entities.EmailSettings", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("DigestEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("digest_enabled");
+
+                    b.Property<string>("DigestFrequency")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("digest_frequency");
+
+                    b.Property<int>("DigestIntervalHours")
+                        .HasColumnType("integer")
+                        .HasColumnName("digest_interval_hours");
+
+                    b.Property<DateTimeOffset?>("DigestLastRunAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("digest_last_run_at");
+
+                    b.Property<TimeOnly>("DigestTime")
+                        .HasColumnType("time")
+                        .HasColumnName("digest_time");
+
+                    b.Property<string>("ExcludedCategoriesJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("excluded_categories_json");
+
+                    b.Property<bool>("ExtractionEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("extraction_enabled");
+
+                    b.Property<string>("ExtractionFrequency")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("extraction_frequency");
+
+                    b.Property<int>("ExtractionIntervalHours")
+                        .HasColumnType("integer")
+                        .HasColumnName("extraction_interval_hours");
+
+                    b.Property<DateTimeOffset?>("ExtractionLastRunAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("extraction_last_run_at");
+
+                    b.Property<TimeOnly>("ExtractionTime")
+                        .HasColumnType("time")
+                        .HasColumnName("extraction_time");
+
+                    b.Property<int>("ImportanceWindowDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("importance_window_days");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_email_settings_user_id");
+
+                    b.ToTable("email_settings", (string)null);
                 });
 
             modelBuilder.Entity("Atrium.Api.Data.Entities.Ingredient", b =>
@@ -3254,6 +3540,17 @@ namespace Atrium.Api.Data.Migrations
                     b.ToTable("user_preferences", (string)null);
                 });
 
+            modelBuilder.Entity("Atrium.Api.Data.Entities.AgentProposal", b =>
+                {
+                    b.HasOne("Atrium.Api.Data.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Atrium.Api.Data.Entities.AgentToken", b =>
                 {
                     b.HasOne("Atrium.Api.Data.Entities.User", "User")
@@ -3474,6 +3771,39 @@ namespace Atrium.Api.Data.Migrations
                 });
 
             modelBuilder.Entity("Atrium.Api.Data.Entities.DailyNote", b =>
+                {
+                    b.HasOne("Atrium.Api.Data.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Atrium.Api.Data.Entities.EmailDigest", b =>
+                {
+                    b.HasOne("Atrium.Api.Data.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Atrium.Api.Data.Entities.EmailMailbox", b =>
+                {
+                    b.HasOne("Atrium.Api.Data.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Atrium.Api.Data.Entities.EmailSettings", b =>
                 {
                     b.HasOne("Atrium.Api.Data.Entities.User", "User")
                         .WithMany()

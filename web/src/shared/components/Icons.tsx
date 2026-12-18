@@ -251,7 +251,30 @@ export function NoteIcon(props: IconProps) {
 
 
 
-export function ChatIcon({ className }: IconProps) {
+export function MailIcon(props: IconProps) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
+      <rect
+        x="2.25"
+        y="3.75"
+        width="11.5"
+        height="8.5"
+        rx="1.5"
+        stroke="currentColor"
+        strokeWidth="1.4"
+      />
+      <path
+        d="M2.75 5L8 8.5L13.25 5"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function ChatIcon({ className, ...props }: IconProps) {
   return (
     <svg
       width="16"
@@ -264,6 +287,7 @@ export function ChatIcon({ className }: IconProps) {
       strokeLinejoin="round"
       className={className}
       aria-hidden="true"
+      {...props}
     >
       <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
       <path d="M8 9h8" />

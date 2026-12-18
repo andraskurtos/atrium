@@ -1,7 +1,7 @@
 export type MobileDepthPageId =
   | 'calendar'
   | 'today'
-  | 'study'
+  | 'email'
   | 'notes'
   | 'uni'
   | 'learning'
@@ -16,7 +16,7 @@ export interface MobileDepthPageDef {
 export const MOBILE_DEPTH_PAGES: readonly MobileDepthPageDef[] = [
   { id: 'calendar', label: 'Calendar', shortLabel: 'Cal' },
   { id: 'today', label: 'Today', shortLabel: 'Today' },
-  { id: 'study', label: 'Study Next', shortLabel: 'Study' },
+  { id: 'email', label: 'Email', shortLabel: 'Email' },
   { id: 'notes', label: 'Notes', shortLabel: 'Notes' },
   { id: 'uni', label: 'University', shortLabel: 'Uni' },
   { id: 'learning', label: 'Learning', shortLabel: 'Learn' },
@@ -24,6 +24,15 @@ export const MOBILE_DEPTH_PAGES: readonly MobileDepthPageDef[] = [
 ] as const;
 
 export const DEFAULT_MOBILE_PAGE_INDEX = 1;
+
+export function isUpwardBottomEdgeSwipe(
+  deltaX: number,
+  deltaY: number,
+  startedNearBottom: boolean,
+  thresholdPx = 30,
+): boolean {
+  return startedNearBottom && deltaY < -thresholdPx && Math.abs(deltaY) > Math.abs(deltaX);
+}
 
 export function clampMobilePageIndex(index: number): number {
   if (!Number.isFinite(index)) return DEFAULT_MOBILE_PAGE_INDEX;

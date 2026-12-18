@@ -24,6 +24,7 @@ import {
   resolveEffectiveDesktopChatMode,
 } from './chatModeHelpers';
 import { ChatMessageBubble } from './ChatMessageBubble';
+import { ChatOptionsMenu } from './ChatOptionsMenu';
 
 interface ChatSidebarProps {
   isOpen: boolean;
@@ -38,6 +39,7 @@ interface ChatSidebarProps {
   defaultVisionModelId: string | null;
   enableWebSearch: boolean;
   allowWriteTools: boolean;
+  enableEmailRead: boolean;
   messages: ChatMessage[];
   threads: ChatThreadSummary[];
   activeThreadId: string | null;
@@ -54,6 +56,7 @@ interface ChatSidebarProps {
   onSelectModel: (modelId: string) => void;
   onToggleWebSearch: () => void;
   onToggleWriteTools: () => void;
+  onToggleEmailRead: () => void;
   onSend: (prompt: string, attachments: ChatAttachment[]) => void;
   onStop: () => void;
   onOpenSettings: () => void;
@@ -76,6 +79,7 @@ export function ChatSidebar({
   defaultVisionModelId,
   enableWebSearch,
   allowWriteTools,
+  enableEmailRead,
   messages,
   threads,
   activeThreadId,
@@ -92,6 +96,7 @@ export function ChatSidebar({
   onSelectModel,
   onToggleWebSearch,
   onToggleWriteTools,
+  onToggleEmailRead,
   onSend,
   onStop,
   onOpenSettings,
@@ -709,49 +714,24 @@ export function ChatSidebar({
                   </svg>
                 )}
               </button>
-              <button
-                type="button"
-                className={`chat-mode-toggle ${enableWebSearch ? 'is-active' : ''}`}
+              <ChatOptionsMenu
+                enableWebSearch={enableWebSearch}
+                allowWriteTools={allowWriteTools}
+                enableEmailRead={enableEmailRead}
                 disabled={streaming}
-                aria-pressed={enableWebSearch}
-                onClick={onToggleWebSearch}
-                title={
-                  enableWebSearch
-                    ? 'Web search enabled (click to disable)'
-                    : 'Web search disabled (click to enable)'
+                onToggleWebSearch={onToggleWebSearch}
+                onToggleWriteTools={onToggleWriteTools}
+                onToggleEmailRead={onToggleEmailRead}
+                onLearn={
+                  onOpenLearnPicker
+                    ? () =>
+                        onOpenLearnPicker(
+                          scope.courseId ? { courseIds: [scope.courseId] } : undefined,
+                        )
+                    : undefined
                 }
-              >
-                Web
-              </button>
-              <button
-                type="button"
-                className={`chat-mode-toggle ${allowWriteTools ? 'is-active' : ''}`}
-                disabled={streaming}
-                aria-pressed={allowWriteTools}
-                onClick={onToggleWriteTools}
-                title={
-                  allowWriteTools
-                    ? 'Assistant can read and create/edit items (click for Read-only)'
-                    : 'Assistant is Read-only (click to allow Read + Write)'
-                }
-              >
-                {allowWriteTools ? 'Write' : 'Read-only'}
-              </button>
-              {onOpenLearnPicker && (
-                <button
-                  type="button"
-                  className="chat-mode-toggle"
-                  disabled={!isConfigured || streaming}
-                  onClick={() =>
-                    onOpenLearnPicker(
-                      scope.courseId ? { courseIds: [scope.courseId] } : undefined,
-                    )
-                  }
-                  title="Launch structured Learn Mode with split-view textbook & diagnostic check"
-                >
-                  Learn
-                </button>
-              )}
+                learnDisabled={!isConfigured || streaming}
+              />
               {models.length > 0 && (
                 <select
                   className="chat-model-picker"

@@ -393,6 +393,15 @@ test('Task 90: full-screen mobile chat drawer fills the pager card with visual-v
   assert.doesNotMatch(pagerCss, /width:\s*100vw/);
 });
 
+test('Mobile depth pager opens a swipe-up page pill with icon shortcuts for all 7 pages', () => {
+  const pagerSrc = readWebFile('src/shared/components/MobileDepthPager.tsx');
+  assert.match(pagerSrc, /mobile-page-pill/);
+  assert.match(pagerSrc, /MOBILE_DEPTH_PAGES\.map\(\(page, index\)/);
+  assert.match(pagerSrc, /setIsPagePillOpen\(true\)/);
+  assert.match(pagerSrc, /isUpwardBottomEdgeSwipe/);
+  assert.match(pagerSrc, /setIsPagePillOpen\(false\)/);
+});
+
 test('Task 90: mobile chat overflow regression guard rejects stale chat-sidebar pager selector', () => {
   const pagerCss = readWebFile('src/styles/mobile-pager.css');
   assert.doesNotMatch(pagerCss, /\.mobile-depth-card\.is-fullpage \.chat-sidebar\s*\{/);

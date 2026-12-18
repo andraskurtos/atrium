@@ -387,7 +387,9 @@ public static class ChatEndpoints
                 supportsVision: resolvedModel.Model.SupportsVision,
                 userTimezone: userTimezone,
                 enableWebSearch: request.EnableWebSearch,
-                allowWriteTools: request.AllowWriteTools);
+                allowWriteTools: request.AllowWriteTools,
+                enableEmailRead: request.EnableEmailRead,
+                allowEmailSuggestions: request.AllowEmailSuggestions);
 
             var trimmedReply = summary.AssistantText.Trim();
             var trimmedReasoning = string.IsNullOrWhiteSpace(summary.ReasoningText) ? null : summary.ReasoningText.Trim();

@@ -3,6 +3,7 @@
    ========================================================================== */
 
 .mobile-pager-shell {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: var(--app-height, 100dvh);
@@ -10,6 +11,63 @@
   background: var(--bg);
   color: var(--text);
   overflow: hidden;
+}
+
+.mobile-page-pill {
+  position: absolute;
+  left: 50%;
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 4px);
+  transform: translate(-50%, 140%);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  max-width: calc(100% - 24px);
+  overflow-x: auto;
+  touch-action: none;
+  transition:
+    transform var(--dur-enter) var(--ease-spring),
+    opacity 220ms ease;
+}
+
+.mobile-page-pill.is-open {
+  transform: translate(-50%, 0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.mobile-page-pill-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease-spring),
+    color var(--dur-fast) var(--ease-spring);
+}
+
+.mobile-page-pill-item:hover,
+.mobile-page-pill-item:active {
+  color: var(--text);
+}
+
+.mobile-page-pill-item.is-active {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
 }
 
 .mobile-topbar {
@@ -22,42 +80,25 @@
   background: var(--bg);
 }
 
-.mobile-topbar-pill {
+.mobile-topbar-brand {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 12px;
+  gap: var(--space-2);
+  padding: 4px 10px 4px 4px;
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
-  background: var(--surface-rail);
-  border: 1px solid var(--border);
+  background: transparent;
   min-width: 0;
-}
-
-.mobile-topbar-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.mobile-topbar-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: var(--radius-pill);
-  border: none;
-  padding: 0;
-  background: var(--text-faint);
-  opacity: 0.45;
   cursor: pointer;
-  transition:
-    width var(--dur-fast) var(--ease-spring),
-    background-color var(--dur-fast) ease,
-    opacity var(--dur-fast) ease;
+  transition: background-color var(--dur-fast) var(--ease-spring);
 }
 
-.mobile-topbar-dot.is-active {
-  width: 20px;
-  background: var(--accent);
-  opacity: 1;
+.mobile-topbar-brand:hover {
+  background-color: var(--surface-rail);
+}
+
+.mobile-topbar-brand .brand-name {
+  font-size: 1rem;
 }
 
 .mobile-topbar-label {

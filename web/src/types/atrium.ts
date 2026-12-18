@@ -11,3 +11,4 @@ export * from './ai';
 export * from './study';
 export * from './learning';
 export * from './knowledgeGraph';
+export * from './email';
