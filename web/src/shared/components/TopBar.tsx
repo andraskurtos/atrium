@@ -8,6 +8,7 @@ import {
   GraduationCapIcon,
   LearningIcon,
   LogOutIcon,
+  MailIcon,
   MoonIcon,
   NoteIcon,
   SearchIcon,
@@ -59,7 +60,9 @@ export function TopBar({
           ? 'Learning'
           : activeView === 'notes'
             ? 'Notes'
-            : 'Today';
+            : activeView === 'email'
+              ? 'Email'
+              : 'Today';
   const resolvedMobileTitle = mobileTitle ?? breadcrumbLabel;
   const showUniLearnSwitcher = shouldShowUniLearnSwitcher(activeView);
 
@@ -252,6 +255,23 @@ export function TopBar({
           >
             <NoteIcon />
             <span className="topbar-nav-pill-label">Notes</span>
+          </button>
+
+          <button
+            ref={(el) => {
+              tabRefs.current.email = el;
+            }}
+            id="topbar-email-btn"
+            type="button"
+            className={`topbar-rail-pill ${
+              activeView === 'email' ? 'is-active' : ''
+            }`}
+            onClick={() => onNavigate('email')}
+            aria-current={activeView === 'email' ? 'page' : undefined}
+            title="Email summaries"
+          >
+            <MailIcon />
+            <span className="topbar-nav-pill-label">Email</span>
           </button>
         </nav>
 

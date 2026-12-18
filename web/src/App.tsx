@@ -23,6 +23,8 @@ import { ChecklistCard } from './features/dashboard/ChecklistCard';
 import { CommandPalette, type CommandItem } from './shared/components/CommandPalette';
 import { DailyNoteCard } from './features/dashboard/DailyNoteCard';
 import { AgentProposalsCard } from './features/dashboard/AgentProposalsCard';
+import { EmailDigestCard } from './features/email/EmailDigestCard';
+import { EmailSummariesPage } from './features/email/EmailSummariesPage';
 import { StudyNextCard } from './features/dashboard/StudyNextCard';
 import { ChevronLeftIcon, ChevronRightIcon } from './shared/components/Icons';
 import { LearnSourcePickerModal } from './features/learning/LearnSourcePickerModal';
@@ -216,6 +218,7 @@ function readInitialView(): AppView {
     return 'learning';
   }
   if (window.location.hash === '#notes') return 'notes';
+  if (window.location.hash === '#email') return 'email';
   return 'dashboard';
 }
 
@@ -815,6 +818,7 @@ export function App() {
       'university',
       'learning',
       'notes',
+      'email',
       'account',
     ];
     const prevIdx = viewOrder.indexOf(activeViewRef.current);
@@ -845,6 +849,8 @@ export function App() {
     if (isMobileViewport) {
       if (view === 'account') {
         setIsMobileAccountOpen(true);
+      } else if (view === 'email') {
+        setIsMobileAccountOpen(false);
       } else {
         setIsMobileAccountOpen(false);
         const targetIndex =
@@ -873,9 +879,11 @@ export function App() {
                   : '#learning'
               : view === 'notes'
                 ? '#notes'
-                : selectedDateKeyRef.current === todayKey
-                  ? ''
-                  : `#day/${selectedDateKeyRef.current}`;
+                : view === 'email'
+                  ? '#email'
+                  : selectedDateKeyRef.current === todayKey
+                    ? ''
+                    : `#day/${selectedDateKeyRef.current}`;
       window.history.replaceState(
         null,
         '',
@@ -3092,6 +3100,15 @@ export function App() {
       data-keyboard-open={isKeyboardOpen ? 'true' : undefined}
     >
       {isMobileViewport ? (
+        activeView === 'email' ? (
+          <div className="app-view-pane email-summaries-mobile">
+            <EmailSummariesPage
+              todayKey={todayKey}
+              onBackToDashboard={() => navigateTo('dashboard')}
+              onAnnounce={announce}
+            />
+          </div>
+        ) : (
         <MobileDepthPager
           activeIndex={mobilePageIndex}
           visitedIndices={mobileVisitedIndices}
@@ -3209,6 +3226,13 @@ export function App() {
                     handleSelectMobilePage(getMobilePageIndexById('notes'));
                   }}
                   onSaveNote={handleSaveDailyNote}
+                />
+                <EmailDigestCard
+                  dateKey={selectedDateKey}
+                  dateLabel={selectedDateLabel}
+                  isToday={isViewingToday}
+                  onOpenSummaries={() => navigateTo('email')}
+                  onAnnounce={announce}
                 />
                 <AgentProposalsCard
                   proposals={pendingProposals}
@@ -3483,6 +3507,7 @@ export function App() {
             ),
           }}
         />
+        )
       ) : (
       <>
       <TopBar
@@ -3758,6 +3783,12 @@ export function App() {
               onAnnounce={announce}
             />
           </Suspense>
+        ) : activeView === 'email' ? (
+          <EmailSummariesPage
+            todayKey={todayKey}
+            onBackToDashboard={() => navigateTo('dashboard')}
+            onAnnounce={announce}
+          />
         ) : (
           <div className="dashboard-container bento-dashboard">
             <aside className="bento-left-rail context-rail" aria-label="Calendar and today timeline">
@@ -4063,6 +4094,16 @@ export function App() {
                   onLaunchFlashcardDeck={(deckId) =>
                     void studyLauncher.launchFlashcardDeck(deckId)
                   }
+                  onAnnounce={announce}
+                />
+              </div>
+
+              <div data-mobile-section="stream">
+                <EmailDigestCard
+                  dateKey={selectedDateKey}
+                  dateLabel={selectedDateLabel}
+                  isToday={isViewingToday}
+                  onOpenSummaries={() => navigateTo('email')}
                   onAnnounce={announce}
                 />
               </div>
