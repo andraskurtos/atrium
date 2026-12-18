@@ -25,6 +25,7 @@ import { FormFooter } from '../../shared/components/FormFooter';
 import { FormGrid } from '../../shared/components/FormGrid';
 import { SecretField } from '../../shared/components/SecretField';
 import { PasswordRules } from './PasswordRules';
+import { NotificationPreferencesCard } from './NotificationPreferencesCard';
 import { evaluatePasswordRules } from './passwordRules';
 import type {
   AccountPreferences,
@@ -1261,6 +1262,7 @@ export function AccountPage({
 
         {/* 4. Preferences & Notifications */}
         {activePage === 'preferences' && (
+        <>
         <section className="card" aria-labelledby="preferences-heading">
           <div className="card-header">
             <h2 id="preferences-heading" className="card-title">
@@ -1426,6 +1428,12 @@ export function AccountPage({
             </ul>
           </div>
         </section>
+
+        <NotificationPreferencesCard
+          preferences={preferences}
+          onUpdatePreferences={onUpdatePreferences}
+        />
+        </>
         )}
 
         {/* 4b. Defaults */}

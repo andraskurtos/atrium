@@ -3417,6 +3417,11 @@ namespace Atrium.Api.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("default_vision_model_id");
 
+                    b.Property<bool>("EnablePushNotifications")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("enable_push_notifications");
+
                     b.Property<bool>("EventReminders")
                         .HasColumnType("boolean")
                         .HasColumnName("event_reminders");
@@ -3424,6 +3429,61 @@ namespace Atrium.Api.Data.Migrations
                     b.Property<bool>("MorningBrief")
                         .HasColumnType("boolean")
                         .HasColumnName("morning_brief");
+
+                    b.Property<int>("NotifyDeadlineHorizonDays")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(7)
+                        .HasColumnName("notify_deadline_horizon_days");
+
+                    b.Property<bool>("NotifyDeadlines")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("notify_deadlines");
+
+                    b.Property<bool>("NotifyEmailDigest")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("notify_email_digest");
+
+                    b.Property<bool>("NotifyEvents")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("notify_events");
+
+                    b.Property<int>("NotifyExamHorizonDays")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(14)
+                        .HasColumnName("notify_exam_horizon_days");
+
+                    b.Property<bool>("NotifyExamRisk")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("notify_exam_risk");
+
+                    b.Property<int>("NotifyIntervalHours")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(24)
+                        .HasColumnName("notify_interval_hours");
+
+                    b.Property<bool>("NotifyProposals")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("notify_proposals");
+
+                    b.Property<bool>("NotifyStudyNext")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("notify_study_next");
+
+                    b.Property<TimeOnly>("NotifyWindowEnd")
+                        .HasColumnType("time")
+                        .HasDefaultValue(new TimeOnly(22, 0))
+                        .HasColumnName("notify_window_end");
+
+                    b.Property<TimeOnly>("NotifyWindowStart")
+                        .HasColumnType("time")
+                        .HasDefaultValue(new TimeOnly(8, 0))
+                        .HasColumnName("notify_window_start");
 
                     b.Property<bool>("RequireAgentApproval")
                         .HasColumnType("boolean")

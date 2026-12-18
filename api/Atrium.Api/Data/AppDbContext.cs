@@ -118,6 +118,18 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(p => p.SttApiKeyEncrypted).HasColumnName("stt_api_key_encrypted").HasColumnType("text");
             entity.Property(p => p.SttModel).HasColumnName("stt_model").HasMaxLength(120);
             entity.Property(p => p.SttLanguage).HasColumnName("stt_language").HasMaxLength(24);
+            entity.Property(p => p.EnablePushNotifications).HasColumnName("enable_push_notifications").HasDefaultValue(false).ValueGeneratedNever();
+            entity.Property(p => p.NotifyExamRisk).HasColumnName("notify_exam_risk").HasDefaultValue(false).ValueGeneratedNever();
+            entity.Property(p => p.NotifyStudyNext).HasColumnName("notify_study_next").HasDefaultValue(false).ValueGeneratedNever();
+            entity.Property(p => p.NotifyEmailDigest).HasColumnName("notify_email_digest").HasDefaultValue(false).ValueGeneratedNever();
+            entity.Property(p => p.NotifyProposals).HasColumnName("notify_proposals").HasDefaultValue(false).ValueGeneratedNever();
+            entity.Property(p => p.NotifyEvents).HasColumnName("notify_events").HasDefaultValue(false).ValueGeneratedNever();
+            entity.Property(p => p.NotifyDeadlines).HasColumnName("notify_deadlines").HasDefaultValue(false).ValueGeneratedNever();
+            entity.Property(p => p.NotifyIntervalHours).HasColumnName("notify_interval_hours").HasDefaultValue(24).ValueGeneratedNever();
+            entity.Property(p => p.NotifyWindowStart).HasColumnName("notify_window_start").HasColumnType("time").HasDefaultValue(new TimeOnly(8, 0)).ValueGeneratedNever();
+            entity.Property(p => p.NotifyWindowEnd).HasColumnName("notify_window_end").HasColumnType("time").HasDefaultValue(new TimeOnly(22, 0)).ValueGeneratedNever();
+            entity.Property(p => p.NotifyExamHorizonDays).HasColumnName("notify_exam_horizon_days").HasDefaultValue(14).ValueGeneratedNever();
+            entity.Property(p => p.NotifyDeadlineHorizonDays).HasColumnName("notify_deadline_horizon_days").HasDefaultValue(7).ValueGeneratedNever();
 
             entity.HasOne(p => p.User)
                 .WithOne(u => u.Preferences)

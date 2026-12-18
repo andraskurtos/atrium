@@ -24,6 +24,18 @@ export interface AccountPreferences {
   aiInferenceUrl?: string | null;
   aiModel?: string | null;
   hasAiApiKey?: boolean;
+  enablePushNotifications: boolean;
+  notifyExamRisk: boolean;
+  notifyStudyNext: boolean;
+  notifyEmailDigest: boolean;
+  notifyProposals: boolean;
+  notifyEvents: boolean;
+  notifyDeadlines: boolean;
+  notifyIntervalHours: number;
+  notifyWindowStart: string;
+  notifyWindowEnd: string;
+  notifyExamHorizonDays: number;
+  notifyDeadlineHorizonDays: number;
 }
 
 export interface UpdatePreferencesPayload extends AccountPreferences {

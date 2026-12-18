@@ -145,6 +145,13 @@ public sealed class MigrationModelTests
         Assert.Contains("CREATE TABLE email_settings", sql, StringComparison.Ordinal);
         Assert.Contains("ix_email_digests_user_date_key", sql, StringComparison.Ordinal);
         Assert.Contains("ix_email_settings_user_id", sql, StringComparison.Ordinal);
+        Assert.Contains("20261222150000_AddNotificationPreferences", sql, StringComparison.Ordinal);
+        Assert.Contains("enable_push_notifications", sql, StringComparison.Ordinal);
+        Assert.Contains("notify_interval_hours", sql, StringComparison.Ordinal);
+        Assert.Contains("notify_window_start", sql, StringComparison.Ordinal);
+        Assert.Contains("notify_window_end", sql, StringComparison.Ordinal);
+        Assert.Contains("notify_exam_horizon_days", sql, StringComparison.Ordinal);
+        Assert.Contains("notify_deadline_horizon_days", sql, StringComparison.Ordinal);
     }
 
     [Fact]

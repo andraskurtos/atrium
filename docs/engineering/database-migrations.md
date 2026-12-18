@@ -41,6 +41,7 @@ Atrium uses **Entity Framework Core 10** (`Npgsql.EntityFrameworkCore.PostgreSQL
 | `20261219120000_AddAgentProposals` | Creates `agent_proposals` (`ix_agent_proposals_user_id`, `ix_agent_proposals_user_id_status`) for the single proposal write path (source metadata, target type/id, JSON field changes, pending/approved/rejected status). |
 | `20261220120000_AddEmailDigestsAndSettings` | Creates `email_digests` (`ix_email_digests_user_id`, unique `ix_email_digests_user_date_key`) for date-keyed derived digest summaries and `email_settings` (unique `ix_email_settings_user_id`) for the shared per-user digest/extraction schedules, last-run timestamps, importance window, and excluded categories. |
 | `20261221120000_BackfillDefaultEmailExcludedCategories` | Data-only backfill: upgrades existing `email_settings.excluded_categories_json` rows still holding the old default (`newsletter`, `social`, `ad`) to also exclude the new `security` and `notification` categories by default. |
+| `20261222150000_AddNotificationPreferences` | Adds the push-notification preference columns to `user_preferences`: master switch, six per-category toggles (all default `false`), repeat interval (`24` hours), local-time window (`08:00`–`22:00`), and exam/deadline horizons (`14` / `7` days). |
 
 ---
 
