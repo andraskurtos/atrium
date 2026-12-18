@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Security.Claims;
 using Atrium.Api.Auth;
 using Atrium.Api.Data;
 using Atrium.Api.Data.Entities;
+using Atrium.Api.Notifications;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -153,6 +155,43 @@ public static class AccountEndpoints
             }
 
             var prefs = user.Preferences;
+
+            if (request.NotifyIntervalHours is < NotificationLimits.MinIntervalHours or > NotificationLimits.MaxIntervalHours)
+            {
+                return Results.BadRequest(new
+                {
+                    error = $"Notification interval must be between {NotificationLimits.MinIntervalHours} and {NotificationLimits.MaxIntervalHours} hours."
+                });
+            }
+
+            if (request.NotifyExamHorizonDays is < NotificationLimits.MinHorizonDays or > NotificationLimits.MaxHorizonDays
+                || request.NotifyDeadlineHorizonDays is < NotificationLimits.MinHorizonDays or > NotificationLimits.MaxHorizonDays)
+            {
+                return Results.BadRequest(new
+                {
+                    error = $"Notification horizon must be between {NotificationLimits.MinHorizonDays} and {NotificationLimits.MaxHorizonDays} days."
+                });
+            }
+
+            var windowStart = prefs?.NotifyWindowStart ?? new UserPreferences().NotifyWindowStart;
+            if (request.NotifyWindowStart is not null
+                && !TryParseNotifyTime(request.NotifyWindowStart, out windowStart))
+            {
+                return Results.BadRequest(new { error = "Notification window start must be a 24-hour HH:mm time." });
+            }
+
+            var windowEnd = prefs?.NotifyWindowEnd ?? new UserPreferences().NotifyWindowEnd;
+            if (request.NotifyWindowEnd is not null
+                && !TryParseNotifyTime(request.NotifyWindowEnd, out windowEnd))
+            {
+                return Results.BadRequest(new { error = "Notification window end must be a 24-hour HH:mm time." });
+            }
+
+            if (windowStart >= windowEnd)
+            {
+                return Results.BadRequest(new { error = "Notification window start must be earlier than the end time." });
+            }
+
             if (prefs is null)
             {
                 prefs = new UserPreferences { UserId = user.Id };
@@ -169,6 +208,59 @@ public static class AccountEndpoints
             }
             prefs.MorningBrief = request.MorningBrief;
             prefs.EventReminders = request.EventReminders;
+
+            if (request.EnablePushNotifications.HasValue)
+            {
+                prefs.EnablePushNotifications = request.EnablePushNotifications.Value;
+            }
+
+            if (request.NotifyExamRisk.HasValue)
+            {
+                prefs.NotifyExamRisk = request.NotifyExamRisk.Value;
+            }
+
+            if (request.NotifyStudyNext.HasValue)
+            {
+                prefs.NotifyStudyNext = request.NotifyStudyNext.Value;
+            }
+
+            if (request.NotifyEmailDigest.HasValue)
+            {
+                prefs.NotifyEmailDigest = request.NotifyEmailDigest.Value;
+            }
+
+            if (request.NotifyProposals.HasValue)
+            {
+                prefs.NotifyProposals = request.NotifyProposals.Value;
+            }
+
+            if (request.NotifyEvents.HasValue)
+            {
+                prefs.NotifyEvents = request.NotifyEvents.Value;
+            }
+
+            if (request.NotifyDeadlines.HasValue)
+            {
+                prefs.NotifyDeadlines = request.NotifyDeadlines.Value;
+            }
+
+            if (request.NotifyIntervalHours.HasValue)
+            {
+                prefs.NotifyIntervalHours = request.NotifyIntervalHours.Value;
+            }
+
+            prefs.NotifyWindowStart = windowStart;
+            prefs.NotifyWindowEnd = windowEnd;
+
+            if (request.NotifyExamHorizonDays.HasValue)
+            {
+                prefs.NotifyExamHorizonDays = request.NotifyExamHorizonDays.Value;
+            }
+
+            if (request.NotifyDeadlineHorizonDays.HasValue)
+            {
+                prefs.NotifyDeadlineHorizonDays = request.NotifyDeadlineHorizonDays.Value;
+            }
 
             if (request.AiInferenceUrl is not null)
             {
@@ -315,4 +407,7 @@ public static class AccountEndpoints
             return Results.NoContent();
         });
     }
+
+    private static bool TryParseNotifyTime(string raw, out TimeOnly time) =>
+        TimeOnly.TryParseExact(raw, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out time);
 }

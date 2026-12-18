@@ -1,5 +1,6 @@
 using Atrium.Api.Data;
 using Atrium.Api.Health;
+using Atrium.Api.Notifications;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
@@ -42,6 +43,7 @@ public sealed class TestAppFactory : WebApplicationFactory<Program>
         builder.UseSetting("Atrium:Learning:EnableGraphExtractionWorker", "false");
         builder.UseSetting("Atrium:Email:EnableDigestWorker", "false");
         builder.UseSetting("Atrium:Email:EnableExtractionWorker", "false");
+        builder.UseSetting(PushOptions.EnableDispatcherKey, "false");
 
         builder.ConfigureServices(services =>
         {

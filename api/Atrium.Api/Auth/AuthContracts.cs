@@ -53,7 +53,19 @@ public sealed record PreferencesDto(
     string? AiInferenceUrl = null,
     string? AiModel = null,
     bool HasAiApiKey = false,
-    bool DefaultAllowAgentRead = true);
+    bool DefaultAllowAgentRead = true,
+    bool EnablePushNotifications = false,
+    bool NotifyExamRisk = false,
+    bool NotifyStudyNext = false,
+    bool NotifyEmailDigest = false,
+    bool NotifyProposals = false,
+    bool NotifyEvents = false,
+    bool NotifyDeadlines = false,
+    int NotifyIntervalHours = 24,
+    string NotifyWindowStart = "08:00",
+    string NotifyWindowEnd = "22:00",
+    int NotifyExamHorizonDays = 14,
+    int NotifyDeadlineHorizonDays = 7);
 
 public sealed record AccountMeResponse(
     UserDto User,
@@ -78,7 +90,19 @@ public sealed record UpdatePreferencesRequest(
     string? AiModel = null,
     string? AiApiKey = null,
     bool ClearAiApiKey = false,
-    bool? DefaultAllowAgentRead = null);
+    bool? DefaultAllowAgentRead = null,
+    bool? EnablePushNotifications = null,
+    bool? NotifyExamRisk = null,
+    bool? NotifyStudyNext = null,
+    bool? NotifyEmailDigest = null,
+    bool? NotifyProposals = null,
+    bool? NotifyEvents = null,
+    bool? NotifyDeadlines = null,
+    int? NotifyIntervalHours = null,
+    string? NotifyWindowStart = null,
+    string? NotifyWindowEnd = null,
+    int? NotifyExamHorizonDays = null,
+    int? NotifyDeadlineHorizonDays = null);
 
 public sealed record ChangePasswordRequest(
     string CurrentPassword,
@@ -178,8 +202,23 @@ public static class AuthMappings
             prefs.AiInferenceUrl,
             prefs.AiModel,
             !string.IsNullOrWhiteSpace(prefs.AiApiKeyEncrypted),
-            prefs.DefaultAllowAgentRead);
+            prefs.DefaultAllowAgentRead,
+            prefs.EnablePushNotifications,
+            prefs.NotifyExamRisk,
+            prefs.NotifyStudyNext,
+            prefs.NotifyEmailDigest,
+            prefs.NotifyProposals,
+            prefs.NotifyEvents,
+            prefs.NotifyDeadlines,
+            prefs.NotifyIntervalHours,
+            FormatNotifyTime(prefs.NotifyWindowStart),
+            FormatNotifyTime(prefs.NotifyWindowEnd),
+            prefs.NotifyExamHorizonDays,
+            prefs.NotifyDeadlineHorizonDays);
     }
+
+    public static string FormatNotifyTime(TimeOnly time) =>
+        time.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
     public static InviteDto ToInviteDto(Invite invite, DateTimeOffset now)
     {

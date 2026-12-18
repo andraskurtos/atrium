@@ -34,6 +34,7 @@ Read this file first before exploring the repository. It is designed so you can 
 | **Knowledge Indexing & MCP (`/mcp`)** | `Knowledge/`, `Mcp/AtriumMcpTools.cs` | `Knowledge/` | *(cross-cutting)* | — | `KnowledgeAndMcpTests`, `ArtifactTextExtractionTests` |
 | **Email Mailboxes (IMAP read-only)** | `Email/` | `Email/` | `email/` | `types/email.ts`, `styles/email.css` | `EmailMailboxTests`, `EmailReadChatTests`, `web/tests/email-helpers` |
 | **Agent Proposals (suggestion write path)** | `Proposals/` | `Proposals/` | `email/proposalsClient.ts`, `dashboard/AgentProposalsCard.tsx` | `types/email.ts`, `styles/email.css` | `AgentProposalsTests`, `web/tests/email-proposals` |
+| **Push Notifications (Web Push)** | `Notifications/` | `Notifications/` | `notifications/`, `account/` | `types/account.ts`, `styles/account.css` | `PushDeliveryTests`, `web/tests/push-helpers`, `web/tests/push-sw` |
 | **App Shell, Mobile UI & Shared Hooks** | `Program.cs`, `Health/` | — | `App.tsx`, `shared/` | `types/core.ts`, `styles/tokens.css`, `styles/base.css`, `styles/mobile-guard.css` | `HealthEndpointTests`, `StaticSpaServingTests`, `web/tests/mobile-ui` |
 
 Full route, entity, migration, and MCP tool inventory: [`docs/architecture/codebase-map.md`](docs/architecture/codebase-map.md).

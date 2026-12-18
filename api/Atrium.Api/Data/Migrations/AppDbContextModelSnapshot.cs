@@ -475,6 +475,18 @@ namespace Atrium.Api.Data.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("is_all_day");
 
+                    b.Property<bool>("Alert")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("alert");
+
+                    b.Property<int>("AlertLeadTime")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(30)
+                        .HasColumnName("alert_lead_time");
+
                     b.Property<bool>("IsRecurrenceExceptionDeleted")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -2154,6 +2166,126 @@ namespace Atrium.Api.Data.Migrations
                     b.ToTable("note_tags", (string)null);
                 });
 
+            modelBuilder.Entity("Atrium.Api.Data.Entities.Notification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("body");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("DedupKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("dedup_key");
+
+                    b.Property<DateTimeOffset?>("DeliveredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("delivered_at");
+
+                    b.Property<string>("DeliveryState")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("delivery_state");
+
+                    b.Property<string>("TargetUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("target_url");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.Property<string>("TriggerType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("trigger_type");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_notifications_user_id");
+
+                    b.HasIndex("UserId", "DedupKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_notifications_user_id_dedup_key");
+
+                    b.ToTable("notifications", (string)null);
+                });
+
+            modelBuilder.Entity("Atrium.Api.Data.Entities.PushSubscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Auth")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("auth");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("DeviceLabel")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("device_label");
+
+                    b.Property<string>("Endpoint")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("endpoint");
+
+                    b.Property<string>("P256dh")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("p256dh");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_push_subscriptions_user_id");
+
+                    b.HasIndex("UserId", "Endpoint")
+                        .IsUnique()
+                        .HasDatabaseName("ix_push_subscriptions_user_id_endpoint");
+
+                    b.ToTable("push_subscriptions", (string)null);
+                });
+
             modelBuilder.Entity("Atrium.Api.Data.Entities.QuizAttempt", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3417,6 +3549,11 @@ namespace Atrium.Api.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("default_vision_model_id");
 
+                    b.Property<bool>("EnablePushNotifications")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("enable_push_notifications");
+
                     b.Property<bool>("EventReminders")
                         .HasColumnType("boolean")
                         .HasColumnName("event_reminders");
@@ -3424,6 +3561,61 @@ namespace Atrium.Api.Data.Migrations
                     b.Property<bool>("MorningBrief")
                         .HasColumnType("boolean")
                         .HasColumnName("morning_brief");
+
+                    b.Property<int>("NotifyDeadlineHorizonDays")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(7)
+                        .HasColumnName("notify_deadline_horizon_days");
+
+                    b.Property<bool>("NotifyDeadlines")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("notify_deadlines");
+
+                    b.Property<bool>("NotifyEmailDigest")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("notify_email_digest");
+
+                    b.Property<bool>("NotifyEvents")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("notify_events");
+
+                    b.Property<int>("NotifyExamHorizonDays")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(14)
+                        .HasColumnName("notify_exam_horizon_days");
+
+                    b.Property<bool>("NotifyExamRisk")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("notify_exam_risk");
+
+                    b.Property<int>("NotifyIntervalHours")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(24)
+                        .HasColumnName("notify_interval_hours");
+
+                    b.Property<bool>("NotifyProposals")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("notify_proposals");
+
+                    b.Property<bool>("NotifyStudyNext")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("notify_study_next");
+
+                    b.Property<TimeOnly>("NotifyWindowEnd")
+                        .HasColumnType("time")
+                        .HasDefaultValue(new TimeOnly(22, 0))
+                        .HasColumnName("notify_window_end");
+
+                    b.Property<TimeOnly>("NotifyWindowStart")
+                        .HasColumnType("time")
+                        .HasDefaultValue(new TimeOnly(8, 0))
+                        .HasColumnName("notify_window_start");
 
                     b.Property<bool>("RequireAgentApproval")
                         .HasColumnType("boolean")
@@ -4154,6 +4346,28 @@ namespace Atrium.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Note");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Atrium.Api.Data.Entities.Notification", b =>
+                {
+                    b.HasOne("Atrium.Api.Data.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Atrium.Api.Data.Entities.PushSubscription", b =>
+                {
+                    b.HasOne("Atrium.Api.Data.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
                     b.Navigation("User");
                 });

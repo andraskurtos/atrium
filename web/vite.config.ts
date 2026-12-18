@@ -4,14 +4,22 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 const apiTarget = 'http://127.0.0.1:5000';
 
+const devEnv =
+  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
+const devHttpsCert = devEnv.ATRIUM_DEV_HTTPS_CERT;
+const devHttpsKey = devEnv.ATRIUM_DEV_HTTPS_KEY;
+const devHttps =
+  devHttpsCert && devHttpsKey ? { cert: devHttpsCert, key: devHttpsKey } : undefined;
+
 export default defineConfig({
   plugins: [
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg', 'pwa-192x192.png', 'pwa-512x512.png'],
+      includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
       workbox: {
         navigateFallbackDenylist: [/^\/api/, /^\/mcp/],
+        importScripts: ['push-sw.js'],
       },
       manifest: {
         name: 'Atrium',
@@ -46,6 +54,7 @@ export default defineConfig({
   server: {
     host: true,
     port: 5173,
+    ...(devHttps ? { https: devHttps } : {}),
     proxy: {
       '/api': {
         target: apiTarget,

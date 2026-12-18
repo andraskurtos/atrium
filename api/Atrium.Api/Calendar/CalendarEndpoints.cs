@@ -5,6 +5,7 @@ using Atrium.Api.Auth;
 using Atrium.Api.Calendar;
 using Atrium.Api.Data;
 using Atrium.Api.Data.Entities;
+using Atrium.Api.Notifications;
 using Microsoft.EntityFrameworkCore;
 
 namespace Atrium.Api.Endpoints;
@@ -366,6 +367,7 @@ public static partial class CalendarEndpoints
 
             var rows = await db.CalendarEvents
                 .AsNoTracking()
+                .Include(e => e.RecurrenceMaster)
                 .Where(e => e.CalendarId == calendar.Id && e.UserId == userId)
                 .OrderBy(e => e.StartAt)
                 .ThenBy(e => e.EndAt)
@@ -616,7 +618,8 @@ public static partial class CalendarEndpoints
                 out var normalizedTitle,
                 out var normalizedStatus,
                 out var normalizedRRule,
-                request.Source);
+                request.Source,
+                request.AlertLeadTime);
             if (validationError is not null)
             {
                 return Results.BadRequest(new { error = validationError });
@@ -650,6 +653,8 @@ public static partial class CalendarEndpoints
                 StartAt = request.StartAt.ToUniversalTime(),
                 EndAt = request.EndAt.ToUniversalTime(),
                 IsAllDay = request.IsAllDay,
+                Alert = request.Alert,
+                AlertLeadTime = request.AlertLeadTime,
                 Timezone = string.IsNullOrWhiteSpace(request.Timezone) ? targetCalendar.Timezone : request.Timezone.Trim(),
                 Status = normalizedStatus,
                 RecurrenceRule = normalizedRRule,
@@ -700,7 +705,8 @@ public static partial class CalendarEndpoints
                 rruleToValidate,
                 out var normalizedTitle,
                 out var normalizedStatus,
-                out var normalizedRRule);
+                out var normalizedRRule,
+                alertLeadTime: request.AlertLeadTime);
             if (validationError is not null)
             {
                 return Results.BadRequest(new { error = validationError });
@@ -840,6 +846,8 @@ public static partial class CalendarEndpoints
             master.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
             master.Location = string.IsNullOrWhiteSpace(request.Location) ? null : request.Location.Trim();
             master.IsAllDay = request.IsAllDay;
+            master.Alert = request.Alert;
+            master.AlertLeadTime = request.AlertLeadTime;
             master.Timezone = string.IsNullOrWhiteSpace(request.Timezone) ? targetCalendar.Timezone : request.Timezone.Trim();
             master.Status = normalizedStatus;
             master.RecurrenceRule = normalizedRRule;
@@ -1394,7 +1402,8 @@ public static partial class CalendarEndpoints
         out string normalizedTitle,
         out string normalizedStatus,
         out string? normalizedRRule,
-        string? source = null)
+        string? source = null,
+        int alertLeadTime = 30)
     {
         normalizedTitle = (title ?? string.Empty).Trim();
         normalizedStatus = string.IsNullOrWhiteSpace(status) ? "confirmed" : status.Trim().ToLowerInvariant();
@@ -1403,6 +1412,12 @@ public static partial class CalendarEndpoints
         if (string.IsNullOrEmpty(normalizedTitle) || normalizedTitle.Length > 200)
         {
             return "Event title must be 1–200 characters.";
+        }
+
+        if (alertLeadTime < NotificationLimits.MinAlertLeadTimeMinutes
+            || alertLeadTime > NotificationLimits.MaxAlertLeadTimeMinutes)
+        {
+            return $"Alert lead time must be between {NotificationLimits.MinAlertLeadTimeMinutes} and {NotificationLimits.MaxAlertLeadTimeMinutes} minutes.";
         }
 
         if (endAt < startAt)
@@ -1496,6 +1511,10 @@ public static partial class CalendarEndpoints
             ? e.RecurrenceOriginalStartAt?.ToUniversalTime()
             : (isRecurring ? e.StartAt.ToUniversalTime() : (DateTimeOffset?)null);
         var effectiveRRule = isException ? e.RecurrenceMaster?.RecurrenceRule : e.RecurrenceRule;
+        var effectiveAlert = isException ? (e.RecurrenceMaster?.Alert ?? e.Alert) : e.Alert;
+        var effectiveAlertLeadTime = isException
+            ? (e.RecurrenceMaster?.AlertLeadTime ?? e.AlertLeadTime)
+            : e.AlertLeadTime;
 
         return new CalendarEventDto(
             e.Id,
@@ -1518,7 +1537,9 @@ public static partial class CalendarEndpoints
             seriesMasterId,
             occurrenceStartAt,
             isRecurring,
-            isException);
+            isException,
+            Alert: effectiveAlert,
+            AlertLeadTime: effectiveAlertLeadTime);
     }
 
     private static async Task<List<CalendarEventDto>> EnrichCalendarEventLinksAsync(
@@ -1616,5 +1637,7 @@ public static partial class CalendarEndpoints
             master.Id,
             occStartUtc,
             IsRecurring: true,
-            IsRecurrenceException: false);
+            IsRecurrenceException: false,
+            Alert: master.Alert,
+            AlertLeadTime: master.AlertLeadTime);
 }

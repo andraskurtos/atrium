@@ -14,6 +14,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<EmailDigest> EmailDigests => Set<EmailDigest>();
     public DbSet<EmailSettings> EmailSettings => Set<EmailSettings>();
     public DbSet<AgentProposal> AgentProposals => Set<AgentProposal>();
+    public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
+    public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<UserCalendar> Calendars => Set<UserCalendar>();
     public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
     public DbSet<UniversityCourse> UniversityCourses => Set<UniversityCourse>();
@@ -118,6 +120,18 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(p => p.SttApiKeyEncrypted).HasColumnName("stt_api_key_encrypted").HasColumnType("text");
             entity.Property(p => p.SttModel).HasColumnName("stt_model").HasMaxLength(120);
             entity.Property(p => p.SttLanguage).HasColumnName("stt_language").HasMaxLength(24);
+            entity.Property(p => p.EnablePushNotifications).HasColumnName("enable_push_notifications").HasDefaultValue(false).ValueGeneratedNever();
+            entity.Property(p => p.NotifyExamRisk).HasColumnName("notify_exam_risk").HasDefaultValue(false).ValueGeneratedNever();
+            entity.Property(p => p.NotifyStudyNext).HasColumnName("notify_study_next").HasDefaultValue(false).ValueGeneratedNever();
+            entity.Property(p => p.NotifyEmailDigest).HasColumnName("notify_email_digest").HasDefaultValue(false).ValueGeneratedNever();
+            entity.Property(p => p.NotifyProposals).HasColumnName("notify_proposals").HasDefaultValue(false).ValueGeneratedNever();
+            entity.Property(p => p.NotifyEvents).HasColumnName("notify_events").HasDefaultValue(false).ValueGeneratedNever();
+            entity.Property(p => p.NotifyDeadlines).HasColumnName("notify_deadlines").HasDefaultValue(false).ValueGeneratedNever();
+            entity.Property(p => p.NotifyIntervalHours).HasColumnName("notify_interval_hours").HasDefaultValue(24).ValueGeneratedNever();
+            entity.Property(p => p.NotifyWindowStart).HasColumnName("notify_window_start").HasColumnType("time").HasDefaultValue(new TimeOnly(8, 0)).ValueGeneratedNever();
+            entity.Property(p => p.NotifyWindowEnd).HasColumnName("notify_window_end").HasColumnType("time").HasDefaultValue(new TimeOnly(22, 0)).ValueGeneratedNever();
+            entity.Property(p => p.NotifyExamHorizonDays).HasColumnName("notify_exam_horizon_days").HasDefaultValue(14).ValueGeneratedNever();
+            entity.Property(p => p.NotifyDeadlineHorizonDays).HasColumnName("notify_deadline_horizon_days").HasDefaultValue(7).ValueGeneratedNever();
 
             entity.HasOne(p => p.User)
                 .WithOne(u => u.Preferences)
@@ -327,6 +341,60 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
+        modelBuilder.Entity<PushSubscription>(entity =>
+        {
+            entity.ToTable("push_subscriptions");
+            entity.HasKey(s => s.Id);
+            entity.Property(s => s.Id).HasColumnName("id");
+            entity.Property(s => s.UserId).HasColumnName("user_id");
+            entity.Property(s => s.Endpoint).HasColumnName("endpoint").HasColumnType("text").IsRequired();
+            entity.Property(s => s.P256dh).HasColumnName("p256dh").HasMaxLength(255).IsRequired();
+            entity.Property(s => s.Auth).HasColumnName("auth").HasMaxLength(255).IsRequired();
+            entity.Property(s => s.DeviceLabel).HasColumnName("device_label").HasMaxLength(100).IsRequired();
+            entity.Property(s => s.CreatedAt).HasColumnName("created_at");
+            entity.Property(s => s.UpdatedAt).HasColumnName("updated_at");
+
+            entity.HasIndex(s => s.UserId)
+                .HasDatabaseName("ix_push_subscriptions_user_id");
+
+            entity.HasIndex(s => new { s.UserId, s.Endpoint })
+                .IsUnique()
+                .HasDatabaseName("ix_push_subscriptions_user_id_endpoint");
+
+            entity.HasOne(s => s.User)
+                .WithMany()
+                .HasForeignKey(s => s.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Notification>(entity =>
+        {
+            entity.ToTable("notifications");
+            entity.HasKey(n => n.Id);
+            entity.Property(n => n.Id).HasColumnName("id");
+            entity.Property(n => n.UserId).HasColumnName("user_id");
+            entity.Property(n => n.TriggerType).HasColumnName("trigger_type").HasMaxLength(64).IsRequired();
+            entity.Property(n => n.DedupKey).HasColumnName("dedup_key").HasMaxLength(200).IsRequired();
+            entity.Property(n => n.Title).HasColumnName("title").HasMaxLength(200).IsRequired();
+            entity.Property(n => n.Body).HasColumnName("body").HasMaxLength(1000).IsRequired();
+            entity.Property(n => n.TargetUrl).HasColumnName("target_url").HasMaxLength(500);
+            entity.Property(n => n.DeliveryState).HasColumnName("delivery_state").HasMaxLength(16).IsRequired();
+            entity.Property(n => n.CreatedAt).HasColumnName("created_at");
+            entity.Property(n => n.DeliveredAt).HasColumnName("delivered_at");
+
+            entity.HasIndex(n => n.UserId)
+                .HasDatabaseName("ix_notifications_user_id");
+
+            entity.HasIndex(n => new { n.UserId, n.DedupKey })
+                .IsUnique()
+                .HasDatabaseName("ix_notifications_user_id_dedup_key");
+
+            entity.HasOne(n => n.User)
+                .WithMany()
+                .HasForeignKey(n => n.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<UserCalendar>(entity =>
         {
             entity.ToTable("calendars");
@@ -368,6 +436,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(e => e.StartAt).HasColumnName("start_at");
             entity.Property(e => e.EndAt).HasColumnName("end_at");
             entity.Property(e => e.IsAllDay).HasColumnName("is_all_day").HasDefaultValue(false);
+            entity.Property(e => e.Alert).HasColumnName("alert").HasDefaultValue(false);
+            entity.Property(e => e.AlertLeadTime).HasColumnName("alert_lead_time").HasDefaultValue(30);
             entity.Property(e => e.Timezone).HasColumnName("timezone").HasMaxLength(64);
             entity.Property(e => e.Status).HasColumnName("status").HasMaxLength(16).IsRequired();
             entity.Property(e => e.ExternalUid).HasColumnName("external_uid").HasMaxLength(255);

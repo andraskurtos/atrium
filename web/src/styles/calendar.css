@@ -100,6 +100,44 @@
   white-space: nowrap;
 }
 
+.calendar-alert-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+}
+
+.calendar-alert-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.calendar-alert-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.calendar-alert-lead .input {
+  min-width: 0;
+  flex: 1;
+}
+
+.calendar-alert-hint {
+  flex-basis: 100%;
+}
+
 .inline-event-datetime-grid {
   display: flex;
   flex-direction: column;

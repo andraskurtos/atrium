@@ -25,6 +25,7 @@ import { FormFooter } from '../../shared/components/FormFooter';
 import { FormGrid } from '../../shared/components/FormGrid';
 import { SecretField } from '../../shared/components/SecretField';
 import { PasswordRules } from './PasswordRules';
+import { NotificationPreferencesCard } from './NotificationPreferencesCard';
 import { evaluatePasswordRules } from './passwordRules';
 import type {
   AccountPreferences,
@@ -59,6 +60,7 @@ import { EmailSettingsCard } from '../email/EmailSettingsCard';
 import { EmailDigestScheduleCard } from '../email/EmailDigestScheduleCard';
 import { EmailExtractionScheduleCard } from '../email/EmailExtractionScheduleCard';
 import { errorMessage } from '../../shared/lib/errorMessage';
+import { PushNotificationsCard } from '../notifications/PushNotificationsCard';
 
 interface AccountPageProps {
   profile: UserProfile;
@@ -188,6 +190,7 @@ export function AccountPage({
 
   // Profile draft state
   const [activePage, setActivePage] = useState<AccountSettingsPage>('profile');
+  const [pushRefreshToken, setPushRefreshToken] = useState(0);
   const [graphAutoExtract, setGraphAutoExtract] = useState(false);
   const [graphSettingsLoading, setGraphSettingsLoading] = useState(true);
   const [savingGraphAutoExtract, setSavingGraphAutoExtract] = useState(false);
@@ -1261,6 +1264,7 @@ export function AccountPage({
 
         {/* 4. Preferences & Notifications */}
         {activePage === 'preferences' && (
+        <>
         <section className="card" aria-labelledby="preferences-heading">
           <div className="card-header">
             <h2 id="preferences-heading" className="card-title">
@@ -1426,6 +1430,18 @@ export function AccountPage({
             </ul>
           </div>
         </section>
+        <PushNotificationsCard
+          onAnnounce={onAnnounce}
+          refreshToken={pushRefreshToken}
+        />
+
+        <NotificationPreferencesCard
+          preferences={preferences}
+          onUpdatePreferences={onUpdatePreferences}
+          onAnnounce={onAnnounce}
+          onDevicePushChanged={() => setPushRefreshToken((token) => token + 1)}
+        />
+        </>
         )}
 
         {/* 4b. Defaults */}

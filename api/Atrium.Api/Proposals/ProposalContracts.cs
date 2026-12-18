@@ -32,6 +32,16 @@ public static class ProposalConstants
         StatusApproved,
         StatusRejected,
     };
+
+    /// <summary>Human-readable label for a proposal target type (used in notifications).</summary>
+    public static string TargetTypeDisplayLabel(string? targetType) =>
+        (targetType ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            TargetCalendarEvent => "calendar event",
+            TargetCourse => "course",
+            TargetActivityItem => "course activity",
+            _ => "record",
+        };
 }
 
 public sealed record ProposalChangeDto(

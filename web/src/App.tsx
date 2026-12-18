@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 import { AccountPage } from './features/account/AccountPage';
+import { DEFAULT_NOTIFICATION_PREFERENCES } from './features/account/notificationPreferences';
 import { AuthLoadingBadge, AuthScreen } from './features/account/AuthScreen';
 import { CalendarCard } from './features/calendar/CalendarCard';
 import { ChatSidebar } from './features/chat/ChatSidebar';
@@ -288,6 +289,7 @@ export function App() {
     defaultAllowAgentRead: true,
     morningBrief: true,
     eventReminders: true,
+    ...DEFAULT_NOTIFICATION_PREFERENCES,
   });
   const [agentTokens, setAgentTokens] = useState<AgentToken[]>([]);
   const [sessions, setSessions] = useState<SessionItem[]>([]);
@@ -657,6 +659,8 @@ export function App() {
         setActiveView('learning');
       } else if (hash === '#notes') {
         setActiveView('notes');
+      } else if (hash === '#email') {
+        setActiveView('email');
       } else {
         setActiveView('dashboard');
         const hashDate = readDateKeyFromHash();

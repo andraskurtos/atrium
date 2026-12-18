@@ -145,6 +145,23 @@ public sealed class MigrationModelTests
         Assert.Contains("CREATE TABLE email_settings", sql, StringComparison.Ordinal);
         Assert.Contains("ix_email_digests_user_date_key", sql, StringComparison.Ordinal);
         Assert.Contains("ix_email_settings_user_id", sql, StringComparison.Ordinal);
+        Assert.Contains("20261222120000_AddPushSubscriptions", sql, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE push_subscriptions", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_push_subscriptions_user_id_endpoint", sql, StringComparison.Ordinal);
+        Assert.Contains("20261222150000_AddNotificationPreferences", sql, StringComparison.Ordinal);
+        Assert.Contains("enable_push_notifications", sql, StringComparison.Ordinal);
+        Assert.Contains("notify_interval_hours", sql, StringComparison.Ordinal);
+        Assert.Contains("notify_window_start", sql, StringComparison.Ordinal);
+        Assert.Contains("notify_window_end", sql, StringComparison.Ordinal);
+        Assert.Contains("notify_exam_horizon_days", sql, StringComparison.Ordinal);
+        Assert.Contains("notify_deadline_horizon_days", sql, StringComparison.Ordinal);
+        Assert.Contains("20261223120000_AddNotifications", sql, StringComparison.Ordinal);
+        Assert.Contains("20261224120000_AddCalendarEventAlerts", sql, StringComparison.Ordinal);
+        Assert.Contains("ALTER TABLE calendar_events ADD alert boolean NOT NULL DEFAULT FALSE", sql, StringComparison.Ordinal);
+        Assert.Contains("ALTER TABLE calendar_events ADD alert_lead_time integer NOT NULL DEFAULT 30", sql, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE notifications", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_notifications_user_id", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_notifications_user_id_dedup_key", sql, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1192,6 +1209,85 @@ public sealed class MigrationModelTests
         await using (var db = new AppDbContext(options))
         {
             Assert.Empty(await db.NoteSketches.ToListAsync());
+        }
+    }
+
+    [Fact]
+    public async Task CalendarEventAlerts_DefaultToFalseAndThirtyMinutes_AndPersistExplicitValues()
+    {
+        await using var conn = new SqliteConnection("DataSource=:memory:");
+        await conn.OpenAsync();
+
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(conn)
+            .Options;
+
+        var now = new DateTimeOffset(2026, 5, 10, 9, 0, 0, TimeSpan.Zero);
+        var userId = Guid.NewGuid();
+        var calendarId = Guid.NewGuid();
+        var defaultEventId = Guid.NewGuid();
+        var explicitEventId = Guid.NewGuid();
+
+        await using (var db = new AppDbContext(options))
+        {
+            await db.Database.EnsureCreatedAsync();
+
+            db.Users.Add(new User
+            {
+                Id = userId,
+                Username = "alertuser",
+                Email = "alertuser@atrium.local",
+                DisplayName = "Alert User",
+                PasswordHash = "hash",
+                PasswordUpdatedAt = now,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            db.Calendars.Add(new UserCalendar
+            {
+                Id = calendarId,
+                UserId = userId,
+                Name = "Personal",
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            db.CalendarEvents.AddRange(
+                new CalendarEvent
+                {
+                    Id = defaultEventId,
+                    CalendarId = calendarId,
+                    UserId = userId,
+                    Title = "Default Alert Event",
+                    StartAt = now,
+                    EndAt = now.AddHours(1),
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                },
+                new CalendarEvent
+                {
+                    Id = explicitEventId,
+                    CalendarId = calendarId,
+                    UserId = userId,
+                    Title = "Explicit Alert Event",
+                    StartAt = now,
+                    EndAt = now.AddHours(1),
+                    Alert = true,
+                    AlertLeadTime = 15,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                });
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = new AppDbContext(options))
+        {
+            var defaultEvent = await db.CalendarEvents.SingleAsync(e => e.Id == defaultEventId);
+            Assert.False(defaultEvent.Alert);
+            Assert.Equal(30, defaultEvent.AlertLeadTime);
+
+            var explicitEvent = await db.CalendarEvents.SingleAsync(e => e.Id == explicitEventId);
+            Assert.True(explicitEvent.Alert);
+            Assert.Equal(15, explicitEvent.AlertLeadTime);
         }
     }
 }
