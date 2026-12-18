@@ -112,6 +112,12 @@ import {
 } from '../../shared/components/Icons';
 import { errorMessage } from '../../shared/lib/errorMessage';
 import { useBusyIds } from '../../shared/hooks/useBusyIds';
+import { ProposalBadge } from '../email/ProposalBadge';
+import {
+  buildPendingProposalIndex,
+  pendingProposalsFor,
+} from '../email/proposalHelpers';
+import type { ProposalRecord } from '../../types/email';
 
 interface UniversityPageProps {
   todayKey: string;
@@ -221,6 +227,9 @@ interface UniversityPageProps {
   onStartLearn?: (scope: LearnScope, title?: string, autoPrompt?: string) => void;
   onOpenLearnSession?: (sessionId: string) => void;
   onAnnounce?: (message: string) => void;
+  pendingProposals: ProposalRecord[];
+  onApproveProposal: (id: string) => Promise<void>;
+  onRejectProposal: (id: string) => Promise<void>;
 }
 
 function renderAttendanceProgress(
@@ -430,7 +439,14 @@ export function UniversityPage({
   onStartLearn,
   onOpenLearnSession,
   onAnnounce,
+  pendingProposals,
+  onApproveProposal,
+  onRejectProposal,
 }: UniversityPageProps) {
+  const pendingProposalIndex = useMemo(
+    () => buildPendingProposalIndex(pendingProposals),
+    [pendingProposals],
+  );
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(
     initialCourseId,
   );
@@ -1609,6 +1625,17 @@ export function UniversityPage({
                               </span>
                             )}
                         </div>
+                        <ProposalBadge
+                          proposals={pendingProposalsFor(
+                            pendingProposalIndex,
+                            'course',
+                            course.id,
+                          )}
+                          onApprove={onApproveProposal}
+                          onReject={onRejectProposal}
+                          targetTitle={course.name}
+                          headingLevel="h4"
+                        />
                         <h2 className="card-title uni-course-name">
                           {course.name}
                         </h2>
@@ -1702,6 +1729,17 @@ export function UniversityPage({
                       <span className="pill-neutral">
                         {selectedCourse.status}
                       </span>
+                      <ProposalBadge
+                        proposals={pendingProposalsFor(
+                          pendingProposalIndex,
+                          'course',
+                          selectedCourse.id,
+                        )}
+                        onApprove={onApproveProposal}
+                        onReject={onRejectProposal}
+                        targetTitle={selectedCourse.name}
+                        headingLevel="h3"
+                      />
                     </div>
                     <h1 className="page-title">{selectedCourse.name}</h1>
                     {selectedCourse.instructor && (
@@ -2586,6 +2624,17 @@ export function UniversityPage({
                                           </button>
                                         );
                                       })()}
+                                      <ProposalBadge
+                                        proposals={pendingProposalsFor(
+                                          pendingProposalIndex,
+                                          'activity_item',
+                                          item.id,
+                                        )}
+                                        onApprove={onApproveProposal}
+                                        onReject={onRejectProposal}
+                                        targetTitle={item.title}
+                                        headingLevel="h4"
+                                      />
                                     </div>
 
                                     {item.theme && (

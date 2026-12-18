@@ -100,6 +100,11 @@ import {
 } from './features/calendar/calendarClient';
 import { eventOccursOnDateKey } from './shared/lib/dateTime';
 import {
+  approveProposal,
+  listProposals,
+  rejectProposal,
+} from './features/email/proposalsClient';
+import {
   createDailyCheckItem,
   deleteDailyCheckItem,
   getDayTracker,
@@ -172,6 +177,7 @@ import type {
   LearningCurriculumSummary,
   LearningTopic,
   PendingNoteTarget,
+  ProposalRecord,
   QuizGenerateOptions,
   RecurrenceScope,
   ReviewRecommendation,
@@ -307,6 +313,9 @@ export function App() {
   const [universitySemesters, setUniversitySemesters] = useState<string[]>([]);
   const [universityCourses, setUniversityCourses] = useState<UniversityCourse[]>([]);
   const [universityLoading, setUniversityLoading] = useState(false);
+  const [pendingProposals, setPendingProposals] = useState<ProposalRecord[]>([]);
+  const [proposalsLoading, setProposalsLoading] = useState(false);
+  const [proposalsLoadError, setProposalsLoadError] = useState<string | null>(null);
   const [focusedUniversityCourseId, setFocusedUniversityCourseId] = useState<string | null>(null);
   const [focusedUniversityItemId, setFocusedUniversityItemId] = useState<string | null>(null);
   const [learningCurriculums, setLearningCurriculums] = useState<LearningCurriculumSummary[]>([]);
@@ -379,6 +388,9 @@ export function App() {
     setUniversityCalendar(null);
     setUniversitySemesters([]);
     setUniversityCourses([]);
+    setPendingProposals([]);
+    setProposalsLoading(false);
+    setProposalsLoadError(null);
     setFocusedUniversityCourseId(null);
     setLearningCurriculums([]);
     setFocusedLearningCurriculumId(null);
@@ -522,6 +534,40 @@ export function App() {
     }
   }, []);
 
+  const loadPendingProposals = useCallback(async () => {
+    setProposalsLoading(true);
+    setProposalsLoadError(null);
+    try {
+      const data = await listProposals('pending');
+      setPendingProposals(data);
+    } catch (err) {
+      setProposalsLoadError(errorMessage(err, 'Could not load proposals.'));
+    } finally {
+      setProposalsLoading(false);
+    }
+  }, []);
+
+  const handleApproveProposal = useCallback(
+    async (id: string) => {
+      await approveProposal(id);
+      setPendingProposals((prev) => prev.filter((p) => p.id !== id));
+      await Promise.all([reloadEvents(), loadUniversityData()]).catch(
+        () => undefined,
+      );
+      announce('Approved proposal');
+    },
+    [reloadEvents, loadUniversityData, announce],
+  );
+
+  const handleRejectProposal = useCallback(
+    async (id: string) => {
+      await rejectProposal(id);
+      setPendingProposals((prev) => prev.filter((p) => p.id !== id));
+      announce('Rejected proposal');
+    },
+    [announce],
+  );
+
   const loadLearningCurriculums = useCallback(async () => {
     setLearningLoading(true);
     try {
@@ -580,6 +626,7 @@ export function App() {
                 .catch(() => undefined)
                 .then(() => loadCalendarData()),
               loadLearningCurriculums().catch(() => undefined),
+              loadPendingProposals(),
             ]);
           }
         }
@@ -597,6 +644,7 @@ export function App() {
     loadAccountSecurityData,
     loadCalendarData,
     loadLearningCurriculums,
+    loadPendingProposals,
     loadUniversityData,
     setTheme,
   ]);
@@ -735,6 +783,7 @@ export function App() {
           .catch(() => undefined)
           .then(() => loadCalendarData()),
         loadLearningCurriculums().catch(() => undefined),
+        loadPendingProposals(),
       ]);
     } catch {
       // Non-fatal; individual views can refresh
@@ -3079,6 +3128,9 @@ export function App() {
                   onImportIcs={handleImportIcs}
                   onExportIcs={handleExportIcs}
                   onToggleExpanded={setIsCalendarExpanded}
+                  pendingProposals={pendingProposals}
+                  onApproveProposal={handleApproveProposal}
+                  onRejectProposal={handleRejectProposal}
                   onOpenLinkedNote={(target) => {
                     setPendingNoteTarget(target);
                     handleSelectMobilePage(getMobilePageIndexById('notes'));
@@ -3158,7 +3210,14 @@ export function App() {
                   }}
                   onSaveNote={handleSaveDailyNote}
                 />
-                <AgentProposalsCard />
+                <AgentProposalsCard
+                  proposals={pendingProposals}
+                  loading={proposalsLoading}
+                  loadError={proposalsLoadError}
+                  onRetry={loadPendingProposals}
+                  onApprove={handleApproveProposal}
+                  onReject={handleRejectProposal}
+                />
               </>
             ),
             study: (
@@ -3213,6 +3272,9 @@ export function App() {
                 timeFormat={preferences.timeFormat}
                 onBackToDashboard={() => handleSelectMobilePage(DEFAULT_MOBILE_PAGE_INDEX)}
                 onSelectDate={(nextDate) => selectDay(nextDate, false)}
+                pendingProposals={pendingProposals}
+                onApproveProposal={handleApproveProposal}
+                onRejectProposal={handleRejectProposal}
                 onCreateCourse={handleCreateUniversityCourse}
                 onUpdateCourse={handleUpdateUniversityCourse}
                 onUpdateCourseGrading={handleUpdateUniversityCourseGrading}
@@ -3494,6 +3556,9 @@ export function App() {
             timeFormat={preferences.timeFormat}
             onBackToDashboard={() => navigateTo('dashboard')}
             onSelectDate={(nextDate) => selectDay(nextDate, false)}
+            pendingProposals={pendingProposals}
+            onApproveProposal={handleApproveProposal}
+            onRejectProposal={handleRejectProposal}
             onCreateCourse={handleCreateUniversityCourse}
             onUpdateCourse={handleUpdateUniversityCourse}
             onUpdateCourseGrading={handleUpdateUniversityCourseGrading}
@@ -3717,6 +3782,9 @@ export function App() {
                   onImportIcs={handleImportIcs}
                   onExportIcs={handleExportIcs}
                   onToggleExpanded={setIsCalendarExpanded}
+                  pendingProposals={pendingProposals}
+                  onApproveProposal={handleApproveProposal}
+                  onRejectProposal={handleRejectProposal}
                   onOpenLinkedNote={(target) => {
                     setPendingNoteTarget(target);
                     navigateTo('notes');
@@ -4022,7 +4090,14 @@ export function App() {
               </div>
 
               <div data-mobile-section="stream">
-                <AgentProposalsCard />
+                <AgentProposalsCard
+                  proposals={pendingProposals}
+                  loading={proposalsLoading}
+                  loadError={proposalsLoadError}
+                  onRetry={loadPendingProposals}
+                  onApprove={handleApproveProposal}
+                  onReject={handleRejectProposal}
+                />
               </div>
 
               <div className="dashboard-mobile-uni-tile" data-mobile-section="stream">

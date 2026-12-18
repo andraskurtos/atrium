@@ -191,7 +191,7 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 
 - **Backend:** `api/Atrium.Api/Proposals/` (`ProposalEndpoints.cs`, `ProposalService.cs`, `ProposalContracts.cs` — `ProposalConstants`, `ProposalChangeDto`, `CreateProposalInput`, `AgentProposalDto`)
 - **Entity:** `api/Atrium.Api/Data/Entities/Proposals/AgentProposal.cs` (table `agent_proposals`)
-- **Frontend:** `web/src/features/email/` (`proposalsClient.ts`, `proposalHelpers.ts`), `web/src/features/dashboard/AgentProposalsCard.tsx`, `web/src/types/email.ts`, `web/src/styles/email.css`
+- **Frontend:** `web/src/features/email/` (`proposalsClient.ts`, `proposalHelpers.ts`, `ProposalBadge.tsx`), `web/src/features/dashboard/AgentProposalsCard.tsx`, `web/src/types/email.ts`, `web/src/styles/email.css`
 - **API routes (all `HumanJwtOnly`, user-scoped):** `GET /api/proposals?status=pending|approved|rejected|all` (defaults to `pending`), `POST /api/proposals/{id}/approve`, `POST /api/proposals/{id}/reject`.
 - **Key mechanics & invariants:**
   - Approved proposals resolve `targetType` (`calendar_event`, `course`, `activity_item`) against the authenticated user; `targetId = null` creates a new item (calendar events land in the user's default calendar via `CalendarEndpoints.EnsureUserCalendarsAsync`; create proposals record the new id on the proposal).
@@ -199,6 +199,7 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
   - Update proposals store `oldValue` from the current entity value at creation time (supplied `oldValue`s are validated against current state); create proposals keep `oldValue = null` so the UI shows the new item.
   - Room/location changes on an `activity_item` target write `UniversityCourseActivity.DefaultLocation` and the linked `CalendarEvent.Location` together; date/time fields write the linked `CalendarEvent`. A course has no room field. Unknown fields/targets fail validation with `400` and leave the proposal pending.
   - The chat `propose_change` tool and (future) extraction workflows are the only creators; direct calendar/university mutation on approve is the sole write path.
+  - **Inline badges:** `App` owns the single pending-proposals list (loaded on auth, cleared on sign-out) shared by both dashboard cards, `CalendarCard` (event rows), and `UniversityPage` (course card/detail header and activity item rows). Pending proposals render as `ProposalBadge` pills indexed by exact `(targetType, targetId)`; expanding shows the before→after diff and Approve/Reject calls the same endpoints, clearing the badge everywhere and refreshing calendar/university data. Create proposals (`targetId = null`) and unknown target types render no badge.
 
 ---
 
