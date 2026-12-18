@@ -196,48 +196,47 @@ export function MobileDepthPager({
         })}
       </div>
 
-      {isPagePillOpen && (
-        <nav
-          className="mobile-page-pill"
-          aria-label="Jump to page"
-          onTouchStart={(event) => {
-            const touch = event.touches[0];
-            pillTouchStartYRef.current = touch ? touch.clientY : null;
-          }}
-          onTouchEnd={(event) => {
-            const startY = pillTouchStartYRef.current;
-            pillTouchStartYRef.current = null;
-            const touch = event.changedTouches[0];
-            if (startY !== null && touch && touch.clientY - startY > 30) {
-              setIsPagePillOpen(false);
-            }
-          }}
-          onTouchCancel={() => {
-            pillTouchStartYRef.current = null;
-          }}
-        >
-          {MOBILE_DEPTH_PAGES.map((page, index) => {
-            const Icon = PAGE_ICONS[page.id];
-            const isActive = index === clampedActive;
-            return (
-              <button
-                key={page.id}
-                type="button"
-                className={`mobile-page-pill-item ${isActive ? 'is-active' : ''}`}
-                aria-label={page.label}
-                aria-current={isActive ? 'page' : undefined}
-                title={page.label}
-                onClick={() => {
-                  onSelectIndex(index);
-                  setIsPagePillOpen(false);
-                }}
-              >
-                <Icon width={17} height={17} />
-              </button>
-            );
-          })}
-        </nav>
-      )}
+      <nav
+        className={`mobile-page-pill ${isPagePillOpen ? 'is-open' : ''}`}
+        aria-label="Jump to page"
+        aria-hidden={!isPagePillOpen}
+        onTouchStart={(event) => {
+          if (!isPagePillOpen) return;
+          const touch = event.touches[0];
+          pillTouchStartYRef.current = touch ? touch.clientY : null;
+        }}
+        onTouchEnd={(event) => {
+          if (!isPagePillOpen) return;
+          const startY = pillTouchStartYRef.current;
+          pillTouchStartYRef.current = null;
+          const touch = event.changedTouches[0];
+          if (startY !== null && touch && touch.clientY - startY > 30) {
+            setIsPagePillOpen(false);
+          }
+        }}
+        onTouchCancel={() => {
+          pillTouchStartYRef.current = null;
+        }}
+      >
+        {MOBILE_DEPTH_PAGES.map((page, index) => {
+          const Icon = PAGE_ICONS[page.id];
+          const isActive = index === clampedActive;
+          return (
+            <button
+              key={page.id}
+              type="button"
+              className={`mobile-page-pill-item ${isActive ? 'is-active' : ''}`}
+              aria-label={page.label}
+              aria-current={isActive ? 'page' : undefined}
+              title={page.label}
+              tabIndex={isPagePillOpen ? 0 : -1}
+              onClick={() => onSelectIndex(index)}
+            >
+              <Icon width={17} height={17} />
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 }

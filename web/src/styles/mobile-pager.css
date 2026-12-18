@@ -17,7 +17,9 @@
   position: absolute;
   left: 50%;
   bottom: calc(max(14px, env(safe-area-inset-bottom)) + 4px);
-  transform: translateX(-50%);
+  transform: translate(-50%, 140%);
+  opacity: 0;
+  pointer-events: none;
   z-index: 30;
   display: inline-flex;
   align-items: center;
@@ -30,6 +32,15 @@
   max-width: calc(100% - 24px);
   overflow-x: auto;
   touch-action: none;
+  transition:
+    transform var(--dur-enter) var(--ease-spring),
+    opacity 220ms ease;
+}
+
+.mobile-page-pill.is-open {
+  transform: translate(-50%, 0);
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .mobile-page-pill-item {
