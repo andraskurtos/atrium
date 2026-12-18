@@ -232,7 +232,7 @@ export function MobileDepthPager({
               tabIndex={isPagePillOpen ? 0 : -1}
               onClick={() => onSelectIndex(index)}
             >
-              <Icon width={17} height={17} />
+              <Icon width={21} height={21} />
             </button>
           );
         })}
