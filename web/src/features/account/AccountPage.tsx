@@ -55,6 +55,7 @@ import {
 } from '../../shared/components/Icons';
 import { LocalStatusCard } from '../dashboard/LocalStatusCard';
 import { VoiceSettingsCard } from '../chat/VoiceSettingsCard';
+import { EmailSettingsCard } from '../email/EmailSettingsCard';
 import { errorMessage } from '../../shared/lib/errorMessage';
 
 interface AccountPageProps {
@@ -1522,6 +1523,8 @@ export function AccountPage({
             </li>
           </ul>
         </section>
+
+        <EmailSettingsCard onAnnounce={onAnnounce} />
 
         <section className="card" aria-labelledby="defaults-ai-heading">
           <div className="card-header">
