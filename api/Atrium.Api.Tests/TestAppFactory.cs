@@ -42,6 +42,7 @@ public sealed class TestAppFactory : WebApplicationFactory<Program>
         builder.UseSetting("Atrium:Learning:EnableGraphExtractionWorker", "false");
         builder.UseSetting("Atrium:Email:EnableDigestWorker", "false");
         builder.UseSetting("Atrium:Email:EnableExtractionWorker", "false");
+        builder.UseSetting("Atrium:Push:EnableDispatcher", "false");
 
         builder.ConfigureServices(services =>
         {

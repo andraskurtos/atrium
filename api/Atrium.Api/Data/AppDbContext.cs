@@ -15,6 +15,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<EmailSettings> EmailSettings => Set<EmailSettings>();
     public DbSet<AgentProposal> AgentProposals => Set<AgentProposal>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
+    public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<UserCalendar> Calendars => Set<UserCalendar>();
     public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
     public DbSet<UniversityCourse> UniversityCourses => Set<UniversityCourse>();
@@ -363,6 +364,34 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasOne(s => s.User)
                 .WithMany()
                 .HasForeignKey(s => s.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Notification>(entity =>
+        {
+            entity.ToTable("notifications");
+            entity.HasKey(n => n.Id);
+            entity.Property(n => n.Id).HasColumnName("id");
+            entity.Property(n => n.UserId).HasColumnName("user_id");
+            entity.Property(n => n.TriggerType).HasColumnName("trigger_type").HasMaxLength(64).IsRequired();
+            entity.Property(n => n.DedupKey).HasColumnName("dedup_key").HasMaxLength(200).IsRequired();
+            entity.Property(n => n.Title).HasColumnName("title").HasMaxLength(200).IsRequired();
+            entity.Property(n => n.Body).HasColumnName("body").HasMaxLength(1000).IsRequired();
+            entity.Property(n => n.TargetUrl).HasColumnName("target_url").HasMaxLength(500);
+            entity.Property(n => n.DeliveryState).HasColumnName("delivery_state").HasMaxLength(16).IsRequired();
+            entity.Property(n => n.CreatedAt).HasColumnName("created_at");
+            entity.Property(n => n.DeliveredAt).HasColumnName("delivered_at");
+
+            entity.HasIndex(n => n.UserId)
+                .HasDatabaseName("ix_notifications_user_id");
+
+            entity.HasIndex(n => new { n.UserId, n.DedupKey })
+                .IsUnique()
+                .HasDatabaseName("ix_notifications_user_id_dedup_key");
+
+            entity.HasOne(n => n.User)
+                .WithMany()
+                .HasForeignKey(n => n.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

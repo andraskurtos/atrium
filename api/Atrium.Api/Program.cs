@@ -107,6 +107,7 @@ builder.Services.AddHostedService<ArtifactTextBackfillService>();
 builder.Services.AddHostedService<KnowledgeGraphExtractionWorker>();
 builder.Services.AddHostedService<EmailDigestWorker>();
 builder.Services.AddHostedService<EmailChangeExtractionWorker>();
+builder.Services.AddHostedService<NotificationDispatcher>();
 builder.Services.AddHttpContextAccessor();
 builder.Services
     .AddMcpServer()

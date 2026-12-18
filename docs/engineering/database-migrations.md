@@ -43,6 +43,7 @@ Atrium uses **Entity Framework Core 10** (`Npgsql.EntityFrameworkCore.PostgreSQL
 | `20261221120000_BackfillDefaultEmailExcludedCategories` | Data-only backfill: upgrades existing `email_settings.excluded_categories_json` rows still holding the old default (`newsletter`, `social`, `ad`) to also exclude the new `security` and `notification` categories by default. |
 | `20261222120000_AddPushSubscriptions` | Creates `push_subscriptions` (`ix_push_subscriptions_user_id`, unique `ix_push_subscriptions_user_id_endpoint`) for per-device Web Push registrations. |
 | `20261222150000_AddNotificationPreferences` | Adds the push-notification preference columns to `user_preferences`: master switch, six per-category toggles (all default `false`), repeat interval (`24` hours), local-time window (`08:00`–`22:00`), and exam/deadline horizons (`14` / `7` days). |
+| `20261223120000_AddNotifications` | Creates `notifications` (`ix_notifications_user_id`, unique `ix_notifications_user_id_dedup_key`) for produced push notifications, dedup keys, and delivery state. |
 
 ---
 
