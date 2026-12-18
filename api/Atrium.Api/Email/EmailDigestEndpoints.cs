@@ -86,12 +86,7 @@ public static class EmailDigestEndpoints
             }
             else
             {
-                var timezoneId = await db.Users
-                    .AsNoTracking()
-                    .Where(u => u.Id == userId.Value)
-                    .Select(u => u.Timezone)
-                    .FirstOrDefaultAsync(ct);
-                var timeZone = EmailScheduleCalculator.ResolveTimeZone(timezoneId);
+                var timeZone = await EmailUserTimeZone.ResolveForUserAsync(db, userId.Value, ct);
                 dateKey = EmailScheduleCalculator.ResolveLocalDate(timeProvider.GetUtcNow(), timeZone);
             }
 

@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
 using Atrium.Api.Auth;
 using Atrium.Api.Chat;
@@ -16,7 +14,9 @@ namespace Atrium.Api.Email;
 /// changes and emits pending <see cref="AgentProposal"/> records through
 /// <see cref="ProposalService"/>. Nothing is applied here; approval remains the
 /// only write path. Raw message bodies stay in memory for the single LLM call
-/// and are never persisted or logged.
+/// and are never persisted or logged. This workflow exclusively owns the
+/// <see cref="EmailMailbox.LastSyncAt"/> fetch watermark (advanced only after a
+/// successful fetch); digest runs never modify it.
 /// </summary>
 public sealed partial class EmailChangeExtractionService(
     AppDbContext db,
@@ -28,9 +28,6 @@ public sealed partial class EmailChangeExtractionService(
     ILogger<EmailChangeExtractionService> logger,
     TimeProvider? timeProvider = null)
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private static readonly JsonSerializerOptions PromptJsonOptions = new(JsonSerializerDefaults.Web);
-
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     private const string ExtractionSystemPrompt =
@@ -39,7 +36,7 @@ public sealed partial class EmailChangeExtractionService(
         "commentary, matching this shape: " +
         "{\"proposals\":[{\"targetType\":\"calendar_event|course|activity_item\",\"action\":\"update|create\"," +
         "\"courseHint\":\"course code or name or null\",\"targetTitleHint\":\"existing item title or null\"," +
-        "\"dateHint\":\"YYYY-MM-DD or ISO-8601 date/time or null\",\"confidence\":0.0," +
+        "\"dateHint\":\"YYYY-MM-DD or ISO-8601 date/time or null\"," +
         "\"changes\":[{\"field\":\"title|location|startAt|endAt|isAllDay|description|notes|name|code|semester|instructor|credits\"," +
         "\"newValue\":\"...\"}],\"sourceEmailIndex\":0,\"snippet\":\"short quote from the email\"}]}. " +
         "Only propose real calendar/university logistics changes. Emit one proposal per distinct change. " +
@@ -103,12 +100,7 @@ public sealed partial class EmailChangeExtractionService(
                 null);
         }
 
-        var timezoneId = await db.Users
-            .AsNoTracking()
-            .Where(u => u.Id == userId)
-            .Select(u => u.Timezone)
-            .FirstOrDefaultAsync(ct);
-        var timeZone = EmailScheduleCalculator.ResolveTimeZone(timezoneId);
+        var timeZone = await EmailUserTimeZone.ResolveForUserAsync(db, userId, ct);
 
         var emails = new List<ExtractionEmail>();
         var touchedMailboxes = new List<EmailMailbox>();
@@ -125,12 +117,7 @@ public sealed partial class EmailChangeExtractionService(
             var since = mailbox.LastSyncAt
                 ?? now.AddDays(-EmailExtractionConstants.DefaultInitialSyncDays);
             var fetchResult = await imap.ReadRecentMessagesAsync(
-                new ImapConnectionSettings(
-                    mailbox.Host,
-                    mailbox.Port,
-                    mailbox.Username,
-                    password,
-                    mailbox.UseSsl),
+                EmailImapSettings.FromMailbox(mailbox, password),
                 since,
                 EmailConstants.MaxMessagesPerMailbox,
                 ct);
@@ -361,7 +348,6 @@ public sealed partial class EmailChangeExtractionService(
         TimeZoneInfo timeZone,
         CancellationToken ct)
     {
-        var url = ResolveChatCompletionsUrl(model.BaseUrl);
         var promptCatalog = new
         {
             events = catalog.Events.Select(e => new
@@ -371,7 +357,7 @@ public sealed partial class EmailChangeExtractionService(
                 startAt = FormatLocalDateTime(e.StartAt, timeZone),
                 endAt = FormatLocalDateTime(e.EndAt, timeZone),
                 location = e.Location,
-                description = Truncate(e.Description, EmailExtractionConstants.MaxCatalogTextChars),
+                description = OpenAiStructuredJson.Truncate(e.Description, EmailExtractionConstants.MaxCatalogTextChars),
                 isAllDay = e.IsAllDay,
             }),
             courses = catalog.Courses.Select(c => new
@@ -380,7 +366,7 @@ public sealed partial class EmailChangeExtractionService(
                 code = c.Code,
                 semester = c.Semester,
                 instructor = c.Instructor,
-                description = Truncate(c.Description, EmailExtractionConstants.MaxCatalogTextChars),
+                description = OpenAiStructuredJson.Truncate(c.Description, EmailExtractionConstants.MaxCatalogTextChars),
             }),
             activityItems = catalog.ActivityItems.Select(i => new
             {
@@ -393,7 +379,7 @@ public sealed partial class EmailChangeExtractionService(
                 startAt = i.StartAt.HasValue ? FormatLocalDateTime(i.StartAt.Value, timeZone) : null,
                 endAt = i.EndAt.HasValue ? FormatLocalDateTime(i.EndAt.Value, timeZone) : null,
                 location = i.DefaultLocation ?? i.EventLocation,
-                notes = Truncate(i.Notes, EmailExtractionConstants.MaxCatalogTextChars),
+                notes = OpenAiStructuredJson.Truncate(i.Notes, EmailExtractionConstants.MaxCatalogTextChars),
             }),
         };
 
@@ -406,88 +392,22 @@ public sealed partial class EmailChangeExtractionService(
                 senderAddress = e.SenderAddress,
                 subject = e.Subject,
                 receivedAt = e.ReceivedAt,
-                bodyText = Truncate(e.BodyText, EmailExtractionConstants.MaxExtractionPromptBodyChars),
+                bodyText = OpenAiStructuredJson.Truncate(e.BodyText, EmailConstants.MaxPromptBodyChars),
             })
             .ToList();
 
         var userContent =
-            "Catalog:\n" + JsonSerializer.Serialize(promptCatalog, PromptJsonOptions) +
-            "\nEmails:\n" + JsonSerializer.Serialize(promptEmails, PromptJsonOptions);
-        var body = new
-        {
-            model = model.ModelId,
-            stream = false,
-            messages = new object[]
-            {
-                new { role = "system", content = ExtractionSystemPrompt },
-                new { role = "user", content = userContent },
-            },
-        };
-
-        try
-        {
-            var client = httpClientFactory.CreateClient(OpenAiChatService.HttpClientName);
-            using var request = new HttpRequestMessage(HttpMethod.Post, url);
-            request.Content = new StringContent(
-                JsonSerializer.Serialize(body, JsonOptions),
-                Encoding.UTF8,
-                "application/json");
-            if (!string.IsNullOrWhiteSpace(model.ApiKey))
-            {
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", model.ApiKey);
-            }
-
-            using var response = await client.SendAsync(request, ct);
-            var responseText = await response.Content.ReadAsStringAsync(ct);
-            if (!response.IsSuccessStatusCode)
-            {
-                LogExtractionModelHttpFailure(logger, (int)response.StatusCode);
-                return null;
-            }
-
-            return ParseExtractionResponse(responseText);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            LogExtractionModelCallFailed(logger, ex.Message);
-            return null;
-        }
-    }
-
-    private EmailExtractionModelPayload? ParseExtractionResponse(string responseText)
-    {
-        var json = responseText;
-        try
-        {
-            using var doc = JsonDocument.Parse(responseText);
-            if (doc.RootElement.TryGetProperty("choices", out var choices)
-                && choices.ValueKind == JsonValueKind.Array
-                && choices.GetArrayLength() > 0
-                && choices[0].TryGetProperty("message", out var message)
-                && message.TryGetProperty("content", out var content))
-            {
-                json = content.GetString() ?? responseText;
-            }
-        }
-        catch (JsonException)
-        {
-            json = responseText;
-        }
-
-        json = StripMarkdownFence(json);
-        try
-        {
-            return JsonSerializer.Deserialize<EmailExtractionModelPayload>(json, JsonOptions);
-        }
-        catch (JsonException)
-        {
-            LogInvalidExtractionJson(logger);
-            return null;
-        }
+            "Catalog:\n" + JsonSerializer.Serialize(promptCatalog, OpenAiStructuredJson.JsonOptions) +
+            "\nEmails:\n" + JsonSerializer.Serialize(promptEmails, OpenAiStructuredJson.JsonOptions);
+        return await OpenAiStructuredJson.CallAsync<EmailExtractionModelPayload>(
+            httpClientFactory,
+            model,
+            ExtractionSystemPrompt,
+            userContent,
+            status => LogExtractionModelHttpFailure(logger, status),
+            error => LogExtractionModelCallFailed(logger, error),
+            _ => LogInvalidExtractionJson(logger),
+            ct);
     }
 
     private async Task<HashSet<string>> LoadPendingKeysAsync(Guid userId, CancellationToken ct)
@@ -635,10 +555,10 @@ public sealed partial class EmailChangeExtractionService(
         var sender = !string.IsNullOrWhiteSpace(email.SenderAddress)
             ? email.SenderAddress
             : email.SenderName;
-        var subject = Truncate(email.Subject, 300);
+        var subject = OpenAiStructuredJson.Truncate(email.Subject, 300) ?? string.Empty;
         var snippet = !string.IsNullOrWhiteSpace(modelProposal.Snippet)
-            ? Truncate(modelProposal.Snippet.Trim(), EmailExtractionConstants.MaxSourceSnippetChars)
-            : Truncate(email.Subject, EmailExtractionConstants.MaxSourceSnippetChars);
+            ? OpenAiStructuredJson.Truncate(modelProposal.Snippet.Trim(), EmailExtractionConstants.MaxSourceSnippetChars) ?? string.Empty
+            : OpenAiStructuredJson.Truncate(email.Subject, EmailExtractionConstants.MaxSourceSnippetChars) ?? string.Empty;
 
         var targetTypeFinal = prepared.TargetType;
         var targetId = prepared.TargetId;
@@ -1198,45 +1118,6 @@ public sealed partial class EmailChangeExtractionService(
 
     private static string FormatLocalDateTime(DateTimeOffset value, TimeZoneInfo timeZone) =>
         TimeZoneInfo.ConvertTime(value, timeZone).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
-
-    private static string StripMarkdownFence(string json)
-    {
-        var trimmed = json.Trim();
-        if (trimmed.StartsWith("```", StringComparison.Ordinal))
-        {
-            var firstNewline = trimmed.IndexOf('\n');
-            if (firstNewline >= 0)
-            {
-                trimmed = trimmed[(firstNewline + 1)..];
-            }
-
-            var lastFence = trimmed.LastIndexOf("```", StringComparison.Ordinal);
-            if (lastFence >= 0)
-            {
-                trimmed = trimmed[..lastFence];
-            }
-        }
-
-        return trimmed.Trim();
-    }
-
-    private static string ResolveChatCompletionsUrl(string baseUrl)
-    {
-        var trimmed = baseUrl.Trim().TrimEnd('/');
-        return trimmed.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)
-            ? trimmed
-            : $"{trimmed}/chat/completions";
-    }
-
-    private static string? Truncate(string? value, int maxLen)
-    {
-        if (string.IsNullOrEmpty(value))
-        {
-            return value;
-        }
-
-        return value.Length <= maxLen ? value : value[..maxLen];
-    }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Email mailbox '{MailboxLabel}' credentials could not be decrypted.")]
     private static partial void LogCredentialsUndecryptable(ILogger logger, string mailboxLabel);

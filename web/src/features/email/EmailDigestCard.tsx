@@ -3,13 +3,14 @@ import { ApiError } from '../account/authClient';
 import { errorMessage } from '../../shared/lib/errorMessage';
 import { useSubmitAction } from '../../shared/hooks/useSubmitAction';
 import type { EmailDigest } from '../../types/email';
-import { getEmailDigest, runEmailDigest } from './emailClient';
+import { getEmailDigest, listEmailDigests, runEmailDigest } from './emailClient';
 import {
   DEFAULT_DIGEST_PREVIEW_COUNT,
   DIGEST_CATEGORY_LABELS,
   digestItemCountLabel,
   digestSenderLabel,
   emptyDigestMessage,
+  resolveDigestCardView,
   urgencyLabel,
   urgencyTone,
   visibleDigestItems,
@@ -17,6 +18,7 @@ import {
 
 export interface EmailDigestCardProps {
   dateKey: string;
+  todayKey: string;
   dateLabel: string;
   isToday: boolean;
   onOpenSummaries: () => void;
@@ -25,14 +27,15 @@ export interface EmailDigestCardProps {
 
 export function EmailDigestCard({
   dateKey,
+  todayKey,
   dateLabel,
   isToday,
   onOpenSummaries,
   onAnnounce,
 }: EmailDigestCardProps) {
   const [digest, setDigest] = useState<EmailDigest | null>(null);
+  const [latestDigest, setLatestDigest] = useState<EmailDigest | null>(null);
   const [loading, setLoading] = useState(true);
-  const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -43,9 +46,9 @@ export function EmailDigestCard({
     let cancelled = false;
     setLoading(true);
     setLoadError('');
-    setNotFound(false);
     setExpanded(false);
     setDigest(null);
+    setLatestDigest(null);
 
     void (async () => {
       try {
@@ -54,7 +57,18 @@ export function EmailDigestCard({
       } catch (err) {
         if (cancelled) return;
         if (err instanceof ApiError && err.status === 404) {
-          setNotFound(true);
+          try {
+            const latest = await listEmailDigests(1);
+            if (cancelled) return;
+            if (latest.length > 0) {
+              setLatestDigest(latest[0]);
+            }
+          } catch (fallbackErr) {
+            if (cancelled) return;
+            if (!(fallbackErr instanceof ApiError && fallbackErr.status === 404)) {
+              setLoadError(errorMessage(fallbackErr, 'Could not load email digest.'));
+            }
+          }
         } else {
           setLoadError(errorMessage(err, 'Could not load email digest.'));
         }
@@ -72,15 +86,17 @@ export function EmailDigestCard({
     void submit.run(async () => {
       const saved = await runEmailDigest(dateKey);
       setDigest(saved);
-      setNotFound(false);
+      setLatestDigest(null);
       setExpanded(false);
       onAnnounce?.('Email digest updated');
       return saved;
     }, 'Could not run email digest.');
   };
 
-  const totalItems = digest?.items.length ?? 0;
-  const visibleItems = digest ? visibleDigestItems(digest.items, expanded) : [];
+  const cardView = resolveDigestCardView(dateLabel, digest, latestDigest);
+  const shownDigest = cardView.digest;
+  const totalItems = shownDigest?.items.length ?? 0;
+  const visibleItems = shownDigest ? visibleDigestItems(shownDigest.items, expanded) : [];
   const hasMore = totalItems > DEFAULT_DIGEST_PREVIEW_COUNT;
   const runDigestButton = isToday ? (
     <button
@@ -101,9 +117,9 @@ export function EmailDigestCard({
           <h2 id="email-digest-heading" className="card-title">
             Email Digest
           </h2>
-          <span className="pill-accent">{dateLabel}</span>
+          <span className="pill-accent">{cardView.badgeLabel}</span>
         </div>
-        {digest && (
+        {shownDigest && (
           <span className="meta-text mono-num">{digestItemCountLabel(totalItems)}</span>
         )}
       </div>
@@ -133,14 +149,10 @@ export function EmailDigestCard({
             </button>
           </div>
         </div>
-      ) : !digest ? (
+      ) : !shownDigest ? (
         <div className="stack-sm">
           <p className="empty-state meta-text email-digest-empty">
-            {notFound
-              ? isToday
-                ? emptyDigestMessage(dateKey, dateKey, true)
-                : `No digest for this day (${dateKey}).`
-              : emptyDigestMessage(dateKey, dateKey, isToday)}
+            {emptyDigestMessage(dateKey, todayKey, isToday)}
           </p>
           <div className="email-digest-actions">
             {runDigestButton}
@@ -155,7 +167,12 @@ export function EmailDigestCard({
         </div>
       ) : (
         <>
-          <p className="meta-text email-digest-summary">{digest.overallSummary}</p>
+          {cardView.fallbackNotice && (
+            <p className="meta-text email-digest-fallback" role="note">
+              {cardView.fallbackNotice}
+            </p>
+          )}
+          <p className="meta-text email-digest-summary">{shownDigest.overallSummary}</p>
 
           {visibleItems.length === 0 ? (
             <p className="empty-state meta-text">

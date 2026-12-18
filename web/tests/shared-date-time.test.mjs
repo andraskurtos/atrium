@@ -5,6 +5,7 @@ const {
   utcDateToKey,
   eventOccursOnDateKey,
   formatClockTime,
+  formatDateTime,
   formatRelativeTime,
 } = await import('../src/shared/lib/dateTime.ts');
 
@@ -93,6 +94,14 @@ test('formatClockTime renders 24h and 12h labels', () => {
   assert.equal(formatClockTime('2026-12-17T09:05:00', '12h'), '09:05 AM');
   assert.equal(formatClockTime('2026-12-17T13:45:00', '12h'), '01:45 PM');
   assert.equal(formatClockTime('2026-12-17T13:45:00'), '13:45');
+});
+
+test('formatDateTime formats valid ISO input and passes invalid input through', () => {
+  assert.equal(formatDateTime('not-a-date'), 'not-a-date');
+  assert.equal(
+    formatDateTime('2026-12-18T10:00:00Z', 'en-US'),
+    new Date('2026-12-18T10:00:00Z').toLocaleString('en-US'),
+  );
 });
 
 test('formatRelativeTime handles missing, invalid and elapsed timestamps', (t) => {

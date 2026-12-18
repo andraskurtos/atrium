@@ -57,6 +57,23 @@ test('buildUpdateExtractionSettingsPayload preserves digest and importance while
   });
 });
 
+test('buildUpdateExtractionSettingsPayload preserves latest digest and importance sections', () => {
+  const latest = {
+    digest: { enabled: true, frequency: 'every_n_hours', intervalHours: 3, time: '22:00' },
+    extraction: { enabled: false, frequency: 'daily', intervalHours: 12, time: '21:00' },
+    importance: { windowDays: 5, excludedCategories: ['personal'] },
+  };
+  const payload = buildUpdateExtractionSettingsPayload(latest, draft);
+  assert.deepEqual(payload.digest, latest.digest);
+  assert.deepEqual(payload.importance, latest.importance);
+  assert.deepEqual(payload.extraction, {
+    enabled: true,
+    frequency: 'every_n_hours',
+    intervalHours: 4,
+    time: '08:30',
+  });
+});
+
 test('formatExtractionRunSummary counts mailboxes, emails, and proposals with singular/plural labels', () => {
   assert.equal(
     formatExtractionRunSummary({

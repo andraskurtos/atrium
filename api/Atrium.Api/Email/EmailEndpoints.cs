@@ -171,12 +171,7 @@ public static class EmailEndpoints
             }
 
             var result = await imap.TestConnectionAsync(
-                new ImapConnectionSettings(
-                    mailbox.Host,
-                    mailbox.Port,
-                    mailbox.Username,
-                    password,
-                    mailbox.UseSsl),
+                EmailImapSettings.FromMailbox(mailbox, password),
                 ct);
             return Results.Ok(new TestEmailMailboxConnectionResponse(result.Success, result.Error));
         });

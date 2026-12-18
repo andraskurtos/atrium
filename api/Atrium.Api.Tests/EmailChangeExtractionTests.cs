@@ -1156,6 +1156,78 @@ public sealed class EmailChangeExtractionTests
     }
 
     [Fact]
+    public async Task DigestRun_DoesNotAdvanceLastSyncAt_SoExtractionStillSeesEarlierMail()
+    {
+        var handler = new FakeOpenAiHandler((_, _, _) => JsonChatCompletion("""
+            {
+              "proposals": [
+                {
+                  "targetType": "calendar_event",
+                  "action": "update",
+                  "targetTitleHint": "Algebra Exam",
+                  "dateHint": "2026-12-22",
+                  "changes": [ { "field": "date", "newValue": "2026-12-22T10:00:00Z" } ],
+                  "sourceEmailIndex": 0,
+                  "snippet": "The Algebra Exam moved to Dec 22."
+                }
+              ]
+            }
+            """));
+        var imap = new FakeExtractionImapConnectionService();
+        imap.MessagesByHost["imap.changes.edu"] =
+        [
+            Message(
+                "Dr. Ada",
+                "ada@uni.edu",
+                "Algebra Exam moved",
+                new DateTimeOffset(2026, 12, 16, 10, 0, 0, TimeSpan.Zero),
+                body: "The Algebra Exam moved to Dec 22 at 10:00."),
+        ];
+        await using var factory = new TestAppFactory().WithWebHostBuilder(builder =>
+            ConfigureServices(builder, imap, handler, new FakeTimeProvider(FixedNow)));
+        using var client = factory.CreateClient();
+        var owner = await SetupOwnerAsync(client);
+        await SeedAiConfigAsync(factory, owner.User.Id);
+        var mailbox = await CreateMailboxAsync(client, "Uni Mail", "imap.changes.edu");
+        await SeedCalendarEventAsync(
+            factory,
+            owner.User.Id,
+            "Algebra Exam",
+            startAt: new DateTimeOffset(2026, 12, 20, 10, 0, 0, TimeSpan.Zero));
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var digestService = scope.ServiceProvider.GetRequiredService<EmailDigestService>();
+            var digestOutcome = await digestService.GenerateForDateAsync(
+                owner.User.Id,
+                new DateOnly(2026, 12, 18),
+                EmailConstants.TriggerManual,
+                CancellationToken.None);
+            Assert.True(digestOutcome.Success);
+        }
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var stored = await db.EmailMailboxes.SingleAsync(m => m.Id == mailbox.Id);
+            Assert.Null(stored.LastSyncAt);
+        }
+
+        var res = await client.PostAsJsonAsync(
+            "/api/email/workflows/extraction/run",
+            new RunEmailExtractionRequest());
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var result = await res.Content.ReadFromJsonAsync<EmailExtractionRunResponse>();
+        Assert.NotNull(result);
+        Assert.Equal(1, result.EmailsScanned);
+        Assert.Equal(1, result.ProposalsCreated);
+        Assert.Equal(2, imap.RecentCalls.Count);
+        Assert.Equal(
+            FixedNow.AddDays(-EmailExtractionConstants.DefaultInitialSyncDays),
+            imap.RecentCalls[1].SinceUtc);
+    }
+
+    [Fact]
     public void Matcher_AvoidsExam1Exam10CollisionAndScoresDateNearness()
     {
         Assert.True(EmailExtractionMatcher.TitleSimilarity("Exam 1", "Exam 1") > 0.99);

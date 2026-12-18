@@ -69,6 +69,7 @@ builder.Services.AddScoped<ChatAttachmentService>();
 builder.Services.AddSingleton<SafeHttpFetcher>();
 builder.Services.AddScoped<WebToolsService>();
 builder.Services.AddScoped<PlotRunnerService>();
+builder.Services.AddScoped<EmailChatToolExecutor>();
 builder.Services.AddScoped<OpenAiChatService>();
 builder.Services.AddScoped<IImapConnectionService, MailKitImapConnectionService>();
 builder.Services.AddScoped<EmailReadService>();

@@ -31,7 +31,6 @@ public static class EmailExtractionConstants
     public const double DateWeight = 0.4;
 
     public const int MaxSourceSnippetChars = 280;
-    public const int MaxExtractionPromptBodyChars = 1500;
 }
 
 /// <summary>
@@ -85,18 +84,10 @@ public sealed record EmailExtractionModelProposal(
     string? CourseHint,
     string? TargetTitleHint,
     string? DateHint,
-    double Confidence,
     List<EmailExtractionModelProposalChange>? Changes,
     int SourceEmailIndex,
     string? Snippet);
 
 public sealed record EmailExtractionModelProposalChange(
     string? Field,
-    string? OldValue,
     string? NewValue);
-
-public sealed record EmailExtractionMatchResult(
-    string TargetType,
-    Guid? TargetId,
-    IReadOnlyList<EmailExtractionProposalChange> Changes,
-    string? TargetTitleHint);

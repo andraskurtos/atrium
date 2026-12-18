@@ -4,11 +4,18 @@ import type {
   EmailSettings,
   UpdateEmailSettingsPayload,
 } from '../../types/email';
+import {
+  MAX_SCHEDULE_INTERVAL_HOURS,
+  MIN_SCHEDULE_INTERVAL_HOURS,
+  SCHEDULE_FREQUENCIES,
+  mergeEmailSettingsPayload,
+  scheduleFromDraft,
+  validateScheduleDraft,
+} from './scheduleHelpers.ts';
 
-export const EXTRACTION_SCHEDULE_FREQUENCIES: EmailScheduleFrequency[] = ['daily', 'every_n_hours'];
-
-export const MIN_EXTRACTION_INTERVAL_HOURS = 1;
-export const MAX_EXTRACTION_INTERVAL_HOURS = 24;
+export const EXTRACTION_SCHEDULE_FREQUENCIES = SCHEDULE_FREQUENCIES;
+export const MIN_EXTRACTION_INTERVAL_HOURS = MIN_SCHEDULE_INTERVAL_HOURS;
+export const MAX_EXTRACTION_INTERVAL_HOURS = MAX_SCHEDULE_INTERVAL_HOURS;
 
 export interface ExtractionScheduleDraft {
   enabled: boolean;
@@ -27,43 +34,16 @@ export function extractionScheduleDraftFromSettings(settings: EmailSettings): Ex
 }
 
 export function validateExtractionScheduleDraft(draft: ExtractionScheduleDraft): string | null {
-  if (!EXTRACTION_SCHEDULE_FREQUENCIES.includes(draft.frequency)) {
-    return 'Frequency must be daily or every N hours.';
-  }
-
-  const intervalRaw = draft.intervalHours.trim();
-  if (!/^\d+$/.test(intervalRaw)) {
-    return 'Interval hours must be a whole number between 1 and 24.';
-  }
-  const interval = Number.parseInt(intervalRaw, 10);
-  if (interval < MIN_EXTRACTION_INTERVAL_HOURS || interval > MAX_EXTRACTION_INTERVAL_HOURS) {
-    return 'Interval hours must be between 1 and 24.';
-  }
-
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.time.trim())) {
-    return 'Time must be formatted as HH:mm.';
-  }
-
-  return null;
+  return validateScheduleDraft(draft);
 }
 
 export function buildUpdateExtractionSettingsPayload(
   settings: EmailSettings,
   draft: ExtractionScheduleDraft,
 ): UpdateEmailSettingsPayload {
-  return {
-    digest: { ...settings.digest },
-    extraction: {
-      enabled: draft.enabled,
-      frequency: draft.frequency,
-      intervalHours: Number.parseInt(draft.intervalHours.trim(), 10),
-      time: draft.time.trim(),
-    },
-    importance: {
-      windowDays: settings.importance.windowDays,
-      excludedCategories: [...settings.importance.excludedCategories],
-    },
-  };
+  return mergeEmailSettingsPayload(settings, {
+    extraction: scheduleFromDraft(draft),
+  });
 }
 
 export function formatExtractionRunSummary(result: EmailExtractionRunResponse): string {

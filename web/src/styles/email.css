@@ -164,8 +164,7 @@
   gap: var(--space-2);
 }
 
-/* =================}
-
+/* ========================
    Inline Proposal Badges (Calendar & University)
    ======================== */
 .proposal-badge {
@@ -312,6 +311,10 @@
 }
 
 .email-digest-summary {
+  margin: 0;
+}
+
+.email-digest-fallback {
   margin: 0;
 }
 

@@ -2,14 +2,18 @@ import { useEffect, useState } from 'react';
 import { ArrowLeftIcon } from '../../shared/components/Icons';
 import { useSubmitAction } from '../../shared/hooks/useSubmitAction';
 import { errorMessage } from '../../shared/lib/errorMessage';
+import { formatDateTime } from '../../shared/lib/dateTime';
 import type { EmailDigest } from '../../types/email';
 import { listEmailDigests, runEmailDigest } from './emailClient';
 import {
   DIGEST_CATEGORY_LABELS,
+  DIGEST_HISTORY_PAGE_SIZE,
   digestDayHeading,
   digestItemCountLabel,
   digestSenderLabel,
   groupDigestsByDay,
+  nextDigestHistoryLimit,
+  showLoadMoreDigestHistory,
   urgencyLabel,
   urgencyTone,
 } from './digestHelpers';
@@ -20,18 +24,13 @@ export interface EmailSummariesPageProps {
   onAnnounce?: (message: string) => void;
 }
 
-function formatReceivedAt(value: string): string {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString();
-}
-
 export function EmailSummariesPage({
   todayKey,
   onBackToDashboard,
   onAnnounce,
 }: EmailSummariesPageProps) {
   const [digests, setDigests] = useState<EmailDigest[]>([]);
+  const [limit, setLimit] = useState(DIGEST_HISTORY_PAGE_SIZE);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -46,7 +45,7 @@ export function EmailSummariesPage({
 
     void (async () => {
       try {
-        const rows = await listEmailDigests(30);
+        const rows = await listEmailDigests(limit);
         if (!cancelled) setDigests(rows);
       } catch (err) {
         if (!cancelled) {
@@ -60,12 +59,12 @@ export function EmailSummariesPage({
     return () => {
       cancelled = true;
     };
-  }, [reloadKey]);
+  }, [limit, reloadKey]);
 
   const handleRunDigest = () => {
     void submit.run(async () => {
       await runEmailDigest(todayKey);
-      const rows = await listEmailDigests(30);
+      const rows = await listEmailDigests(limit);
       setDigests(rows);
       onAnnounce?.('Email digest updated');
       return rows;
@@ -228,7 +227,7 @@ export function EmailSummariesPage({
                                         : ''}
                                     </p>
                                     <p className="meta-text">
-                                      Received {formatReceivedAt(item.receivedAt)}
+                                      Received {formatDateTime(item.receivedAt)}
                                     </p>
                                     <p className="meta-text">{item.summary}</p>
                                   </div>
@@ -243,6 +242,19 @@ export function EmailSummariesPage({
                 </section>
               );
             })}
+          </div>
+        )}
+        {!loading && !loadError && groups.length > 0
+          && showLoadMoreDigestHistory(digests.length, limit) && (
+          <div className="email-digest-actions">
+            <button
+              id="email-summaries-load-more-btn"
+              type="button"
+              className="btn btn-secondary btn-compact"
+              onClick={() => setLimit(nextDigestHistoryLimit(limit))}
+            >
+              Load older summaries
+            </button>
           </div>
         )}
       </main>

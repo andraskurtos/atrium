@@ -190,5 +190,5 @@ public sealed class EmailReadService(
     }
 
     private static ImapConnectionSettings ToSettings(Data.Entities.EmailMailbox mailbox, string password) =>
-        new(mailbox.Host, mailbox.Port, mailbox.Username, password, mailbox.UseSsl);
+        EmailImapSettings.FromMailbox(mailbox, password);
 }

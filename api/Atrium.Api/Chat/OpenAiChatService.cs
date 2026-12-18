@@ -8,10 +8,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Atrium.Api.Auth;
 using Atrium.Api.Data;
-using Atrium.Api.Email;
 using Atrium.Api.Knowledge;
 using Atrium.Api.Learning;
-using Atrium.Api.Proposals;
 using Atrium.Api.Recipes;
 using Microsoft.EntityFrameworkCore;
 
@@ -29,8 +27,7 @@ public sealed partial class OpenAiChatService(
     ChatAttachmentService attachmentService,
     WebToolsService webToolsService,
     PlotRunnerService plotRunnerService,
-    EmailReadService emailReadService,
-    ProposalService proposalService,
+    EmailChatToolExecutor emailChatTools,
     AppDbContext db,
     ILogger<OpenAiChatService> logger)
 {
@@ -38,7 +35,7 @@ public sealed partial class OpenAiChatService(
     private const int MaxToolRounds = 16;
     private const int MaxToolOutputChars = 24_000;
 
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
@@ -147,7 +144,7 @@ public sealed partial class OpenAiChatService(
                     new JsonObject
                     {
                         ["role"] = "system",
-                        ["content"] = BuildSystemPrompt(courseId, courseName, enableWebSearch, allowWriteTools, enablePlotRunner, enableEmailRead) + "\n\nRelevant context from Atrium:\n" + ragContext,
+                        ["content"] = BuildSystemPrompt(courseId, courseName, enableWebSearch, allowWriteTools, enablePlotRunner, enableEmailRead, allowEmailSuggestions) + "\n\nRelevant context from Atrium:\n" + ragContext,
                     },
                 };
                 foreach (var msg in messages)
@@ -1019,9 +1016,9 @@ public sealed partial class OpenAiChatService(
             return JsonSerializer.Serialize(new { error = "Write tools are disabled (chat is in Read-only mode)." }, JsonOptions);
         }
 
-        if (!allowEmailSuggestions && string.Equals(toolName, "propose_change", StringComparison.Ordinal))
+        if (!allowEmailSuggestions && EmailChatToolCatalog.IsProposeChangeTool(toolName))
         {
-            return JsonSerializer.Serialize(new { error = "Email suggestions are disabled for this chat." }, JsonOptions);
+            return JsonSerializer.Serialize(new { error = "Suggestions are disabled for this chat." }, JsonOptions);
         }
 
         if (!enableWebSearch && string.Equals(toolName, "web_search", StringComparison.Ordinal))
@@ -1029,7 +1026,7 @@ public sealed partial class OpenAiChatService(
             return JsonSerializer.Serialize(new { error = "Web search is disabled for this chat." }, JsonOptions);
         }
 
-        if (!enableEmailRead && string.Equals(toolName, "read_email", StringComparison.Ordinal))
+        if (!enableEmailRead && EmailChatToolCatalog.IsReadEmailTool(toolName))
         {
             return JsonSerializer.Serialize(new { error = "Email reading is disabled for this chat." }, JsonOptions);
         }
@@ -1086,11 +1083,11 @@ public sealed partial class OpenAiChatService(
                         "patch_explainer" => await RunPatchExplainerAsync(principal, userId, threadId, root, lockedCourseId, writeEventAsync, ct),
                         "web_search" => await webToolsService.WebSearchAsync(userId, GetOptionalString(root, "query") ?? string.Empty, GetOptionalInt(root, "maxResults", 5), ct),
                         "fetch_url" => await RunFetchUrlAsync(root, citations, ct),
-                        "read_email" => await RunReadEmailAsync(userId, root, ct),
+                        "read_email" => await emailChatTools.RunReadEmailAsync(userId, root, ct),
                         "query_chat_ics" => await RunQueryChatIcsAsync(userId, threadId, userTimezone, root, ct),
                         "read_chat_attachment" => await RunReadChatAttachmentAsync(userId, threadId, root, ct),
                         "render_plot" => await RunRenderPlotAsync(userId, root, lockedCourseId, null, ct),
-                        "propose_change" => await RunProposeChangeAsync(userId, root, ct),
+                        "propose_change" => await emailChatTools.RunProposeChangeAsync(userId, root, ct),
                         _ => JsonSerializer.Serialize(new { error = "Tool is not available in course-scoped chat." }, JsonOptions),
                     };
                 }
@@ -1161,11 +1158,11 @@ public sealed partial class OpenAiChatService(
                     "update_recipe" => await RunUpdateRecipeAsync(userId, root, citations, writeEventAsync, ct),
                     "web_search" => await webToolsService.WebSearchAsync(userId, GetOptionalString(root, "query") ?? string.Empty, GetOptionalInt(root, "maxResults", 5), ct),
                     "fetch_url" => await RunFetchUrlAsync(root, citations, ct),
-                    "read_email" => await RunReadEmailAsync(userId, root, ct),
+                    "read_email" => await emailChatTools.RunReadEmailAsync(userId, root, ct),
                     "query_chat_ics" => await RunQueryChatIcsAsync(userId, threadId, userTimezone, root, ct),
                     "read_chat_attachment" => await RunReadChatAttachmentAsync(userId, threadId, root, ct),
                     "render_plot" => await RunRenderPlotAsync(userId, root, null, null, ct),
-                    "propose_change" => await RunProposeChangeAsync(userId, root, ct),
+                    "propose_change" => await emailChatTools.RunProposeChangeAsync(userId, root, ct),
                     "query_knowledge_graph" => await RunQueryKnowledgeGraphAsync(principal, root, ct),
                     _ => JsonSerializer.Serialize(new { error = $"Unknown tool: {toolName}" }, JsonOptions),
                 };
@@ -1175,144 +1172,6 @@ public sealed partial class OpenAiChatService(
                 return JsonSerializer.Serialize(new { error = $"Tool '{toolName}' failed: {ex.Message}" }, JsonOptions);
             }
         }
-    }
-
-    private async Task<string> RunReadEmailAsync(
-        Guid userId,
-        JsonElement root,
-        CancellationToken ct)
-    {
-        var query = GetOptionalString(root, "query");
-        var uid = GetOptionalString(root, "uid");
-        var limit = GetOptionalInt(root, "limit", EmailReadService.DefaultSearchResults);
-
-        Guid? mailboxId = null;
-        var rawMailboxId = GetOptionalString(root, "mailboxId");
-        if (!string.IsNullOrWhiteSpace(rawMailboxId))
-        {
-            if (!Guid.TryParse(rawMailboxId, out var parsed))
-            {
-                return JsonSerializer.Serialize(new { error = "mailboxId must be a mailbox GUID." }, JsonOptions);
-            }
-
-            mailboxId = parsed;
-        }
-
-        var outcome = await emailReadService.ReadAsync(userId, query, mailboxId, uid, limit, ct);
-        if (!outcome.Success || outcome.Data is null)
-        {
-            return JsonSerializer.Serialize(new { error = outcome.Error ?? "Could not read email." }, JsonOptions);
-        }
-
-        return JsonSerializer.Serialize(outcome.Data, outcome.Data.GetType(), JsonOptions);
-    }
-
-    private async Task<string> RunProposeChangeAsync(Guid userId, JsonElement root, CancellationToken ct)
-    {
-        var targetType = GetOptionalScalarString(root, "targetType") ?? string.Empty;
-        Guid? targetId = null;
-        var targetIdRaw = GetOptionalScalarString(root, "targetId");
-        if (!string.IsNullOrWhiteSpace(targetIdRaw))
-        {
-            if (!Guid.TryParse(targetIdRaw.Trim(), out var parsedTargetId))
-            {
-                return JsonSerializer.Serialize(new { error = "targetId must be a GUID." }, JsonOptions);
-            }
-
-            targetId = parsedTargetId;
-        }
-
-        if (!root.TryGetProperty("changes", out var changesEl) || changesEl.ValueKind != JsonValueKind.Array)
-        {
-            return JsonSerializer.Serialize(new { error = "changes must be an array of { field, oldValue, newValue }." }, JsonOptions);
-        }
-
-        var changes = new List<ProposalChangeDto>();
-        foreach (var item in changesEl.EnumerateArray())
-        {
-            if (item.ValueKind != JsonValueKind.Object)
-            {
-                return JsonSerializer.Serialize(new { error = "Each change must be an object." }, JsonOptions);
-            }
-
-            var field = GetOptionalScalarString(item, "field");
-            if (string.IsNullOrWhiteSpace(field))
-            {
-                return JsonSerializer.Serialize(new { error = "Each change requires a field name." }, JsonOptions);
-            }
-
-            changes.Add(new ProposalChangeDto(
-                field,
-                GetOptionalScalarString(item, "oldValue"),
-                GetOptionalScalarString(item, "newValue")));
-        }
-
-        if (changes.Count == 0)
-        {
-            return JsonSerializer.Serialize(new { error = "At least one change is required." }, JsonOptions);
-        }
-
-        string? sourceSender = null;
-        string? sourceSubject = null;
-        string? sourceSnippet = null;
-        Guid? sourceMailboxId = null;
-        if (root.TryGetProperty("source", out var sourceEl) && sourceEl.ValueKind == JsonValueKind.Object)
-        {
-            sourceSender = GetOptionalScalarString(sourceEl, "sender");
-            sourceSubject = GetOptionalScalarString(sourceEl, "subject");
-            sourceSnippet = GetOptionalScalarString(sourceEl, "snippet");
-            var mailboxRaw = GetOptionalScalarString(sourceEl, "mailboxId");
-            if (!string.IsNullOrWhiteSpace(mailboxRaw))
-            {
-                if (!Guid.TryParse(mailboxRaw.Trim(), out var parsedMailboxId))
-                {
-                    return JsonSerializer.Serialize(new { error = "source.mailboxId must be a GUID." }, JsonOptions);
-                }
-
-                sourceMailboxId = parsedMailboxId;
-            }
-        }
-
-        var sourceType = GetOptionalScalarString(root, "sourceType")
-            ?? (sourceMailboxId.HasValue ? ProposalConstants.SourceEmail : ProposalConstants.SourceChat);
-
-        try
-        {
-            var proposal = await proposalService.CreateProposalAsync(
-                userId,
-                new CreateProposalInput(
-                    sourceType,
-                    sourceMailboxId,
-                    sourceSender,
-                    sourceSubject,
-                    sourceSnippet,
-                    targetType,
-                    targetId,
-                    changes),
-                ct);
-            return JsonSerializer.Serialize(new { ok = true, proposal }, JsonOptions);
-        }
-        catch (ProposalValidationException ex)
-        {
-            return JsonSerializer.Serialize(new { error = ex.Message }, JsonOptions);
-        }
-    }
-
-    private static string? GetOptionalScalarString(JsonElement root, string name)
-    {
-        if (!root.TryGetProperty(name, out var el))
-        {
-            return null;
-        }
-
-        return el.ValueKind switch
-        {
-            JsonValueKind.String => el.GetString(),
-            JsonValueKind.Number => el.GetRawText(),
-            JsonValueKind.True => "true",
-            JsonValueKind.False => "false",
-            _ => null,
-        };
     }
 
     private async Task<string> RunFetchUrlAsync(
@@ -2993,13 +2852,10 @@ public sealed partial class OpenAiChatService(
             modeNotes.AppendLine("WEB SEARCH: Disabled for this chat (do not attempt web searches; you may still read explicit URLs sent by the user via `fetch_url`).");
         }
 
-        modeNotes.AppendLine(enableEmailRead
-            ? "EMAIL: Enabled for this chat. You can use `read_email` to search and read the user's connected mailboxes (read-only; you can never send or draft email)."
-            : "EMAIL: Disabled for this chat (do not attempt to read email; the `read_email` tool is unavailable until the user enables the Email toggle).");
-
-        if (allowEmailSuggestions)
+        var emailNotes = EmailChatToolCatalog.BuildPromptNotes(enableEmailRead, allowEmailSuggestions);
+        if (emailNotes.Length > 0)
         {
-            modeNotes.AppendLine("EMAIL SUGGESTIONS: Enabled. Use `propose_change` to record proposed calendar, course, or activity-item changes as pending proposals for the user to approve. Never apply those changes directly; tell the user the proposal is waiting in Agent Proposals.");
+            modeNotes.AppendLine(emailNotes);
         }
 
         var extraDirectives = modeNotes.Length > 0 ? "\n" + modeNotes.ToString().TrimEnd() : string.Empty;
@@ -3784,16 +3640,7 @@ public sealed partial class OpenAiChatService(
             },
             ["url"]));
 
-        arr.Add(BuildTool(
-            "read_email",
-            "Search or read messages in the user's connected mailboxes (read-only; sending or drafting is impossible). Omit uid to search/list message summaries; pass uid (and mailboxId when multiple mailboxes are connected) to read a message body.",
-            new JsonObject
-            {
-                ["query"] = new JsonObject { ["type"] = "string", ["description"] = "Optional keyword filter across sender, subject, and body." },
-                ["limit"] = new JsonObject { ["type"] = "integer", ["description"] = "Max messages to return (1-10, default 5)." },
-                ["mailboxId"] = new JsonObject { ["type"] = "string", ["description"] = "Optional mailbox GUID to restrict the search or read." },
-                ["uid"] = new JsonObject { ["type"] = "string", ["description"] = "Optional message uid (from a prior read_email result) to read its body." },
-            }));
+        EmailChatToolCatalog.AddReadEmailSchema(arr);
 
         arr.Add(BuildTool(
             "query_chat_ics",
@@ -3926,54 +3773,8 @@ public sealed partial class OpenAiChatService(
 
         if (allowEmailSuggestions)
         {
-            arr.Add(BuildTool(
-                "propose_change",
-                "Create a pending proposal to update or create a calendar event, university course, or university activity item. Nothing is applied until the user approves it in Agent Proposals.",
-                new JsonObject
-                {
-                    ["targetType"] = new JsonObject
-                    {
-                        ["type"] = "string",
-                        ["enum"] = new JsonArray("calendar_event", "course", "activity_item"),
-                        ["description"] = "Type of item this proposal targets.",
-                    },
-                    ["targetId"] = new JsonObject
-                    {
-                        ["type"] = "string",
-                        ["description"] = "GUID of the existing item to update; omit to propose creating a new item.",
-                    },
-                    ["changes"] = new JsonObject
-                    {
-                        ["type"] = "array",
-                        ["description"] = "Field changes. For calendar_event use fields like Title, Description, Location, StartAt, EndAt, IsAllDay, Timezone, Status. For course use Name, Code, Semester, Description, Instructor, Credits, Color, Status. For activity_item use Title, Theme, Notes, Location/Room, StartAt, EndAt, IsAllDay, AttendanceStatus, GradePercent, and for creation ActivityId.",
-                        ["items"] = new JsonObject
-                        {
-                            ["type"] = "object",
-                            ["properties"] = new JsonObject
-                            {
-                                ["field"] = new JsonObject { ["type"] = "string", ["description"] = "Target field name." },
-                                ["oldValue"] = new JsonObject { ["type"] = "string", ["description"] = "Current value when proposing an update (optional; server fills it if omitted)." },
-                                ["newValue"] = new JsonObject { ["type"] = "string", ["description"] = "Proposed new value." },
-                            },
-                            ["required"] = new JsonArray("field", "newValue"),
-                        },
-                    },
-                    ["source"] = new JsonObject
-                    {
-                        ["type"] = "object",
-                        ["description"] = "Optional source-email metadata for proposals derived from mail.",
-                        ["properties"] = new JsonObject
-                        {
-                            ["sender"] = new JsonObject { ["type"] = "string" },
-                            ["subject"] = new JsonObject { ["type"] = "string" },
-                            ["snippet"] = new JsonObject { ["type"] = "string" },
-                            ["mailboxId"] = new JsonObject { ["type"] = "string" },
-                        },
-                    },
-                },
-                ["targetType", "changes"]));
+            EmailChatToolCatalog.AddProposeChangeSchema(arr);
         }
-
 
         if (!allowWriteTools || !enableWebSearch || !enableEmailRead || !allowEmailSuggestions)
         {
@@ -3984,8 +3785,8 @@ public sealed partial class OpenAiChatService(
                 if (name is null) continue;
                 if (!allowWriteTools && WriteToolNames.Contains(name)) continue;
                 if (!enableWebSearch && string.Equals(name, "web_search", StringComparison.Ordinal)) continue;
-                if (!enableEmailRead && string.Equals(name, "read_email", StringComparison.Ordinal)) continue;
-                if (!allowEmailSuggestions && string.Equals(name, "propose_change", StringComparison.Ordinal)) continue;
+                if (!enableEmailRead && EmailChatToolCatalog.IsReadEmailTool(name)) continue;
+                if (!allowEmailSuggestions && EmailChatToolCatalog.IsProposeChangeTool(name)) continue;
                 filtered.Add(node!.DeepClone());
             }
 
@@ -3995,7 +3796,7 @@ public sealed partial class OpenAiChatService(
         return arr;
     }
 
-    private static JsonObject BuildTool(string name, string description, JsonObject properties, string[]? required = null)
+    internal static JsonObject BuildTool(string name, string description, JsonObject properties, string[]? required = null)
     {
         var parameters = new JsonObject
         {
@@ -4072,6 +3873,7 @@ public sealed partial class OpenAiChatService(
         "web_search" => "Searching the web…",
         "fetch_url" => "Reading web page…",
         "read_email" => "Reading email…",
+        "propose_change" => "Preparing proposal…",
         "query_chat_ics" => "Inspecting attached calendar…",
         "read_chat_attachment" => "Reading attached file…",
         "render_plot" => "Rendering plot…",
