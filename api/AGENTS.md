@@ -6,7 +6,7 @@ Load this guide only when modifying files under `api/`. See root [`AGENTS.md`](.
 
 ## 1. Layout & Naming Conventions
 
-- **Domain-colocated folders:** Each feature lives under `api/Atrium.Api/<Domain>/` containing its `*Endpoints.cs`, `*Service.cs`, and `*Contracts.cs` together (`Auth/`, `Calendar/`, `Chat/`, `Days/`, `Knowledge/`, `Learning/`, `Notes/`, `Recipes/`, `Storage/`, `University/`).
+- **Domain-colocated folders:** Each feature lives under `api/Atrium.Api/<Domain>/` containing its `*Endpoints.cs`, `*Service.cs`, and `*Contracts.cs` together (`Auth/`, `Calendar/`, `Chat/`, `Days/`, `Email/`, `Knowledge/`, `Learning/`, `Notes/`, `Recipes/`, `Storage/`, `University/`).
   - Keep `namespace Atrium.Api.Endpoints;` on `*Endpoints.cs` files so `Program.cs` and cross-endpoint helpers (`AttachmentEndpoints.SanitizeFileName`) resolve cleanly.
 - **Entities by domain:** Entities live under `api/Atrium.Api/Data/Entities/<Domain>/` and keep `namespace Atrium.Api.Data.Entities;` so EF Core migrations and `AppDbContextModelSnapshot.cs` stay stable.
 - **Wiring:** Register new DI services, hosted workers, HttpClients, and `app.Map*Endpoints()` in `api/Atrium.Api/Program.cs`.

@@ -7,11 +7,12 @@ Load this guide only when modifying files under `web/`. See root [`AGENTS.md`](.
 ## 1. Layout & Context Rules
 
 - **Feature-colocated code (`web/src/features/<domain>/`):** Components, API clients (`*Client.ts`), and pure domain helpers (`*Helpers.ts`, `inkEngine.ts`, etc.) live side by side in their feature folder:
-  - `account/`, `calendar/`, `chat/`, `dashboard/`, `learning/`, `notes/`, `study/`, `university/`.
+  - `account/`, `calendar/`, `chat/`, `dashboard/`, `email/`, `learning/`, `notes/`, `study/`, `university/`.
 - **Shared primitives (`web/src/shared/`):** Cross-app shell chrome (`TopBar`, `MobileDepthPager`, `MobileActionSheet`, `CommandPalette`, `SegmentedToggle`, `Icons`, `TimeInput`), shared UI primitives (`DialogHeader`, `FormField`, `FormGrid`, `FormFooter`, `SecretField`, `InlineConfirm`), shared hooks (`useApiHealth`, `useTheme`, `useVisualViewport`, `useNativeDialog`, `useConfirmTarget`, `useSubmitAction`, `useBusyIds`, `useScopedLoad`), and shared libs (`dialogDismiss`, `mobileViewport`, `mobileDepthPager`, `errorMessage`, `dateTime`, `joinClasses`). Account-local password rules and notes-local persistence/drop hooks live in their feature folders.
 - **Shared-only-on-second-consumer placement rule:** Promote a module to `web/src/shared/` only when two or more domains consume it. Single-domain modules stay in their feature folder (and may be imported by sibling features). Prefer an existing shared primitive over re-implementing markup inline.
-- **Modular domain types (`web/src/types/<domain>.ts`):** Add/edit types in the matching domain file (`core.ts`, `account.ts`, `calendar.ts`, `notes.ts`, `recipes.ts`, `university.ts`, `study.ts`, `learning.ts`, `knowledgeGraph.ts`, `ai.ts`). `types/atrium.ts` is only a barrel re-export.
+- **Modular domain types (`web/src/types/<domain>.ts`):** Add/edit types in the matching domain file (`core.ts`, `account.ts`, `calendar.ts`, `email.ts`, `notes.ts`, `recipes.ts`, `university.ts`, `study.ts`, `learning.ts`, `knowledgeGraph.ts`, `ai.ts`). `types/atrium.ts` is only a barrel re-export.
 - **Modular domain CSS (`web/src/styles/<domain>.css`):** `web/src/styles.css` is an ordered `@import` manifest. Always edit the domain stylesheet for your feature rather than scanning all CSS. Large feature stylesheets are split by sub-surface:
+  - Email: `email.css`
   - Notes: `notes-layout.css`, `notes-editor.css`, `notes-citations-wikilinks.css`, `ink.css`
   - University: `university-courses.css`, `university-modals.css`
   - Learning: `learning-hub.css`, `learning-workspace.css`, `knowledge-graph.css`
