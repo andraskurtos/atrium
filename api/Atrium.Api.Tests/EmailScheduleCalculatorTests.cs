@@ -26,6 +26,23 @@ public sealed class EmailScheduleCalculatorTests
             DigestLastRunAt = lastRunAt,
         };
 
+    private static EmailSettings ExtractionSettings(
+        bool enabled = true,
+        string frequency = EmailConstants.FrequencyDaily,
+        int intervalHours = 6,
+        TimeOnly? time = null,
+        DateTimeOffset? lastRunAt = null) =>
+        new()
+        {
+            Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
+            ExtractionEnabled = enabled,
+            ExtractionFrequency = frequency,
+            ExtractionIntervalHours = intervalHours,
+            ExtractionTime = time ?? new TimeOnly(7, 30),
+            ExtractionLastRunAt = lastRunAt,
+        };
+
     [Fact]
     public void ResolveWindow_ComputesUtcBoundsForTimezoneAndWindowDays()
     {
@@ -100,6 +117,49 @@ public sealed class EmailScheduleCalculatorTests
             Settings(enabled: false, frequency: EmailConstants.FrequencyEveryNHours, intervalHours: 6),
             now,
             Utc));
+    }
+
+    [Fact]
+    public void IsExtractionDue_Daily_RespectsEnabledLocalTimeAndAlreadyRanToday()
+    {
+        var beforeTime = new DateTimeOffset(2026, 12, 18, 7, 29, 0, TimeSpan.Zero);
+        var atTime = new DateTimeOffset(2026, 12, 18, 7, 30, 0, TimeSpan.Zero);
+        Assert.False(EmailScheduleCalculator.IsExtractionDue(ExtractionSettings(), beforeTime, Utc));
+        Assert.True(EmailScheduleCalculator.IsExtractionDue(ExtractionSettings(), atTime, Utc));
+
+        var ranToday = ExtractionSettings(lastRunAt: new DateTimeOffset(2026, 12, 18, 7, 35, 0, TimeSpan.Zero));
+        Assert.False(EmailScheduleCalculator.IsExtractionDue(ranToday, new DateTimeOffset(2026, 12, 18, 12, 0, 0, TimeSpan.Zero), Utc));
+        Assert.True(EmailScheduleCalculator.IsExtractionDue(ranToday, new DateTimeOffset(2026, 12, 19, 7, 30, 0, TimeSpan.Zero), Utc));
+
+        Assert.False(EmailScheduleCalculator.IsExtractionDue(ExtractionSettings(enabled: false), atTime, Utc));
+    }
+
+    [Fact]
+    public void IsExtractionDue_EveryNHours_RespectsIntervalAndTimezone()
+    {
+        var now = new DateTimeOffset(2026, 12, 18, 12, 0, 0, TimeSpan.Zero);
+        Assert.True(EmailScheduleCalculator.IsExtractionDue(
+            ExtractionSettings(frequency: EmailConstants.FrequencyEveryNHours, intervalHours: 6),
+            now,
+            Utc));
+        Assert.False(EmailScheduleCalculator.IsExtractionDue(
+            ExtractionSettings(frequency: EmailConstants.FrequencyEveryNHours, intervalHours: 6, lastRunAt: now.AddHours(-6).AddMinutes(1)),
+            now,
+            Utc));
+        Assert.True(EmailScheduleCalculator.IsExtractionDue(
+            ExtractionSettings(frequency: EmailConstants.FrequencyEveryNHours, intervalHours: 6, lastRunAt: now.AddHours(-6)),
+            now,
+            Utc));
+
+        // 06:00Z == 07:00 CET; 07:30 local requires 06:30Z.
+        Assert.False(EmailScheduleCalculator.IsExtractionDue(
+            ExtractionSettings(time: new TimeOnly(7, 30)),
+            new DateTimeOffset(2026, 12, 18, 6, 29, 0, TimeSpan.Zero),
+            Budapest));
+        Assert.True(EmailScheduleCalculator.IsExtractionDue(
+            ExtractionSettings(time: new TimeOnly(7, 30)),
+            new DateTimeOffset(2026, 12, 18, 6, 30, 0, TimeSpan.Zero),
+            Budapest));
     }
 
     [Fact]

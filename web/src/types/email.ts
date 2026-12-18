@@ -111,3 +111,11 @@ export interface UpdateEmailSettingsPayload {
   extraction: EmailSchedule;
   importance: EmailImportance;
 }
+
+export interface EmailExtractionRunResponse {
+  mailboxesScanned: number;
+  emailsScanned: number;
+  proposalsCreated: number;
+  proposalIds: string[];
+  errors: string[];
+}

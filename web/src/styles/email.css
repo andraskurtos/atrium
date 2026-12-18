@@ -480,3 +480,24 @@
     padding: var(--space-4);
   }
 }
+
+.email-extraction-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.email-extraction-run-status {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.email-extraction-errors {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+  color: var(--danger);
+  font-size: 0.8125rem;
+}

@@ -57,38 +57,71 @@ public static class EmailScheduleCalculator
     {
         ArgumentNullException.ThrowIfNull(settings);
 
-        if (!settings.DigestEnabled)
+        return IsScheduleDue(
+            settings.DigestEnabled,
+            settings.DigestFrequency,
+            settings.DigestIntervalHours,
+            settings.DigestTime,
+            settings.DigestLastRunAt,
+            nowUtc,
+            timeZone);
+    }
+
+    public static bool IsExtractionDue(EmailSettings settings, DateTimeOffset nowUtc, TimeZoneInfo timeZone)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        return IsScheduleDue(
+            settings.ExtractionEnabled,
+            settings.ExtractionFrequency,
+            settings.ExtractionIntervalHours,
+            settings.ExtractionTime,
+            settings.ExtractionLastRunAt,
+            nowUtc,
+            timeZone);
+    }
+
+    private static bool IsScheduleDue(
+        bool enabled,
+        string frequency,
+        int intervalHoursRaw,
+        TimeOnly time,
+        DateTimeOffset? lastRunAt,
+        DateTimeOffset nowUtc,
+        TimeZoneInfo timeZone)
+    {
+        if (!enabled)
         {
             return false;
         }
 
-        if (string.Equals(settings.DigestFrequency, EmailConstants.FrequencyEveryNHours, StringComparison.Ordinal))
+        if (string.Equals(frequency, EmailConstants.FrequencyEveryNHours, StringComparison.Ordinal))
         {
-            if (settings.DigestLastRunAt is null)
+            if (lastRunAt is null)
             {
                 return true;
             }
 
             var intervalHours = Math.Clamp(
-                settings.DigestIntervalHours,
+                intervalHoursRaw,
                 EmailConstants.MinIntervalHours,
                 EmailConstants.MaxIntervalHours);
-            return nowUtc - settings.DigestLastRunAt.Value >= TimeSpan.FromHours(intervalHours);
+            return nowUtc - lastRunAt.Value >= TimeSpan.FromHours(intervalHours);
         }
 
         var localNow = TimeZoneInfo.ConvertTime(nowUtc, timeZone);
         var localTime = TimeOnly.FromDateTime(localNow.DateTime);
-        if (localTime < settings.DigestTime)
+        if (localTime < time)
         {
             return false;
         }
 
-        if (settings.DigestLastRunAt is null)
+        if (lastRunAt is null)
         {
             return true;
         }
 
-        var lastRunLocal = TimeZoneInfo.ConvertTime(settings.DigestLastRunAt.Value, timeZone);
+        var lastRunLocal = TimeZoneInfo.ConvertTime(lastRunAt.Value, timeZone);
         return DateOnly.FromDateTime(lastRunLocal.DateTime) < DateOnly.FromDateTime(localNow.DateTime);
     }
 }
