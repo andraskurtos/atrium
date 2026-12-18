@@ -72,6 +72,7 @@ builder.Services.AddScoped<PlotRunnerService>();
 builder.Services.AddScoped<OpenAiChatService>();
 builder.Services.AddScoped<IImapConnectionService, MailKitImapConnectionService>();
 builder.Services.AddScoped<EmailReadService>();
+builder.Services.AddScoped<EmailDigestService>();
 builder.Services.AddScoped<ProposalService>();
 builder.Services.AddHttpClient(PlotRunnerService.HttpClientName, client =>
 {
@@ -94,6 +95,7 @@ builder.Services.AddHttpClient(SafeHttpFetcher.HttpClientName, client =>
 });
 builder.Services.AddHostedService<ArtifactTextBackfillService>();
 builder.Services.AddHostedService<KnowledgeGraphExtractionWorker>();
+builder.Services.AddHostedService<EmailDigestWorker>();
 builder.Services.AddHttpContextAccessor();
 builder.Services
     .AddMcpServer()
@@ -296,6 +298,7 @@ app.MapAiConfigEndpoints();
 app.MapVoiceEndpoints();
 app.MapChatEndpoints();
 app.MapEmailEndpoints();
+app.MapEmailDigestEndpoints();
 app.MapProposalEndpoints();
 app.MapMcp("/mcp").RequireAuthorization(AuthConstants.AgentPatOnlyPolicy);
 

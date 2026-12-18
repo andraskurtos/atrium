@@ -1,0 +1,193 @@
+import type {
+  EmailDigest,
+  EmailDigestCategory,
+  EmailDigestItem,
+  EmailScheduleFrequency,
+  EmailSettings,
+  UpdateEmailSettingsPayload,
+} from '../../types/email';
+
+export const DIGEST_CATEGORIES: EmailDigestCategory[] = [
+  'newsletter',
+  'social',
+  'ad',
+  'personal',
+  'other',
+];
+
+export const DIGEST_CATEGORY_LABELS: Record<EmailDigestCategory, string> = {
+  newsletter: 'Newsletter',
+  social: 'Social',
+  ad: 'Ad',
+  personal: 'Personal',
+  other: 'Other',
+};
+
+export const SCHEDULE_FREQUENCIES: EmailScheduleFrequency[] = ['daily', 'every_n_hours'];
+
+export const MIN_SCHEDULE_INTERVAL_HOURS = 1;
+export const MAX_SCHEDULE_INTERVAL_HOURS = 24;
+export const MIN_IMPORTANCE_WINDOW_DAYS = 1;
+export const MAX_IMPORTANCE_WINDOW_DAYS = 7;
+
+export const DEFAULT_DIGEST_PREVIEW_COUNT = 3;
+
+export type UrgencyTone = 'high' | 'medium' | 'low';
+
+export interface DigestScheduleDraft {
+  enabled: boolean;
+  frequency: EmailScheduleFrequency;
+  intervalHours: string;
+  time: string;
+  windowDays: string;
+  excludedCategories: EmailDigestCategory[];
+}
+
+export interface DigestDayGroup {
+  dateKey: string;
+  digests: EmailDigest[];
+}
+
+export function groupDigestsByDay(digests: EmailDigest[]): DigestDayGroup[] {
+  const byDay = new Map<string, EmailDigest[]>();
+  for (const digest of digests) {
+    const existing = byDay.get(digest.dateKey);
+    if (existing) {
+      existing.push(digest);
+    } else {
+      byDay.set(digest.dateKey, [digest]);
+    }
+  }
+  return [...byDay.entries()]
+    .map(([dateKey, dayDigests]) => ({ dateKey, digests: dayDigests }))
+    .sort((a, b) => (a.dateKey < b.dateKey ? 1 : a.dateKey > b.dateKey ? -1 : 0));
+}
+
+export function sortDigestItems(items: EmailDigestItem[]): EmailDigestItem[] {
+  return [...items].sort((a, b) => {
+    if (b.urgency !== a.urgency) return b.urgency - a.urgency;
+    const aTime = Date.parse(a.receivedAt);
+    const bTime = Date.parse(b.receivedAt);
+    if (Number.isNaN(aTime) || Number.isNaN(bTime)) {
+      return b.receivedAt.localeCompare(a.receivedAt);
+    }
+    return bTime - aTime;
+  });
+}
+
+export function visibleDigestItems(
+  items: EmailDigestItem[],
+  expanded: boolean,
+  previewCount = DEFAULT_DIGEST_PREVIEW_COUNT,
+): EmailDigestItem[] {
+  const sorted = sortDigestItems(items);
+  if (expanded) return sorted;
+  return sorted.slice(0, Math.max(0, previewCount));
+}
+
+export function urgencyTone(urgency: number): UrgencyTone {
+  if (urgency >= 70) return 'high';
+  if (urgency >= 40) return 'medium';
+  return 'low';
+}
+
+export function urgencyLabel(urgency: number): string {
+  const tone = urgencyTone(urgency);
+  if (tone === 'high') return 'High';
+  if (tone === 'medium') return 'Medium';
+  return 'Low';
+}
+
+export function formatDigestRelativeDay(dateKey: string, todayKey: string): string {
+  if (dateKey === todayKey) return 'Today';
+  if (dateKey === shiftDateKey(todayKey, -1)) return 'Yesterday';
+  if (dateKey === shiftDateKey(todayKey, 1)) return 'Tomorrow';
+  return dateKey < todayKey ? 'Past day' : 'Upcoming';
+}
+
+function shiftDateKey(dateKey: string, deltaDays: number): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const shifted = new Date(y, m - 1, d + deltaDays);
+  const yyyy = shifted.getFullYear();
+  const mm = String(shifted.getMonth() + 1).padStart(2, '0');
+  const dd = String(shifted.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+export function scheduleDraftFromSettings(settings: EmailSettings): DigestScheduleDraft {
+  return {
+    enabled: settings.digest.enabled,
+    frequency: settings.digest.frequency,
+    intervalHours: String(settings.digest.intervalHours),
+    time: settings.digest.time,
+    windowDays: String(settings.importance.windowDays),
+    excludedCategories: [...settings.importance.excludedCategories],
+  };
+}
+
+export function validateDigestScheduleDraft(draft: DigestScheduleDraft): string | null {
+  if (!SCHEDULE_FREQUENCIES.includes(draft.frequency)) {
+    return 'Frequency must be daily or every N hours.';
+  }
+
+  const intervalRaw = draft.intervalHours.trim();
+  if (!/^\d+$/.test(intervalRaw)) {
+    return 'Interval hours must be a whole number between 1 and 24.';
+  }
+  const interval = Number.parseInt(intervalRaw, 10);
+  if (interval < MIN_SCHEDULE_INTERVAL_HOURS || interval > MAX_SCHEDULE_INTERVAL_HOURS) {
+    return 'Interval hours must be between 1 and 24.';
+  }
+
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.time.trim())) {
+    return 'Time must be formatted as HH:mm.';
+  }
+
+  const windowRaw = draft.windowDays.trim();
+  if (!/^\d+$/.test(windowRaw)) {
+    return 'Importance window must be a whole number between 1 and 7 days.';
+  }
+  const windowDays = Number.parseInt(windowRaw, 10);
+  if (windowDays < MIN_IMPORTANCE_WINDOW_DAYS || windowDays > MAX_IMPORTANCE_WINDOW_DAYS) {
+    return 'Importance window must be between 1 and 7 days.';
+  }
+
+  for (const category of draft.excludedCategories) {
+    if (!DIGEST_CATEGORIES.includes(category)) {
+      return `Unknown email category '${category}'.`;
+    }
+  }
+
+  return null;
+}
+
+export function buildUpdateEmailSettingsPayload(
+  settings: EmailSettings,
+  draft: DigestScheduleDraft,
+): UpdateEmailSettingsPayload {
+  return {
+    digest: {
+      enabled: draft.enabled,
+      frequency: draft.frequency,
+      intervalHours: Number.parseInt(draft.intervalHours.trim(), 10),
+      time: draft.time.trim(),
+    },
+    extraction: { ...settings.extraction },
+    importance: {
+      windowDays: Number.parseInt(draft.windowDays.trim(), 10),
+      excludedCategories: DIGEST_CATEGORIES.filter((category) =>
+        draft.excludedCategories.includes(category),
+      ),
+    },
+  };
+}
+
+export function emptyDigestMessage(
+  dateKey: string,
+  todayKey: string,
+  isViewingToday: boolean,
+): string {
+  if (isViewingToday) return 'No digest for today yet.';
+  if (dateKey === todayKey) return 'No digest for today yet.';
+  return `No digest for ${formatDigestRelativeDay(dateKey, todayKey).toLowerCase()} (${dateKey}).`;
+}

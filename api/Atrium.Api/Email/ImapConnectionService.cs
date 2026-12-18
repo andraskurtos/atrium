@@ -3,6 +3,7 @@ using MailKit;
 using MailKit.Net.Imap;
 using MailKit.Search;
 using MailKit.Security;
+using MimeKit;
 
 namespace Atrium.Api.Email;
 
@@ -33,6 +34,14 @@ public sealed record ImapEmailBody(
 public sealed record ImapReadResult<T>(bool Success, T? Value, string? Error)
     where T : class;
 
+public sealed record ImapRecentMessage(
+    string? FromName,
+    string? FromAddress,
+    string? Subject,
+    DateTimeOffset ReceivedAt,
+    bool IsRead,
+    string BodyText);
+
 public interface IImapConnectionService
 {
     Task<ImapConnectionTestResult> TestConnectionAsync(
@@ -48,6 +57,12 @@ public interface IImapConnectionService
     Task<ImapReadResult<ImapEmailBody>> ReadMessageAsync(
         ImapConnectionSettings settings,
         string uid,
+        CancellationToken cancellationToken);
+
+    Task<ImapReadResult<IReadOnlyList<ImapRecentMessage>>> ReadRecentMessagesAsync(
+        ImapConnectionSettings settings,
+        DateTimeOffset sinceUtc,
+        int limit,
         CancellationToken cancellationToken);
 }
 
@@ -194,6 +209,80 @@ public sealed class MailKitImapConnectionService : IImapConnectionService
         catch (Exception ex)
         {
             return new ImapReadResult<ImapEmailBody>(false, null, ex.Message);
+        }
+    }
+
+    public async Task<ImapReadResult<IReadOnlyList<ImapRecentMessage>>> ReadRecentMessagesAsync(
+        ImapConnectionSettings settings,
+        DateTimeOffset sinceUtc,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var client = await ConnectReadOnlyAsync(settings, cancellationToken);
+            var inbox = client.Inbox;
+            await inbox.OpenAsync(FolderAccess.ReadOnly, cancellationToken);
+
+            var uids = await inbox.SearchAsync(
+                SearchQuery.DeliveredAfter(sinceUtc.UtcDateTime),
+                cancellationToken);
+            var take = Math.Clamp(limit, 1, EmailConstants.MaxMessagesPerMailbox);
+            var selected = uids.Count > take
+                ? uids.Skip(uids.Count - take).ToList()
+                : uids.ToList();
+
+            var messages = new List<ImapRecentMessage>(selected.Count);
+            if (selected.Count > 0)
+            {
+                var summaries = await inbox.FetchAsync(
+                    selected,
+                    MessageSummaryItems.Envelope | MessageSummaryItems.Flags | MessageSummaryItems.PreviewText,
+                    cancellationToken);
+                foreach (var summary in summaries)
+                {
+                    var envelope = summary.Envelope;
+                    var from = envelope?.From?.OfType<MailboxAddress>().FirstOrDefault();
+                    var isRead = (summary.Flags & MessageFlags.Seen) != 0;
+                    var bodyText = summary.PreviewText ?? string.Empty;
+                    if (!isRead)
+                    {
+                        var message = await inbox.GetMessageAsync(summary.UniqueId, cancellationToken);
+                        bodyText = message.TextBody ?? message.HtmlBody ?? bodyText;
+                    }
+
+                    if (bodyText.Length > EmailConstants.MaxFetchedBodyChars)
+                    {
+                        bodyText = bodyText[..EmailConstants.MaxFetchedBodyChars];
+                    }
+
+                    messages.Add(new ImapRecentMessage(
+                        from?.Name,
+                        from?.Address,
+                        envelope?.Subject,
+                        envelope?.Date ?? summary.Date,
+                        isRead,
+                        bodyText));
+                }
+            }
+
+            await client.DisconnectAsync(quit: true, cancellationToken);
+            return new ImapReadResult<IReadOnlyList<ImapRecentMessage>>(true, messages, null);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (AuthenticationException)
+        {
+            return new ImapReadResult<IReadOnlyList<ImapRecentMessage>>(
+                false,
+                null,
+                "Authentication failed. Check the username and app password.");
+        }
+        catch (Exception ex)
+        {
+            return new ImapReadResult<IReadOnlyList<ImapRecentMessage>>(false, null, ex.Message);
         }
     }
 
