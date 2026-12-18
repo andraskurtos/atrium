@@ -1,6 +1,7 @@
 import { apiFetch } from '../account/authClient';
 import type {
   EmailDigest,
+  EmailExtractionRunResponse,
   EmailMailbox,
   EmailMailboxPayload,
   EmailSettings,
@@ -76,5 +77,12 @@ export function updateEmailSettings(payload: UpdateEmailSettingsPayload): Promis
   return apiFetch<EmailSettings>('/api/email/settings', {
     method: 'PUT',
     body: JSON.stringify(payload),
+  });
+}
+
+export function runEmailChangeExtraction(mailboxId?: string): Promise<EmailExtractionRunResponse> {
+  return apiFetch<EmailExtractionRunResponse>('/api/email/workflows/extraction/run', {
+    method: 'POST',
+    body: JSON.stringify(mailboxId ? { mailboxId } : {}),
   });
 }

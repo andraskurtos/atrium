@@ -57,6 +57,7 @@ import { LocalStatusCard } from '../dashboard/LocalStatusCard';
 import { VoiceSettingsCard } from '../chat/VoiceSettingsCard';
 import { EmailSettingsCard } from '../email/EmailSettingsCard';
 import { EmailDigestScheduleCard } from '../email/EmailDigestScheduleCard';
+import { EmailExtractionScheduleCard } from '../email/EmailExtractionScheduleCard';
 import { errorMessage } from '../../shared/lib/errorMessage';
 
 interface AccountPageProps {
@@ -1527,6 +1528,7 @@ export function AccountPage({
 
         <EmailSettingsCard onAnnounce={onAnnounce} />
         <EmailDigestScheduleCard onAnnounce={onAnnounce} />
+        <EmailExtractionScheduleCard onAnnounce={onAnnounce} />
 
         <section className="card" aria-labelledby="defaults-ai-heading">
           <div className="card-header">
