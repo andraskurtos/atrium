@@ -32,7 +32,8 @@ Read this file first before exploring the repository. It is designed so you can 
 | **Personal Knowledge Graph** | `Learning/KnowledgeGraph*` | `Knowledge/Knowledge*.cs` | `learning/KnowledgeMapView.tsx`, `learning/knowledgeGraph*` | `types/knowledgeGraph.ts`, `styles/knowledge-graph.css` | `KnowledgeGraphServiceTests`, `KnowledgeGraphExtractionTests`, `KnowledgeGraphToolsAndMcpTests`, `web/tests/knowledge-graph` |
 | **AI Chat, Web Tools, Plots, Voice** | `Chat/`, `plot-runner/` | `Chat/` | `chat/` | `types/ai.ts`, `styles/chat.css`, `styles/voice.css` | `ChatEndpointsTests`, `AiConfigAndAttachmentsTests`, `WebToolsTests`, `PlotRunnerTests`, `VoiceEndpointsTests`, `plot-runner/test_plot_runner.py`, `web/tests/voice-helpers` |
 | **Knowledge Indexing & MCP (`/mcp`)** | `Knowledge/`, `Mcp/AtriumMcpTools.cs` | `Knowledge/` | *(cross-cutting)* | — | `KnowledgeAndMcpTests`, `ArtifactTextExtractionTests` |
-| **Email Mailboxes (IMAP read-only)** | `Email/` | `Email/` | `email/` | `types/email.ts`, `styles/email.css` | `EmailMailboxTests`, `web/tests/email-helpers` |
+| **Email Mailboxes (IMAP read-only)** | `Email/` | `Email/` | `email/` | `types/email.ts`, `styles/email.css` | `EmailMailboxTests`, `EmailReadChatTests`, `web/tests/email-helpers` |
+| **Agent Proposals (suggestion write path)** | `Proposals/` | `Proposals/` | `email/proposalsClient.ts`, `dashboard/AgentProposalsCard.tsx` | `types/email.ts`, `styles/email.css` | `AgentProposalsTests`, `web/tests/email-proposals` |
 | **App Shell, Mobile UI & Shared Hooks** | `Program.cs`, `Health/` | — | `App.tsx`, `shared/` | `types/core.ts`, `styles/tokens.css`, `styles/base.css`, `styles/mobile-guard.css` | `HealthEndpointTests`, `StaticSpaServingTests`, `web/tests/mobile-ui` |
 
 Full route, entity, migration, and MCP tool inventory: [`docs/architecture/codebase-map.md`](docs/architecture/codebase-map.md).
