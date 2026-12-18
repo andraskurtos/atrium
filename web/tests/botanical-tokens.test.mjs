@@ -140,3 +140,9 @@ test('active branch has no prototype ?variant= switcher', () => {
   const appTsx = readFileSync(resolve(WEB_DIR, 'src/App.tsx'), 'utf8');
   assert.doesNotMatch(appTsx, /PrototypeSwitcher/, 'App.tsx must not reference PrototypeSwitcher');
 });
+
+test('root document scrollbar is hidden globally without disabling scrolling', () => {
+  const baseCss = readFileSync(resolve(STYLES_DIR, 'base.css'), 'utf8');
+  assert.match(baseCss, /html,\s*body\s*\{\s*scrollbar-width:\s*none;\s*\}/s);
+  assert.match(baseCss, /html::-webkit-scrollbar,\s*body::-webkit-scrollbar\s*\{\s*display:\s*none;\s*\}/s);
+});

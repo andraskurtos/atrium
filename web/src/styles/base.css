@@ -38,6 +38,17 @@ body {
   overscroll-behavior-x: none;
 }
 
+/* Hide the root document scrollbar while keeping page scrolling functional. */
+html,
+body {
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none;
+}
+
 .topbar,
 .mobile-tabbar,
 .btn,
