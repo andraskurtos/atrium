@@ -91,3 +91,75 @@
 .email-mailbox-dialog .settings-form {
   gap: var(--space-3);
 }
+
+/* ========================
+   Agent Proposals (Proposal Record)
+   ======================== */
+.proposal-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.proposal-group-label {
+  margin: 0;
+}
+
+.proposal-change-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.proposal-change-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-size: 0.8125rem;
+}
+
+.proposal-field {
+  min-width: 84px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.proposal-diff {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.proposal-before {
+  color: var(--text-muted);
+  text-decoration: line-through;
+  overflow-wrap: anywhere;
+}
+
+.proposal-arrow {
+  color: var(--text-faint);
+}
+
+.proposal-after {
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.proposal-error {
+  margin: 0 0 var(--space-2);
+  color: var(--danger);
+}
+
+.proposal-load-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

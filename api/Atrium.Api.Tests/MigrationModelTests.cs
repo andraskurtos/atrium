@@ -137,6 +137,9 @@ public sealed class MigrationModelTests
         Assert.Contains("stt_language", sql, StringComparison.Ordinal);
         Assert.Contains("20261217120300_AddDefaultNoteAgentVisibility", sql, StringComparison.Ordinal);
         Assert.Contains("default_allow_agent_read", sql, StringComparison.Ordinal);
+        Assert.Contains("20261219120000_AddAgentProposals", sql, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE agent_proposals", sql, StringComparison.Ordinal);
+        Assert.Contains("ix_agent_proposals_user_id_status", sql, StringComparison.Ordinal);
     }
 
     [Fact]

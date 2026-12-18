@@ -29,6 +29,7 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 
 - **Backend:** `api/Atrium.Api/Days/` (`DayEndpoints.cs`, `DayContracts.cs`)
 - **Entities:** `api/Atrium.Api/Data/Entities/Days/` (`DailyCheckItem`, `DailyNote`)
+- **Agent Proposals inbox:** The dashboard `AgentProposalsCard` (mounted in both desktop and mobile Today views) loads pending records from `GET /api/proposals?status=pending`, groups them by target type (calendar event / course / activity item), renders before→after field diffs (or the new item for create proposals), and approves/rejects inline. Chat sends `allowEmailSuggestions` (default `false`) to gate the `propose_change` tool.
 - **Frontend:** `web/src/features/dashboard/` (`QuickCapture.tsx`, `StudyNextCard.tsx`, `studyNextHelpers.ts`, `ChecklistCard.tsx`, `DailyNoteCard.tsx`, `AgentProposalsCard.tsx`, `NotesCard.tsx`, `VaultCard.tsx`, `LocalStatusCard.tsx`, `dayClient.ts`), `web/src/styles/days.css`, `web/src/styles/shell.css`
 
 **Key mechanics:**
@@ -154,6 +155,7 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 - **Isolated `render_plot` sidecar:** `PlotRunnerService` sends Python plotting scripts to `atrium-plot-runner` (Docker `internal_plot` network, `read_only: true`, `cap_drop: ALL`, AST import/builtin validator, 10s timeout, SVG sanitizer) and saves rendered figures as authenticated `generated_plot` attachments.
 - **Voice TTS & STT (Milestone 4B):** `/api/voice/*` supports Browser Web Speech, ElevenLabs TTS (with voice list proxy), and OpenAI-compatible TTS/STT (`multipart/form-data` up to 25 MB), paired with `useVoice.ts` and `voiceHelpers.ts` (prefers stored `readAloudScript` via `resolveReadAloudText`, with rich Markdown/callout/frontmatter/image-alt/LaTeX speech cleanup & sentence chunking).
 - **Shared chat composer (`ChatComposer.tsx` + `useChatAttachments.ts`):** Owns pending attachments, the five-file cap, paste/drop/file-input and drag state, upload/voice banners, auto-resize textarea with stop-speaking, and mic/send-stop chrome. `ChatSidebar` supplies its Web/Write/Learn/model toolbar extras as children; `LearnWorkspace` reuses the hook and `learn` chrome variant with only its attach button as a toolbar child.
+- **Email suggestions toggle (`allowEmailSuggestions`):** Off by default in `ChatStreamRequest` and the `ChatSidebar` toggle. When on, the chat tool schema adds `propose_change` (targetType, optional targetId, changes[] of field/oldValue/newValue, optional source email metadata) and the system prompt instructs the agent to propose rather than apply. The tool is always refused server-side when the flag is off (including Learn sessions, which never receive it); it only creates a pending `AgentProposal` and never mutates calendar/university data directly.
 
 ---
 
@@ -185,7 +187,22 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 
 ---
 
-## 12. Mobile App-Like PWA Architecture & Decomposition Backlog
+## 12. Agent Proposals (Single Write Path)
+
+- **Backend:** `api/Atrium.Api/Proposals/` (`ProposalEndpoints.cs`, `ProposalService.cs`, `ProposalContracts.cs` — `ProposalConstants`, `ProposalChangeDto`, `CreateProposalInput`, `AgentProposalDto`)
+- **Entity:** `api/Atrium.Api/Data/Entities/Proposals/AgentProposal.cs` (table `agent_proposals`)
+- **Frontend:** `web/src/features/email/` (`proposalsClient.ts`, `proposalHelpers.ts`), `web/src/features/dashboard/AgentProposalsCard.tsx`, `web/src/types/email.ts`, `web/src/styles/email.css`
+- **API routes (all `HumanJwtOnly`, user-scoped):** `GET /api/proposals?status=pending|approved|rejected|all` (defaults to `pending`), `POST /api/proposals/{id}/approve`, `POST /api/proposals/{id}/reject`.
+- **Key mechanics & invariants:**
+  - Approved proposals resolve `targetType` (`calendar_event`, `course`, `activity_item`) against the authenticated user; `targetId = null` creates a new item (calendar events land in the user's default calendar via `CalendarEndpoints.EnsureUserCalendarsAsync`; create proposals record the new id on the proposal).
+  - Approval applies the diff transactionally in `ProposalService.ApproveAsync`; rejection only marks the record `rejected`. Resolved proposals return `409 Conflict` on any re-resolve attempt; another user's ids return `404`.
+  - Update proposals store `oldValue` from the current entity value at creation time (supplied `oldValue`s are validated against current state); create proposals keep `oldValue = null` so the UI shows the new item.
+  - Room/location changes on an `activity_item` target write `UniversityCourseActivity.DefaultLocation` and the linked `CalendarEvent.Location` together; date/time fields write the linked `CalendarEvent`. A course has no room field. Unknown fields/targets fail validation with `400` and leave the proposal pending.
+  - The chat `propose_change` tool and (future) extraction workflows are the only creators; direct calendar/university mutation on approve is the sole write path.
+
+---
+
+## 13. Mobile App-Like PWA Architecture & Decomposition Backlog
 
 ### Mobile PWA & Botanical Paper Invariants
 - **7-Page Mobile Depth Pager (`MobileDepthPager` + `MobileTopBar` + `mobile-pager.css`):** Full-height depth-scaled horizontal swipe pager across `Calendar`, `Today`, `Study Next`, `Notes`, `University`, `Learning`, and `AI` (landing on `Today`), with a safe-area top bar, top-right avatar button opening `AccountPage` overlay, and `[data-no-swipe]` opt-outs for `InkCanvas`, `KnowledgeMapView`, and CodeMirror. Each full-page slide stamps `data-mobile-page`; on the `ai` slide the Sidecar chat drawer is laid out as a flex child inside the pager card (`height: 100%`, `min-height: 0`) instead of a fixed `--app-height` overlay, so the composer and tool row stay above the bottom edge.

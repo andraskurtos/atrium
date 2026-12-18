@@ -38,6 +38,7 @@ Atrium uses **Entity Framework Core 10** (`Npgsql.EntityFrameworkCore.PostgreSQL
 | `20261217120200_AddExamScopeAndTargetMastery` | Adds nullable `exam_scope_item_ids_json` and `exam_target_mastery_percent` columns to `university_activity_items` for customizable Exam Scope checklists and per-exam target Mastery overrides. |
 | `20261217120300_AddDefaultNoteAgentVisibility` | Adds `default_allow_agent_read` boolean column (default `true`) to `user_preferences` for controlling whether newly created notes are visible to AI agents by default. |
 | `20261218120000_AddEmailMailboxes` | Creates `email_mailboxes` (`ix_email_mailboxes_user_id`) for per-user IMAP mailbox connections with encrypted app passwords, SSL, and per-mailbox summaries/suggestions toggles. |
+| `20261219120000_AddAgentProposals` | Creates `agent_proposals` (`ix_agent_proposals_user_id`, `ix_agent_proposals_user_id_status`) for the single proposal write path (source metadata, target type/id, JSON field changes, pending/approved/rejected status). |
 
 ---
 

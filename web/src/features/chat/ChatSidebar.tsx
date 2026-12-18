@@ -39,6 +39,7 @@ interface ChatSidebarProps {
   enableWebSearch: boolean;
   allowWriteTools: boolean;
   enableEmailRead: boolean;
+  allowEmailSuggestions: boolean;
   messages: ChatMessage[];
   threads: ChatThreadSummary[];
   activeThreadId: string | null;
@@ -56,6 +57,7 @@ interface ChatSidebarProps {
   onToggleWebSearch: () => void;
   onToggleWriteTools: () => void;
   onToggleEmailRead: () => void;
+  onToggleEmailSuggestions: () => void;
   onSend: (prompt: string, attachments: ChatAttachment[]) => void;
   onStop: () => void;
   onOpenSettings: () => void;
@@ -79,6 +81,7 @@ export function ChatSidebar({
   enableWebSearch,
   allowWriteTools,
   enableEmailRead,
+  allowEmailSuggestions,
   messages,
   threads,
   activeThreadId,
@@ -96,6 +99,7 @@ export function ChatSidebar({
   onToggleWebSearch,
   onToggleWriteTools,
   onToggleEmailRead,
+  onToggleEmailSuggestions,
   onSend,
   onStop,
   onOpenSettings,
@@ -754,6 +758,20 @@ export function ChatSidebar({
                 }
               >
                 Email
+              </button>
+              <button
+                type="button"
+                className={`chat-mode-toggle ${allowEmailSuggestions ? 'is-active' : ''}`}
+                disabled={streaming}
+                aria-pressed={allowEmailSuggestions}
+                onClick={onToggleEmailSuggestions}
+                title={
+                  allowEmailSuggestions
+                    ? 'Email suggestions on: assistant may propose calendar/university changes for your approval (click to turn off)'
+                    : 'Email suggestions off (default): assistant cannot propose changes (click to turn on)'
+                }
+              >
+                Email suggestions
               </button>
               {onOpenLearnPicker && (
                 <button
