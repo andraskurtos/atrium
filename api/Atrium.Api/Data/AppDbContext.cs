@@ -14,6 +14,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<EmailDigest> EmailDigests => Set<EmailDigest>();
     public DbSet<EmailSettings> EmailSettings => Set<EmailSettings>();
     public DbSet<AgentProposal> AgentProposals => Set<AgentProposal>();
+    public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<UserCalendar> Calendars => Set<UserCalendar>();
     public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
     public DbSet<UniversityCourse> UniversityCourses => Set<UniversityCourse>();
@@ -324,6 +325,32 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasOne(p => p.User)
                 .WithMany()
                 .HasForeignKey(p => p.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PushSubscription>(entity =>
+        {
+            entity.ToTable("push_subscriptions");
+            entity.HasKey(s => s.Id);
+            entity.Property(s => s.Id).HasColumnName("id");
+            entity.Property(s => s.UserId).HasColumnName("user_id");
+            entity.Property(s => s.Endpoint).HasColumnName("endpoint").HasColumnType("text").IsRequired();
+            entity.Property(s => s.P256dh).HasColumnName("p256dh").HasMaxLength(255).IsRequired();
+            entity.Property(s => s.Auth).HasColumnName("auth").HasMaxLength(255).IsRequired();
+            entity.Property(s => s.DeviceLabel).HasColumnName("device_label").HasMaxLength(100).IsRequired();
+            entity.Property(s => s.CreatedAt).HasColumnName("created_at");
+            entity.Property(s => s.UpdatedAt).HasColumnName("updated_at");
+
+            entity.HasIndex(s => s.UserId)
+                .HasDatabaseName("ix_push_subscriptions_user_id");
+
+            entity.HasIndex(s => new { s.UserId, s.Endpoint })
+                .IsUnique()
+                .HasDatabaseName("ix_push_subscriptions_user_id_endpoint");
+
+            entity.HasOne(s => s.User)
+                .WithMany()
+                .HasForeignKey(s => s.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

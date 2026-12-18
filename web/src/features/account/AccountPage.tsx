@@ -59,6 +59,7 @@ import { EmailSettingsCard } from '../email/EmailSettingsCard';
 import { EmailDigestScheduleCard } from '../email/EmailDigestScheduleCard';
 import { EmailExtractionScheduleCard } from '../email/EmailExtractionScheduleCard';
 import { errorMessage } from '../../shared/lib/errorMessage';
+import { PushNotificationsCard } from '../notifications/PushNotificationsCard';
 
 interface AccountPageProps {
   profile: UserProfile;
@@ -1261,6 +1262,7 @@ export function AccountPage({
 
         {/* 4. Preferences & Notifications */}
         {activePage === 'preferences' && (
+        <>
         <section className="card" aria-labelledby="preferences-heading">
           <div className="card-header">
             <h2 id="preferences-heading" className="card-title">
@@ -1426,6 +1428,8 @@ export function AccountPage({
             </ul>
           </div>
         </section>
+        <PushNotificationsCard onAnnounce={onAnnounce} />
+        </>
         )}
 
         {/* 4b. Defaults */}

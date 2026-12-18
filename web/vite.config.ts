@@ -12,6 +12,7 @@ export default defineConfig({
       includeAssets: ['icon.svg', 'pwa-192x192.png', 'pwa-512x512.png'],
       workbox: {
         navigateFallbackDenylist: [/^\/api/, /^\/mcp/],
+        importScripts: ['push-sw.js'],
       },
       manifest: {
         name: 'Atrium',

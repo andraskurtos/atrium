@@ -224,3 +224,18 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 While folders, CSS, and TS types are now modular by domain, a few large files remain candidates for incremental splitting whenever you make substantial changes inside them:
 - **Backend:** `api/Atrium.Api/Chat/OpenAiChatService.cs` (~4.2k lines — candidate to split tool definitions/dispatchers vs SSE streaming loop), `KnowledgeReadService.cs` / `KnowledgeWriteService.cs` (~2.2k lines each), `Notes/NoteEndpoints.cs` (~2.1k lines), `Data/AppDbContext.cs` (~1.6k lines — candidate for `IEntityTypeConfiguration<T>` classes per domain).
 - **Frontend:** `features/notes/NotesPage.tsx` (~4.0k lines), `App.tsx` (~3.9k lines), `features/university/UniversityPage.tsx` (~3.5k lines), `features/learning/LearnWorkspace.tsx` (~2.55k lines), `features/learning/LearningPage.tsx` (~2.8k lines), `features/account/AccountPage.tsx` (~2.3k lines).
+
+---
+
+## 14. Push Notifications (Self-Hosted Web Push / VAPID)
+
+- **Backend:** `api/Atrium.Api/Notifications/` (`PushEndpoints.cs`, `PushSubscriptionService.cs`, `PushContracts.cs`, `IPushSender.cs`, `WebPushSender.cs`, `PushOptions.cs`)
+- **Entity:** `api/Atrium.Api/Data/Entities/Notifications/PushSubscription.cs` (table `push_subscriptions`, unique `(user_id, endpoint)`)
+- **Frontend:** `web/src/features/notifications/` (`PushNotificationsCard.tsx`, `pushClient.ts`, `pushHelpers.ts`), `web/public/push-sw.js` (service-worker push + notificationclick handlers imported into Workbox SW), `web/src/features/account/AccountPage.tsx` (Preferences page card)
+- **API routes (all `HumanJwtOnly`, user-scoped):** `GET /api/push/public-key` (`{ enabled, publicKey }`, never the private key), `GET /api/push/subscriptions`, `POST /api/push/subscriptions`, `DELETE /api/push/subscriptions/{id}`, `POST /api/push/test` (manual, unconditional test push to all of the user's devices).
+- **Key mechanics & invariants:**
+  - VAPID config lives under `Atrium:Push:VapidPublicKey`, `Atrium:Push:VapidPrivateKey`, `Atrium:Push:VapidSubject` (default `mailto:admin@atrium.local`). When unset/invalid the public-key endpoint reports `enabled: false` and sends are skipped without crashing.
+  - `IPushSender` is the delivery port; the concrete `WebPushSender` wraps the Web Push client (VAPID-signed encrypted payloads) and maps push-service responses to outcomes. `410 Gone` / `404 Not Found` mark a subscription dead and the service removes it; other failures keep the subscription.
+  - Subscriptions are per user and per device (multiple devices supported); re-subscribing the same endpoint updates keys/label instead of duplicating. Endpoints must be `https`, `p256dh` must decode to 65 bytes and `auth` to 16 bytes.
+  - The service-worker `push` handler renders the payload via `showNotification`; `notificationclick` focuses an existing window (or opens one) and navigates to a same-origin hash route, rejecting foreign URLs.
+  - Permission is requested only from the explicit Enable button (`enablePush`), never on page load; iOS users see an Add-to-Home-Screen hint when not standalone.
