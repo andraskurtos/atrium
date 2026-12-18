@@ -1179,4 +1179,15 @@ test('Learn workspace Tutor Q&A and textbook hide scrollbars and sidecar chat op
       ".learn-ws-body[data-chat-mode='sidecar'] .learn-chat-pane {\n    margin: 12px 12px 12px 0;\n    min-width: 320px;",
     ),
   );
+  assert.ok(
+    css.includes(
+      '.learn-scratchpad-pane {\n    margin: 12px 12px 12px 0;\n    min-width: 320px;\n    border: 1px solid var(--border);\n    border-radius: 22px;\n    box-shadow: var(--shadow-card);\n    overflow: hidden;\n    background-color: var(--surface);',
+    ),
+  );
+  assert.ok(
+    css.includes(
+      '.learn-scratchpad-pane .split-pane-header {\n  padding: var(--space-3) var(--space-4);\n  background-color: var(--surface-subtle);',
+    ),
+  );
+  assert.ok(css.includes('background: var(--surface);'));
 });

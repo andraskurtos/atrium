@@ -228,10 +228,37 @@ body.ink-pointer-active * {
   margin: 8px 12px 0;
 }
 
+.learn-scratchpad-pane .split-pane-header {
+  padding: var(--space-3) var(--space-4);
+  background-color: var(--surface-subtle);
+}
+
+.learn-scratchpad-pane .split-pane-name {
+  font-family: var(--font-body);
+  font-size: 0.6875rem;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
 .learn-scratchpad-pane .split-pane-body {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+@media (min-width: 768px) {
+  .learn-scratchpad-pane {
+    margin: 12px 12px 12px 0;
+    min-width: 320px;
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+    background-color: var(--surface);
+  }
 }
 
 .learn-scratchpad-drawer {
@@ -241,8 +268,8 @@ body.ink-pointer-active * {
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
-  padding: 10px 16px;
-  background: var(--surface-subtle);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface);
 }
 
 .learn-scratchpad-header {
