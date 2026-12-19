@@ -172,29 +172,34 @@ The CORS allowlist is empty by default (no CORS headers are emitted). Add the we
 | :--- | :--- | :--- |
 | `Atrium__Cors__AllowedOrigins__0` | *(empty)* | Docker Compose maps `ATRIUM_CORS_ALLOWED_ORIGINS` here (comma-separated origins are accepted). Additional origins can be supplied as `Atrium__Cors__AllowedOrigins__1`, `__2`, … |
 
-### Tauri Desktop Wrapper (Linux & macOS)
+### Tauri Wrapper (Linux, macOS, iOS & Android)
 
-The desktop app lives in `src-tauri/` at the repository root. It bundles the built SPA from `web/dist` and calls the Atrium API cross-origin with a bearer access token in memory and the rotating refresh token stored in the OS keychain (service `atrium` — macOS Keychain, Linux Secret Service via gnome-keyring/KWallet). No Web Push, Vault, or auto-updater is included.
+The wrapper lives in `src-tauri/` at the repository root. It bundles the built SPA from `web/dist` and calls the Atrium API cross-origin with a bearer access token in memory and the rotating refresh token stored in the OS keychain (`keyring` service `atrium`, account `refresh-token`: macOS/iOS Apple Keychain, Linux Secret Service via gnome-keyring/KWallet, Android Keystore-encrypted SharedPreferences). All platforms share the same bundle id `dev.atrium.app`, the same native auth endpoints, and the same offline mirror/outbox behaviour as the PWA. No Web Push, Vault, or auto-updater is included.
 
-**1. Allow the desktop webview origin(s) on the server.** The app needs CORS on the Atrium server; set in the server `.env` (the origins Tauri uses differ by platform):
+**1. Allow the webview origin(s) on the server.** The app needs CORS on the Atrium server; set in the server `.env` (the origins Tauri uses differ by platform — Linux/macOS/iOS use `tauri://localhost`, Android/Windows use `http://tauri.localhost` or `https://tauri.localhost`):
 
 ```bash
 ATRIUM_CORS_ALLOWED_ORIGINS=tauri://localhost,http://tauri.localhost,https://tauri.localhost
 ```
 
-**2. Point the desktop app at your server.** The base URL is resolved in this order:
+**2. Point the app at your server.** The base URL is resolved in this order:
 
-1. `ATRIUM_SERVER_URL` environment variable when launching the app,
-2. `config.json` (`{"serverUrl":"https://atrium.example.com"}`) in the Tauri app config directory — `~/.config/dev.atrium.desktop/config.json` on Linux, `~/Library/Application Support/dev.atrium.desktop/config.json` on macOS,
-3. default `http://127.0.0.1:5000`.
+1. runtime `ATRIUM_SERVER_URL` environment variable (desktop launches),
+2. `config.json` (`{"serverUrl":"https://atrium.example.com"}`) in the Tauri app config directory — `~/.config/dev.atrium.app/config.json` on Linux, `~/Library/Application Support/dev.atrium.app/config.json` on macOS,
+3. `ATRIUM_SERVER_URL` supplied at **build time** (baked into mobile builds via `option_env!`; required for iOS/Android since device builds have no launch environment),
+4. default `http://127.0.0.1:5000`.
 
 ```bash
 ATRIUM_SERVER_URL=https://atrium.example.com ./Atrium_0.1.0_amd64.AppImage
 ```
 
-Sign-in uses the native auth endpoints (`POST /api/auth/native/login` → refresh token stored in the keychain; `/api/auth/native/refresh` rotates it; `/api/auth/native/logout` revokes the session family). First-time owner setup and invite registration still use the browser PWA; afterwards sign in from the desktop app. After one online sign-in the offline mirror and session marker behave identically to the PWA.
+For mobile builds always pass `ATRIUM_SERVER_URL=https://atrium.example.com` (or your `http://` LAN URL) on the build command; the value is compiled into the wrapper. Prefer HTTPS (especially on iOS, which enforces App Transport Security for plain HTTP by default).
 
-**3. Build on Linux** (Rust toolchain, `webkit2gtk-4.1`, `gtk3`, `libsoup3`; AppImage/deb tooling is downloaded by the Tauri CLI on first bundle):
+Sign-in uses the native auth endpoints (`POST /api/auth/native/login` → refresh token stored in the OS keychain; `/api/auth/native/refresh` rotates it; `/api/auth/native/logout` revokes the session family). First-time owner setup and invite registration still use the browser PWA; afterwards sign in from the app. After one online sign-in the offline mirror and session marker behave identically to the PWA.
+
+#### Desktop (Linux & macOS)
+
+**Build on Linux** (Rust toolchain, `webkit2gtk-4.1`, `gtk3`, `libsoup3`; AppImage/deb tooling is downloaded by the Tauri CLI on first bundle):
 
 ```bash
 npm --prefix web run build
@@ -203,7 +208,7 @@ cd src-tauri && npm install && npm run tauri build
 
 Outputs: `src-tauri/target/release/bundle/deb/atrium_0.1.0_amd64.deb` and `src-tauri/target/release/bundle/appimage/Atrium_0.1.0_amd64.AppImage`. `tauri.linux.conf.json` selects the `deb` and `appimage` targets.
 
-**4. Build on macOS** (Xcode Command Line Tools + Rust; locally built ad-hoc signed app, no notarization and no Apple Developer membership):
+**Build on macOS** (Xcode Command Line Tools + Rust; locally built ad-hoc signed app, no notarization and no Apple Developer membership):
 
 ```bash
 npm --prefix web run build
@@ -211,6 +216,73 @@ cd src-tauri && npm install && npm run tauri build
 ```
 
 `tauri.macos.conf.json` selects the `app` and `dmg` targets with ad-hoc signing (`signingIdentity: "-"`). Outputs: `src-tauri/target/release/bundle/macos/Atrium.app` and `src-tauri/target/release/bundle/dmg/Atrium_0.1.0_<arch>.dmg`. Finder may show the app as locally built; open it directly (right-click → Open if Gatekeeper prompts). This build step must be run on a Mac — it cannot be cross-compiled or verified from Linux.
+
+#### Android (sideloaded debug/release APK, no Play account)
+
+Prerequisites on the build machine: JDK (`JAVA_HOME`), Android SDK Platform + Platform-Tools + Build-Tools + NDK (`ANDROID_HOME`/`NDK_HOME`), and Rust (the Tauri CLI installs the Android Rust targets on first init). The generated Android project is committed at `src-tauri/gen/android/` (`tauri.android.conf.json` sets `minSdkVersion: 24`), with build outputs, `local.properties`, `keystore.properties`, and bundled `.so`/asset files ignored; do not commit your keystore or `keystore.properties`. If you regenerate it, run `npm run android:init` and re-apply the release signing block in `gen/android/app/build.gradle.kts` (documented below).
+
+**Debug APK** (signed with the Android debug key, cleartext HTTP allowed, good for first device test):
+
+```bash
+cd src-tauri && npm install
+ATRIUM_SERVER_URL=https://atrium.example.com npm run android:build:debug
+adb install -r gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+```
+
+**Release APK with a self-signed keystore** (zero-cost sideloading, no Play Console):
+
+```bash
+keytool -genkeypair -v -keystore ~/.android/atrium-release.jks -alias atrium -keyalg RSA -keysize 2048 -validity 10000
+cat > src-tauri/gen/android/keystore.properties <<'EOF'
+storeFile=/home/you/.android/atrium-release.jks
+keyAlias=atrium
+password=YOUR_KEYSTORE_PASSWORD
+EOF
+chmod 600 src-tauri/gen/android/keystore.properties
+cd src-tauri
+ATRIUM_SERVER_URL=https://atrium.example.com npm run android:build:apk
+adb install -r gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
+```
+
+Keep `~/.android/atrium-release.jks` and its password backed up and stable: Android only accepts an in-place update over the same `dev.atrium.app` application id when signed with the same key. Release builds set `usesCleartextTraffic=false`; use an HTTPS server URL, or for a plain HTTP LAN server set `manifestPlaceholders["usesCleartextTraffic"] = "true"` in the release build type (or use the debug APK). No Play Console, Play Services, or account is required — the APK is sideloaded directly over USB/ADB or copied to the device.
+
+**How keychain auth and offline sync behave on Android:** the Rust keychain commands use `android-native-keyring-store` + `keyring-core` on `target_os = "android"` (Tauri/tao initializes `ndk-context`), storing the refresh token in SharedPreferences encrypted with a key held by the Android Keystore — the token survives app restarts and is sent only to `/api/auth/native/*`. Notes/calendar reads/writes use the same IndexedDB mirror, outbox, conflict resolution, and pull-on-reconnect sync engine as the PWA. Push notifications are not available in the wrapper (Web Push stays in the installed PWA).
+
+#### iOS (free Apple ID personal team, weekly re-sign)
+
+Prerequisites on the Mac: Xcode, an Apple ID added in **Xcode → Settings → Accounts** (no paid membership), a connected and trusted iPhone/iPad, Rust, and Node. `tauri.ios.conf.json` sets iOS 15.0; the development team is supplied per build with `APPLE_DEVELOPMENT_TEAM` (10-character personal team id from Xcode → Settings → Accounts) and is never committed. The Xcode project in `src-tauri/gen/apple/` is generated on the Mac on first init by `tauri ios init` (this command is macOS-only).
+
+**First build and install** (creates `gen/apple` if needed; the script also runs `ios init`):
+
+```bash
+cd src-tauri && npm install
+npm run ios:init
+ATRIUM_SERVER_URL=https://atrium.example.com \
+APPLE_DEVELOPMENT_TEAM=ABCDE12345 \
+npm run tauri -- ios run "My iPhone"
+```
+
+**Weekly re-sign and reinstall (one line, keeps local app data):**
+
+```bash
+ATRIUM_SERVER_URL=https://atrium.example.com APPLE_DEVELOPMENT_TEAM=ABCDE12345 ./scripts/ios-resign.sh "My iPhone"
+```
+
+`scripts/ios-resign.sh` checks macOS and the two environment variables, runs `tauri ios init` on first use, then `tauri ios run --no-watch` (debug build + development export) which installs the `.app` via `xcrun devicectl device install app` over the same bundle id `dev.atrium.app` and launches it. Because the bundle id is unchanged and the app is not uninstalled, the on-device app container (the offline notes/calendar mirror and outbox) is preserved; the Apple Keychain item (service `atrium`, account `refresh-token`, via `keyring`'s `apple-native` store) persists across re-signs/reinstalls as well, so you normally stay signed in. If a reinstall does drop the keychain item, sign in again: queued outbox mutations remain in the container and replay for the same user, and the server re-populates anything missing. Deleting the app wipes local-only state — the server is the source of truth.
+
+**Free personal-team limitations (honest list):** the development provisioning profile expires after **7 days**, at which point the app stops launching until you run the re-sign command again (the same command refreshes the profile); there is **no TestFlight, no App Store submission, no APNs/push notifications**, and no iCloud/enterprise entitlements; a free Apple ID is limited by Apple to a few app ids and registered devices per rolling 7 days; builds and re-signing require a Mac with Xcode and the device connected/paired. The wrapper is personal-testing only.
+
+**How keychain auth and offline sync behave on iOS:** the same keychain commands use `keyring` with the `apple-native` feature (iOS Keychain), and the same SPA offline layer (IndexedDB mirror/outbox/conflict resolution) runs in the WKWebView. After one online sign-in, notes and standalone calendar events are readable/writable offline and sync on reconnect/foreground/manual sync, identical to the PWA. No native push; Web Push remains available in the installed PWA.
+
+#### Verification checklist
+
+The iOS device flow cannot be built or run without macOS/Xcode, and the Android APK requires an Android SDK/NDK toolchain that is not present on a plain Linux dev box; the repository checks here verify configuration and the shared web/Rust code (`cargo check`, Node config tests), not device installs. On a machine/device with the toolchain, verify:
+
+- [ ] **iOS** — `ios run` from the Mac installs on the device with the free personal team; app launches, sign-in succeeds via `/api/auth/native/login`, and after force-quit/relaunch you are still signed in (Keychain token).
+- [ ] **iOS** — enable Airplane Mode, open the app from cached data, create/edit/delete a **Note** and a standalone calendar event, see the pending/offline indicator; force-quit and relaunch offline and confirm the mirror/outbox survive.
+- [ ] **iOS** — re-enable connectivity; sync runs (boot/foreground/online/manual) and the server shows the changes. Run `./scripts/ios-resign.sh` after the 7-day profile expiry and confirm the app still has the same local notes/outbox and session over `dev.atrium.app`.
+- [ ] **Android** — `adb install -r` the debug and self-signed release APKs; sign-in succeeds and survives an app restart (Android Keystore-backed token). Repeat the Airplane Mode offline notes/calendar write, offline relaunch, and reconnect sync checks; confirm the release APK updates in place over the same signing key.
+- [ ] **Both** — offline-only features (AI chat, Learn/quizzes, university, email, knowledge graph, recipes, attachments/sketches, recurring-event editing) show the needs-connection state while offline, and push notifications are absent from the wrapper (PWA Web Push unchanged). If anything fails, capture `adb logcat` (Android) or Safari Web Inspector console (iOS) and the Tauri build output.
 
 ---
 
