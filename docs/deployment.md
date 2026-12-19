@@ -162,6 +162,18 @@ Run these commands inside your Atrium directory (add `--profile https` when usin
 
 ---
 
+## Native Clients (CORS allowlist & native auth)
+
+Native desktop/mobile clients (Tauri webview origins differ per platform, e.g. `tauri://localhost`, `http://tauri.localhost`, `https://tauri.localhost`) use the bearer-token native auth endpoints (`POST /api/auth/native/login`, `/api/auth/native/refresh`, `/api/auth/native/logout`), which return the rotating refresh token in the response body and never set cookies. The web cookie + CSRF flow is unchanged.
+
+The CORS allowlist is empty by default (no CORS headers are emitted). Add the webview origins you use to enable cross-origin bearer requests; credentials/cookies are never allowed (`Access-Control-Allow-Origin` is only echoed for allowlisted origins; allowed headers are `Authorization` and `Content-Type`):
+
+| Variable | Default | Notes |
+| :--- | :--- | :--- |
+| `Atrium__Cors__AllowedOrigins__0` | *(empty)* | Docker Compose maps `ATRIUM_CORS_ALLOWED_ORIGINS` here (comma-separated origins are accepted). Additional origins can be supplied as `Atrium__Cors__AllowedOrigins__1`, `__2`, … |
+
+---
+
 ## Push Notifications (Web Push / VAPID)
 
 Push notifications use a self-hosted VAPID key pair (no FCM/APNs). Set these on the `atrium` container (or in `appsettings`):

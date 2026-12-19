@@ -31,6 +31,26 @@ public sealed record RefreshResponse(
     string AccessToken,
     DateTimeOffset ExpiresAt);
 
+public sealed record NativeSessionResponse(
+    string AccessToken,
+    DateTimeOffset ExpiresAt,
+    string RefreshToken,
+    DateTimeOffset RefreshTokenExpiresAt,
+    UserDto User,
+    PreferencesDto Preferences);
+
+public sealed record NativeRefreshRequest(
+    string RefreshToken);
+
+public sealed record NativeRefreshResponse(
+    string AccessToken,
+    DateTimeOffset ExpiresAt,
+    string RefreshToken,
+    DateTimeOffset RefreshTokenExpiresAt);
+
+public sealed record NativeLogoutRequest(
+    string? RefreshToken);
+
 public sealed record UserDto(
     Guid Id,
     string Username,
