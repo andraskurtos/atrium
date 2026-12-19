@@ -4,6 +4,9 @@ using System.Net.Http.Json;
 using System.Text;
 using Atrium.Api.Auth;
 using Atrium.Api.Calendar;
+using Atrium.Api.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Atrium.Api.Tests;
@@ -644,5 +647,56 @@ public sealed class RecurringEventsTests
             Assert.False(e.Alert);
             Assert.Equal(60, e.AlertLeadTime);
         });
+    }
+
+    [Fact]
+    public async Task RecurringEvent_DeleteWholeSeries_SoftDeletesMasterAndExceptionRows()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        await SetupOwnerAsync(client);
+
+        var master = await (await client.PostAsJsonAsync(
+            "/api/events",
+            new CreateEventRequest(
+                null,
+                "Book Club",
+                new DateTimeOffset(2026, 11, 5, 19, 0, 0, TimeSpan.Zero),
+                new DateTimeOffset(2026, 11, 5, 20, 0, 0, TimeSpan.Zero),
+                RecurrenceRule: "FREQ=WEEKLY;COUNT=4")))
+            .Content.ReadFromJsonAsync<CalendarEventDto>();
+        Assert.NotNull(master);
+
+        var override2 = await (await client.PutAsJsonAsync(
+            $"/api/events/{master.Id}",
+            new UpdateEventRequest(
+                master.CalendarId,
+                "Book Club (Guest Author)",
+                new DateTimeOffset(2026, 11, 12, 19, 30, 0, TimeSpan.Zero),
+                new DateTimeOffset(2026, 11, 12, 21, 0, 0, TimeSpan.Zero),
+                Scope: "single",
+                OccurrenceStartAt: new DateTimeOffset(2026, 11, 12, 19, 0, 0, TimeSpan.Zero))))
+            .Content.ReadFromJsonAsync<CalendarEventDto>();
+        Assert.NotNull(override2);
+        Assert.True(override2.IsRecurrenceException);
+
+        var deleteRes = await client.DeleteAsync($"/api/events/{master.Id}?scope=series");
+        Assert.Equal(HttpStatusCode.NoContent, deleteRes.StatusCode);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/events/{master.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/events/{override2.Id}")).StatusCode);
+        var listed = await client.GetFromJsonAsync<List<CalendarEventDto>>(
+            "/api/events?from=2026-11-01T00:00:00Z&to=2026-11-30T00:00:00Z");
+        Assert.NotNull(listed);
+        Assert.Empty(listed);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var masterRow = await db.CalendarEvents.AsNoTracking().SingleAsync(e => e.Id == master.Id);
+        var overrideRow = await db.CalendarEvents.AsNoTracking().SingleAsync(e => e.Id == override2.Id);
+        Assert.NotNull(masterRow.DeletedAt);
+        Assert.NotNull(overrideRow.DeletedAt);
+        Assert.True(masterRow.UpdatedAt >= master.UpdatedAt);
+        Assert.True(overrideRow.UpdatedAt >= override2.UpdatedAt);
     }
 }

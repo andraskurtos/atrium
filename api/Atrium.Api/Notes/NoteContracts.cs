@@ -31,7 +31,8 @@ public sealed record NoteFolderDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     bool? SyncToKnowledgeGraph = null,
-    bool EffectiveSyncToKnowledgeGraph = false);
+    bool EffectiveSyncToKnowledgeGraph = false,
+    int Version = 1);
 
 public sealed record NoteTagCountDto(
     string Tag,
@@ -169,6 +170,10 @@ public sealed record NoteConflictResponse(
     string Error,
     NoteDetailDto CurrentNote);
 
+public sealed record NoteFolderConflictResponse(
+    string Error,
+    NoteFolderDto CurrentFolder);
+
 public sealed record CreateNoteFolderRequest(
     string Name,
     Guid? ParentFolderId = null,
@@ -181,7 +186,8 @@ public sealed record UpdateNoteFolderRequest(
     bool MoveToRoot = false,
     bool? AllowAgentRead = null,
     bool? SyncToKnowledgeGraph = null,
-    bool ClearSyncToKnowledgeGraph = false);
+    bool ClearSyncToKnowledgeGraph = false,
+    int? ExpectedVersion = null);
 
 public sealed record CreateNoteRequest(
     string? Title = null,

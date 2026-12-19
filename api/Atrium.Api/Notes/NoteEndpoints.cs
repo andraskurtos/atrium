@@ -425,6 +425,18 @@ public static class NoteEndpoints
                 return Results.NotFound();
             }
 
+            if (request.ExpectedVersion.HasValue && request.ExpectedVersion.Value != folder.Version)
+            {
+                var currentEffective = ComputeEffectiveFolderAccess(folderMap).GetValueOrDefault(folder.Id, folder.AllowAgentRead);
+                var currentGlobalAutoExtract = await GetGlobalAutoExtractAsync(db, userId.Value, ct);
+                return Results.Conflict(new NoteFolderConflictResponse(
+                    "Folder was modified by another session.",
+                    ToFolderDto(
+                        folder,
+                        currentEffective,
+                        ComputeEffectiveFolderGraphSync(folder, folderMap, currentEffective, currentGlobalAutoExtract))));
+            }
+
             if (request.Name is not null)
             {
                 var trimmedName = request.Name.Trim();
@@ -476,6 +488,7 @@ public static class NoteEndpoints
             }
 
             folder.UpdatedAt = DateTimeOffset.UtcNow;
+            folder.Version += 1;
             await db.SaveChangesAsync(ct);
 
             var effective = ComputeEffectiveFolderAccess(folderMap).GetValueOrDefault(folder.Id, folder.AllowAgentRead);
@@ -499,6 +512,7 @@ public static class NoteEndpoints
 
         group.MapDelete("/folders/{id:guid}", async (
             Guid id,
+            int? expectedVersion,
             ClaimsPrincipal principal,
             AppDbContext db,
             KnowledgeGraphService graphService,
@@ -512,9 +526,23 @@ public static class NoteEndpoints
                 .Where(f => f.UserId == userId.Value && f.DeletedAt == null)
                 .ToListAsync(ct);
 
-            if (activeFolders.All(f => f.Id != id))
+            var rootFolder = activeFolders.FirstOrDefault(f => f.Id == id);
+            if (rootFolder is null)
             {
                 return Results.NotFound();
+            }
+
+            if (expectedVersion.HasValue && expectedVersion.Value != rootFolder.Version)
+            {
+                var folderMap = activeFolders.ToDictionary(f => f.Id);
+                var currentEffective = ComputeEffectiveFolderAccess(folderMap).GetValueOrDefault(rootFolder.Id, rootFolder.AllowAgentRead);
+                var currentGlobalAutoExtract = await GetGlobalAutoExtractAsync(db, userId.Value, ct);
+                return Results.Conflict(new NoteFolderConflictResponse(
+                    "Folder was modified by another session.",
+                    ToFolderDto(
+                        rootFolder,
+                        currentEffective,
+                        ComputeEffectiveFolderGraphSync(rootFolder, folderMap, currentEffective, currentGlobalAutoExtract))));
             }
 
             var subtreeIds = CollectSubtreeFolderIds(id, activeFolders, effectiveAccessFilter: null);
@@ -882,7 +910,7 @@ public static class NoteEndpoints
                     .AsNoTracking()
                     .Include(e => e.Calendar)
                     .Include(e => e.RecurrenceMaster)
-                    .FirstOrDefaultAsync(e => e.Id == request.CalendarEventId.Value && e.UserId == userId.Value, ct);
+                    .FirstOrDefaultAsync(e => e.Id == request.CalendarEventId.Value && e.UserId == userId.Value && e.DeletedAt == null, ct);
                 if (evt is null)
                 {
                     return Results.NotFound(new { error = "Calendar event not found." });
@@ -1271,6 +1299,7 @@ public static class NoteEndpoints
 
         group.MapDelete("/{id:guid}", async (
             Guid id,
+            int? expectedVersion,
             ClaimsPrincipal principal,
             AppDbContext db,
             KnowledgeGraphService graphService,
@@ -1285,6 +1314,25 @@ public static class NoteEndpoints
                 .Include(n => n.Recipe)
                 .FirstOrDefaultAsync(n => n.Id == id && n.UserId == userId.Value && n.DeletedAt == null, ct);
             if (note is null) return Results.NotFound();
+
+            if (expectedVersion.HasValue && expectedVersion.Value != note.Version)
+            {
+                var activeFolders = await db.NoteFolders
+                    .AsNoTracking()
+                    .Where(f => f.UserId == userId.Value && f.DeletedAt == null)
+                    .ToListAsync(ct);
+                var folderMap = activeFolders.ToDictionary(f => f.Id);
+                var effectiveFolderAccess = ComputeEffectiveFolderAccess(folderMap);
+                var globalAutoExtract = await GetGlobalAutoExtractAsync(db, userId.Value, ct);
+                var effectiveAgent = IsNoteAgentReadable(note, effectiveFolderAccess);
+                return Results.Conflict(new NoteConflictResponse(
+                    "Note was modified by another session.",
+                    ToDetailDto(
+                        note,
+                        effectiveAgent,
+                        effectiveSync: KnowledgeGraphService.ComputeEffectiveNoteGraphSync(
+                            note, folderMap, globalAutoExtract, effectiveAgent))));
+            }
 
             var now = DateTimeOffset.UtcNow;
             note.DeletedAt = now;
@@ -1566,7 +1614,8 @@ public static class NoteEndpoints
         f.CreatedAt,
         f.UpdatedAt,
         f.SyncToKnowledgeGraph,
-        effectiveSync);
+        effectiveSync,
+        f.Version);
 
     private static bool HasScope(ClaimsPrincipal principal, string scope) =>
         principal.FindAll(AuthConstants.ScopeClaim)
@@ -1708,7 +1757,7 @@ public static class NoteEndpoints
         {
             events = await db.CalendarEvents
                 .AsNoTracking()
-                .Where(e => e.UserId == userId && eventIds.Contains(e.Id))
+                .Where(e => e.UserId == userId && e.DeletedAt == null && eventIds.Contains(e.Id))
                 .ToDictionaryAsync(e => e.Id, ct);
         }
 
@@ -1948,7 +1997,7 @@ public static class NoteEndpoints
         var events = await db.CalendarEvents
             .AsNoTracking()
             .Include(e => e.Calendar)
-            .Where(e => e.UserId == userId && eventIds.Contains(e.Id))
+            .Where(e => e.UserId == userId && e.DeletedAt == null && eventIds.Contains(e.Id))
             .ToListAsync(ct);
 
         var validEvents = events

@@ -293,7 +293,7 @@
 | `Data/Entities/Recipes/` | `Ingredient`, `Recipe`, `RecipeIngredient` |
 | `Data/Entities/University/` | `UniversityActivityItem`, `UniversityCourse`, `UniversityCourseActivity`, `UniversityExplainer`, `UniversityFlashcardDeck`, `UniversityQuiz` |
 
-## 4. EF Core Migrations (37 total)
+## 4. EF Core Migrations (38 total)
 
 - `20261125222000_InitialAuthAndAccounts`
 - `20261126120000_AddCalendarsAndEvents`
@@ -332,6 +332,7 @@
 - `20261222150000_AddNotificationPreferences`
 - `20261223120000_AddNotifications`
 - `20261224120000_AddCalendarEventAlerts`
+- `20261225120000_AddCalendarEventConcurrencyAndNoteFolderVersion`
 
 ## 5. MCP Server Tools (32 tools on `/mcp`)
 

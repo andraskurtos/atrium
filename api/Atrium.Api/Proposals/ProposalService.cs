@@ -255,7 +255,7 @@ public sealed class ProposalService(
             case ProposalConstants.TargetCalendarEvent:
             {
                 var evt = await db.CalendarEvents
-                    .FirstOrDefaultAsync(e => e.Id == targetId && e.UserId == userId, ct)
+                    .FirstOrDefaultAsync(e => e.Id == targetId && e.UserId == userId && e.DeletedAt == null, ct)
                     ?? throw new ProposalValidationException("Target calendar event was not found.");
                 ApplyEventUpdate(evt, normalized, now);
                 break;
@@ -422,7 +422,7 @@ public sealed class ProposalService(
             {
                 var evt = await db.CalendarEvents
                     .AsNoTracking()
-                    .FirstOrDefaultAsync(e => e.Id == targetId && e.UserId == userId, ct)
+                    .FirstOrDefaultAsync(e => e.Id == targetId && e.UserId == userId && e.DeletedAt == null, ct)
                     ?? throw new ProposalValidationException("Target calendar event was not found.");
                 FillOldValues(normalized, field => GetEventFieldValue(evt, field));
                 ApplyEventUpdate(evt, normalized, now);

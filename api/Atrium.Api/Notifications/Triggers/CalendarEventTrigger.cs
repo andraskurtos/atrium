@@ -40,7 +40,7 @@ public sealed class CalendarEventTrigger : INotificationTrigger
         var roots = await context.Db.CalendarEvents
             .AsNoTracking()
             .Include(e => e.Calendar)
-            .Where(e => e.UserId == userId && e.RecurrenceMasterId == null && e.Alert)
+            .Where(e => e.UserId == userId && e.RecurrenceMasterId == null && e.Alert && e.DeletedAt == null)
             .ToListAsync(ct);
 
         var confirmedRoots = roots

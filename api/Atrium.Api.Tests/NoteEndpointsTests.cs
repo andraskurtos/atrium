@@ -392,6 +392,84 @@ public sealed class NoteEndpointsTests
     }
 
     [Fact]
+    public async Task FolderUpdateAndDelete_RejectStaleExpectedVersion_AndDeleteNoteHonorsExpectedVersion()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        await SetupOwnerAsync(client);
+
+        var folder = await (await client.PostAsJsonAsync(
+            "/api/notes/folders",
+            new CreateNoteFolderRequest("Projects")))
+            .Content.ReadFromJsonAsync<NoteFolderDto>();
+        Assert.NotNull(folder);
+        Assert.Equal(1, folder.Version);
+
+        // Stale update returns 409 with current server folder and leaves data unchanged
+        var staleUpdate = await client.PutAsJsonAsync(
+            $"/api/notes/folders/{folder.Id}",
+            new UpdateNoteFolderRequest(Name: "Stale Name", ExpectedVersion: 0));
+        Assert.Equal(HttpStatusCode.Conflict, staleUpdate.StatusCode);
+        var updateConflict = await staleUpdate.Content.ReadFromJsonAsync<NoteFolderConflictResponse>();
+        Assert.NotNull(updateConflict);
+        Assert.Equal("Projects", updateConflict.CurrentFolder.Name);
+        Assert.Equal(1, updateConflict.CurrentFolder.Version);
+
+        var treeAfterStale = await client.GetFromJsonAsync<NotesTreeResponse>("/api/notes/tree");
+        Assert.NotNull(treeAfterStale);
+        Assert.Equal("Projects", Assert.Single(treeAfterStale.Folders).Name);
+
+        // Update with current version succeeds and increments Version
+        var updateRes = await client.PutAsJsonAsync(
+            $"/api/notes/folders/{folder.Id}",
+            new UpdateNoteFolderRequest(Name: "Renamed", ExpectedVersion: 1));
+        Assert.Equal(HttpStatusCode.OK, updateRes.StatusCode);
+        var renamed = await updateRes.Content.ReadFromJsonAsync<NoteFolderDto>();
+        Assert.NotNull(renamed);
+        Assert.Equal("Renamed", renamed.Name);
+        Assert.Equal(2, renamed.Version);
+
+        // Stale delete returns 409 with current folder and does not delete
+        var staleDelete = await client.DeleteAsync($"/api/notes/folders/{folder.Id}?expectedVersion=1");
+        Assert.Equal(HttpStatusCode.Conflict, staleDelete.StatusCode);
+        var deleteConflict = await staleDelete.Content.ReadFromJsonAsync<NoteFolderConflictResponse>();
+        Assert.NotNull(deleteConflict);
+        Assert.Equal(2, deleteConflict.CurrentFolder.Version);
+        Assert.Equal("Renamed", deleteConflict.CurrentFolder.Name);
+
+        var treeAfterStaleDelete = await client.GetFromJsonAsync<NotesTreeResponse>("/api/notes/tree");
+        Assert.NotNull(treeAfterStaleDelete);
+        Assert.Single(treeAfterStaleDelete.Folders);
+
+        // Delete with current version succeeds
+        var deleteRes = await client.DeleteAsync($"/api/notes/folders/{folder.Id}?expectedVersion=2");
+        Assert.Equal(HttpStatusCode.NoContent, deleteRes.StatusCode);
+        var treeAfterDelete = await client.GetFromJsonAsync<NotesTreeResponse>("/api/notes/tree");
+        Assert.NotNull(treeAfterDelete);
+        Assert.Empty(treeAfterDelete.Folders);
+
+        // Note delete accepts optional expectedVersion and rejects stale versions with NoteConflictResponse
+        var note = await (await client.PostAsJsonAsync(
+            "/api/notes",
+            new CreateNoteRequest("Delete me")))
+            .Content.ReadFromJsonAsync<NoteDetailDto>();
+        Assert.NotNull(note);
+        Assert.Equal(1, note.Version);
+
+        var staleNoteDelete = await client.DeleteAsync($"/api/notes/{note.Id}?expectedVersion=0");
+        Assert.Equal(HttpStatusCode.Conflict, staleNoteDelete.StatusCode);
+        var noteConflict = await staleNoteDelete.Content.ReadFromJsonAsync<NoteConflictResponse>();
+        Assert.NotNull(noteConflict);
+        Assert.Equal(1, noteConflict.CurrentNote.Version);
+        Assert.Equal("Delete me", noteConflict.CurrentNote.Title);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/notes/{note.Id}")).StatusCode);
+
+        var noteDelete = await client.DeleteAsync($"/api/notes/{note.Id}?expectedVersion=1");
+        Assert.Equal(HttpStatusCode.NoContent, noteDelete.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/notes/{note.Id}")).StatusCode);
+    }
+
+    [Fact]
     public void BuildExcerpt_FlattensObsidianWikilinksAndAliases()
     {
         var excerpt = NoteFrontmatter.BuildExcerpt(
