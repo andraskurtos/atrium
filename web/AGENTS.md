@@ -7,7 +7,8 @@ Load this guide only when modifying files under `web/`. See root [`AGENTS.md`](.
 ## 1. Layout & Context Rules
 
 - **Feature-colocated code (`web/src/features/<domain>/`):** Components, API clients (`*Client.ts`), and pure domain helpers (`*Helpers.ts`, `inkEngine.ts`, etc.) live side by side in their feature folder:
-  - `account/`, `calendar/`, `chat/`, `dashboard/`, `email/`, `learning/`, `notes/`, `notifications/`, `study/`, `university/`.
+  - `account/`, `calendar/`, `chat/`, `dashboard/`, `email/`, `learning/`, `notes/`, `notifications/`, `offline/`, `study/`, `university/`.
+  - **Offline client (`offline/`):** per-user local mirror, IndexedDB storage adapter, session marker, offline banner, read-through mirror sync; pure logic modules injected with storage/transport adapters for Node tests (`web/tests/offline-*.test.mjs`).
 - **Shared primitives (`web/src/shared/`):** Cross-app shell chrome (`TopBar`, `MobileDepthPager`, `MobileActionSheet`, `CommandPalette`, `SegmentedToggle`, `Icons`, `TimeInput`), shared UI primitives (`DialogHeader`, `FormField`, `FormGrid`, `FormFooter`, `SecretField`, `InlineConfirm`), shared hooks (`useApiHealth`, `useTheme`, `useVisualViewport`, `useNativeDialog`, `useConfirmTarget`, `useSubmitAction`, `useBusyIds`, `useScopedLoad`), and shared libs (`dialogDismiss`, `mobileViewport`, `mobileDepthPager`, `errorMessage`, `dateTime`, `joinClasses`). Account-local password rules and notes-local persistence/drop hooks live in their feature folders.
 - **Shared-only-on-second-consumer placement rule:** Promote a module to `web/src/shared/` only when two or more domains consume it. Single-domain modules stay in their feature folder (and may be imported by sibling features). Prefer an existing shared primitive over re-implementing markup inline.
 - **Modular domain types (`web/src/types/<domain>.ts`):** Add/edit types in the matching domain file (`core.ts`, `account.ts`, `calendar.ts`, `email.ts`, `notes.ts`, `recipes.ts`, `university.ts`, `study.ts`, `learning.ts`, `knowledgeGraph.ts`, `ai.ts`). `types/atrium.ts` is only a barrel re-export.
@@ -18,6 +19,7 @@ Load this guide only when modifying files under `web/`. See root [`AGENTS.md`](.
   - Learning: `learning-hub.css`, `learning-workspace.css`, `knowledge-graph.css`
   - Study: `study-quizzes.css`, `study-explainers.css`
   - Mobile: `mobile-pager.css`, `mobile-guard.css` (MUST remain last)
+  - Offline: `offline.css` (offline banner / read-only indicators; keep before `mobile-guard.css`)
 - **Large page components:** For `UniversityPage.tsx`, `NotesPage.tsx`, `App.tsx`, `LearningPage.tsx`, `LearnWorkspace.tsx`, and `AccountPage.tsx`, locate handlers/JSX with `rg -n` first and read only the needed range. Extract new modals/panels into sibling files in the same feature folder.
 
 ---
