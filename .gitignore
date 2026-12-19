@@ -36,9 +36,9 @@ Thumbs.db
 !.vscode/settings.json
 !.vscode/tasks.json
 
-# Tauri desktop wrapper
+# Tauri wrapper (Android project is committed; build outputs are ignored by its own .gitignore)
 src-tauri/target/
-src-tauri/gen/
+src-tauri/gen/schemas/
 
 api/Atrium.Api/uploads
 backups/

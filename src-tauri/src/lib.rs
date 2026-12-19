@@ -7,6 +7,8 @@ use tauri::Manager;
 const KEYCHAIN_SERVICE: &str = "atrium";
 const KEYCHAIN_ACCOUNT: &str = "refresh-token";
 const ENV_SERVER_URL: &str = "ATRIUM_SERVER_URL";
+/// Mobile builds have no usable runtime environment: bake the server URL at build time.
+const COMPILE_TIME_SERVER_URL: Option<&str> = option_env!("ATRIUM_SERVER_URL");
 const DEFAULT_SERVER_URL: &str = "http://127.0.0.1:5000";
 
 #[derive(Serialize)]
@@ -15,13 +17,10 @@ struct ServerConfig {
     server_url: String,
 }
 
-fn keyring_entry() -> Result<keyring::Entry, String> {
-    keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT).map_err(|err| err.to_string())
-}
-
-#[tauri::command]
-fn keychain_get_refresh_token() -> Result<Option<String>, String> {
-    let entry = keyring_entry()?;
+#[cfg(not(target_os = "android"))]
+fn keychain_get() -> Result<Option<String>, String> {
+    let entry =
+        keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT).map_err(|err| err.to_string())?;
     match entry.get_password() {
         Ok(token) => Ok(Some(token)),
         Err(keyring::Error::NoEntry) => Ok(None),
@@ -29,19 +28,80 @@ fn keychain_get_refresh_token() -> Result<Option<String>, String> {
     }
 }
 
-#[tauri::command]
-fn keychain_set_refresh_token(token: String) -> Result<(), String> {
-    let entry = keyring_entry()?;
-    entry.set_password(&token).map_err(|err| err.to_string())
+#[cfg(not(target_os = "android"))]
+fn keychain_set(token: &str) -> Result<(), String> {
+    let entry =
+        keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT).map_err(|err| err.to_string())?;
+    entry.set_password(token).map_err(|err| err.to_string())
 }
 
-#[tauri::command]
-fn keychain_delete_refresh_token() -> Result<(), String> {
-    let entry = keyring_entry()?;
+#[cfg(not(target_os = "android"))]
+fn keychain_delete() -> Result<(), String> {
+    let entry =
+        keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT).map_err(|err| err.to_string())?;
     match entry.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(err) => Err(err.to_string()),
     }
+}
+
+#[cfg(target_os = "android")]
+fn android_keyring_store() -> Result<(), String> {
+    use std::sync::OnceLock;
+
+    // Tauri (tao) initializes ndk-context, so the Android store can look up the app context.
+    static STORE_INIT: OnceLock<Result<(), String>> = OnceLock::new();
+    let init = STORE_INIT.get_or_init(|| {
+        let store = android_native_keyring_store::Store::new().map_err(|err| err.to_string())?;
+        keyring_core::set_default_store(store);
+        Ok(())
+    });
+    init.as_ref().map(|_| ()).map_err(Clone::clone)
+}
+
+#[cfg(target_os = "android")]
+fn android_entry() -> Result<keyring_core::Entry, String> {
+    android_keyring_store()?;
+    keyring_core::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT).map_err(|err| err.to_string())
+}
+
+#[cfg(target_os = "android")]
+fn keychain_get() -> Result<Option<String>, String> {
+    match android_entry()?.get_password() {
+        Ok(token) => Ok(Some(token)),
+        Err(keyring_core::Error::NoEntry) => Ok(None),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+#[cfg(target_os = "android")]
+fn keychain_set(token: &str) -> Result<(), String> {
+    android_entry()?
+        .set_password(token)
+        .map_err(|err| err.to_string())
+}
+
+#[cfg(target_os = "android")]
+fn keychain_delete() -> Result<(), String> {
+    match android_entry()?.delete_credential() {
+        Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+#[tauri::command]
+fn keychain_get_refresh_token() -> Result<Option<String>, String> {
+    keychain_get()
+}
+
+#[tauri::command]
+fn keychain_set_refresh_token(token: String) -> Result<(), String> {
+    keychain_set(&token)
+}
+
+#[tauri::command]
+fn keychain_delete_refresh_token() -> Result<(), String> {
+    keychain_delete()
 }
 
 fn config_file_path(app: &tauri::AppHandle) -> Option<PathBuf> {
@@ -77,11 +137,18 @@ fn resolve_server_url(app: &tauri::AppHandle) -> String {
     if let Some(from_file) = server_url_from_file(app) {
         return from_file.trim_end_matches('/').to_string();
     }
+    if let Some(from_build) = COMPILE_TIME_SERVER_URL {
+        let trimmed = from_build.trim().trim_end_matches('/');
+        if is_http_url(trimmed) {
+            return trimmed.to_string();
+        }
+    }
     DEFAULT_SERVER_URL.to_string()
 }
 
 /// Returns the configured self-hosted Atrium server base URL
-/// (env `ATRIUM_SERVER_URL`, then `config.json`, then localhost default).
+/// (runtime env `ATRIUM_SERVER_URL`, then `config.json`, then the build-time
+/// `ATRIUM_SERVER_URL` baked into mobile builds, then localhost default).
 #[tauri::command]
 fn get_server_config(app: tauri::AppHandle) -> ServerConfig {
     ServerConfig {

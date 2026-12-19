@@ -3,12 +3,21 @@
   "private": true,
   "version": "0.1.0",
   "license": "AGPL-3.0-or-later",
-  "description": "Tauri v2 desktop wrapper for Atrium (Linux and macOS)",
+  "description": "Tauri v2 desktop and mobile wrapper for Atrium (Linux, macOS, iOS, Android)",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build",
-    "build:debug": "tauri build --debug"
+    "build:debug": "tauri build --debug",
+    "android:init": "tauri android init",
+    "android:dev": "tauri android dev",
+    "android:build:debug": "tauri android build --debug --apk",
+    "android:build:apk": "tauri android build --apk",
+    "ios:init": "tauri ios init",
+    "ios:dev": "tauri ios dev",
+    "ios:run": "tauri ios run",
+    "ios:build:debug": "tauri ios build --debug --export-method debugging",
+    "ios:resign": "bash ../scripts/ios-resign.sh"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1"
