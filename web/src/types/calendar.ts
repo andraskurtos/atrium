@@ -42,6 +42,7 @@ export interface CalendarEvent {
   alert: boolean;
   /** Minutes before start; defaults to 30. */
   alertLeadTime: number;
+  version?: number;
   universityActivityItemId?: string | null;
   hasNote?: boolean;
   artifactCount?: number;
