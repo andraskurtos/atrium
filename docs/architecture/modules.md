@@ -263,4 +263,7 @@ While folders, CSS, and TS types are now modular by domain, a few large files re
 ## 15. Sync Change Feed & Offline Client
 
 - **Backend:** `api/Atrium.Api/Sync/` (`SyncEndpoints.cs`, `SyncContracts.cs`) — per-user pull change feed of notes, folders, calendars, and calendar events with tombstones.
+  - `GET /api/sync/changes?since=<opaque cursor>` (`HumanJwtOnlyPolicy`, scoped to the authenticated user's `userId`) returns `{ cursor, hasMore, changes }`; each change is `{ entityType: note | noteFolder | calendar | calendarEvent, id, deleted, updatedAt, version, payload }` ordered by `UpdatedAt` ascending with entity-id tie-breaker.
+  - Active changes carry the existing entity DTO as `payload` (`NoteDetailDto` with full content, tags, folder, and link metadata; `NoteFolderDto`; `CalendarDto`; `CalendarEventDto`). Soft-deleted notes, folders, and calendar events appear as tombstones (`deleted=true`, `payload=null`, identity + `updatedAt` + `version` preserved); hard-deleted calendars emit no tombstone.
+  - A request without `since` returns only active rows. With `since`, the cursor encodes `(updatedAt, id)` and selects `updatedAt > x OR (updatedAt == x AND id > y)` so equal-timestamp changes are never skipped across pages. Pages are bounded (default/max 200, optional `limit` clamped) and report `hasMore`; an empty page echoes the request cursor as the terminal cursor.
 - **Frontend:** `web/src/features/offline/` — per-user local mirror, outbox, sync engine, offline session marker, and conflict resolution state.
