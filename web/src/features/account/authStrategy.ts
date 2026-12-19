@@ -1,8 +1,22 @@
+import type { AccountPreferences, UserProfile } from '../../types/atrium';
+
+export interface AuthSessionLike {
+  accessToken: string;
+  refreshToken?: string;
+  expiresAt: string;
+  user: UserProfile;
+  preferences: AccountPreferences;
+}
+
 export interface AuthTokenStrategy {
   getAccessToken(): string | null;
   setAccessToken(token: string | null): void;
   refresh(): Promise<boolean>;
   logout(): Promise<void>;
+  /** Optional sign-in endpoint override (native clients use /api/auth/native/login). */
+  loginPath?: string;
+  /** Optional post-login hook (native clients persist the rotating refresh token). */
+  onSessionEstablished?(session: AuthSessionLike): Promise<void> | void;
 }
 
 export type AuthFetchFn = (input: string, init?: RequestInit) => Promise<Response>;

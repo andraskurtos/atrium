@@ -9,12 +9,51 @@ import { App } from './App';
 import 'katex/dist/katex.min.css';
 import './styles/tokens.css';
 import './styles.css';
+import { setAuthStrategy } from './features/account/authClient';
+import {
+  createNativeKeychainAuthStrategy,
+  createTauriKeychainTokenStore,
+  getTauriInvoke,
+  isTauriRuntime,
+} from './features/account/nativeAuthStrategy';
+import { configureApiBaseUrl } from './shared/apiBase';
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+/**
+ * Inside the Tauri wrapper, swap the web cookie auth strategy for the native
+ * keychain-backed strategy and point API calls at the configured self-hosted
+ * server. Plain browsers keep the unchanged cookie strategy and same-origin API.
+ */
+async function installDesktopRuntime(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  const invoke = getTauriInvoke();
+  if (!invoke) return;
+
+  setAuthStrategy(
+    createNativeKeychainAuthStrategy({
+      tokenStore: createTauriKeychainTokenStore(invoke),
+    }),
+  );
+
+  try {
+    const config = (await invoke('get_server_config')) as { serverUrl?: unknown } | null;
+    if (config && typeof config.serverUrl === 'string') {
+      configureApiBaseUrl(config.serverUrl);
+    }
+  } catch {
+    // Server URL lookup failed; fall back to same-origin relative paths.
+  }
+}
+
+async function bootstrap() {
+  await installDesktopRuntime();
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+}
+
+void bootstrap();
 
 if (import.meta.env.DEV && 'serviceWorker' in navigator) {
   // Dev only: register the lightweight push worker directly. The Workbox

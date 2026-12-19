@@ -172,6 +172,46 @@ The CORS allowlist is empty by default (no CORS headers are emitted). Add the we
 | :--- | :--- | :--- |
 | `Atrium__Cors__AllowedOrigins__0` | *(empty)* | Docker Compose maps `ATRIUM_CORS_ALLOWED_ORIGINS` here (comma-separated origins are accepted). Additional origins can be supplied as `Atrium__Cors__AllowedOrigins__1`, `__2`, … |
 
+### Tauri Desktop Wrapper (Linux & macOS)
+
+The desktop app lives in `src-tauri/` at the repository root. It bundles the built SPA from `web/dist` and calls the Atrium API cross-origin with a bearer access token in memory and the rotating refresh token stored in the OS keychain (service `atrium` — macOS Keychain, Linux Secret Service via gnome-keyring/KWallet). No Web Push, Vault, or auto-updater is included.
+
+**1. Allow the desktop webview origin(s) on the server.** The app needs CORS on the Atrium server; set in the server `.env` (the origins Tauri uses differ by platform):
+
+```bash
+ATRIUM_CORS_ALLOWED_ORIGINS=tauri://localhost,http://tauri.localhost,https://tauri.localhost
+```
+
+**2. Point the desktop app at your server.** The base URL is resolved in this order:
+
+1. `ATRIUM_SERVER_URL` environment variable when launching the app,
+2. `config.json` (`{"serverUrl":"https://atrium.example.com"}`) in the Tauri app config directory — `~/.config/dev.atrium.desktop/config.json` on Linux, `~/Library/Application Support/dev.atrium.desktop/config.json` on macOS,
+3. default `http://127.0.0.1:5000`.
+
+```bash
+ATRIUM_SERVER_URL=https://atrium.example.com ./Atrium_0.1.0_amd64.AppImage
+```
+
+Sign-in uses the native auth endpoints (`POST /api/auth/native/login` → refresh token stored in the keychain; `/api/auth/native/refresh` rotates it; `/api/auth/native/logout` revokes the session family). First-time owner setup and invite registration still use the browser PWA; afterwards sign in from the desktop app. After one online sign-in the offline mirror and session marker behave identically to the PWA.
+
+**3. Build on Linux** (Rust toolchain, `webkit2gtk-4.1`, `gtk3`, `libsoup3`; AppImage/deb tooling is downloaded by the Tauri CLI on first bundle):
+
+```bash
+npm --prefix web run build
+cd src-tauri && npm install && npm run tauri build
+```
+
+Outputs: `src-tauri/target/release/bundle/deb/atrium_0.1.0_amd64.deb` and `src-tauri/target/release/bundle/appimage/Atrium_0.1.0_amd64.AppImage`. `tauri.linux.conf.json` selects the `deb` and `appimage` targets.
+
+**4. Build on macOS** (Xcode Command Line Tools + Rust; locally built ad-hoc signed app, no notarization and no Apple Developer membership):
+
+```bash
+npm --prefix web run build
+cd src-tauri && npm install && npm run tauri build
+```
+
+`tauri.macos.conf.json` selects the `app` and `dmg` targets with ad-hoc signing (`signingIdentity: "-"`). Outputs: `src-tauri/target/release/bundle/macos/Atrium.app` and `src-tauri/target/release/bundle/dmg/Atrium_0.1.0_<arch>.dmg`. Finder may show the app as locally built; open it directly (right-click → Open if Gatekeeper prompts). This build step must be run on a Mac — it cannot be cross-compiled or verified from Linux.
+
 ---
 
 ## Push Notifications (Web Push / VAPID)
