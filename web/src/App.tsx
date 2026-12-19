@@ -63,16 +63,18 @@ import { useOfflineSyncStatus } from './features/offline/useOfflineSyncStatus';
 import { bindSyncTriggers } from './features/offline/syncTriggers';
 import {
   clearOfflineUserData,
+  completeOfflineSignIn,
   getOfflineSyncTriggerController,
+  handleOfflineSessionExpiry,
   loadOfflineMirrorSession,
   readOfflineLastSyncedAt,
   reconcileLegacyNotesDraftForActiveUser,
   refreshOfflineSyncStatus,
-  rememberOfflineSession,
   requestOfflineSyncNow,
   setActiveOfflineUser,
   setOfflineMirrorSession,
 } from './features/offline/runtime';
+import { sessionRecoveryNotice } from './features/offline/sessionRecovery';
 import { useIsMobileViewport } from './shared/hooks/useIsMobileViewport';
 import { useTheme } from './shared/hooks/useTheme';
 import { useVisualViewport } from './shared/hooks/useVisualViewport';
@@ -91,7 +93,7 @@ import {
   listSessions,
   listTokens,
   logout,
-  refreshAccessToken,
+  refreshAccessTokenWithOutcome,
   revokeInvite,
   revokeOtherSessions,
   revokeSession,
@@ -302,6 +304,7 @@ export function App() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [offlineSession, setOfflineSession] = useState(false);
   const [mirrorLastSyncedAt, setMirrorLastSyncedAt] = useState<string | null>(null);
+  const [sessionExpiredNotice, setSessionExpiredNotice] = useState<string | null>(null);
   const offlineSyncStatus = useOfflineSyncStatus();
   const offlineScopeActive = isOfflineForScope(
     apiState,
@@ -608,7 +611,20 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    setUnauthorizedHandler(clearAuthState);
+    setUnauthorizedHandler(() => {
+      void (async () => {
+        try {
+          const recovery = await handleOfflineSessionExpiry('rejected');
+          if (recovery.action === 'prompt-relogin') {
+            setSessionExpiredNotice(sessionRecoveryNotice(recovery));
+          }
+        } finally {
+          // Non-destructive: clears in-memory auth state only; the user's
+          // mirror, outbox, cursor, and session marker stay intact.
+          clearAuthState();
+        }
+      })();
+    });
     return () => setUnauthorizedHandler(null);
   }, [clearAuthState]);
 
@@ -616,6 +632,7 @@ export function App() {
     const session = await loadOfflineMirrorSession();
     if (!session) return false;
     setOfflineSession(true);
+    setSessionExpiredNotice(null);
     setMirrorLastSyncedAt(session.lastSyncedAt);
     await reconcileLegacyNotesDraftForActiveUser(session.marker.userId);
     setProfile(offlineProfileFromMarker(session.marker));
@@ -631,26 +648,35 @@ export function App() {
     let active = true;
     void (async () => {
       let sessionValid = false;
+      let authRejected = false;
       try {
         const status = await getAuthStatus();
         if (!active) return;
         setInitialized(status.initialized);
 
         if (status.initialized) {
-          const refreshed = await refreshAccessToken();
+          const outcome = await refreshAccessTokenWithOutcome();
           if (!active) return;
-          if (refreshed) {
+          if (outcome === 'refreshed') {
             try {
               const me = await getAccountMe();
               if (!active) return;
               sessionValid = true;
-              setActiveOfflineUser(me.user.id);
+              try {
+                await completeOfflineSignIn(me.user);
+              } catch {
+                // Storage/sync recovery is best-effort; never block a valid session.
+                setActiveOfflineUser(me.user.id);
+                setOfflineMirrorSession(false);
+                setOfflineSession(false);
+              }
+              if (!active) return;
               setOfflineMirrorSession(false);
               setOfflineSession(false);
+              setSessionExpiredNotice(null);
               setProfile(me.user);
               setPreferences(me.preferences);
               setTheme(me.preferences.theme);
-              void rememberOfflineSession(me.user);
               setMirrorLastSyncedAt(await readOfflineLastSyncedAt(me.user.id));
               await reconcileLegacyNotesDraftForActiveUser(me.user.id);
               await Promise.all([
@@ -664,6 +690,8 @@ export function App() {
             } catch {
               // Session verification failed mid-boot; try the local mirror below.
             }
+          } else if (outcome === 'rejected') {
+            authRejected = true;
           }
         }
       } catch {
@@ -671,10 +699,21 @@ export function App() {
       }
 
       if (active && !sessionValid) {
-        try {
-          await bootFromOfflineMirror();
-        } catch {
-          // No usable mirror; AuthScreen handles retry.
+        if (authRejected) {
+          try {
+            const recovery = await handleOfflineSessionExpiry('rejected');
+            if (active && recovery.action === 'prompt-relogin') {
+              setSessionExpiredNotice(sessionRecoveryNotice(recovery));
+            }
+          } catch {
+            // No usable local state to preserve; AuthScreen still shows sign-in.
+          }
+        } else {
+          try {
+            await bootFromOfflineMirror();
+          } catch {
+            // No usable mirror; AuthScreen handles retry.
+          }
         }
       }
       if (active) setAuthBooting(false);
@@ -841,10 +880,15 @@ export function App() {
 
   const handleAuthenticated = async (session: AuthSessionPayload) => {
     setInitialized(true);
-    setActiveOfflineUser(session.user.id);
-    setOfflineMirrorSession(false);
-    setOfflineSession(false);
-    await rememberOfflineSession(session.user);
+    try {
+      await completeOfflineSignIn(session.user);
+    } catch {
+      // Storage/sync recovery is best-effort; never block a successful login.
+      setActiveOfflineUser(session.user.id);
+      setOfflineMirrorSession(false);
+      setOfflineSession(false);
+    }
+    setSessionExpiredNotice(null);
     void refreshOfflineSyncStatus();
     void reconcileLegacyNotesDraftForActiveUser(session.user.id);
     setProfile(session.user);
@@ -881,6 +925,7 @@ export function App() {
   const handleSignOut = async () => {
     const signingOutUserId = profile?.id ?? '';
     signedOutNotesUserIdRef.current = signingOutUserId;
+    setSessionExpiredNotice(null);
     try {
       await logout();
     } catch {
@@ -2937,6 +2982,7 @@ export function App() {
         apiState={apiState}
         apiLabel={apiLabel}
         theme={theme}
+        sessionNotice={sessionExpiredNotice ?? undefined}
         onCycleTheme={cycleTheme}
         onAuthenticated={handleAuthenticated}
       />

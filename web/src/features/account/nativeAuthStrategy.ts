@@ -1,9 +1,11 @@
 import { resolveApiPath } from '../../shared/apiBase.ts';
 import type {
   AuthFetchFn,
+  AuthRefreshOutcome,
   AuthSessionLike,
   AuthTokenStrategy,
 } from './authStrategy.ts';
+import { isAuthRejectionStatus } from './authStrategy.ts';
 
 export type TauriInvoke = (
   command: string,
@@ -76,6 +78,64 @@ export function createNativeKeychainAuthStrategy(
     options.fetchImpl ?? ((input, init) => fetch(input, init));
   let accessToken: string | null = null;
 
+  async function refreshWithOutcome(): Promise<AuthRefreshOutcome> {
+    let refreshToken: string | null = null;
+    try {
+      refreshToken = await tokenStore.getRefreshToken();
+    } catch {
+      // Unreadable keychain entry behaves like no stored session.
+    }
+    if (!refreshToken) {
+      accessToken = null;
+      return 'rejected';
+    }
+
+    let response: Response;
+    try {
+      response = await fetchImpl(resolveApiPath('/api/auth/native/refresh'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+      });
+    } catch {
+      // Offline/unreachable: keep the stored refresh token for a later retry.
+      return 'unreachable';
+    }
+
+    if (!response.ok) {
+      if (!isAuthRejectionStatus(response.status)) {
+        // Server/rate-limit error: keep the refresh token for a later retry.
+        return 'unreachable';
+      }
+      accessToken = null;
+      try {
+        await tokenStore.deleteRefreshToken();
+      } catch {
+        // Best-effort cleanup when the session is rejected.
+      }
+      return 'rejected';
+    }
+
+    try {
+      const data = (await response.json()) as {
+        accessToken?: unknown;
+        refreshToken?: unknown;
+      };
+      if (typeof data.accessToken !== 'string' || !data.accessToken) {
+        accessToken = null;
+        return 'rejected';
+      }
+      accessToken = data.accessToken;
+      if (typeof data.refreshToken === 'string' && data.refreshToken) {
+        await tokenStore.setRefreshToken(data.refreshToken);
+      }
+      return 'refreshed';
+    } catch {
+      accessToken = null;
+      return 'unreachable';
+    }
+  }
+
   return {
     loginPath: '/api/auth/native/login',
     getAccessToken() {
@@ -90,58 +150,9 @@ export function createNativeKeychainAuthStrategy(
       }
     },
     async refresh() {
-      let refreshToken: string | null = null;
-      try {
-        refreshToken = await tokenStore.getRefreshToken();
-      } catch {
-        // Unreadable keychain entry behaves like no stored session.
-      }
-      if (!refreshToken) {
-        accessToken = null;
-        return false;
-      }
-
-      let response: Response;
-      try {
-        response = await fetchImpl(resolveApiPath('/api/auth/native/refresh'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken }),
-        });
-      } catch {
-        // Offline/unreachable: keep the stored refresh token for a later retry.
-        return false;
-      }
-
-      if (!response.ok) {
-        accessToken = null;
-        try {
-          await tokenStore.deleteRefreshToken();
-        } catch {
-          // Best-effort cleanup when the session is rejected.
-        }
-        return false;
-      }
-
-      try {
-        const data = (await response.json()) as {
-          accessToken?: unknown;
-          refreshToken?: unknown;
-        };
-        if (typeof data.accessToken !== 'string' || !data.accessToken) {
-          accessToken = null;
-          return false;
-        }
-        accessToken = data.accessToken;
-        if (typeof data.refreshToken === 'string' && data.refreshToken) {
-          await tokenStore.setRefreshToken(data.refreshToken);
-        }
-        return true;
-      } catch {
-        accessToken = null;
-        return false;
-      }
+      return (await refreshWithOutcome()) === 'refreshed';
     },
+    refreshWithOutcome,
     async logout() {
       let refreshToken: string | null = null;
       try {

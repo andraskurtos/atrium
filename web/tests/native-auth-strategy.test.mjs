@@ -212,6 +212,44 @@ test('native strategy clears access and keychain tokens on rejected refresh, but
   assert.equal(fetched, 0);
 });
 
+test('native strategy reports refresh outcomes for rejected, unreachable, and successful refreshes', async () => {
+  const rejectedStore = createMemoryTokenStore('refresh-1');
+  const rejected = createNativeKeychainAuthStrategy({
+    tokenStore: rejectedStore,
+    fetchImpl: async () => jsonResponse(401, { error: 'revoked' }),
+  });
+  assert.equal(await rejected.refreshWithOutcome(), 'rejected');
+  assert.equal(rejectedStore.state.token, null);
+
+  const serverErrorStore = createMemoryTokenStore('refresh-1');
+  const serverError = createNativeKeychainAuthStrategy({
+    tokenStore: serverErrorStore,
+    fetchImpl: async () => jsonResponse(503, { error: 'down' }),
+  });
+  assert.equal(await serverError.refreshWithOutcome(), 'unreachable');
+  assert.equal(serverErrorStore.state.token, 'refresh-1');
+
+  const offlineStore = createMemoryTokenStore('refresh-1');
+  const offline = createNativeKeychainAuthStrategy({
+    tokenStore: offlineStore,
+    fetchImpl: async () => {
+      throw new TypeError('Failed to fetch');
+    },
+  });
+  assert.equal(await offline.refreshWithOutcome(), 'unreachable');
+  assert.equal(offlineStore.state.token, 'refresh-1');
+
+  const okStore = createMemoryTokenStore('refresh-1');
+  const ok = createNativeKeychainAuthStrategy({
+    tokenStore: okStore,
+    fetchImpl: async () =>
+      jsonResponse(200, { accessToken: 'access-2', refreshToken: 'refresh-2' }),
+  });
+  assert.equal(await ok.refreshWithOutcome(), 'refreshed');
+  assert.equal(ok.getAccessToken(), 'access-2');
+  assert.equal(okStore.state.token, 'refresh-2');
+});
+
 test('native strategy logs out via native/logout with the token in the body and clears the keychain token even when the request fails', async () => {
   const tokenStore = createMemoryTokenStore('refresh-1');
   const calls = [];
