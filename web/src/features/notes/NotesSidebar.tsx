@@ -64,6 +64,7 @@ const SHOW_LEARNING_KEY = 'atrium.notes.sidebar.showLearning';
 const SHOW_EVENTS_KEY = 'atrium.notes.sidebar.showEvents';
 const SHOW_DAILY_KEY = 'atrium.notes.sidebar.showDaily';
 const SHOW_RECIPES_KEY = 'atrium.notes.sidebar.showRecipes';
+const EMPTY_ID_SET: ReadonlySet<string> = new Set();
 
 function formatShortOccurrenceDate(iso: string): string {
   const d = new Date(iso);
@@ -79,6 +80,10 @@ interface NotesSidebarProps {
   isOpen: boolean;
   folders: NoteFolder[];
   notes: NoteSummary[];
+  pendingNoteIds?: ReadonlySet<string>;
+  conflictedNoteIds?: ReadonlySet<string>;
+  pendingFolderIds?: ReadonlySet<string>;
+  conflictedFolderIds?: ReadonlySet<string>;
   generalExplainers?: UniversityExplainerSummary[];
   university: UniversitySemesterNotesTree[];
   learningCurriculums?: LearningCurriculumNotesTree[];
@@ -124,6 +129,10 @@ export function NotesSidebar({
   isOpen,
   folders,
   notes,
+  pendingNoteIds = EMPTY_ID_SET,
+  conflictedNoteIds = EMPTY_ID_SET,
+  pendingFolderIds = EMPTY_ID_SET,
+  conflictedFolderIds = EMPTY_ID_SET,
   generalExplainers = [],
   university,
   learningCurriculums = [],
@@ -530,6 +539,23 @@ export function NotesSidebar({
     >
       <NoteIcon className="notes-tree-icon" />
       <span className="notes-tree-note-title">{note.title}</span>
+      {conflictedNoteIds.has(note.id) ? (
+        <span
+          className="notes-sync-badge is-conflict"
+          title="Sync conflict — local changes kept"
+          aria-label="Sync conflict"
+        >
+          !
+        </span>
+      ) : pendingNoteIds.has(note.id) ? (
+        <span
+          className="notes-sync-badge is-pending"
+          title="Waiting to sync"
+          aria-label="Pending sync"
+        >
+          •
+        </span>
+      ) : null}
       {note.noteKind === 'handwritten' && (
         <span
           className="notes-tree-handwritten-badge"
@@ -618,6 +644,23 @@ export function NotesSidebar({
                 title={`${folder.name} (double-click to rename)`}
               >
                 <span>{folder.name}</span>
+                {conflictedFolderIds.has(folder.id) ? (
+                  <span
+                    className="notes-sync-badge is-conflict"
+                    title="Sync conflict — local changes kept"
+                    aria-label="Sync conflict"
+                  >
+                    !
+                  </span>
+                ) : pendingFolderIds.has(folder.id) ? (
+                  <span
+                    className="notes-sync-badge is-pending"
+                    title="Waiting to sync"
+                    aria-label="Pending sync"
+                  >
+                    •
+                  </span>
+                ) : null}
                 {!folder.effectiveAllowAgentRead && (
                   <span
                     className="notes-tree-agent-hidden"

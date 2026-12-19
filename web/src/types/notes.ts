@@ -13,6 +13,7 @@ export interface NoteFolder {
   updatedAt: string;
   syncToKnowledgeGraph?: boolean | null;
   effectiveSyncToKnowledgeGraph?: boolean;
+  version?: number;
 }
 
 export interface NoteTagCount {

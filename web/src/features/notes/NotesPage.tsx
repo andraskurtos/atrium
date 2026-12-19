@@ -145,6 +145,19 @@ import { RecipeIngredientsPanel } from './RecipeIngredientsPanel';
 import { NoteReadPane, PdfViewerPane } from './SplitPanes';
 import { SplitView } from '../../shared/components/SplitView';
 import { errorMessage } from '../../shared/lib/errorMessage';
+import { useOfflineSyncStatus } from '../offline/useOfflineSyncStatus';
+
+function entityIdsFromKeys(
+  keys: readonly string[],
+  entityType: 'note' | 'noteFolder',
+): ReadonlySet<string> {
+  const prefix = `${entityType}:`;
+  return new Set(
+    keys
+      .filter((key) => key.startsWith(prefix))
+      .map((key) => key.slice(prefix.length)),
+  );
+}
 
 type SplitPaneState =
   | {
@@ -469,6 +482,23 @@ export function NotesPage({
   const loadSeqRef = useRef(0);
   const [noteTaskQueue] = useState(createKeyedTaskQueue);
   const latestVersionByNoteRef = useRef<Map<string, number>>(new Map());
+  const offlineSyncStatus = useOfflineSyncStatus();
+  const pendingNoteIds = useMemo(
+    () => entityIdsFromKeys(offlineSyncStatus.pendingEntityKeys, 'note'),
+    [offlineSyncStatus.pendingEntityKeys],
+  );
+  const conflictedNoteIds = useMemo(
+    () => entityIdsFromKeys(offlineSyncStatus.conflictedEntityKeys, 'note'),
+    [offlineSyncStatus.conflictedEntityKeys],
+  );
+  const pendingFolderIds = useMemo(
+    () => entityIdsFromKeys(offlineSyncStatus.pendingEntityKeys, 'noteFolder'),
+    [offlineSyncStatus.pendingEntityKeys],
+  );
+  const conflictedFolderIds = useMemo(
+    () => entityIdsFromKeys(offlineSyncStatus.conflictedEntityKeys, 'noteFolder'),
+    [offlineSyncStatus.conflictedEntityKeys],
+  );
 
   modeRef.current = mode;
   selectedNoteIdRef.current = selectedNoteId;
@@ -3364,6 +3394,10 @@ export function NotesPage({
           isOpen={sidebarOpen}
           folders={folders}
           notes={notes}
+          pendingNoteIds={pendingNoteIds}
+          conflictedNoteIds={conflictedNoteIds}
+          pendingFolderIds={pendingFolderIds}
+          conflictedFolderIds={conflictedFolderIds}
           generalExplainers={generalExplainers}
           university={universityTree}
           learningCurriculums={learningTree}
@@ -3424,6 +3458,18 @@ export function NotesPage({
           {...canvasDropProps}
         >
           <div className="notes-canvas">
+            {activeNote && conflictedNoteIds.has(activeNote.id) && (
+              <div className="notes-sync-banner is-conflict" role="status">
+                Sync conflict · your local copy is kept until resolved
+              </div>
+            )}
+            {activeNote &&
+              !conflictedNoteIds.has(activeNote.id) &&
+              pendingNoteIds.has(activeNote.id) && (
+                <div className="notes-sync-banner" role="status">
+                  Waiting to sync
+                </div>
+              )}
             {saveState === 'conflict' && conflictNote && (
               <div className="notes-conflict-banner" role="alert">
                 <span>
