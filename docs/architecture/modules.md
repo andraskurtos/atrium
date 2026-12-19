@@ -12,10 +12,11 @@ For the exact auto-generated list of every route, entity, migration, MCP tool, a
 
 - **Backend:** `api/Atrium.Api/Auth/` (`AuthEndpoints.cs`, `AccountEndpoints.cs`, `TokenEndpoints.cs`, `HouseholdEndpoints.cs`, `AuthConstants.cs`, `AuthOptions.cs`, `JwtTokenService.cs`, `PatAuthenticationHandler.cs`, `RefreshCookieHelper.cs`, `SecretProtector.cs`, `TokenCrypto.cs`)
 - **Entities:** `api/Atrium.Api/Data/Entities/Auth/` (`User`, `UserPreferences`, `RefreshSession`, `Invite`, `AgentToken`)
-- **Frontend:** `web/src/features/account/` (`AuthScreen.tsx`, `AccountPage.tsx`, `PasswordRules.tsx`, `passwordRules.ts`, `authClient.ts`), `web/src/types/account.ts`, `web/src/styles/account.css`
+- **Frontend:** `web/src/features/account/` (`AuthScreen.tsx`, `AccountPage.tsx`, `PasswordRules.tsx`, `passwordRules.ts`, `authClient.ts`, `authStrategy.ts`), `web/src/types/account.ts`, `web/src/styles/account.css`
 
 **Key mechanics & invariants:**
 - **Composite authentication:** `AuthConstants.CompositeScheme` routes `Bearer atr_...` to `PatAuthenticationHandler` (`AtriumPat`) and all other `Bearer` tokens to `JwtBearer` (`AtriumJwt`).
+- **Pluggable frontend auth strategy:** `authClient.ts` delegates access-token storage, refresh, and logout to an `AuthTokenStrategy` (`authStrategy.ts`). The default `createWebCookieAuthStrategy()` holds the access token in module memory only and refreshes via the `HttpOnly` refresh cookie + `X-Atrium-CSRF: 1` header; the client owns single-flight refresh and the single 401 retry so a future native/keychain strategy can swap in without changing API call sites.
 - **Authorization policies:** `HumanJwtOnly`, `OwnerOnly` (single household Owner enforced by unique filtered index `ix_users_single_owner`), `HumanOrAgent`, and `AgentPatOnly` (used by `/mcp`).
 - **Refresh sessions:** Stored hashed in `refresh_sessions` with token-family reuse detection, `HttpOnly` cookie (`atrium_refresh`), and `X-Atrium-CSRF: 1` header enforcement. Every validated JWT checks live session revocation and `User.IsActive`.
 - **Encrypted secrets:** `SecretProtector` encrypts AI provider keys, web-search keys, and voice TTS/STT keys with AES-GCM using a key derived from `ATRIUM_JWT_SECRET` (`Atrium:Auth:JwtSigningKey`).
