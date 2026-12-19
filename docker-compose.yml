@@ -46,6 +46,7 @@ services:
       Atrium__Storage__UploadsPath: /app/uploads
       Atrium__TrustForwardedHeaders: "true"
       Atrium__Auth__JwtSigningKey: ${ATRIUM_JWT_SECRET:-}
+      Atrium__Cors__AllowedOrigins__0: ${ATRIUM_CORS_ALLOWED_ORIGINS:-}
       Atrium__PlotRunner__Mode: sidecar
       Atrium__PlotRunner__Url: http://plot-runner:8090
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-atrium};Username=${POSTGRES_USER:-atrium};Password=${POSTGRES_PASSWORD:-atrium_dev_password}
