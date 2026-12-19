@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
-import { useOfflineStatus } from './OfflineStatus';
+import { useOfflineStatus } from './OfflineStatus.tsx';
 import {
   OFFLINE_NEEDS_CONNECTION_LABEL,
   type OfflineGatedFeature,
-} from './offlineScope';
+} from './offlineScope.ts';
 
 export interface NeedsConnectionNoticeProps {
   feature: OfflineGatedFeature;

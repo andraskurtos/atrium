@@ -138,3 +138,35 @@ test('offline read replacement swaps internal media markdown for placeholders an
   assert.doesNotMatch(result, /\/api\/attachments\//);
   assert.match(result, /!\[External\]\(https:\/\/example\.com\/photo\.png\)/);
 });
+
+test('offline mirror session exits once API health recovers', async () => {
+  const { shouldExitOfflineMirror } = await import('../src/features/offline/offlineScope.ts');
+  assert.equal(shouldExitOfflineMirror('ok', true), true);
+  assert.equal(shouldExitOfflineMirror('ok', false), false);
+  assert.equal(shouldExitOfflineMirror('offline', true), false);
+  assert.equal(shouldExitOfflineMirror('degraded', true), false);
+  assert.equal(shouldExitOfflineMirror('checking', true), false);
+});
+
+test('connectivity is derived once in OfflineStatusProvider and health polling stops when healthy', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const webRoot = path.resolve(import.meta.dirname, '..');
+  const read = (rel) => fs.readFileSync(path.join(webRoot, rel), 'utf8');
+  const app = read('src/App.tsx');
+  const banner = read('src/features/offline/OfflineBanner.tsx');
+  const status = read('src/features/offline/OfflineStatus.tsx');
+  const health = read('src/shared/hooks/useApiHealth.ts');
+
+  assert.doesNotMatch(app, /navigator\.onLine/);
+  assert.match(banner, /useOfflineStatus\(\)/);
+  assert.doesNotMatch(banner, /navigator\.onLine/);
+  assert.match(status, /navigator\.onLine/);
+  assert.match(app, /useOfflineStatus\(\)/);
+  assert.match(
+    health,
+    /apiState !== 'offline' && apiState !== 'degraded'/,
+    'health retry interval must only poll while offline or degraded',
+  );
+  assert.match(health, /clearInterval/);
+});

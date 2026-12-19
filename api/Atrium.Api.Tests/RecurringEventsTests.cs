@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 using Atrium.Api.Auth;
 using Atrium.Api.Calendar;
 using Atrium.Api.Data;
@@ -699,4 +700,176 @@ public sealed class RecurringEventsTests
         Assert.True(masterRow.UpdatedAt >= master.UpdatedAt);
         Assert.True(overrideRow.UpdatedAt >= override2.UpdatedAt);
     }
+
+    [Fact]
+    public async Task RecurringEvent_EditSeriesFromExceptionRow_UsesMasterVersionConsistently()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        await SetupOwnerAsync(client);
+
+        var master = await (await client.PostAsJsonAsync(
+            "/api/events",
+            new CreateEventRequest(
+                null,
+                "Weekly Sync",
+                new DateTimeOffset(2026, 11, 2, 10, 0, 0, TimeSpan.Zero),
+                new DateTimeOffset(2026, 11, 2, 11, 0, 0, TimeSpan.Zero),
+                RecurrenceRule: "FREQ=WEEKLY;COUNT=3")))
+            .Content.ReadFromJsonAsync<CalendarEventDto>();
+        Assert.NotNull(master);
+        Assert.Equal(1, master.Version);
+
+        var origSecond = new DateTimeOffset(2026, 11, 9, 10, 0, 0, TimeSpan.Zero);
+        var overrideEvt = await (await client.PutAsJsonAsync(
+            $"/api/events/{master.Id}",
+            new UpdateEventRequest(
+                master.CalendarId,
+                "Weekly Sync (Override)",
+                origSecond,
+                origSecond.AddHours(1),
+                Scope: "single",
+                OccurrenceStartAt: origSecond)))
+            .Content.ReadFromJsonAsync<CalendarEventDto>();
+        Assert.NotNull(overrideEvt);
+        Assert.True(overrideEvt.IsRecurrenceException);
+
+        // Bump the master version so the exception row and master diverge.
+        var seriesEdit = await client.PutAsJsonAsync(
+            $"/api/events/{overrideEvt.Id}",
+            new UpdateEventRequest(
+                master.CalendarId,
+                "Weekly Sync v2",
+                origSecond,
+                origSecond.AddHours(1),
+                RecurrenceRule: "FREQ=WEEKLY;COUNT=3",
+                Scope: "series",
+                OccurrenceStartAt: origSecond));
+        Assert.Equal(HttpStatusCode.OK, seriesEdit.StatusCode);
+        var masterV2 = await seriesEdit.Content.ReadFromJsonAsync<CalendarEventDto>();
+        Assert.NotNull(masterV2);
+        Assert.Equal(master.Id, masterV2.Id);
+        Assert.Equal(2, masterV2.Version);
+
+        // A stale expectedVersion (matching neither target) returns the master copy.
+        var staleRes = await client.PutAsJsonAsync(
+            $"/api/events/{overrideEvt.Id}",
+            new UpdateEventRequest(
+                master.CalendarId,
+                "Stale edit",
+                origSecond,
+                origSecond.AddHours(1),
+                RecurrenceRule: "FREQ=WEEKLY;COUNT=3",
+                Scope: "series",
+                OccurrenceStartAt: origSecond,
+                ExpectedVersion: 1));
+        Assert.Equal(HttpStatusCode.Conflict, staleRes.StatusCode);
+        var staleBody = await staleRes.Content.ReadFromJsonAsync<CalendarEventConflictResponse>();
+        Assert.NotNull(staleBody);
+        Assert.Equal(master.Id, staleBody.CurrentEvent.Id);
+        Assert.Equal(2, staleBody.CurrentEvent.Version);
+
+        // Editing the series from the exception row checks and bumps the master version.
+        var nextEdit = await client.PutAsJsonAsync(
+            $"/api/events/{overrideEvt.Id}",
+            new UpdateEventRequest(
+                master.CalendarId,
+                "Weekly Sync v3",
+                origSecond,
+                origSecond.AddHours(1),
+                RecurrenceRule: "FREQ=WEEKLY;COUNT=3",
+                Scope: "series",
+                OccurrenceStartAt: origSecond,
+                ExpectedVersion: 2));
+        Assert.Equal(HttpStatusCode.OK, nextEdit.StatusCode);
+        var masterV3 = await nextEdit.Content.ReadFromJsonAsync<CalendarEventDto>();
+        Assert.NotNull(masterV3);
+        Assert.Equal(master.Id, masterV3.Id);
+        Assert.Equal(3, masterV3.Version);
+        Assert.Equal("Weekly Sync v3", masterV3.Title);
+
+        // Deleting the series from the exception row also checks the master version.
+        var staleDelete = await client.DeleteAsync(
+            $"/api/events/{overrideEvt.Id}?scope=series&expectedVersion=2");
+        Assert.Equal(HttpStatusCode.Conflict, staleDelete.StatusCode);
+        var staleDeleteBody = await staleDelete.Content.ReadFromJsonAsync<CalendarEventConflictResponse>();
+        Assert.NotNull(staleDeleteBody);
+        Assert.Equal(master.Id, staleDeleteBody.CurrentEvent.Id);
+        Assert.Equal(3, staleDeleteBody.CurrentEvent.Version);
+
+        var deleteSeries = await client.DeleteAsync(
+            $"/api/events/{overrideEvt.Id}?scope=series&expectedVersion=3");
+        Assert.Equal(HttpStatusCode.NoContent, deleteSeries.StatusCode);
+    }
+
+    [Fact]
+    public async Task RecurringEvent_ClearingSeriesRecurrenceRule_SoftDeletesOverridesForSyncTombstones()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        await SetupOwnerAsync(client);
+
+        var master = await (await client.PostAsJsonAsync(
+            "/api/events",
+            new CreateEventRequest(
+                null,
+                "Series",
+                new DateTimeOffset(2026, 11, 2, 10, 0, 0, TimeSpan.Zero),
+                new DateTimeOffset(2026, 11, 2, 11, 0, 0, TimeSpan.Zero),
+                RecurrenceRule: "FREQ=WEEKLY;COUNT=3")))
+            .Content.ReadFromJsonAsync<CalendarEventDto>();
+        Assert.NotNull(master);
+
+        var origSecond = new DateTimeOffset(2026, 11, 9, 10, 0, 0, TimeSpan.Zero);
+        var overrideEvt = await (await client.PutAsJsonAsync(
+            $"/api/events/{master.Id}",
+            new UpdateEventRequest(
+                master.CalendarId,
+                "Series (edited occurrence)",
+                origSecond.AddHours(2),
+                origSecond.AddHours(3),
+                Scope: "single",
+                OccurrenceStartAt: origSecond)))
+            .Content.ReadFromJsonAsync<CalendarEventDto>();
+        Assert.NotNull(overrideEvt);
+
+        var feedBefore = await client.GetFromJsonAsync<SyncFeedProbe>("/api/sync/changes");
+        Assert.NotNull(feedBefore);
+        Assert.False(string.IsNullOrEmpty(feedBefore.Cursor));
+
+        // Clear the recurrence rule: the series becomes standalone and old overrides are tombstoned.
+        var clearRes = await client.PutAsJsonAsync(
+            $"/api/events/{master.Id}",
+            new UpdateEventRequest(
+                master.CalendarId,
+                "Standalone now",
+                new DateTimeOffset(2026, 11, 2, 10, 0, 0, TimeSpan.Zero),
+                new DateTimeOffset(2026, 11, 2, 11, 0, 0, TimeSpan.Zero),
+                RecurrenceRule: null,
+                Scope: "series"));
+        Assert.Equal(HttpStatusCode.OK, clearRes.StatusCode);
+
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.GetAsync($"/api/events/{overrideEvt.Id}")).StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var overrideRow = await db.CalendarEvents.AsNoTracking().SingleAsync(e => e.Id == overrideEvt.Id);
+        Assert.NotNull(overrideRow.DeletedAt);
+        Assert.True(overrideRow.UpdatedAt >= overrideEvt.UpdatedAt);
+
+        var feedRes = await client.GetAsync(
+            $"/api/sync/changes?since={Uri.EscapeDataString(feedBefore.Cursor)}");
+        Assert.Equal(HttpStatusCode.OK, feedRes.StatusCode);
+        using var doc = JsonDocument.Parse(await feedRes.Content.ReadAsStringAsync());
+        var tombstone = doc.RootElement.GetProperty("changes").EnumerateArray().FirstOrDefault(c =>
+            c.GetProperty("entityType").GetString() == "calendarEvent"
+            && c.GetProperty("id").GetGuid() == overrideEvt.Id
+            && c.GetProperty("deleted").GetBoolean());
+        Assert.Equal(JsonValueKind.Object, tombstone.ValueKind);
+        Assert.True(tombstone.GetProperty("deleted").GetBoolean());
+    }
+
+    private sealed record SyncFeedProbe(string Cursor, bool HasMore, JsonElement Changes);
 }

@@ -33,7 +33,10 @@ import {
   type ConflictResolutionResult,
 } from './conflictResolution.ts';
 import type { OfflineEntityType } from './outbox.ts';
-import { reconcileLegacyNotesDraft } from './draftReconciliation.ts';
+import {
+  getPendingLegacyNotesDraft,
+  reconcileLegacyNotesDraft,
+} from './draftReconciliation.ts';
 
 let configuredStorageFactory: OfflineStorageFactory | null = null;
 let configuredSessionStore: OfflineKeyValueStore | null | undefined;
@@ -177,6 +180,48 @@ export function setOfflineMirrorSession(active: boolean): void {
 
 export function isOfflineMirrorSession(): boolean {
   return offlineMirrorSession;
+}
+
+/**
+ * Leaves offline-mirror boot mode after the server becomes healthy again:
+ * clears the mirror-only read bias, resets backoff, and triggers a sync so
+ * pending work flushes and fresh server reads resume.
+ */
+export async function exitOfflineMirrorSession(): Promise<boolean> {
+  if (!offlineMirrorSession) return false;
+  offlineMirrorSession = false;
+  activeEngine?.resetBackoff();
+  await refreshOfflineSyncStatus();
+  try {
+    await getOfflineSyncTriggerController().trigger('online');
+  } catch {
+    // Sync failures stay owned by the engine's retry/backoff state.
+  }
+  return true;
+}
+
+export interface OfflineMirrorAvailability {
+  marker: OfflineSessionMarker | null;
+  mirrorHasData: boolean;
+}
+
+/** Inspects the stored marker + mirror without activating the partition. */
+export async function inspectOfflineMirrorAvailability(): Promise<OfflineMirrorAvailability> {
+  const marker = readStoredSessionMarker();
+  if (!marker) return { marker: null, mirrorHasData: false };
+  try {
+    const adapter = getStorageFactory().open(marker.userId);
+    const [hasMirrorData, pendingOperations] = await Promise.all([
+      createOfflineRepository(adapter).hasMirrorData().catch(() => false),
+      readOutboxOperations(adapter).catch(() => []),
+    ]);
+    return {
+      marker,
+      mirrorHasData: hasMirrorData || pendingOperations.length > 0,
+    };
+  } catch {
+    return { marker, mirrorHasData: false };
+  }
 }
 
 export function isOfflineAuthExpired(): boolean {
@@ -502,6 +547,11 @@ export async function notifyOfflineLocalMutation(): Promise<boolean> {
   return getOfflineSyncTriggerController().handleLocalMutation();
 }
 
+/** Fire-and-forget local mutation sync trigger shared by API clients. */
+export function triggerLocalMutationSync(): void {
+  void notifyOfflineLocalMutation().catch(() => undefined);
+}
+
 export function requestOfflineSyncNow(): Promise<boolean> {
   return getOfflineSyncTriggerController().syncNow();
 }
@@ -562,10 +612,25 @@ export async function reconcileLegacyNotesDraftForActiveUser(
     const result = await reconcileLegacyNotesDraft(adapter, userId);
     if (result.adopted) {
       await refreshOfflineSyncStatus();
-      void notifyOfflineLocalMutation();
+      await notifyOfflineLocalMutation().catch(() => undefined);
     }
     return result.adopted;
   } catch {
     return false;
+  }
+}
+
+/** Mirror-aware draft restore candidate for the Notes editor banner. */
+export async function getPendingRestorableNotesDraft(
+  userId: string,
+): Promise<string | null> {
+  try {
+    const adapter =
+      activeStorage && activeUserId === userId
+        ? activeStorage
+        : getStorageFactory().open(userId);
+    return await getPendingLegacyNotesDraft(adapter, userId);
+  } catch {
+    return null;
   }
 }

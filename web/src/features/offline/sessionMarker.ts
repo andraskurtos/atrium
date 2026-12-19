@@ -90,6 +90,11 @@ export interface OfflineBootInput {
 
 export function decideOfflineBoot(input: OfflineBootInput): OfflineBootMode {
   if (input.sessionValid) return 'online';
-  if (input.marker && input.mirrorHasData) return 'offline-mirror';
+  // Only an unreachable server justifies falling back to the local mirror.
+  // A reachable server with an invalid session means the session expired:
+  // prompt sign-in instead of silently reading a stale mirror.
+  if (!input.serverReachable && input.marker && input.mirrorHasData) {
+    return 'offline-mirror';
+  }
   return 'signed-out';
 }

@@ -87,6 +87,9 @@ public static class SyncEndpoints
                 .Where(e => e.UserId == userId.Value)
                 .ToListAsync(ct);
 
+            // Known scaling limitation: the feed materialises the user's rows and
+            // filters/pages in memory. Revisit with cursor predicates at the query
+            // layer if per-user data grows beyond the current bounded page size.
             var changes = new List<SyncChangeDto>();
             foreach (var folder in allFolders)
             {

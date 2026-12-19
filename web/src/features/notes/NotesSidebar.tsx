@@ -61,6 +61,7 @@ import {
 import { useOfflineStatus } from '../offline/OfflineStatus';
 import { NeedsConnectionNotice } from '../offline/OfflineFeatureGate';
 import { needsConnectionMessage } from '../offline/offlineScope';
+import { SyncStatusBadge } from '../offline/SyncStatusBadge';
 
 const SHOW_UNI_KEY = 'atrium.notes.sidebar.showUni';
 const SHOW_LEARNING_KEY = 'atrium.notes.sidebar.showLearning';
@@ -549,36 +550,11 @@ export function NotesSidebar({
     >
       <NoteIcon className="notes-tree-icon" />
       <span className="notes-tree-note-title">{note.title}</span>
-      {conflictedNoteIds.has(note.id) ? (
-        <span
-          className="notes-sync-badge is-conflict is-actionable"
-          role="button"
-          tabIndex={0}
-          title="Sync conflict — click to resolve"
-          aria-label="Resolve sync conflict"
-          onClick={(e) => {
-            e.stopPropagation();
-            onResolveConflict?.('note', note.id);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              e.stopPropagation();
-              onResolveConflict?.('note', note.id);
-            }
-          }}
-        >
-          !
-        </span>
-      ) : pendingNoteIds.has(note.id) ? (
-        <span
-          className="notes-sync-badge is-pending"
-          title="Waiting to sync"
-          aria-label="Pending sync"
-        >
-          •
-        </span>
-      ) : null}
+      <SyncStatusBadge
+        conflicted={conflictedNoteIds.has(note.id)}
+        pending={pendingNoteIds.has(note.id)}
+        onResolve={() => onResolveConflict?.('note', note.id)}
+      />
       {note.noteKind === 'handwritten' && (
         <span
           className="notes-tree-handwritten-badge"
@@ -667,36 +643,11 @@ export function NotesSidebar({
                 title={`${folder.name} (double-click to rename)`}
               >
                 <span>{folder.name}</span>
-                {conflictedFolderIds.has(folder.id) ? (
-                  <span
-                    className="notes-sync-badge is-conflict is-actionable"
-                    role="button"
-                    tabIndex={0}
-                    title="Sync conflict — click to resolve"
-                    aria-label="Resolve sync conflict"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onResolveConflict?.('noteFolder', folder.id);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        onResolveConflict?.('noteFolder', folder.id);
-                      }
-                    }}
-                  >
-                    !
-                  </span>
-                ) : pendingFolderIds.has(folder.id) ? (
-                  <span
-                    className="notes-sync-badge is-pending"
-                    title="Waiting to sync"
-                    aria-label="Pending sync"
-                  >
-                    •
-                  </span>
-                ) : null}
+                <SyncStatusBadge
+                  conflicted={conflictedFolderIds.has(folder.id)}
+                  pending={pendingFolderIds.has(folder.id)}
+                  onResolve={() => onResolveConflict?.('noteFolder', folder.id)}
+                />
                 {!folder.effectiveAllowAgentRead && (
                   <span
                     className="notes-tree-agent-hidden"

@@ -62,7 +62,6 @@ import { ReadingMarkdown } from './ReadingMarkdown';
 import {
   countWordsAndChars,
   DEFAULT_SAMPLE_NOTE,
-  loadNotesDraft,
 } from './markdownUtils';
 import {
   extractNoteCitations,
@@ -147,24 +146,13 @@ import { SplitView } from '../../shared/components/SplitView';
 import { errorMessage } from '../../shared/lib/errorMessage';
 import { useOfflineSyncStatus } from '../offline/useOfflineSyncStatus';
 import { ConflictResolutionDialog } from '../offline/ConflictResolutionDialog';
-import type { OfflineConflictState } from '../offline/conflicts';
-import { getActiveConflict } from '../offline/runtime';
-import type { OfflineEntityType } from '../offline/outbox';
-
-function entityIdsFromKeys(
-  keys: readonly string[],
-  entityType: 'note' | 'noteFolder',
-): ReadonlySet<string> {
-  const prefix = `${entityType}:`;
-  return new Set(
-    keys
-      .filter((key) => key.startsWith(prefix))
-      .map((key) => key.slice(prefix.length)),
-  );
-}
+import { useConflictResolutionDialog } from '../offline/useConflictResolutionDialog';
+import { entityIdsFromKeys } from '../offline/conflicts';
+import { getPendingRestorableNotesDraft } from '../offline/runtime';
 import { useOfflineStatus } from '../offline/OfflineStatus';
 import { NeedsConnectionNotice, OfflineFeatureGate } from '../offline/OfflineFeatureGate';
 import {
+  canUseOnlineFeature,
   getOfflineNotePlaceholders,
   needsConnectionMessage,
   replaceOfflineMediaWithPlaceholders,
@@ -476,7 +464,8 @@ export function NotesPage({
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflictNote, setConflictNote] = useState<NoteDetail | null>(null);
-  const [conflictDialog, setConflictDialog] = useState<OfflineConflictState | null>(null);
+  const { conflictDialog, openConflictDialog, closeConflictDialog } =
+    useConflictResolutionDialog(onAnnounce);
   const noteDeleteConfirm = useConfirmTarget<string>();
   const cancelNoteDelete = noteDeleteConfirm.cancel;
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
@@ -519,10 +508,18 @@ export function NotesPage({
   draftTitleRef.current = draftTitle;
   draftContentRef.current = draftContent;
 
-  const localPr1Draft = useMemo(() => {
-    const draft = loadNotesDraft(userId);
-    return draft.trim() && draft !== DEFAULT_SAMPLE_NOTE ? draft : null;
-  }, [userId]);
+  const [localPr1Draft, setLocalPr1Draft] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    void getPendingRestorableNotesDraft(userId)
+      .then((draft) => {
+        if (active) setLocalPr1Draft(draft);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [userId, offlineSyncStatus.pendingCount, offlineSyncStatus.lastSyncedAt]);
 
   const clearSaveTimer = useCallback(() => {
     if (saveTimerRef.current !== null) {
@@ -544,18 +541,6 @@ export function NotesPage({
     setSearchRefreshTick((t) => t + 1);
     return data;
   }, []);
-
-  const openConflictDialog = useCallback(
-    async (entityType: OfflineEntityType, entityId: string) => {
-      const conflict = await getActiveConflict(entityType, entityId);
-      if (!conflict) {
-        onAnnounce('That sync conflict is no longer active.');
-        return;
-      }
-      setConflictDialog(conflict);
-    },
-    [onAnnounce],
-  );
 
   const handleConflictResolved = useCallback(async () => {
     await refreshTree().catch(() => undefined);
@@ -1467,7 +1452,7 @@ export function NotesPage({
   };
 
   const handleCreateCourseNote = async (universityCourseId: string) => {
-    if (isOffline) {
+    if (!canUseOnlineFeature('linkedNoteCreate', isOffline)) {
       onAnnounce(needsConnectionMessage('linkedNoteCreate'));
       return;
     }
@@ -1495,7 +1480,7 @@ export function NotesPage({
   const handleCreateLearningCurriculumNote = async (
     learningCurriculumId: string,
   ) => {
-    if (isOffline) {
+    if (!canUseOnlineFeature('linkedNoteCreate', isOffline)) {
       onAnnounce(needsConnectionMessage('linkedNoteCreate'));
       return;
     }
@@ -1522,7 +1507,7 @@ export function NotesPage({
   };
 
   const handleCreateLearningTopicNote = async (learningTopicId: string) => {
-    if (isOffline) {
+    if (!canUseOnlineFeature('linkedNoteCreate', isOffline)) {
       onAnnounce(needsConnectionMessage('linkedNoteCreate'));
       return;
     }
@@ -3618,7 +3603,7 @@ export function NotesPage({
         >
           <div className="notes-canvas">
             {activeNote && conflictedNoteIds.has(activeNote.id) && (
-              <div className="notes-sync-banner is-conflict" role="status">
+              <div className="offline-sync-banner is-conflict" role="status">
                 <span>Sync conflict · your local copy is kept until resolved</span>
                 <button
                   type="button"
@@ -3632,7 +3617,7 @@ export function NotesPage({
             {activeNote &&
               !conflictedNoteIds.has(activeNote.id) &&
               pendingNoteIds.has(activeNote.id) && (
-                <div className="notes-sync-banner" role="status">
+                <div className="offline-sync-banner" role="status">
                   Waiting to sync
                 </div>
               )}
@@ -4392,7 +4377,7 @@ export function NotesPage({
       <ConflictResolutionDialog
         isOpen={conflictDialog !== null}
         conflict={conflictDialog}
-        onClose={() => setConflictDialog(null)}
+        onClose={closeConflictDialog}
         onResolved={handleConflictResolved}
       />
 
@@ -4420,7 +4405,7 @@ export function NotesPage({
           <div className="dialog-header-actions">
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
+              className="btn btn-ghost btn-compact"
               disabled={sketchModalSaving}
               onClick={closeSketchModal}
             >
@@ -4428,7 +4413,7 @@ export function NotesPage({
             </button>
             <button
               type="button"
-              className="btn btn-primary btn-sm"
+              className="btn btn-primary btn-compact"
               disabled={sketchModalSaving}
               onClick={() => void handleSaveSketchModal()}
             >

@@ -269,3 +269,54 @@ test('optimistic mutations and queued ops survive reopening the user partition',
   assert.equal(ops.length, 1);
   assert.equal(ops[0].entityId, created.id);
 });
+
+test('deleting a pending-create folder keeps pre-existing moved notes and cancels local children', async () => {
+  const adapter = createInMemoryStorageFactory().open('user-1');
+  await seedNote(
+    adapter,
+    noteDetail({ id: 'server-note', folderId: null, title: 'Server note', content: 'Kept body', version: 2 }),
+  );
+
+  const pendingFolder = await createFolderLocally(adapter, { name: 'Temp bucket' }, options);
+  await updateNoteLocally(
+    adapter,
+    'server-note',
+    { folderId: pendingFolder.id },
+    options,
+  );
+  const localChild = await createNoteLocally(
+    adapter,
+    { title: 'Local child', content: 'Offline only', folderId: pendingFolder.id },
+    options,
+  );
+
+  const beforeOps = await readOutboxOperations(adapter);
+  assert.deepEqual(
+    beforeOps.map((op) => [op.entityType, op.entityId, op.kind]),
+    [
+      ['noteFolder', pendingFolder.id, 'create'],
+      ['note', 'server-note', 'update'],
+      ['note', localChild.id, 'create'],
+    ],
+  );
+
+  await deleteFolderLocally(adapter, pendingFolder.id, options);
+
+  const repository = createOfflineRepository(adapter);
+  const tree = await repository.getNotesTree();
+  assert.deepEqual(tree.folders, []);
+  assert.deepEqual(tree.notes.map((note) => note.id), ['server-note']);
+  const preserved = await repository.getNote('server-note');
+  assert.equal(preserved.folderId, null);
+  assert.equal(preserved.content, 'Kept body');
+  assert.equal(await repository.getNote(localChild.id), null);
+
+  const ops = await readOutboxOperations(adapter);
+  assert.equal(ops.length, 1);
+  assert.equal(ops[0].entityType, 'note');
+  assert.equal(ops[0].entityId, 'server-note');
+  assert.equal(ops[0].kind, 'update');
+  assert.equal(ops[0].baseVersion, 2);
+  assert.equal(ops[0].payload.moveToRoot, true);
+  assert.equal(ops[0].payload.folderId, undefined);
+});

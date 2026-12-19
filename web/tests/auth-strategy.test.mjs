@@ -5,7 +5,6 @@ import {
   apiFetch,
   authenticatedRawFetch,
   clearAccessToken,
-  getLastRefreshOutcome,
   login,
   logout,
   refreshAccessTokenWithOutcome,
@@ -296,8 +295,6 @@ test('a 401 whose refresh is unreachable keeps session state and skips the unaut
     (error) => error instanceof ApiError && error.status === 401,
   );
   assert.equal(unauthorizedCalls, 0);
-  assert.equal(getLastRefreshOutcome(), 'unreachable');
-
   const outcome = await refreshAccessTokenWithOutcome();
   assert.equal(outcome, 'unreachable');
 });
@@ -322,7 +319,6 @@ test('a 401 whose refresh is definitely rejected invokes the unauthorized handle
     (error) => error instanceof ApiError && error.status === 401,
   );
   assert.equal(unauthorizedCalls, 1);
-  assert.equal(getLastRefreshOutcome(), 'rejected');
 });
 
 test('login stores the token via the strategy, logout delegates to it, and clearAccessToken clears it', async () => {

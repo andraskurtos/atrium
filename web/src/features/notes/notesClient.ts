@@ -1,13 +1,11 @@
 import { ApiError, apiFetch } from '../account/authClient';
 import { populateNoteDetails, readThroughMirror } from '../offline/mirrorSync';
 import {
-  canMutateNoteOffline,
   createFolderLocally,
   createNoteLocally,
   deleteFolderLocally,
   deleteNoteLocally,
-  OfflineMutationMissError,
-  OfflineMutationUnsupportedError,
+  tryOfflineMutation,
   updateFolderLocally,
   updateNoteLocally,
 } from '../offline/optimisticMutations';
@@ -17,8 +15,8 @@ import {
   getActiveOfflineRepository,
   getActiveOfflineStorage,
   isOfflineMirrorSession,
-  notifyOfflineLocalMutation,
   recordMirrorSync,
+  triggerLocalMutationSync,
 } from '../offline/runtime';
 import type { OfflineRepository, OfflineStorageAdapter } from '../offline/types';
 import { buildCreateNoteBody } from './notesPayload';
@@ -102,10 +100,6 @@ function isOfflineEligibleNoteCreate(input: {
     return false;
   }
   return true;
-}
-
-function triggerLocalMutationSync(): void {
-  void notifyOfflineLocalMutation().catch(() => undefined);
 }
 
 export async function getNotesTree(): Promise<NotesTreeResponse> {
@@ -235,17 +229,12 @@ export async function updateNoteFolder(
 ): Promise<NoteFolder> {
   const storage = getActiveOfflineStorage();
   if (storage) {
-    try {
-      const folder = await updateFolderLocally(storage, id, input);
+    const attempt = await tryOfflineMutation(() =>
+      updateFolderLocally(storage, id, input),
+    );
+    if (attempt.hit) {
       triggerLocalMutationSync();
-      return folder;
-    } catch (err) {
-      if (
-        !(err instanceof OfflineMutationMissError) &&
-        !(err instanceof OfflineMutationUnsupportedError)
-      ) {
-        throw err;
-      }
+      return attempt.value;
     }
   }
   return apiFetch<NoteFolder>(`/api/notes/folders/${encodeURIComponent(id)}`, {
@@ -260,17 +249,12 @@ export async function updateNoteFolder(
 export async function deleteNoteFolder(id: string): Promise<void> {
   const storage = getActiveOfflineStorage();
   if (storage) {
-    try {
-      await deleteFolderLocally(storage, id);
+    const attempt = await tryOfflineMutation(() =>
+      deleteFolderLocally(storage, id),
+    );
+    if (attempt.hit) {
       triggerLocalMutationSync();
       return;
-    } catch (err) {
-      if (
-        !(err instanceof OfflineMutationMissError) &&
-        !(err instanceof OfflineMutationUnsupportedError)
-      ) {
-        throw err;
-      }
     }
   }
   await apiFetch<void>(`/api/notes/folders/${encodeURIComponent(id)}`, {
@@ -334,18 +318,13 @@ export async function updateNote(
   },
 ): Promise<NoteDetail> {
   const storage = getActiveOfflineStorage();
-  if (storage && (await canMutateNoteOffline(storage, id))) {
-    try {
-      const updated = await updateNoteLocally(storage, id, input);
+  if (storage) {
+    const attempt = await tryOfflineMutation(() =>
+      updateNoteLocally(storage, id, input),
+    );
+    if (attempt.hit) {
       triggerLocalMutationSync();
-      return updated;
-    } catch (err) {
-      if (
-        !(err instanceof OfflineMutationMissError) &&
-        !(err instanceof OfflineMutationUnsupportedError)
-      ) {
-        throw err;
-      }
+      return attempt.value;
     }
   }
   try {
@@ -375,18 +354,13 @@ export async function updateNote(
 
 export async function deleteNote(id: string): Promise<void> {
   const storage = getActiveOfflineStorage();
-  if (storage && (await canMutateNoteOffline(storage, id))) {
-    try {
-      await deleteNoteLocally(storage, id);
+  if (storage) {
+    const attempt = await tryOfflineMutation(() =>
+      deleteNoteLocally(storage, id),
+    );
+    if (attempt.hit) {
       triggerLocalMutationSync();
       return;
-    } catch (err) {
-      if (
-        !(err instanceof OfflineMutationMissError) &&
-        !(err instanceof OfflineMutationUnsupportedError)
-      ) {
-        throw err;
-      }
     }
   }
   await apiFetch<void>(`/api/notes/${encodeURIComponent(id)}`, {

@@ -370,20 +370,11 @@ public static class NoteEndpoints
                     }
 
                     var existingFolders = await db.NoteFolders
+                        .AsNoTracking()
                         .Where(f => f.UserId == userId.Value && f.DeletedAt == null)
                         .ToListAsync(ct);
-                    var existingFolderMap = existingFolders.ToDictionary(f => f.Id);
-                    var existingEffective = ComputeEffectiveFolderAccess(existingFolderMap)
-                        .GetValueOrDefault(existingFolder.Id, existingFolder.AllowAgentRead);
-                    var existingGlobalAutoExtract = await GetGlobalAutoExtractAsync(db, userId.Value, ct);
-                    return Results.Ok(ToFolderDto(
-                        existingFolder,
-                        existingEffective,
-                        ComputeEffectiveFolderGraphSync(
-                            existingFolder,
-                            existingFolderMap,
-                            existingEffective,
-                            existingGlobalAutoExtract)));
+                    return Results.Ok(await BuildFolderDtoAsync(
+                        db, userId.Value, existingFolder, existingFolders, ct));
                 }
 
                 if (await ClientIdOwnership.IsTakenByOtherAsync(
@@ -431,14 +422,9 @@ public static class NoteEndpoints
             db.NoteFolders.Add(folder);
             await db.SaveChangesAsync(ct);
 
-            folderMap[folder.Id] = folder;
-            var effective = ComputeEffectiveFolderAccess(folderMap).GetValueOrDefault(folder.Id, folder.AllowAgentRead);
-            var globalAutoExtract = await GetGlobalAutoExtractAsync(db, userId.Value, ct);
-
-            return Results.Created($"/api/notes/folders/{folder.Id}", ToFolderDto(
-                folder,
-                effective,
-                ComputeEffectiveFolderGraphSync(folder, folderMap, effective, globalAutoExtract)));
+            return Results.Created(
+                $"/api/notes/folders/{folder.Id}",
+                await BuildFolderDtoAsync(db, userId.Value, folder, activeFolders, ct));
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
 
         group.MapPut("/folders/{id:guid}", async (
@@ -658,17 +644,8 @@ public static class NoteEndpoints
                         .AsNoTracking()
                         .Where(f => f.UserId == userId.Value && f.DeletedAt == null)
                         .ToListAsync(ct);
-                    var existingFolderMap = existingActiveFolders.ToDictionary(f => f.Id);
-                    var existingEffectiveFolderAccess = ComputeEffectiveFolderAccess(existingFolderMap);
-                    var existingEffectiveAgent = IsNoteAgentReadable(existingNote, existingEffectiveFolderAccess);
-                    var existingLabels = await BuildLinkLabelsAsync(db, userId.Value, [existingNote], ct);
-                    var existingLabel = existingLabels.GetValueOrDefault(existingNote.Id)
-                        ?? BuildRecipeLinkLabel(existingNote, userId.Value);
-                    var existingGlobalAutoExtract = await GetGlobalAutoExtractAsync(db, userId.Value, ct);
-                    var existingEffectiveSync = KnowledgeGraphService.ComputeEffectiveNoteGraphSync(
-                        existingNote, existingFolderMap, existingGlobalAutoExtract, existingEffectiveAgent);
-                    return Results.Ok(ToDetailDto(
-                        existingNote, existingEffectiveAgent, existingLabel, existingEffectiveSync));
+                    return Results.Ok(await BuildNoteDetailDtoAsync(
+                        db, userId.Value, existingNote, existingActiveFolders, ct));
                 }
 
                 if (await ClientIdOwnership.IsTakenByOtherAsync(
@@ -872,17 +849,12 @@ public static class NoteEndpoints
                 await db.SaveChangesAsync(ct);
             }
 
-            var effectiveFolderAccess = ComputeEffectiveFolderAccess(folderMap);
-            var effectiveAgent = IsNoteAgentReadable(note, effectiveFolderAccess);
-
             await ReconcileNoteGraphSyncAsync(db, graphService, userId.Value, note, folderMap, ct);
 
-            var globalAutoExtract = await GetGlobalAutoExtractAsync(db, userId.Value, ct);
-            return Results.Created($"/api/notes/{note.Id}", ToDetailDto(
-                note,
-                effectiveAgent,
-                linkLabel,
-                KnowledgeGraphService.ComputeEffectiveNoteGraphSync(note, folderMap, globalAutoExtract, effectiveAgent)));
+            return Results.Created(
+                $"/api/notes/{note.Id}",
+                await BuildNoteDetailDtoAsync(
+                    db, userId.Value, note, activeFolders, ct, linkLabel));
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
 
         group.MapPost("/linked", async (
@@ -2213,6 +2185,50 @@ public static class NoteEndpoints
             effSync,
             n.NoteKind,
             n.PrimarySketchId);
+    }
+
+    internal static async Task<NoteFolderDto> BuildFolderDtoAsync(
+        AppDbContext db,
+        Guid userId,
+        NoteFolder folder,
+        IReadOnlyList<NoteFolder> activeFolders,
+        CancellationToken ct)
+    {
+        var folders = activeFolders.Any(f => f.Id == folder.Id)
+            ? activeFolders.ToList()
+            : [.. activeFolders, folder];
+        var folderMap = folders.ToDictionary(f => f.Id);
+        var effective = ComputeEffectiveFolderAccess(folderMap)
+            .GetValueOrDefault(folder.Id, folder.AllowAgentRead);
+        var globalAutoExtract = await GetGlobalAutoExtractAsync(db, userId, ct);
+        return ToFolderDto(
+            folder,
+            effective,
+            ComputeEffectiveFolderGraphSync(folder, folderMap, effective, globalAutoExtract));
+    }
+
+    internal static async Task<NoteDetailDto> BuildNoteDetailDtoAsync(
+        AppDbContext db,
+        Guid userId,
+        Note note,
+        IReadOnlyList<NoteFolder> activeFolders,
+        CancellationToken ct,
+        string? linkLabel = null)
+    {
+        var folderMap = activeFolders.ToDictionary(f => f.Id);
+        var effectiveFolderAccess = ComputeEffectiveFolderAccess(folderMap);
+        var effectiveAgent = IsNoteAgentReadable(note, effectiveFolderAccess);
+        var resolvedLabel = linkLabel;
+        if (resolvedLabel is null)
+        {
+            var labels = await BuildLinkLabelsAsync(db, userId, [note], ct);
+            resolvedLabel = labels.GetValueOrDefault(note.Id) ?? BuildRecipeLinkLabel(note, userId);
+        }
+
+        var globalAutoExtract = await GetGlobalAutoExtractAsync(db, userId, ct);
+        var effectiveSync = KnowledgeGraphService.ComputeEffectiveNoteGraphSync(
+            note, folderMap, globalAutoExtract, effectiveAgent);
+        return ToDetailDto(note, effectiveAgent, resolvedLabel, effectiveSync);
     }
 
     internal static NoteDetailDto ToDetailDto(Note n, bool effectiveAgent, string? linkLabel = null, bool? effectiveSync = null) =>

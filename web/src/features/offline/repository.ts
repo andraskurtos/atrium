@@ -17,6 +17,8 @@ import type {
   OfflineSessionMarker,
   OfflineStorageAdapter,
 } from './types.ts';
+import { expandRecurrenceOccurrences } from './recurrence.ts';
+import { hasRecurrenceRule } from './offlineScope.ts';
 
 const METADATA_KEYS = {
   syncCursor: 'syncCursor',
@@ -126,7 +128,10 @@ export function filterMirroredEvents(
   });
 }
 
-function descendantFolderIds(folders: NoteFolder[], rootId: string): Set<string> {
+export function collectSubtreeFolderIds(
+  folders: NoteFolder[],
+  rootId: string,
+): Set<string> {
   const result = new Set<string>([rootId]);
   let changed = true;
   while (changed) {
@@ -154,7 +159,7 @@ export function filterMirroredNotes(
     allowedFolderIds =
       params.includeSubfolders === false
         ? new Set([params.folderId])
-        : descendantFolderIds(folders, params.folderId);
+        : collectSubtreeFolderIds(folders, params.folderId);
   }
 
   return records
@@ -179,6 +184,118 @@ export function filterMirroredNotes(
       return false;
     })
     .map((record) => record.summary);
+}
+
+export function expandStoredEvents(
+  events: CalendarEvent[],
+  params?: MirroredEventQuery,
+): CalendarEvent[] {
+  const parsedFrom = params?.from ? Date.parse(params.from) : null;
+  const parsedTo = params?.to ? Date.parse(params.to) : null;
+  const rangeFrom = parsedFrom !== null && !Number.isNaN(parsedFrom) ? parsedFrom : null;
+  const rangeTo = parsedTo !== null && !Number.isNaN(parsedTo) ? parsedTo : null;
+
+  const mastersById = new Map<string, CalendarEvent>();
+  const exceptionsByMaster = new Map<string, CalendarEvent[]>();
+  const standalone: CalendarEvent[] = [];
+
+  for (const event of events) {
+    const isException =
+      Boolean(event.isRecurrenceException) ||
+      (event.seriesMasterId !== null &&
+        event.seriesMasterId !== undefined &&
+        event.seriesMasterId !== event.id);
+    if (isException) {
+      const masterId = event.seriesMasterId ?? event.id;
+      const list = exceptionsByMaster.get(masterId) ?? [];
+      list.push(event);
+      exceptionsByMaster.set(masterId, list);
+      continue;
+    }
+    if (event.isRecurrenceExceptionDeleted) {
+      continue;
+    }
+    if (hasRecurrenceRule(event.recurrenceRule)) {
+      const current = mastersById.get(event.id);
+      if (
+        !current ||
+        Date.parse(event.startAt) < Date.parse(current.startAt)
+      ) {
+        mastersById.set(event.id, event);
+      }
+      continue;
+    }
+    standalone.push(event);
+  }
+
+  const output = new Map<string, CalendarEvent>();
+  const addEvent = (event: CalendarEvent) => {
+    output.set(`${event.id}:${event.occurrenceStartAt ?? event.startAt}`, event);
+  };
+  for (const event of standalone) addEvent(event);
+
+  for (const [masterId, exceptions] of exceptionsByMaster) {
+    if (!mastersById.has(masterId)) {
+      // Orphaned exception rows are still readable standalone events.
+      for (const exception of exceptions) {
+        if (!exception.isRecurrenceExceptionDeleted) addEvent(exception);
+      }
+    }
+  }
+
+  for (const [masterId, master] of mastersById) {
+    const exceptions = exceptionsByMaster.get(masterId) ?? [];
+    const suppressedStarts = new Set<number>();
+    for (const exception of exceptions) {
+      const original = exception.occurrenceStartAt ?? exception.startAt;
+      const originalMs = Date.parse(original);
+      if (!Number.isNaN(originalMs)) suppressedStarts.add(originalMs);
+      if (!exception.isRecurrenceExceptionDeleted) {
+        addEvent(exception);
+      }
+    }
+
+    const masterStartMs = Date.parse(master.startAt);
+    if (Number.isNaN(masterStartMs)) {
+      addEvent(master);
+      continue;
+    }
+    const fallbackTo = Math.max(Date.now(), masterStartMs) + 365 * 24 * 60 * 60 * 1000;
+    const expandFrom = rangeFrom ?? masterStartMs;
+    const expandTo = rangeTo ?? fallbackTo;
+    if (expandTo <= expandFrom) continue;
+
+    const expanded = expandRecurrenceOccurrences(master, {
+      from: new Date(expandFrom).toISOString(),
+      to: new Date(expandTo).toISOString(),
+    });
+    if (expanded.length === 0) {
+      if (!hasRecurrenceRule(master.recurrenceRule)) addEvent(master);
+      continue;
+    }
+    for (const occurrence of expanded) {
+      const occStartMs = Date.parse(occurrence.occurrenceStartAt);
+      if (!Number.isNaN(occStartMs) && suppressedStarts.has(occStartMs)) {
+        continue;
+      }
+      addEvent({
+        ...master,
+        startAt: occurrence.startAt,
+        endAt: occurrence.endAt,
+        occurrenceStartAt: occurrence.occurrenceStartAt,
+        seriesMasterId: master.id,
+        isRecurring: true,
+        isRecurrenceException: false,
+      });
+    }
+  }
+
+  return Array.from(output.values()).sort(
+    (a, b) =>
+      Date.parse(a.startAt) - Date.parse(b.startAt) ||
+      Date.parse(a.endAt) - Date.parse(b.endAt) ||
+      a.title.localeCompare(b.title),
+  );
 }
 
 export function createOfflineRepository(adapter: OfflineStorageAdapter): OfflineRepository {
@@ -323,7 +440,14 @@ export function createOfflineRepository(adapter: OfflineStorageAdapter): Offline
         const calendars = await adapter.getAll<UserCalendar>('calendars');
         visibleIds = new Set(calendars.filter((calendar) => calendar.isVisible).map((c) => c.id));
       }
-      return filterMirroredEvents(events, params, visibleIds);
+      if (!params?.from && !params?.to) {
+        return filterMirroredEvents(events, params, visibleIds);
+      }
+      return filterMirroredEvents(
+        expandStoredEvents(events, params),
+        params,
+        visibleIds,
+      );
     },
 
     async saveEvents(events: CalendarEvent[]): Promise<void> {

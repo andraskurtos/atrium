@@ -1,6 +1,7 @@
 import { ApiError, apiFetch } from '../account/authClient.ts';
 import type { CalendarEvent, NoteDetail, NoteFolder } from '../../types/atrium';
 import type { OutboxOperation } from './outbox.ts';
+import { conflictServerCopyFromBody } from './entityAdapters.ts';
 import type {
   PushResult,
   SyncChangesResponse,
@@ -41,98 +42,82 @@ function conflictFromError(
         currentEvent?: unknown;
       }
     | undefined;
-  let serverCopy: unknown = null;
-  if (operation.entityType === 'note') {
-    serverCopy = body?.currentNote ?? null;
-  } else if (operation.entityType === 'noteFolder') {
-    serverCopy = body?.currentFolder ?? null;
-  } else if (operation.entityType === 'calendarEvent') {
-    serverCopy = body?.currentEvent ?? null;
-  }
+  const serverCopy = conflictServerCopyFromBody(operation.entityType, body);
   return { status: 'conflict', serverCopy };
 }
+
+interface EntityPushAdapter {
+  create(operation: OutboxOperation): Promise<PushResult>;
+  update(
+    operation: OutboxOperation,
+    expectedVersion: number | null,
+  ): Promise<PushResult>;
+  remove(
+    operation: OutboxOperation,
+    expectedVersion: number | null,
+  ): Promise<PushResult>;
+}
+
+function createCrudPushAdapter<T extends { version?: number }>(config: {
+  collectionPath: string;
+  itemPath: (id: string) => string;
+}): EntityPushAdapter {
+  return {
+    async create(operation) {
+      const entity = await apiFetch<T>(config.collectionPath, {
+        method: 'POST',
+        body: JSON.stringify({ ...operation.payload, id: operation.entityId }),
+      });
+      return { status: 'ok', entity, version: entity.version ?? null };
+    },
+    async update(operation, expectedVersion) {
+      const id = encodeURIComponent(operation.entityId);
+      const entity = await apiFetch<T>(config.itemPath(id), {
+        method: 'PUT',
+        body: JSON.stringify(
+          withExpectedVersion(operation.payload, expectedVersion),
+        ),
+      });
+      return { status: 'ok', entity, version: entity.version ?? null };
+    },
+    async remove(operation, expectedVersion) {
+      const id = encodeURIComponent(operation.entityId);
+      await apiFetch<void>(`${config.itemPath(id)}${deleteSuffix(expectedVersion)}`, {
+        method: 'DELETE',
+      });
+      return { status: 'ok', deleted: true };
+    },
+  };
+}
+
+const ENTITY_PUSH_ADAPTERS: Record<string, EntityPushAdapter | null> = {
+  note: createCrudPushAdapter<NoteDetail>({
+    collectionPath: '/api/notes',
+    itemPath: (id) => `/api/notes/${id}`,
+  }),
+  noteFolder: createCrudPushAdapter<NoteFolder>({
+    collectionPath: '/api/notes/folders',
+    itemPath: (id) => `/api/notes/folders/${id}`,
+  }),
+  calendarEvent: createCrudPushAdapter<CalendarEvent>({
+    collectionPath: '/api/events',
+    itemPath: (id) => `/api/events/${id}`,
+  }),
+};
 
 async function pushOperation(
   operation: OutboxOperation,
   expectedVersion: number | null,
 ): Promise<PushResult> {
-  const id = encodeURIComponent(operation.entityId);
-  switch (operation.entityType) {
-    case 'note': {
-      if (operation.kind === 'create') {
-        const detail = await apiFetch<NoteDetail>('/api/notes', {
-          method: 'POST',
-          body: JSON.stringify({ ...operation.payload, id: operation.entityId }),
-        });
-        return { status: 'ok', entity: detail, version: detail.version };
-      }
-      if (operation.kind === 'update') {
-        const detail = await apiFetch<NoteDetail>(`/api/notes/${id}`, {
-          method: 'PUT',
-          body: JSON.stringify(
-            withExpectedVersion(operation.payload, expectedVersion),
-          ),
-        });
-        return { status: 'ok', entity: detail, version: detail.version };
-      }
-      await apiFetch<void>(`/api/notes/${id}${deleteSuffix(expectedVersion)}`, {
-        method: 'DELETE',
-      });
-      return { status: 'ok', deleted: true };
-    }
-    case 'noteFolder': {
-      if (operation.kind === 'create') {
-        const folder = await apiFetch<NoteFolder>('/api/notes/folders', {
-          method: 'POST',
-          body: JSON.stringify({ ...operation.payload, id: operation.entityId }),
-        });
-        return { status: 'ok', entity: folder, version: folder.version };
-      }
-      if (operation.kind === 'update') {
-        const folder = await apiFetch<NoteFolder>(
-          `/api/notes/folders/${id}`,
-          {
-            method: 'PUT',
-            body: JSON.stringify(
-              withExpectedVersion(operation.payload, expectedVersion),
-            ),
-          },
-        );
-        return { status: 'ok', entity: folder, version: folder.version };
-      }
-      await apiFetch<void>(
-        `/api/notes/folders/${id}${deleteSuffix(expectedVersion)}`,
-        { method: 'DELETE' },
-      );
-      return { status: 'ok', deleted: true };
-    }
-    case 'calendarEvent': {
-      if (operation.kind === 'create') {
-        const event = await apiFetch<CalendarEvent>('/api/events', {
-          method: 'POST',
-          body: JSON.stringify({ ...operation.payload, id: operation.entityId }),
-        });
-        return { status: 'ok', entity: event, version: event.version };
-      }
-      if (operation.kind === 'update') {
-        const event = await apiFetch<CalendarEvent>(`/api/events/${id}`, {
-          method: 'PUT',
-          body: JSON.stringify(
-            withExpectedVersion(operation.payload, expectedVersion),
-          ),
-        });
-        return { status: 'ok', entity: event, version: event.version };
-      }
-      await apiFetch<void>(`/api/events/${id}${deleteSuffix(expectedVersion)}`, {
-        method: 'DELETE',
-      });
-      return { status: 'ok', deleted: true };
-    }
-    default:
-      throw new Error(
-        `Unsupported offline sync entity: ${operation.entityType}`,
-      );
+  const adapter = ENTITY_PUSH_ADAPTERS[operation.entityType];
+  if (!adapter) {
+    throw new Error(
+      `Unsupported offline sync entity: ${operation.entityType}`,
+    );
   }
+  if (operation.kind === 'create') return adapter.create(operation);
+  if (operation.kind === 'update') return adapter.update(operation, expectedVersion);
+  return adapter.remove(operation, expectedVersion);
 }
 
 export function createHttpSyncTransport(): SyncTransport {

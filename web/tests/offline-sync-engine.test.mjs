@@ -446,3 +446,41 @@ test('conflict state can be cleared by dropping or unparking the entity ops for 
   assert.equal(ops.length, 1);
   assert.equal(ops[0].parked, false);
 });
+
+test('partial multi-edit sync rebases remaining queued ops onto the new server version', async () => {
+  const adapter = createInMemoryStorageFactory().open('user-1');
+  await seed(adapter, 'note', noteFixture({ id: 'note-1', version: 1, title: 'Original', content: 'Base' }));
+  await updateNoteLocally(adapter, 'note-1', { title: 'First edit' });
+  await updateNoteLocally(adapter, 'note-1', { content: 'Second edit' });
+
+  let pushCount = 0;
+  const partialTransport = createTransport({
+    push: async (operation, expectedVersion) => {
+      pushCount += 1;
+      if (pushCount === 1) {
+        return { status: 'ok', version: (expectedVersion ?? 1) + 1 };
+      }
+      throw new Error('network down mid-sync');
+    },
+  });
+  const firstEngine = createSyncEngine({ storage: adapter, transport: partialTransport });
+  const firstRun = await firstEngine.sync();
+  assert.equal(firstRun.status, 'retry');
+
+  const remaining = await readOutboxOperations(adapter);
+  assert.equal(remaining.length, 1);
+  assert.equal(remaining[0].baseVersion, 2);
+
+  const retryTransport = createTransport({
+    push: async (operation, expectedVersion) => ({
+      status: 'ok',
+      version: (expectedVersion ?? 1) + 1,
+    }),
+  });
+  const secondEngine = createSyncEngine({ storage: adapter, transport: retryTransport });
+  const secondRun = await secondEngine.sync();
+  assert.equal(secondRun.status, 'synced');
+  assert.equal(retryTransport.pushed.length, 1);
+  assert.equal(retryTransport.pushed[0].expectedVersion, 2);
+  assert.equal(await getEntityConflict(adapter, 'note', 'note-1'), null);
+});

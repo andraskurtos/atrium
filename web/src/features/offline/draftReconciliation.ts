@@ -20,6 +20,26 @@ export interface ReconcileLegacyDraftOptions {
 }
 
 /**
+ * Returns the stored draft only when it still needs adoption (non-blank,
+ * non-sample, and not already present in the mirror). Prevents the editor's
+ * restore affordance from competing with an already-reconciled mirror note.
+ */
+export async function getPendingLegacyNotesDraft(
+  adapter: OfflineStorageAdapter,
+  userId: string,
+  options: Pick<ReconcileLegacyDraftOptions, 'readDraft'> = {},
+): Promise<string | null> {
+  const readDraft =
+    options.readDraft ?? ((id?: string) => loadNotesDraftIncludingLegacy(id));
+  const draft = readDraft(userId);
+  const records = await adapter.getAll<MirroredNote>('notes');
+  const existingContents = records
+    .map((record) => record.detail?.content)
+    .filter((content): content is string => typeof content === 'string');
+  return planLegacyDraftAdoption(draft, existingContents) ? draft : null;
+}
+
+/**
  * Moves a legacy localStorage editor draft into the offline mirror/outbox once
  * and clears the competing localStorage copy. Content already present in the
  * mirror is treated as already adopted (no duplicate notes).

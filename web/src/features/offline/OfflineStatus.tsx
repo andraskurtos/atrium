@@ -8,18 +8,21 @@ import {
 } from 'react';
 import type { ApiState } from '../../types/atrium';
 import {
+  canUseOnlineFeature,
   featureAvailability,
   isOfflineForScope,
   type OfflineFeatureAvailability,
   type OfflineGatedFeature,
-} from './offlineScope';
-import { isOfflineMirrorSession } from './runtime';
+} from './offlineScope.ts';
+import { isOfflineMirrorSession } from './runtime.ts';
 
 export interface OfflineStatusValue {
   apiState: ApiState;
   offlineSession: boolean;
   isOffline: boolean;
+  browserOnline: boolean;
   availability: (feature: OfflineGatedFeature) => OfflineFeatureAvailability;
+  canUse: (feature: OfflineGatedFeature) => boolean;
 }
 
 const OfflineStatusContext = createContext<OfflineStatusValue | null>(null);
@@ -61,7 +64,9 @@ export function OfflineStatusProvider({
       apiState,
       offlineSession,
       isOffline,
+      browserOnline,
       availability: (feature) => featureAvailability(feature, isOffline),
+      canUse: (feature) => canUseOnlineFeature(feature, isOffline),
     };
   }, [apiState, offlineSession, browserOnline]);
 
@@ -84,6 +89,8 @@ export function useOfflineStatus(): OfflineStatusValue {
     apiState: offlineSession ? 'offline' : 'ok',
     offlineSession,
     isOffline: offlineSession,
+    browserOnline: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
     availability: (feature) => featureAvailability(feature, offlineSession),
+    canUse: (feature) => canUseOnlineFeature(feature, offlineSession),
   };
 }

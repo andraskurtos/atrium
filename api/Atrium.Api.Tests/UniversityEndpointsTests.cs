@@ -3,7 +3,10 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Atrium.Api.Auth;
 using Atrium.Api.Calendar;
+using Atrium.Api.Data;
 using Atrium.Api.University;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Atrium.Api.Tests;
@@ -323,6 +326,18 @@ public sealed class UniversityEndpointsTests
             $"/api/events?calendarId={workspace.Calendar.Id}&from=2026-09-01T00:00:00Z&to=2026-10-31T00:00:00Z");
         Assert.NotNull(eventsAfterDelete);
         Assert.Empty(eventsAfterDelete);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var deletedIds = eventsBeforeDelete.Select(e => e.Id).ToList();
+        var rows = await db.CalendarEvents.AsNoTracking()
+            .Where(e => deletedIds.Contains(e.Id))
+            .ToListAsync();
+        Assert.Equal(deletedIds.Count, rows.Count);
+        Assert.All(rows, row =>
+        {
+            Assert.NotNull(row.DeletedAt);
+        });
     }
 
     [Fact]
@@ -531,6 +546,19 @@ public sealed class UniversityEndpointsTests
         var delActRes = await client.DeleteAsync($"/api/university/activities/{lab.Id}");
         Assert.Equal(HttpStatusCode.NoContent, delActRes.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/events/{item3.CalendarEventId}")).StatusCode);
+
+        // All removed linked events are soft-deleted so the sync feed can emit tombstones.
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var removedIds = new[] { item1.CalendarEventId!.Value, item2.CalendarEventId!.Value, item3.CalendarEventId!.Value };
+        var rows = await db.CalendarEvents.AsNoTracking()
+            .Where(e => removedIds.Contains(e.Id))
+            .ToListAsync();
+        Assert.Equal(3, rows.Count);
+        Assert.All(rows, row =>
+        {
+            Assert.NotNull(row.DeletedAt);
+        });
     }
 
     [Fact]

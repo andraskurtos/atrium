@@ -118,6 +118,21 @@ export function isOfflineForScope(
   return offlineSession || !browserOnline;
 }
 
+/**
+ * An offline-booted mirror session returns to live server mode once the API
+ * health check reports healthy again.
+ */
+export function shouldExitOfflineMirror(
+  apiState: ApiState,
+  offlineSession: boolean,
+): boolean {
+  return offlineSession && apiState === 'ok';
+}
+
+export function hasRecurrenceRule(rule: string | null | undefined): boolean {
+  return typeof rule === 'string' && rule.trim().length > 0;
+}
+
 export interface RecurrenceCheckEvent {
   recurrenceRule?: string | null;
   recurrenceMasterId?: string | null;
@@ -146,7 +161,7 @@ export function canCreateCalendarEvent(
   isOffline: boolean,
 ): boolean {
   if (!isOffline) return true;
-  return !(typeof input.recurrenceRule === 'string' && input.recurrenceRule.trim().length > 0);
+  return !hasRecurrenceRule(input.recurrenceRule);
 }
 
 export function canImportIcs(isOffline: boolean): boolean {

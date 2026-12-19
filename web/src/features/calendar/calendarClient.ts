@@ -11,8 +11,7 @@ import {
   canMutateEventOffline,
   createEventLocally,
   deleteEventLocally,
-  OfflineMutationMissError,
-  OfflineMutationUnsupportedError,
+  tryOfflineMutation,
   updateEventLocally,
 } from '../offline/optimisticMutations.ts';
 import { readOutboxOperations } from '../offline/outbox.ts';
@@ -20,10 +19,11 @@ import {
   getActiveOfflineRepository,
   getActiveOfflineStorage,
   isOfflineMirrorSession,
-  notifyOfflineLocalMutation,
   recordMirrorSync,
+  triggerLocalMutationSync,
 } from '../offline/runtime.ts';
 import { formatClockTime, utcDateToKey } from '../../shared/lib/dateTime.ts';
+import { hasRecurrenceRule } from '../offline/offlineScope.ts';
 import type { OfflineStorageAdapter } from '../offline/types.ts';
 
 export const CALENDAR_COLOR_PALETTE = [
@@ -140,19 +140,12 @@ export async function deleteCalendar(id: string): Promise<void> {
   return apiFetch<void>(`/api/calendars/${id}`, { method: 'DELETE' });
 }
 
-async function hasQueuedCalendarWork(
+function hasQueuedCalendarWork(
   storage: OfflineStorageAdapter,
 ): Promise<boolean> {
-  const operations = await readOutboxOperations(storage);
-  return operations.some((op) => op.entityType === 'calendarEvent');
-}
-
-function triggerLocalMutationSync(): void {
-  void notifyOfflineLocalMutation().catch(() => undefined);
-}
-
-function hasRecurrenceRule(rule: string | null | undefined): boolean {
-  return typeof rule === 'string' && rule.trim().length > 0;
+  return readOutboxOperations(storage).then((operations) =>
+    operations.some((op) => op.entityType === 'calendarEvent'),
+  );
 }
 
 export async function listEvents(params?: {
@@ -217,18 +210,13 @@ export async function updateEvent(
   input: UpdateEventInput,
 ): Promise<CalendarEvent> {
   const storage = getActiveOfflineStorage();
-  if (storage && (await canMutateEventOffline(storage, id))) {
-    try {
-      const updated = await updateEventLocally(storage, id, input);
+  if (storage) {
+    const attempt = await tryOfflineMutation(() =>
+      updateEventLocally(storage, id, input),
+    );
+    if (attempt.hit) {
       triggerLocalMutationSync();
-      return updated;
-    } catch (err) {
-      if (
-        !(err instanceof OfflineMutationMissError) &&
-        !(err instanceof OfflineMutationUnsupportedError)
-      ) {
-        throw err;
-      }
+      return attempt.value;
     }
   }
   return apiFetch<CalendarEvent>(`/api/events/${id}`, {
@@ -250,17 +238,12 @@ export async function deleteEvent(
     canDeleteOffline &&
     (await canMutateEventOffline(storage, id))
   ) {
-    try {
-      await deleteEventLocally(storage, id);
+    const attempt = await tryOfflineMutation(() =>
+      deleteEventLocally(storage, id),
+    );
+    if (attempt.hit) {
       triggerLocalMutationSync();
       return;
-    } catch (err) {
-      if (
-        !(err instanceof OfflineMutationMissError) &&
-        !(err instanceof OfflineMutationUnsupportedError)
-      ) {
-        throw err;
-      }
     }
   }
   const search = new URLSearchParams();

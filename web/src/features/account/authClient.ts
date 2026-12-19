@@ -53,13 +53,11 @@ export interface CreateInvitePayload {
 // strategy can replace the web cookie strategy without touching API clients.
 let authStrategy: AuthTokenStrategy = createWebCookieAuthStrategy();
 let inFlightRefresh: Promise<AuthRefreshOutcome> | null = null;
-let lastRefreshOutcome: AuthRefreshOutcome | null = null;
 let unauthorizedHandler: (() => void) | null = null;
 
 export function setAuthStrategy(strategy: AuthTokenStrategy): void {
   authStrategy = strategy;
   inFlightRefresh = null;
-  lastRefreshOutcome = null;
 }
 
 export function resetAuthStrategy(): void {
@@ -74,21 +72,15 @@ export function clearAccessToken(): void {
   authStrategy.setAccessToken(null);
 }
 
-export function getLastRefreshOutcome(): AuthRefreshOutcome | null {
-  return lastRefreshOutcome;
-}
-
 async function runRefresh(): Promise<AuthRefreshOutcome> {
   if (inFlightRefresh) return inFlightRefresh;
   inFlightRefresh = (async () => {
     try {
-      const outcome = authStrategy.refreshWithOutcome
+      return authStrategy.refreshWithOutcome
         ? await authStrategy.refreshWithOutcome()
         : (await authStrategy.refresh())
           ? 'refreshed'
           : 'rejected';
-      lastRefreshOutcome = outcome;
-      return outcome;
     } finally {
       inFlightRefresh = null;
     }
@@ -198,7 +190,6 @@ export async function setupOwner(payload: {
     { authenticated: false },
   );
   authStrategy.setAccessToken(res.accessToken);
-  lastRefreshOutcome = null;
   return res;
 }
 
@@ -213,7 +204,6 @@ export async function login(payload: {
   );
   await authStrategy.onSessionEstablished?.(res);
   authStrategy.setAccessToken(res.accessToken);
-  lastRefreshOutcome = null;
   return res;
 }
 
@@ -230,7 +220,6 @@ export async function registerWithInvite(payload: {
     { authenticated: false },
   );
   authStrategy.setAccessToken(res.accessToken);
-  lastRefreshOutcome = null;
   return res;
 }
 

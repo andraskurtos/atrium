@@ -82,10 +82,11 @@ export function useApiHealth() {
     };
   }, [checkHealth]);
 
-  // While not healthy, retry in the background so gated actions re-enable
-  // automatically when the server returns (without a reload or online event).
+  // While unhealthy (offline/degraded), retry in the background so gated
+  // actions re-enable automatically when the server returns (without a reload
+  // or online event). Healthy and initial `checking` states do not poll.
   useEffect(() => {
-    if (apiState === 'ok') return;
+    if (apiState !== 'offline' && apiState !== 'degraded') return;
     const id = window.setInterval(() => {
       checkHealth(undefined, { showChecking: false });
     }, RETRY_INTERVAL_MS);

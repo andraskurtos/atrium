@@ -39,6 +39,7 @@ export interface CalendarEvent {
   occurrenceStartAt: string | null;
   isRecurring: boolean;
   isRecurrenceException: boolean;
+  isRecurrenceExceptionDeleted?: boolean;
   alert: boolean;
   /** Minutes before start; defaults to 30. */
   alertLeadTime: number;

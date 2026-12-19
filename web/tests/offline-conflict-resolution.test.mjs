@@ -531,7 +531,7 @@ test('local edit vs server deletion keep-mine preserves the local copy as a new 
   assert.equal(transport.pushed.length, 1);
 
   const recreated = await repository.getNote('recreated-note-id');
-  assert.equal(recreated.title, 'Unsaved thought');
+  assert.equal(recreated.title, `Unsaved thought${CONFLICTED_COPY_SUFFIX}`);
   assert.equal(recreated.content, 'Local body');
   assert.equal(recreated.version, 1);
 
@@ -648,7 +648,13 @@ test('calendar event keep-mine rebases the update to the server version', async 
   assert.equal(result.serverVersion, 4);
   assert.equal(transport.pushed.length, 2);
   assert.equal(transport.pushed[1].expectedVersion, 4);
-  assert.equal(transport.pushed[1].operation.payload.title, 'Local event');
+  const payload = transport.pushed[1].operation.payload;
+  assert.equal(payload.title, 'Local event');
+  assert.equal(payload.description, 'Local description');
+  assert.equal(payload.calendarId, 'cal-1');
+  assert.equal(payload.startAt, '2026-03-01T09:00:00.000Z');
+  assert.equal(payload.endAt, '2026-03-01T10:00:00.000Z');
+  assert.equal(payload.isAllDay, false);
   assert.equal(await getEntityConflict(adapter, 'calendarEvent', 'event-1'), null);
 });
 
@@ -714,4 +720,198 @@ test('runtime exposes active conflict lookup and resolution for callers (#125)',
   assert.equal((await createOfflineRepository(adapter).getNote('note-1')).title, 'Server copy');
   setActiveOfflineUser(null);
   configureOfflineRuntime({});
+});
+
+test('note keep-mine overwrites the server copy with the full local view, not just the changed patch', async () => {
+  const adapter = createInMemoryStorageFactory().open('user-1');
+  const repository = createOfflineRepository(adapter);
+  await repository.saveNote(
+    noteFixture({
+      id: 'note-1',
+      version: 3,
+      title: 'Original',
+      content: 'Base content',
+      allowAgentRead: true,
+    }),
+  );
+  await updateNoteLocally(
+    adapter,
+    'note-1',
+    { title: 'Local title only' },
+    { now: () => NOW },
+  );
+  const serverCopy = noteFixture({
+    id: 'note-1',
+    version: 9,
+    title: 'Server title',
+    content: 'Server rewrote content',
+    allowAgentRead: false,
+  });
+  const pushed = [];
+  const transport = createTransport({
+    push: async (operation, expectedVersion) => {
+      pushed.push({ operation, expectedVersion });
+      if (operation.kind === 'update' && expectedVersion === 3) {
+        return { status: 'conflict', serverCopy };
+      }
+      if (operation.kind === 'update') {
+        return {
+          status: 'ok',
+          version: expectedVersion + 1,
+          entity: noteFixture({
+            id: 'note-1',
+            version: expectedVersion + 1,
+            title: operation.payload.title,
+            content: operation.payload.content,
+            allowAgentRead: operation.payload.allowAgentRead,
+          }),
+        };
+      }
+      return { status: 'ok', version: 1 };
+    },
+  });
+  const engine = createSyncEngine({ storage: adapter, transport, now: () => 10_000 });
+  await engine.sync();
+  assert.ok(await getEntityConflict(adapter, 'note', 'note-1'));
+
+  const result = await resolveConflict(
+    { storage: adapter, engine, now: () => NOW },
+    'note',
+    'note-1',
+    'keep-mine',
+  );
+  assert.equal(result.outcome, 'kept-mine');
+  const finalPush = pushed[pushed.length - 1];
+  assert.equal(finalPush.expectedVersion, 9);
+  assert.equal(finalPush.operation.payload.title, 'Local title only');
+  assert.equal(
+    finalPush.operation.payload.content,
+    'Base content',
+    'local content must overwrite the server-side content change',
+  );
+  assert.equal(finalPush.operation.payload.allowAgentRead, true);
+  const mirrored = await repository.getNote('note-1');
+  assert.equal(mirrored.title, 'Local title only');
+  assert.equal(mirrored.content, 'Base content');
+});
+
+test('folder keep-mine sends the folder full local view', async () => {
+  const adapter = createInMemoryStorageFactory().open('user-1');
+  const folderBase = {
+    id: 'folder-1',
+    parentFolderId: null,
+    name: 'Original',
+    allowAgentRead: true,
+    effectiveAllowAgentRead: true,
+    sortOrder: 0,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    syncToKnowledgeGraph: null,
+    effectiveSyncToKnowledgeGraph: false,
+    version: 2,
+  };
+  await adapter.put('noteFolders', 'folder-1', folderBase);
+  await updateFolderLocally(adapter, 'folder-1', { name: 'Local folder' }, { now: () => NOW });
+  const serverCopy = {
+    ...folderBase,
+    name: 'Server folder',
+    allowAgentRead: false,
+    version: 5,
+  };
+  const pushed = [];
+  const transport = createTransport({
+    push: async (operation, expectedVersion) => {
+      pushed.push({ operation, expectedVersion });
+      if (operation.kind === 'update' && expectedVersion === 2) {
+        return { status: 'conflict', serverCopy };
+      }
+      if (operation.kind === 'update') {
+        return {
+          status: 'ok',
+          version: expectedVersion + 1,
+          entity: { ...folderBase, name: operation.payload.name, version: expectedVersion + 1 },
+        };
+      }
+      return { status: 'ok', version: 1 };
+    },
+  });
+  const engine = createSyncEngine({ storage: adapter, transport, now: () => 10_000 });
+  await engine.sync();
+  const result = await resolveConflict(
+    { storage: adapter, engine, now: () => NOW },
+    'noteFolder',
+    'folder-1',
+    'keep-mine',
+  );
+  assert.equal(result.outcome, 'kept-mine');
+  const finalPush = pushed[pushed.length - 1];
+  assert.equal(finalPush.expectedVersion, 5);
+  assert.equal(finalPush.operation.payload.name, 'Local folder');
+  assert.equal(finalPush.operation.payload.allowAgentRead, true);
+  assert.equal(finalPush.operation.payload.moveToRoot, true);
+  assert.equal(finalPush.operation.payload.clearSyncToKnowledgeGraph, true);
+});
+
+test('local event edit vs server deletion keep-mine saves a distinguishable conflicted copy', async () => {
+  const adapter = createInMemoryStorageFactory().open('user-1');
+  await adapter.put(
+    'calendarEvents',
+    'event-1',
+    eventFixture({ id: 'event-1', title: 'My plan', description: 'Local details', version: 2 }),
+  );
+  await appendOutboxOperation(adapter, {
+    entityType: 'calendarEvent',
+    entityId: 'event-1',
+    kind: 'update',
+    payload: { title: 'My plan', description: 'Local details' },
+    baseVersion: 2,
+  });
+  const transport = createTransport({
+    push: async () => ({ status: 'conflict', serverCopy: null }),
+  });
+  const engine = createSyncEngine({ storage: adapter, transport, now: () => 10_000 });
+  await engine.sync();
+  const conflict = await getEntityConflict(adapter, 'calendarEvent', 'event-1');
+  assert.equal(isDeleteVsEditConflict(conflict), true);
+  assert.match(conflictChoiceLabel(conflict, 'keep-mine'), /save copy as new calendar event/);
+
+  let syncRequests = 0;
+  const result = await resolveConflict(
+    {
+      storage: adapter,
+      now: () => NOW,
+      newId: () => 'event-copy',
+      requestSync: () => {
+        syncRequests += 1;
+      },
+    },
+    'calendarEvent',
+    'event-1',
+    'keep-mine',
+  );
+  assert.equal(result.conflictedCopyId, 'event-copy');
+  assert.equal(syncRequests, 1);
+  const events = await createOfflineRepository(adapter).listEvents();
+  assert.equal(events.some((event) => event.id === 'event-1'), false);
+  const copy = events.find((event) => event.id === 'event-copy');
+  assert.equal(copy.title, `My plan${CONFLICTED_COPY_SUFFIX}`);
+  assert.equal(copy.description, 'Local details');
+  const ops = await readOutboxOperations(adapter);
+  assert.equal(ops.length, 1);
+  assert.equal(ops[0].entityId, 'event-copy');
+  assert.equal(ops[0].kind, 'create');
+  assert.equal(ops[0].payload.title, `My plan${CONFLICTED_COPY_SUFFIX}`);
+});
+
+test('choice labels explain tombstone keep-mine conflicted-copy titles', async () => {
+  const { adapter } = await setupNoteUpdateConflict({ serverDeleted: true });
+  const conflict = await getEntityConflict(adapter, 'note', 'note-1');
+  assert.match(conflictChoiceLabel(conflict, 'keep-mine'), /save copy as new note/);
+  const { conflictChoiceDescription } = await import(
+    '../src/features/offline/conflictResolution.ts'
+  );
+  assert.match(
+    conflictChoiceDescription(conflict, 'keep-mine'),
+    /conflicted copy/,
+  );
 });
