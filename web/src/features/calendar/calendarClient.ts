@@ -5,14 +5,26 @@ import type {
   RecurrenceScope,
   UserCalendar,
 } from '../../types/atrium';
-import { apiFetch, authenticatedRawFetch } from '../account/authClient';
-import { readThroughMirror } from '../offline/mirrorSync';
+import { apiFetch, authenticatedRawFetch } from '../account/authClient.ts';
+import { readThroughMirror } from '../offline/mirrorSync.ts';
+import {
+  canMutateEventOffline,
+  createEventLocally,
+  deleteEventLocally,
+  OfflineMutationMissError,
+  OfflineMutationUnsupportedError,
+  updateEventLocally,
+} from '../offline/optimisticMutations.ts';
+import { readOutboxOperations } from '../offline/outbox.ts';
 import {
   getActiveOfflineRepository,
+  getActiveOfflineStorage,
   isOfflineMirrorSession,
+  notifyOfflineLocalMutation,
   recordMirrorSync,
-} from '../offline/runtime';
-import { formatClockTime, utcDateToKey } from '../../shared/lib/dateTime';
+} from '../offline/runtime.ts';
+import { formatClockTime, utcDateToKey } from '../../shared/lib/dateTime.ts';
+import type { OfflineStorageAdapter } from '../offline/types.ts';
 
 export const CALENDAR_COLOR_PALETTE = [
   '#c25438', // Terracotta
@@ -128,6 +140,21 @@ export async function deleteCalendar(id: string): Promise<void> {
   return apiFetch<void>(`/api/calendars/${id}`, { method: 'DELETE' });
 }
 
+async function hasQueuedCalendarWork(
+  storage: OfflineStorageAdapter,
+): Promise<boolean> {
+  const operations = await readOutboxOperations(storage);
+  return operations.some((op) => op.entityType === 'calendarEvent');
+}
+
+function triggerLocalMutationSync(): void {
+  void notifyOfflineLocalMutation().catch(() => undefined);
+}
+
+function hasRecurrenceRule(rule: string | null | undefined): boolean {
+  return typeof rule === 'string' && rule.trim().length > 0;
+}
+
 export async function listEvents(params?: {
   from?: string;
   to?: string;
@@ -151,6 +178,13 @@ export async function listEvents(params?: {
       method: 'GET',
     });
   }
+  const storage = getActiveOfflineStorage();
+  if (
+    storage &&
+    (isOfflineMirrorSession() || (await hasQueuedCalendarWork(storage)))
+  ) {
+    return repository.listEvents(params);
+  }
   return readThroughMirror({
     fetchOnline: () =>
       apiFetch<CalendarEvent[]>(path, {
@@ -166,6 +200,12 @@ export async function listEvents(params?: {
 }
 
 export async function createEvent(input: CreateEventInput): Promise<CalendarEvent> {
+  const storage = getActiveOfflineStorage();
+  if (storage && !hasRecurrenceRule(input.recurrenceRule)) {
+    const created = await createEventLocally(storage, input);
+    triggerLocalMutationSync();
+    return created;
+  }
   return apiFetch<CalendarEvent>('/api/events', {
     method: 'POST',
     body: JSON.stringify(input),
@@ -176,6 +216,21 @@ export async function updateEvent(
   id: string,
   input: UpdateEventInput,
 ): Promise<CalendarEvent> {
+  const storage = getActiveOfflineStorage();
+  if (storage && (await canMutateEventOffline(storage, id))) {
+    try {
+      const updated = await updateEventLocally(storage, id, input);
+      triggerLocalMutationSync();
+      return updated;
+    } catch (err) {
+      if (
+        !(err instanceof OfflineMutationMissError) &&
+        !(err instanceof OfflineMutationUnsupportedError)
+      ) {
+        throw err;
+      }
+    }
+  }
   return apiFetch<CalendarEvent>(`/api/events/${id}`, {
     method: 'PUT',
     body: JSON.stringify(input),
@@ -186,6 +241,28 @@ export async function deleteEvent(
   id: string,
   options?: { scope?: RecurrenceScope; occurrenceStartAt?: string | null },
 ): Promise<void> {
+  const storage = getActiveOfflineStorage();
+  const canDeleteOffline =
+    (!options?.scope || options.scope === 'series') &&
+    !options?.occurrenceStartAt;
+  if (
+    storage &&
+    canDeleteOffline &&
+    (await canMutateEventOffline(storage, id))
+  ) {
+    try {
+      await deleteEventLocally(storage, id);
+      triggerLocalMutationSync();
+      return;
+    } catch (err) {
+      if (
+        !(err instanceof OfflineMutationMissError) &&
+        !(err instanceof OfflineMutationUnsupportedError)
+      ) {
+        throw err;
+      }
+    }
+  }
   const search = new URLSearchParams();
   if (options?.scope) search.set('scope', options.scope);
   if (options?.occurrenceStartAt) {
