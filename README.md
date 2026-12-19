@@ -57,6 +57,9 @@ Most people's digital lives are fragmented across half a dozen cloud tools: a ca
 - **Recipes & Canonical Ingredients:** Structured recipe notes backed by household-shared canonical ingredients, automatic DB-to-Markdown ingredient syncing, and read-only recipe sharing across your household.
 - **Private Household Accounts:** Single Owner + invite-based household Member accounts with isolated personal data and optional Owner-shared AI, web-search, and voice configurations.
 
+### Self-Host & Native Desktop
+- **Installable PWA + Tauri Desktop Wrapper:** The PWA installs on mobile/desktop with offline reading and caching; a Tauri v2 wrapper (`src-tauri/`) packages the same SPA for Linux (AppImage/deb) and macOS (locally built ad-hoc signed app), signs in through native bearer endpoints with the refresh token held in the OS keychain, and shares the same offline mirror. See [docs/deployment.md](docs/deployment.md#tauri-desktop-wrapper-linux--macos).
+
 ### Bring Your Own AI, Voice & External Agents
 - **Multi-Provider AI & Web Tools:** Connect any OpenAI-compatible provider (local or cloud) with dedicated default, vision, and fast model slots, plus optional DuckDuckGo, Tavily, Brave, or SearXNG web search and SSRF-hardened URL fetching.
 - **Voice TTS & STT:** Configurable text-to-speech and speech-to-text across Browser Web Speech, ElevenLabs, and OpenAI-compatible endpoints.

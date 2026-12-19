@@ -11,6 +11,7 @@ import {
   createWebCookieAuthStrategy,
   type AuthTokenStrategy,
 } from './authStrategy.ts';
+import { resolveApiPath } from '../../shared/apiBase.ts';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -101,7 +102,7 @@ export async function authenticatedRawFetch(
     }
   }
 
-  const response = await fetch(path, {
+  const response = await fetch(resolveApiPath(path), {
     ...options,
     headers,
     credentials: 'same-origin',
@@ -181,11 +182,12 @@ export async function login(payload: {
   identifier: string;
   password: string;
 }): Promise<AuthSessionPayload> {
-  const res = await apiFetch<AuthSessionPayload>(
-    '/api/auth/login',
+  const res = await apiFetch<AuthSessionPayload & { refreshToken?: string }>(
+    authStrategy.loginPath ?? '/api/auth/login',
     { method: 'POST', body: JSON.stringify(payload) },
     { authenticated: false },
   );
+  await authStrategy.onSessionEstablished?.(res);
   authStrategy.setAccessToken(res.accessToken);
   return res;
 }

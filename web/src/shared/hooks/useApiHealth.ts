@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ApiState } from '../../types/atrium';
+import { resolveApiPath } from '../apiBase';
 
 interface HealthPayload {
   status?: string;
@@ -33,7 +34,7 @@ export function useApiHealth() {
         setApiState('checking');
       }
 
-      fetch('/api/health', { signal })
+      fetch(resolveApiPath('/api/health'), { signal })
         .then(async (res) => {
           const data = (await res.json().catch(() => ({}))) as HealthPayload;
           if (res.ok && data.status === 'ok') {
