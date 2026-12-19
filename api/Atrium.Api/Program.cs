@@ -46,6 +46,13 @@ builder.Services.Configure<PushOptions>(builder.Configuration.GetSection(PushOpt
 
 var corsOptions = new CorsOptions();
 builder.Configuration.GetSection(CorsOptions.SectionName).Bind(corsOptions);
+var envCorsOrigins = Environment.GetEnvironmentVariable("ATRIUM_CORS_ALLOWED_ORIGINS");
+if (!string.IsNullOrWhiteSpace(envCorsOrigins))
+{
+    // .env / shell single-underscore form used by local dev and docker-compose; the ASP.NET
+    // configuration binder only sees double-underscore keys (Atrium__Cors__AllowedOrigins__0).
+    corsOptions.AllowedOrigins = [.. corsOptions.AllowedOrigins, envCorsOrigins];
+}
 var allowedCorsOrigins = corsOptions.GetNormalizedOrigins();
 builder.Services.AddCors(options =>
 {

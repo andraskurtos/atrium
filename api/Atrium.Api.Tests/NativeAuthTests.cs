@@ -226,6 +226,35 @@ public sealed class NativeAuthTests
         Assert.False(unlistedResponse.Headers.Contains("Access-Control-Allow-Origin"));
     }
 
+    [Fact]
+    public async Task Cors_SingleUnderscoreEnvVar_IsHonoredAsAllowlist()
+    {
+        var previous = Environment.GetEnvironmentVariable("ATRIUM_CORS_ALLOWED_ORIGINS");
+        try
+        {
+            Environment.SetEnvironmentVariable(
+                "ATRIUM_CORS_ALLOWED_ORIGINS",
+                $" {AllowedOrigin}, https://other.example ");
+            using var factory = new TestAppFactory();
+            using var client = factory.CreateClient();
+
+            using var simple = new HttpRequestMessage(HttpMethod.Get, "/api/auth/status");
+            simple.Headers.Add("Origin", AllowedOrigin);
+            var response = await client.SendAsync(simple);
+            Assert.Equal(AllowedOrigin, Assert.Single(response.Headers.GetValues("Access-Control-Allow-Origin")));
+            Assert.False(response.Headers.Contains("Access-Control-Allow-Credentials"));
+
+            using var unlisted = new HttpRequestMessage(HttpMethod.Get, "/api/auth/status");
+            unlisted.Headers.Add("Origin", "https://evil.example");
+            var unlistedResponse = await client.SendAsync(unlisted);
+            Assert.False(unlistedResponse.Headers.Contains("Access-Control-Allow-Origin"));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("ATRIUM_CORS_ALLOWED_ORIGINS", previous);
+        }
+    }
+
     private static HttpClient CreateCookieLessClient(WebApplicationFactory<Program> factory) =>
         factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
 

@@ -182,6 +182,8 @@ The wrapper lives in `src-tauri/` at the repository root. It bundles the built S
 ATRIUM_CORS_ALLOWED_ORIGINS=tauri://localhost,http://tauri.localhost,https://tauri.localhost
 ```
 
+For local development (`tauri dev`) the webview loads the Vite dev server, so add its origin too: `ATRIUM_CORS_ALLOWED_ORIGINS=http://localhost:5173,tauri://localhost,http://tauri.localhost,https://tauri.localhost`. The API reads `ATRIUM_CORS_ALLOWED_ORIGINS` directly and `npm run dev` also maps it from `.env` to `Atrium__Cors__AllowedOrigins__0`; if you start the API with a bare `dotnet watch`, it does not load `.env`, so export `ATRIUM_CORS_ALLOWED_ORIGINS` in that shell first. Without a matching CORS allowlist the Tauri webview's cross-origin `/api/*` calls are blocked and the app shows "API offline" even though the API is running.
+
 **2. Point the app at your server.** The base URL is resolved in this order:
 
 1. runtime `ATRIUM_SERVER_URL` environment variable (desktop launches),

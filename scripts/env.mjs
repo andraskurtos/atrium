@@ -54,6 +54,10 @@ export function loadAtriumEnv() {
     merged.Atrium__Storage__UploadsPath = merged.ATRIUM_UPLOADS_PATH;
   }
 
+  if (merged.ATRIUM_CORS_ALLOWED_ORIGINS && !merged.Atrium__Cors__AllowedOrigins__0) {
+    merged.Atrium__Cors__AllowedOrigins__0 = merged.ATRIUM_CORS_ALLOWED_ORIGINS;
+  }
+
   return merged;
 }
 
