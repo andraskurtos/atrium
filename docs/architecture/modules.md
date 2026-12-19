@@ -257,3 +257,10 @@ While folders, CSS, and TS types are now modular by domain, a few large files re
   - Subscriptions are per user and per device (multiple devices supported); re-subscribing the same endpoint updates keys/label instead of duplicating. Endpoints must be `https`, `p256dh` must decode to 65 bytes and `auth` to 16 bytes. The device card lists registered devices from `GET /api/push/subscriptions`, marks the current one, and removes other devices via `DELETE /api/push/subscriptions/{id}`.
   - The service-worker `push` handler renders the payload via `showNotification` (preserving the per-item tag); `notificationclick` closes the notification, focuses an existing same-origin window (navigating it to the target route; skipping foreign-origin clients) or opens a new window, and rejects foreign URLs by falling back to `/`. The app's `hashchange` handler also routes `#email` so a click deep-links an already-open app.
   - Permission is requested only from explicit user gestures (`enablePush` from the device card's Enable button or turning on the master switch in Notification preferences), never on page load. Turning the master switch off pauses delivery without unsubscribing devices. iOS users see an Add-to-Home-Screen hint when not standalone.
+
+---
+
+## 15. Sync Change Feed & Offline Client
+
+- **Backend:** `api/Atrium.Api/Sync/` (`SyncEndpoints.cs`, `SyncContracts.cs`) — per-user pull change feed of notes, folders, calendars, and calendar events with tombstones.
+- **Frontend:** `web/src/features/offline/` — per-user local mirror, outbox, sync engine, offline session marker, and conflict resolution state.
