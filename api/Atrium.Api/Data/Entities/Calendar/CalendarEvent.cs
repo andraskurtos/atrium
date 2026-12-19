@@ -24,6 +24,8 @@ public sealed class CalendarEvent
     public string? Source { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+    public DateTimeOffset? DeletedAt { get; set; }
+    public int Version { get; set; } = 1;
 
     public UserCalendar Calendar { get; set; } = null!;
     public User User { get; set; } = null!;

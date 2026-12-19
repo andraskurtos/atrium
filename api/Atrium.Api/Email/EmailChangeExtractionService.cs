@@ -265,7 +265,7 @@ public sealed partial class EmailChangeExtractionService(
 
         var events = (await db.CalendarEvents
                 .AsNoTracking()
-                .Where(e => e.UserId == userId && !e.IsRecurrenceExceptionDeleted)
+                .Where(e => e.UserId == userId && !e.IsRecurrenceExceptionDeleted && e.DeletedAt == null)
                 .ToListAsync(ct))
             .Where(e => e.StartAt >= windowStart && e.StartAt <= windowEnd)
             .OrderBy(e => e.StartAt)

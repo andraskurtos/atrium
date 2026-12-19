@@ -162,6 +162,96 @@ public sealed class MigrationModelTests
         Assert.Contains("CREATE TABLE notifications", sql, StringComparison.Ordinal);
         Assert.Contains("ix_notifications_user_id", sql, StringComparison.Ordinal);
         Assert.Contains("ix_notifications_user_id_dedup_key", sql, StringComparison.Ordinal);
+        Assert.Contains("20261225120000_AddCalendarEventConcurrencyAndNoteFolderVersion", sql, StringComparison.Ordinal);
+        Assert.Contains("ALTER TABLE calendar_events ADD deleted_at timestamp with time zone", sql, StringComparison.Ordinal);
+        Assert.Contains("ALTER TABLE calendar_events ADD version integer NOT NULL DEFAULT 1", sql, StringComparison.Ordinal);
+        Assert.Contains("ALTER TABLE note_folders ADD version integer NOT NULL DEFAULT 1", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CalendarEventAndNoteFolderVersioning_DefaultsToOne_AndStoresSoftDeleteTombstone()
+    {
+        await using var conn = new SqliteConnection("DataSource=:memory:");
+        await conn.OpenAsync();
+
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(conn)
+            .Options;
+
+        var now = new DateTimeOffset(2026, 5, 10, 9, 0, 0, TimeSpan.Zero);
+        var userId = Guid.NewGuid();
+        var calendarId = Guid.NewGuid();
+        var eventId = Guid.NewGuid();
+        var folderId = Guid.NewGuid();
+
+        await using (var db = new AppDbContext(options))
+        {
+            await db.Database.EnsureCreatedAsync();
+
+            db.Users.Add(new User
+            {
+                Id = userId,
+                Username = "versionuser",
+                Email = "versionuser@atrium.local",
+                DisplayName = "Version User",
+                PasswordHash = "hash",
+                PasswordUpdatedAt = now,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            db.Calendars.Add(new UserCalendar
+            {
+                Id = calendarId,
+                UserId = userId,
+                Name = "Personal",
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            db.CalendarEvents.Add(new CalendarEvent
+            {
+                Id = eventId,
+                CalendarId = calendarId,
+                UserId = userId,
+                Title = "Versioned Event",
+                StartAt = now,
+                EndAt = now.AddHours(1),
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            db.NoteFolders.Add(new NoteFolder
+            {
+                Id = folderId,
+                UserId = userId,
+                Name = "Versioned Folder",
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = new AppDbContext(options))
+        {
+            var evt = await db.CalendarEvents.SingleAsync(e => e.Id == eventId);
+            Assert.Equal(1, evt.Version);
+            Assert.Null(evt.DeletedAt);
+
+            var folder = await db.NoteFolders.SingleAsync(f => f.Id == folderId);
+            Assert.Equal(1, folder.Version);
+
+            evt.DeletedAt = now;
+            evt.UpdatedAt = now;
+            folder.DeletedAt = now;
+            folder.UpdatedAt = now;
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = new AppDbContext(options))
+        {
+            var evt = await db.CalendarEvents.AsNoTracking().SingleAsync(e => e.Id == eventId);
+            Assert.NotNull(evt.DeletedAt);
+            var folder = await db.NoteFolders.AsNoTracking().SingleAsync(f => f.Id == folderId);
+            Assert.NotNull(folder.DeletedAt);
+        }
     }
 
     [Fact]

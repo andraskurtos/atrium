@@ -4,6 +4,9 @@ using System.Net.Http.Json;
 using System.Text;
 using Atrium.Api.Auth;
 using Atrium.Api.Calendar;
+using Atrium.Api.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Atrium.Api.Tests;
@@ -660,5 +663,77 @@ public sealed class CalendarEndpointsTests
                 Alert: true,
                 AlertLeadTime: 1));
         Assert.Equal(HttpStatusCode.Created, minLeadRes.StatusCode);
+    }
+
+    [Fact]
+    public async Task Event_OptimisticConcurrency_RejectsStaleUpdateAndDelete_AndSoftDeletesTombstone()
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        await SetupOwnerAsync(client);
+
+        var calendars = await client.GetFromJsonAsync<List<CalendarDto>>("/api/calendars");
+        Assert.NotNull(calendars);
+        var personal = calendars[0];
+        var startAt = new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
+        var endAt = new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+
+        var created = await (await client.PostAsJsonAsync(
+            "/api/events",
+            new CreateEventRequest(personal.Id, "Dentist", startAt, endAt)))
+            .Content.ReadFromJsonAsync<CalendarEventDto>();
+        Assert.NotNull(created);
+        Assert.Equal(1, created.Version);
+
+        // Stale expectedVersion returns 409 with the current server event and leaves data unchanged
+        var staleUpdate = await client.PutAsJsonAsync(
+            $"/api/events/{created.Id}",
+            new UpdateEventRequest(personal.Id, "Stale overwrite", startAt, endAt, ExpectedVersion: 0));
+        Assert.Equal(HttpStatusCode.Conflict, staleUpdate.StatusCode);
+        var updateConflict = await staleUpdate.Content.ReadFromJsonAsync<CalendarEventConflictResponse>();
+        Assert.NotNull(updateConflict);
+        Assert.Equal("Dentist", updateConflict.CurrentEvent.Title);
+        Assert.Equal(1, updateConflict.CurrentEvent.Version);
+
+        var afterStale = await client.GetFromJsonAsync<CalendarEventDto>($"/api/events/{created.Id}");
+        Assert.NotNull(afterStale);
+        Assert.Equal("Dentist", afterStale.Title);
+        Assert.Equal(1, afterStale.Version);
+
+        // Update with current version increments Version and persists the change
+        var updateRes = await client.PutAsJsonAsync(
+            $"/api/events/{created.Id}",
+            new UpdateEventRequest(personal.Id, "Dentist moved", startAt, endAt.AddHours(1), ExpectedVersion: 1));
+        Assert.Equal(HttpStatusCode.OK, updateRes.StatusCode);
+        var updated = await updateRes.Content.ReadFromJsonAsync<CalendarEventDto>();
+        Assert.NotNull(updated);
+        Assert.Equal("Dentist moved", updated.Title);
+        Assert.Equal(2, updated.Version);
+
+        // Stale delete returns 409 with current event and does not delete
+        var staleDelete = await client.DeleteAsync($"/api/events/{created.Id}?expectedVersion=1");
+        Assert.Equal(HttpStatusCode.Conflict, staleDelete.StatusCode);
+        var deleteConflict = await staleDelete.Content.ReadFromJsonAsync<CalendarEventConflictResponse>();
+        Assert.NotNull(deleteConflict);
+        Assert.Equal(2, deleteConflict.CurrentEvent.Version);
+        Assert.Equal("Dentist moved", deleteConflict.CurrentEvent.Title);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/events/{created.Id}")).StatusCode);
+
+        // Delete with current version soft-deletes: excluded from every read/list path
+        var deleteRes = await client.DeleteAsync($"/api/events/{created.Id}?expectedVersion=2");
+        Assert.Equal(HttpStatusCode.NoContent, deleteRes.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/events/{created.Id}")).StatusCode);
+
+        var listed = await client.GetFromJsonAsync<List<CalendarEventDto>>(
+            "/api/events?from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z");
+        Assert.NotNull(listed);
+        Assert.DoesNotContain(listed, e => e.Id == created.Id);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var tombstone = await db.CalendarEvents.AsNoTracking().SingleAsync(e => e.Id == created.Id);
+        Assert.NotNull(tombstone.DeletedAt);
+        Assert.True(tombstone.UpdatedAt >= created.UpdatedAt);
+        Assert.Equal(2, tombstone.Version);
     }
 }

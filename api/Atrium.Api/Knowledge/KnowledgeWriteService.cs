@@ -225,7 +225,7 @@ public sealed partial class KnowledgeWriteService(
         {
             var evt = await db.CalendarEvents
                 .AsNoTracking()
-                .FirstOrDefaultAsync(e => e.Id == calendarEventId.Value && e.UserId == userId.Value, ct);
+                .FirstOrDefaultAsync(e => e.Id == calendarEventId.Value && e.UserId == userId.Value && e.DeletedAt == null, ct);
             if (evt is null)
             {
                 return KnowledgeResult.NotFound<NoteDetailDto>("Calendar event not found.");
@@ -880,7 +880,8 @@ public sealed partial class KnowledgeWriteService(
             evt.RecurrenceRule,
             evt.Source,
             evt.CreatedAt,
-            evt.UpdatedAt));
+            evt.UpdatedAt,
+            Version: evt.Version));
     }
 
     public async Task<KnowledgeResult<UniversityCourseDto>> CreateCourseAsync(

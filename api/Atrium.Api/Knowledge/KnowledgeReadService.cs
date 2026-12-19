@@ -177,7 +177,7 @@ public sealed class KnowledgeReadService(
         IQueryable<CalendarEvent> baseQuery = db.CalendarEvents
             .AsNoTracking()
             .Include(e => e.Calendar)
-            .Where(e => e.UserId == userId.Value);
+            .Where(e => e.UserId == userId.Value && e.DeletedAt == null);
 
         if (calendarId.HasValue)
         {
@@ -611,7 +611,8 @@ public sealed class KnowledgeReadService(
                 effectiveFolderAccess.GetValueOrDefault(f.Id, true),
                 f.SortOrder,
                 f.CreatedAt,
-                f.UpdatedAt))
+                f.UpdatedAt,
+                Version: f.Version))
             .ToList();
 
         var canReadUni = !enforceScopes || HasScope(principal, "university:read");
@@ -857,7 +858,7 @@ public sealed class KnowledgeReadService(
             var targetOccurrence = occurrenceStartAt?.ToUniversalTime();
             var evt = await db.CalendarEvents
                 .AsNoTracking()
-                .FirstOrDefaultAsync(e => e.Id == targetEventId && e.UserId == userId.Value, ct);
+                .FirstOrDefaultAsync(e => e.Id == targetEventId && e.UserId == userId.Value && e.DeletedAt == null, ct);
             if (evt is not null && evt.RecurrenceMasterId.HasValue)
             {
                 targetEventId = evt.RecurrenceMasterId.Value;
@@ -1735,7 +1736,7 @@ public sealed class KnowledgeReadService(
             : new Dictionary<Guid, LearningTopic>();
 
         var events = eventIds.Count > 0
-            ? await db.CalendarEvents.AsNoTracking().Where(e => e.UserId == userId && eventIds.Contains(e.Id)).ToDictionaryAsync(e => e.Id, ct)
+            ? await db.CalendarEvents.AsNoTracking().Where(e => e.UserId == userId && e.DeletedAt == null && eventIds.Contains(e.Id)).ToDictionaryAsync(e => e.Id, ct)
             : new Dictionary<Guid, CalendarEvent>();
 
         foreach (var note in notes)
@@ -1799,7 +1800,7 @@ public sealed class KnowledgeReadService(
             ? await db.LearningTopics.AsNoTracking().Include(t => t.Curriculum).Include(t => t.Module).Where(t => t.UserId == userId && topicIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct)
             : new Dictionary<Guid, LearningTopic>();
         var events = eventIds.Count > 0
-            ? await db.CalendarEvents.AsNoTracking().Where(e => e.UserId == userId && eventIds.Contains(e.Id)).ToDictionaryAsync(e => e.Id, ct)
+            ? await db.CalendarEvents.AsNoTracking().Where(e => e.UserId == userId && e.DeletedAt == null && eventIds.Contains(e.Id)).ToDictionaryAsync(e => e.Id, ct)
             : new Dictionary<Guid, CalendarEvent>();
 
         foreach (var att in attachments)
@@ -1995,7 +1996,7 @@ public sealed class KnowledgeReadService(
         var events = await db.CalendarEvents
             .AsNoTracking()
             .Include(e => e.Calendar)
-            .Where(e => e.UserId == userId && eventIds.Contains(e.Id))
+            .Where(e => e.UserId == userId && e.DeletedAt == null && eventIds.Contains(e.Id))
             .ToListAsync(ct);
 
         var validEvents = events
