@@ -25,4 +25,5 @@
 @import './styles/voice.css';
 @import './styles/email.css';
 @import './styles/mobile-pager.css';
+@import './styles/offline.css';
 @import './styles/mobile-guard.css';

@@ -1,4 +1,11 @@
 import { ApiError, apiFetch } from '../account/authClient';
+import { populateNoteDetails, readThroughMirror } from '../offline/mirrorSync';
+import {
+  getActiveOfflineRepository,
+  isOfflineMirrorSession,
+  recordMirrorSync,
+} from '../offline/runtime';
+import type { OfflineRepository } from '../offline/types';
 import { buildCreateNoteBody } from './notesPayload';
 import type {
   NoteDetail,
@@ -18,8 +25,40 @@ export class NoteConflictError extends Error {
   }
 }
 
+const inFlightNoteDetails = new Set<string>();
+
+function mirrorNoteDetailsInBackground(
+  summaries: NoteSummary[],
+  repository: OfflineRepository,
+): void {
+  const pending = summaries.filter((summary) => !inFlightNoteDetails.has(summary.id));
+  if (pending.length === 0) return;
+  for (const summary of pending) inFlightNoteDetails.add(summary.id);
+  void populateNoteDetails({
+    summaries: pending,
+    concurrency: 4,
+    fetchNote: (id) => apiFetch<NoteDetail>(`/api/notes/${encodeURIComponent(id)}`),
+    saveNote: async (detail) => {
+      await repository.saveNote(detail);
+    },
+  }).finally(() => {
+    for (const summary of pending) inFlightNoteDetails.delete(summary.id);
+  });
+}
+
 export async function getNotesTree(): Promise<NotesTreeResponse> {
-  return apiFetch<NotesTreeResponse>('/api/notes/tree');
+  const repository = getActiveOfflineRepository();
+  if (!repository) return apiFetch<NotesTreeResponse>('/api/notes/tree');
+  return readThroughMirror({
+    fetchOnline: () => apiFetch<NotesTreeResponse>('/api/notes/tree'),
+    readMirror: () => repository.getNotesTree(),
+    saveMirror: async (fresh) => {
+      await repository.saveNotesTree(fresh);
+      await recordMirrorSync(repository);
+      mirrorNoteDetailsInBackground(fresh.notes, repository);
+    },
+    preferMirror: isOfflineMirrorSession(),
+  });
 }
 
 export type NoteSearchMode = 'titles' | 'content' | 'tags';
@@ -40,11 +79,35 @@ export async function searchNotes(params: {
   if (params.folderId) qs.set('folderId', params.folderId);
   if (params.includeSubfolders === false) qs.set('includeSubfolders', 'false');
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
-  return apiFetch<NoteSummary[]>(`/api/notes${suffix}`);
+  const repository = getActiveOfflineRepository();
+  if (!repository) return apiFetch<NoteSummary[]>(`/api/notes${suffix}`);
+  return readThroughMirror({
+    fetchOnline: () => apiFetch<NoteSummary[]>(`/api/notes${suffix}`),
+    readMirror: () => repository.searchNotes(params),
+    preferMirror: isOfflineMirrorSession(),
+  });
 }
 
 export async function getNote(id: string): Promise<NoteDetail> {
-  return apiFetch<NoteDetail>(`/api/notes/${encodeURIComponent(id)}`);
+  const repository = getActiveOfflineRepository();
+  if (!repository) {
+    return apiFetch<NoteDetail>(`/api/notes/${encodeURIComponent(id)}`);
+  }
+  return readThroughMirror({
+    fetchOnline: () => apiFetch<NoteDetail>(`/api/notes/${encodeURIComponent(id)}`),
+    readMirror: async () => {
+      const mirrored = await repository.getNote(id);
+      if (!mirrored) {
+        throw new Error('This note is not available offline yet.');
+      }
+      return mirrored;
+    },
+    saveMirror: async (fresh) => {
+      await repository.saveNote(fresh);
+      await recordMirrorSync(repository);
+    },
+    preferMirror: isOfflineMirrorSession(),
+  });
 }
 
 export async function createNoteFolder(input: {

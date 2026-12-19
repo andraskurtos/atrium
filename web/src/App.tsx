@@ -54,6 +54,16 @@ import {
   toDateKey,
 } from './data/mockData';
 import { useApiHealth } from './shared/hooks/useApiHealth';
+import { OfflineBanner } from './features/offline/OfflineBanner';
+import { offlineProfileFromMarker } from './features/offline/sessionMarker';
+import {
+  clearOfflineUserData,
+  loadOfflineMirrorSession,
+  readOfflineLastSyncedAt,
+  rememberOfflineSession,
+  setActiveOfflineUser,
+  setOfflineMirrorSession,
+} from './features/offline/runtime';
 import { useIsMobileViewport } from './shared/hooks/useIsMobileViewport';
 import { useTheme } from './shared/hooks/useTheme';
 import { useVisualViewport } from './shared/hooks/useVisualViewport';
@@ -281,6 +291,8 @@ export function App() {
   const [initialized, setInitialized] = useState(true);
   const [initialInviteCode] = useState(readInviteCodeFromHash);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [offlineSession, setOfflineSession] = useState(false);
+  const [mirrorLastSyncedAt, setMirrorLastSyncedAt] = useState<string | null>(null);
   const [preferences, setPreferences] = useState<AccountPreferences>({
     theme: 'system',
     weekStartsOn: 'monday',
@@ -367,6 +379,9 @@ export function App() {
 
   const clearAuthState = useCallback(() => {
     clearAccessToken();
+    setOfflineMirrorSession(false);
+    setOfflineSession(false);
+    setMirrorLastSyncedAt(null);
     dayRequestSeqRef.current += 1;
     pendingNoteSavesRef.current.clear();
     setProfile(null);
@@ -581,9 +596,24 @@ export function App() {
     return () => setUnauthorizedHandler(null);
   }, [clearAuthState]);
 
+  const bootFromOfflineMirror = useCallback(async (): Promise<boolean> => {
+    const session = await loadOfflineMirrorSession();
+    if (!session) return false;
+    setOfflineSession(true);
+    setMirrorLastSyncedAt(session.lastSyncedAt);
+    setProfile(offlineProfileFromMarker(session.marker));
+    try {
+      await loadCalendarData();
+    } catch {
+      // Calendar mirror may be empty; other views still work from the mirror.
+    }
+    return true;
+  }, [loadCalendarData]);
+
   useEffect(() => {
     let active = true;
     void (async () => {
+      let sessionValid = false;
       try {
         const status = await getAuthStatus();
         if (!active) return;
@@ -591,33 +621,52 @@ export function App() {
 
         if (status.initialized) {
           const refreshed = await refreshAccessToken();
-          if (refreshed && active) {
-            const me = await getAccountMe();
-            if (!active) return;
-            setProfile(me.user);
-            setPreferences(me.preferences);
-            setTheme(me.preferences.theme);
-            await Promise.all([
-              loadAccountSecurityData(me.user.role),
-              loadUniversityData()
-                .catch(() => undefined)
-                .then(() => loadCalendarData()),
-              loadLearningCurriculums().catch(() => undefined),
-              loadPendingProposals(),
-            ]);
+          if (!active) return;
+          if (refreshed) {
+            try {
+              const me = await getAccountMe();
+              if (!active) return;
+              sessionValid = true;
+              setActiveOfflineUser(me.user.id);
+              setOfflineMirrorSession(false);
+              setOfflineSession(false);
+              setProfile(me.user);
+              setPreferences(me.preferences);
+              setTheme(me.preferences.theme);
+              void rememberOfflineSession(me.user);
+              setMirrorLastSyncedAt(await readOfflineLastSyncedAt(me.user.id));
+              await Promise.all([
+                loadAccountSecurityData(me.user.role),
+                loadUniversityData()
+                  .catch(() => undefined)
+                  .then(() => loadCalendarData()),
+                loadLearningCurriculums().catch(() => undefined),
+                loadPendingProposals(),
+              ]);
+            } catch {
+              // Session verification failed mid-boot; try the local mirror below.
+            }
           }
         }
       } catch {
-        // API offline or unauthenticated; AuthScreen handles retry
-      } finally {
-        if (active) setAuthBooting(false);
+        // Server unreachable; try the local mirror below.
       }
+
+      if (active && !sessionValid) {
+        try {
+          await bootFromOfflineMirror();
+        } catch {
+          // No usable mirror; AuthScreen handles retry.
+        }
+      }
+      if (active) setAuthBooting(false);
     })();
 
     return () => {
       active = false;
     };
   }, [
+    bootFromOfflineMirror,
     loadAccountSecurityData,
     loadCalendarData,
     loadLearningCurriculums,
@@ -634,8 +683,17 @@ export function App() {
 
   useEffect(() => {
     if (!profile) return;
+    if (offlineSession) {
+      dayRequestSeqRef.current += 1;
+      setDayItems([]);
+      setDayNote(null);
+      setDayLoadedDateKey(null);
+      setDayLoading(false);
+      setDayLoadError(null);
+      return;
+    }
     void loadDayData(selectedDateKey);
-  }, [loadDayData, profile, selectedDateKey]);
+  }, [loadDayData, offlineSession, profile, selectedDateKey]);
 
   useEffect(() => {
     const handleHashChange = () => {
@@ -748,6 +806,10 @@ export function App() {
 
   const handleAuthenticated = async (session: AuthSessionPayload) => {
     setInitialized(true);
+    setActiveOfflineUser(session.user.id);
+    setOfflineMirrorSession(false);
+    setOfflineSession(false);
+    await rememberOfflineSession(session.user);
     setProfile(session.user);
     setPreferences(session.preferences);
     setTheme(session.preferences.theme);
@@ -782,9 +844,20 @@ export function App() {
   const handleSignOut = async () => {
     const signingOutUserId = profile?.id ?? '';
     signedOutNotesUserIdRef.current = signingOutUserId;
-    await logout();
+    try {
+      await logout();
+    } catch {
+      // Offline sign-out: still clear local auth and mirror state below.
+    }
     clearNotesDraft(signingOutUserId);
     clearAuthState();
+    if (signingOutUserId) {
+      try {
+        await clearOfflineUserData(signingOutUserId);
+      } catch {
+        // Partition cleanup is best-effort.
+      }
+    }
     announce('Signed out');
   };
 
@@ -3075,6 +3148,11 @@ export function App() {
       className={`app-shell ${!isMobileViewport && isChatOpen && effectiveDesktopChatMode === 'sidecar' ? 'is-chat-sidecar-open' : ''}`}
       data-keyboard-open={isKeyboardOpen ? 'true' : undefined}
     >
+      <OfflineBanner
+        apiState={apiState}
+        offlineSession={offlineSession}
+        lastSyncedAt={mirrorLastSyncedAt}
+      />
       {isMobileViewport ? (
         activeView === 'email' ? (
           <div className="app-view-pane email-summaries-mobile">

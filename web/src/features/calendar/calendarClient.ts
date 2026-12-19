@@ -6,6 +6,12 @@ import type {
   UserCalendar,
 } from '../../types/atrium';
 import { apiFetch, authenticatedRawFetch } from '../account/authClient';
+import { readThroughMirror } from '../offline/mirrorSync';
+import {
+  getActiveOfflineRepository,
+  isOfflineMirrorSession,
+  recordMirrorSync,
+} from '../offline/runtime';
 import { formatClockTime, utcDateToKey } from '../../shared/lib/dateTime';
 
 export const CALENDAR_COLOR_PALETTE = [
@@ -86,7 +92,19 @@ export interface UpdateEventInput {
 }
 
 export async function listCalendars(): Promise<UserCalendar[]> {
-  return apiFetch<UserCalendar[]>('/api/calendars', { method: 'GET' });
+  const repository = getActiveOfflineRepository();
+  if (!repository) {
+    return apiFetch<UserCalendar[]>('/api/calendars', { method: 'GET' });
+  }
+  return readThroughMirror({
+    fetchOnline: () => apiFetch<UserCalendar[]>('/api/calendars', { method: 'GET' }),
+    readMirror: () => repository.listCalendars(),
+    saveMirror: async (fresh) => {
+      await repository.saveCalendars(fresh);
+      await recordMirrorSync(repository);
+    },
+    preferMirror: isOfflineMirrorSession(),
+  });
 }
 
 export async function createCalendar(input: CreateCalendarInput): Promise<UserCalendar> {
@@ -126,8 +144,24 @@ export async function listEvents(params?: {
     }
   }
   const query = search.toString();
-  return apiFetch<CalendarEvent[]>(`/api/events${query ? `?${query}` : ''}`, {
-    method: 'GET',
+  const path = `/api/events${query ? `?${query}` : ''}`;
+  const repository = getActiveOfflineRepository();
+  if (!repository) {
+    return apiFetch<CalendarEvent[]>(path, {
+      method: 'GET',
+    });
+  }
+  return readThroughMirror({
+    fetchOnline: () =>
+      apiFetch<CalendarEvent[]>(path, {
+        method: 'GET',
+      }),
+    readMirror: () => repository.listEvents(params),
+    saveMirror: async (fresh) => {
+      await repository.saveEvents(fresh);
+      await recordMirrorSync(repository);
+    },
+    preferMirror: isOfflineMirrorSession(),
   });
 }
 
