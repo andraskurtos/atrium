@@ -88,3 +88,9 @@ _Avoid_: Event reminder, event notification
 **Push Subscription**:
 A per-device registration (delivery endpoint and encryption keys) tied to a user, used to deliver **Notification**s to that device.
 _Avoid_: Device token, registration
+
+### Offline & Device Clients
+
+**Vault**:
+A user-visible folder of plain Markdown files on a device that serves as the source of truth for **Note**s and can be read or edited by other apps such as Obsidian.
+_Avoid_: Offline folder, local store

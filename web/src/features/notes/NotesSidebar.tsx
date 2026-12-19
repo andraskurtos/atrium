@@ -58,12 +58,17 @@ import {
   toggleTreeNode,
   type NotesTreeExpandedNodes,
 } from './notesTreeExpand';
+import { useOfflineStatus } from '../offline/OfflineStatus';
+import { NeedsConnectionNotice } from '../offline/OfflineFeatureGate';
+import { needsConnectionMessage } from '../offline/offlineScope';
+import { SyncStatusBadge } from '../offline/SyncStatusBadge';
 
 const SHOW_UNI_KEY = 'atrium.notes.sidebar.showUni';
 const SHOW_LEARNING_KEY = 'atrium.notes.sidebar.showLearning';
 const SHOW_EVENTS_KEY = 'atrium.notes.sidebar.showEvents';
 const SHOW_DAILY_KEY = 'atrium.notes.sidebar.showDaily';
 const SHOW_RECIPES_KEY = 'atrium.notes.sidebar.showRecipes';
+const EMPTY_ID_SET: ReadonlySet<string> = new Set();
 
 function formatShortOccurrenceDate(iso: string): string {
   const d = new Date(iso);
@@ -79,6 +84,14 @@ interface NotesSidebarProps {
   isOpen: boolean;
   folders: NoteFolder[];
   notes: NoteSummary[];
+  pendingNoteIds?: ReadonlySet<string>;
+  conflictedNoteIds?: ReadonlySet<string>;
+  pendingFolderIds?: ReadonlySet<string>;
+  conflictedFolderIds?: ReadonlySet<string>;
+  onResolveConflict?: (
+    entityType: 'note' | 'noteFolder',
+    entityId: string,
+  ) => void;
   generalExplainers?: UniversityExplainerSummary[];
   university: UniversitySemesterNotesTree[];
   learningCurriculums?: LearningCurriculumNotesTree[];
@@ -124,6 +137,11 @@ export function NotesSidebar({
   isOpen,
   folders,
   notes,
+  pendingNoteIds = EMPTY_ID_SET,
+  conflictedNoteIds = EMPTY_ID_SET,
+  pendingFolderIds = EMPTY_ID_SET,
+  conflictedFolderIds = EMPTY_ID_SET,
+  onResolveConflict,
   generalExplainers = [],
   university,
   learningCurriculums = [],
@@ -161,6 +179,7 @@ export function NotesSidebar({
   onUpdateFolderSync,
   onDeleteFolder,
 }: NotesSidebarProps) {
+  const { isOffline } = useOfflineStatus();
   const [showUni, toggleShowUni] = usePersistedBoolean(SHOW_UNI_KEY, true);
   const [showLearning, toggleShowLearning] = usePersistedBoolean(
     SHOW_LEARNING_KEY,
@@ -283,6 +302,7 @@ export function NotesSidebar({
   const triggerArtifactUpload = (
     owner: Omit<UploadAttachmentOptions, 'kind'>,
   ) => {
+    if (isOffline) return;
     pendingUploadOwnerRef.current = owner;
     artifactUploadInputRef.current?.click();
   };
@@ -530,6 +550,11 @@ export function NotesSidebar({
     >
       <NoteIcon className="notes-tree-icon" />
       <span className="notes-tree-note-title">{note.title}</span>
+      <SyncStatusBadge
+        conflicted={conflictedNoteIds.has(note.id)}
+        pending={pendingNoteIds.has(note.id)}
+        onResolve={() => onResolveConflict?.('note', note.id)}
+      />
       {note.noteKind === 'handwritten' && (
         <span
           className="notes-tree-handwritten-badge"
@@ -618,6 +643,11 @@ export function NotesSidebar({
                 title={`${folder.name} (double-click to rename)`}
               >
                 <span>{folder.name}</span>
+                <SyncStatusBadge
+                  conflicted={conflictedFolderIds.has(folder.id)}
+                  pending={pendingFolderIds.has(folder.id)}
+                  onResolve={() => onResolveConflict?.('noteFolder', folder.id)}
+                />
                 {!folder.effectiveAllowAgentRead && (
                   <span
                     className="notes-tree-agent-hidden"
@@ -765,6 +795,7 @@ export function NotesSidebar({
           ref={artifactUploadInputRef}
           type="file"
           hidden
+          disabled={isOffline}
           onChange={handleArtifactFilePicked}
         />
 
@@ -789,7 +820,9 @@ export function NotesSidebar({
                 id="notes-new-handwritten-btn"
                 type="button"
                 className="btn btn-secondary btn-xs"
+                disabled={isOffline}
                 onClick={() => {
+                  if (isOffline) return;
                   const targetFolderId =
                     selectedContainer?.kind === 'folder'
                       ? selectedContainer.folderId
@@ -799,7 +832,7 @@ export function NotesSidebar({
                   }
                   void onCreateHandwrittenNote(targetFolderId);
                 }}
-                title="New handwritten note"
+                title={isOffline ? needsConnectionMessage('inkSketch') : 'New handwritten note'}
               >
                 <span>
                   <PencilIcon width={13} height={13} />
@@ -821,6 +854,14 @@ export function NotesSidebar({
               <span>New folder</span>
             </button>
           </div>
+
+          {isOffline && (
+            <NeedsConnectionNotice
+              feature="linkedNoteCreate"
+              compact
+              className="notes-sidebar-offline-notice"
+            />
+          )}
 
           {creatingFolderParent !== undefined && (
             <form
@@ -1207,7 +1248,12 @@ export function NotesSidebar({
                                         actions={
                                           <>
                                             <TreeQuickActionButton
-                                              title={`New course note in ${course.name}`}
+                                              title={
+                                                isOffline
+                                                  ? needsConnectionMessage('linkedNoteCreate')
+                                                  : `New course note in ${course.name}`
+                                              }
+                                              disabled={isOffline}
                                               onClick={() => {
                                                 expandNode(cKey);
                                                 void onCreateCourseNote(
@@ -1218,7 +1264,12 @@ export function NotesSidebar({
                                               <PlusIcon />
                                             </TreeQuickActionButton>
                                             <TreeQuickActionButton
-                                              title={`Upload course artifact to ${course.name}`}
+                                              title={
+                                                isOffline
+                                                  ? needsConnectionMessage('attachmentUpload')
+                                                  : `Upload course artifact to ${course.name}`
+                                              }
+                                              disabled={isOffline}
                                               onClick={() => {
                                                 expandNode(cKey);
                                                 triggerArtifactUpload({
@@ -1336,7 +1387,12 @@ export function NotesSidebar({
                                                           actions={
                                                             <>
                                                               <TreeQuickActionButton
-                                                                title={`New note in ${item.title}`}
+                                                                title={
+                                                                  isOffline
+                                                                    ? needsConnectionMessage('linkedNoteCreate')
+                                                                    : `New note in ${item.title}`
+                                                                }
+                                                                disabled={isOffline}
                                                                 onClick={() => {
                                                                   setSelectedContainer(
                                                                     {
@@ -1356,7 +1412,12 @@ export function NotesSidebar({
                                                                 <PlusIcon />
                                                               </TreeQuickActionButton>
                                                               <TreeQuickActionButton
-                                                                title={`Upload artifact to ${item.title}`}
+                                                                title={
+                                                                  isOffline
+                                                                    ? needsConnectionMessage('attachmentUpload')
+                                                                    : `Upload artifact to ${item.title}`
+                                                                }
+                                                                disabled={isOffline}
                                                                 onClick={() => {
                                                                   expandNode(iKey);
                                                                   triggerArtifactUpload(
@@ -1462,7 +1523,12 @@ export function NotesSidebar({
                                   <>
                                     {onCreateLearningCurriculumNote && (
                                       <TreeQuickActionButton
-                                        title={`New note in ${curr.title}`}
+                                        title={
+                                          isOffline
+                                            ? needsConnectionMessage('linkedNoteCreate')
+                                            : `New note in ${curr.title}`
+                                        }
+                                        disabled={isOffline}
                                         onClick={() => {
                                           expandNode(cKey);
                                           void onCreateLearningCurriculumNote(
@@ -1474,7 +1540,12 @@ export function NotesSidebar({
                                       </TreeQuickActionButton>
                                     )}
                                     <TreeQuickActionButton
-                                      title={`Upload file to ${curr.title}`}
+                                      title={
+                                        isOffline
+                                          ? needsConnectionMessage('attachmentUpload')
+                                          : `Upload file to ${curr.title}`
+                                      }
+                                      disabled={isOffline}
                                       onClick={() => {
                                         expandNode(cKey);
                                         triggerArtifactUpload({
@@ -1573,7 +1644,12 @@ export function NotesSidebar({
                                                     <>
                                                       {onCreateLearningTopicNote && (
                                                         <TreeQuickActionButton
-                                                          title={`New note in ${topic.title}`}
+                                                          title={
+                                                            isOffline
+                                                              ? needsConnectionMessage('linkedNoteCreate')
+                                                              : `New note in ${topic.title}`
+                                                          }
+                                                          disabled={isOffline}
                                                           onClick={() => {
                                                             setSelectedContainer(
                                                               {
@@ -1594,7 +1670,12 @@ export function NotesSidebar({
                                                         </TreeQuickActionButton>
                                                       )}
                                                       <TreeQuickActionButton
-                                                        title={`Upload file to ${topic.title}`}
+                                                        title={
+                                                          isOffline
+                                                            ? needsConnectionMessage('attachmentUpload')
+                                                            : `Upload file to ${topic.title}`
+                                                        }
+                                                        disabled={isOffline}
                                                         onClick={() => {
                                                           expandNode(tKey);
                                                           triggerArtifactUpload(
@@ -1740,8 +1821,13 @@ export function NotesSidebar({
                   onToggle={() => toggleExpand('section:recipes', true)}
                   headerAction={
                     <TreeQuickActionButton
-                      title="New recipe"
+                      title={
+                        isOffline
+                          ? needsConnectionMessage('recipes')
+                          : 'New recipe'
+                      }
                       className="btn btn-ghost btn-icon-sm notes-section-add-btn"
+                      disabled={isOffline}
                       onClick={() => void onCreateRecipe()}
                     >
                       <PlusIcon />

@@ -45,6 +45,7 @@ Atrium uses **Entity Framework Core 10** (`Npgsql.EntityFrameworkCore.PostgreSQL
 | `20261222150000_AddNotificationPreferences` | Adds the push-notification preference columns to `user_preferences`: master switch, six per-category toggles (all default `false`), repeat interval (`24` hours), local-time window (`08:00`–`22:00`), and exam/deadline horizons (`14` / `7` days). |
 | `20261223120000_AddNotifications` | Creates `notifications` (`ix_notifications_user_id`, unique `ix_notifications_user_id_dedup_key`) for produced push notifications, dedup keys, and delivery state. |
 | `20261224120000_AddCalendarEventAlerts` | Adds `alert` (boolean, default `false`) and `alert_lead_time` (integer minutes before start, default `30`) to `calendar_events`; recurring series store the flag/lead time on the recurrence master and instances inherit them. |
+| `20261225120000_AddCalendarEventConcurrencyAndNoteFolderVersion` | Adds optimistic-concurrency `version` (integer, default `1`, concurrency token) and soft-delete tombstone `deleted_at` (nullable timestamptz) to `calendar_events`, and `version` (integer, default `1`, concurrency token) to `note_folders`. |
 
 ---
 

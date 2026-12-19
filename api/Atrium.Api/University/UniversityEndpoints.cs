@@ -463,7 +463,8 @@ public static partial class UniversityEndpoints
 
             if (linkedEvents.Count > 0)
             {
-                db.CalendarEvents.RemoveRange(linkedEvents);
+                var now = DateTimeOffset.UtcNow;
+                SoftDeleteCalendarEvents(linkedEvents, now);
             }
 
             db.UniversityCourses.Remove(course);
@@ -611,7 +612,8 @@ public static partial class UniversityEndpoints
 
             if (linkedEvents.Count > 0)
             {
-                db.CalendarEvents.RemoveRange(linkedEvents);
+                var now = DateTimeOffset.UtcNow;
+                SoftDeleteCalendarEvents(linkedEvents, now);
             }
 
             db.UniversityCourseActivities.Remove(activity);
@@ -874,7 +876,7 @@ public static partial class UniversityEndpoints
             {
                 if (item.CalendarEvent is not null)
                 {
-                    db.CalendarEvents.Remove(item.CalendarEvent);
+                    SoftDeleteCalendarEvents([item.CalendarEvent], now);
                     item.CalendarEvent = null;
                 }
 
@@ -1084,7 +1086,7 @@ public static partial class UniversityEndpoints
 
             if (item.CalendarEvent is not null)
             {
-                db.CalendarEvents.Remove(item.CalendarEvent);
+                SoftDeleteCalendarEvents([item.CalendarEvent], DateTimeOffset.UtcNow);
             }
 
             db.UniversityActivityItems.Remove(item);
@@ -1556,6 +1558,17 @@ public static partial class UniversityEndpoints
         catch (JsonException)
         {
             return "Metadata JSON must be valid JSON.";
+        }
+    }
+
+    private static void SoftDeleteCalendarEvents(
+        IEnumerable<CalendarEvent> events,
+        DateTimeOffset now)
+    {
+        foreach (var evt in events)
+        {
+            evt.DeletedAt = now;
+            evt.UpdatedAt = now;
         }
     }
 

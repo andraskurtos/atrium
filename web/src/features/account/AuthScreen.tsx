@@ -30,6 +30,7 @@ interface AuthScreenProps {
   apiState: ApiState;
   apiLabel: string;
   theme: ThemePreference;
+  sessionNotice?: string;
   onCycleTheme: () => void;
   onAuthenticated: (session: AuthSessionPayload) => void;
 }
@@ -40,6 +41,7 @@ export function AuthScreen({
   apiState,
   apiLabel,
   theme,
+  sessionNotice,
   onCycleTheme,
   onAuthenticated,
 }: AuthScreenProps) {
@@ -202,6 +204,12 @@ export function AuthScreen({
           )}
 
           <p className="welcome-lead auth-lead">{lead}</p>
+
+          {sessionNotice && (
+            <p className="auth-session-notice" role="status" aria-live="polite">
+              {sessionNotice}
+            </p>
+          )}
 
           <form className="settings-form auth-form" onSubmit={handleSubmit}>
             {mode === 'invite' && (

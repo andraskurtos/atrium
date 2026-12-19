@@ -62,7 +62,6 @@ import { ReadingMarkdown } from './ReadingMarkdown';
 import {
   countWordsAndChars,
   DEFAULT_SAMPLE_NOTE,
-  loadNotesDraft,
 } from './markdownUtils';
 import {
   extractNoteCitations,
@@ -145,6 +144,19 @@ import { RecipeIngredientsPanel } from './RecipeIngredientsPanel';
 import { NoteReadPane, PdfViewerPane } from './SplitPanes';
 import { SplitView } from '../../shared/components/SplitView';
 import { errorMessage } from '../../shared/lib/errorMessage';
+import { useOfflineSyncStatus } from '../offline/useOfflineSyncStatus';
+import { ConflictResolutionDialog } from '../offline/ConflictResolutionDialog';
+import { useConflictResolutionDialog } from '../offline/useConflictResolutionDialog';
+import { entityIdsFromKeys } from '../offline/conflicts';
+import { getPendingRestorableNotesDraft } from '../offline/runtime';
+import { useOfflineStatus } from '../offline/OfflineStatus';
+import { NeedsConnectionNotice, OfflineFeatureGate } from '../offline/OfflineFeatureGate';
+import {
+  canUseOnlineFeature,
+  getOfflineNotePlaceholders,
+  needsConnectionMessage,
+  replaceOfflineMediaWithPlaceholders,
+} from '../offline/offlineScope';
 
 type SplitPaneState =
   | {
@@ -235,6 +247,7 @@ export function NotesPage({
   onIterateExplainerInChat,
   onAnnounce,
 }: NotesPageProps) {
+  const { isOffline } = useOfflineStatus();
   const mobileInitialSidebar =
     typeof window !== 'undefined' && window.innerWidth < 768;
   const [sidebarOpen, toggleSidebar, setSidebarOpen] = usePersistedBoolean(
@@ -451,6 +464,8 @@ export function NotesPage({
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflictNote, setConflictNote] = useState<NoteDetail | null>(null);
+  const { conflictDialog, openConflictDialog, closeConflictDialog } =
+    useConflictResolutionDialog(onAnnounce);
   const noteDeleteConfirm = useConfirmTarget<string>();
   const cancelNoteDelete = noteDeleteConfirm.cancel;
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
@@ -469,6 +484,23 @@ export function NotesPage({
   const loadSeqRef = useRef(0);
   const [noteTaskQueue] = useState(createKeyedTaskQueue);
   const latestVersionByNoteRef = useRef<Map<string, number>>(new Map());
+  const offlineSyncStatus = useOfflineSyncStatus();
+  const pendingNoteIds = useMemo(
+    () => entityIdsFromKeys(offlineSyncStatus.pendingEntityKeys, 'note'),
+    [offlineSyncStatus.pendingEntityKeys],
+  );
+  const conflictedNoteIds = useMemo(
+    () => entityIdsFromKeys(offlineSyncStatus.conflictedEntityKeys, 'note'),
+    [offlineSyncStatus.conflictedEntityKeys],
+  );
+  const pendingFolderIds = useMemo(
+    () => entityIdsFromKeys(offlineSyncStatus.pendingEntityKeys, 'noteFolder'),
+    [offlineSyncStatus.pendingEntityKeys],
+  );
+  const conflictedFolderIds = useMemo(
+    () => entityIdsFromKeys(offlineSyncStatus.conflictedEntityKeys, 'noteFolder'),
+    [offlineSyncStatus.conflictedEntityKeys],
+  );
 
   modeRef.current = mode;
   selectedNoteIdRef.current = selectedNoteId;
@@ -476,10 +508,18 @@ export function NotesPage({
   draftTitleRef.current = draftTitle;
   draftContentRef.current = draftContent;
 
-  const localPr1Draft = useMemo(() => {
-    const draft = loadNotesDraft(userId);
-    return draft.trim() && draft !== DEFAULT_SAMPLE_NOTE ? draft : null;
-  }, [userId]);
+  const [localPr1Draft, setLocalPr1Draft] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    void getPendingRestorableNotesDraft(userId)
+      .then((draft) => {
+        if (active) setLocalPr1Draft(draft);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [userId, offlineSyncStatus.pendingCount, offlineSyncStatus.lastSyncedAt]);
 
   const clearSaveTimer = useCallback(() => {
     if (saveTimerRef.current !== null) {
@@ -501,6 +541,27 @@ export function NotesPage({
     setSearchRefreshTick((t) => t + 1);
     return data;
   }, []);
+
+  const handleConflictResolved = useCallback(async () => {
+    await refreshTree().catch(() => undefined);
+    const current = activeNoteRef.current;
+    if (!current) return;
+    try {
+      const detail = await getNote(current.id);
+      setActiveNote(detail);
+      activeNoteRef.current = detail;
+      setSelectedNoteId(detail.id);
+      setDraftTitle(detail.title);
+      draftTitleRef.current = detail.title;
+      setDraftContent(detail.content);
+      draftContentRef.current = detail.content;
+      dirtyRef.current = false;
+    } catch {
+      setActiveNote(null);
+      activeNoteRef.current = null;
+      setSelectedNoteId(null);
+    }
+  }, [refreshTree]);
 
   useEffect(() => {
     if (!activeNote || activeNote.linkKind !== 'recipe') {
@@ -874,6 +935,10 @@ export function NotesPage({
       }
 
       // 3. Unresolved [[Note name]] — create & open like Obsidian
+      if (isOffline) {
+        onAnnounce(needsConnectionMessage('linkedNoteCreate'));
+        return;
+      }
       const createKey = detail.target.trim().toLowerCase();
       if (pendingWikilinkCreatesRef.current.has(createKey)) {
         return;
@@ -967,6 +1032,7 @@ export function NotesPage({
     [
       closeMobileSidebar,
       flushCurrentNote,
+      isOffline,
       jumpToSectionInMainPane,
       onAnnounce,
       openNote,
@@ -1005,6 +1071,19 @@ export function NotesPage({
   // Handle cross-view navigation targets from University, Calendar, or Daily Note wikilinks
   useEffect(() => {
     if (!initialTarget) return;
+    if (
+      isOffline &&
+      (initialTarget.kind === 'daily' ||
+        initialTarget.kind === 'university_item' ||
+        initialTarget.kind === 'calendar_event' ||
+        initialTarget.kind === 'new_course_note' ||
+        initialTarget.kind === 'new_learning_curriculum_note' ||
+        initialTarget.kind === 'new_learning_topic_note')
+    ) {
+      onAnnounce(needsConnectionMessage('linkedNoteCreate'));
+      onConsumeInitialTarget?.();
+      return;
+    }
     let cancelled = false;
     void (async () => {
       try {
@@ -1118,6 +1197,7 @@ export function NotesPage({
     flushCurrentNote,
     handleOpenWikilink,
     initialTarget,
+    isOffline,
     onAnnounce,
     onConsumeInitialTarget,
     openNote,
@@ -1372,6 +1452,10 @@ export function NotesPage({
   };
 
   const handleCreateCourseNote = async (universityCourseId: string) => {
+    if (!canUseOnlineFeature('linkedNoteCreate', isOffline)) {
+      onAnnounce(needsConnectionMessage('linkedNoteCreate'));
+      return;
+    }
     flushCurrentNote(false);
     try {
       const created = await createNote({
@@ -1396,6 +1480,10 @@ export function NotesPage({
   const handleCreateLearningCurriculumNote = async (
     learningCurriculumId: string,
   ) => {
+    if (!canUseOnlineFeature('linkedNoteCreate', isOffline)) {
+      onAnnounce(needsConnectionMessage('linkedNoteCreate'));
+      return;
+    }
     flushCurrentNote(false);
     try {
       const created = await createNote({
@@ -1419,6 +1507,10 @@ export function NotesPage({
   };
 
   const handleCreateLearningTopicNote = async (learningTopicId: string) => {
+    if (!canUseOnlineFeature('linkedNoteCreate', isOffline)) {
+      onAnnounce(needsConnectionMessage('linkedNoteCreate'));
+      return;
+    }
     flushCurrentNote(false);
     try {
       const created = await createNote({
@@ -1445,6 +1537,10 @@ export function NotesPage({
     file: File,
     owner: Omit<UploadAttachmentOptions, 'kind'>,
   ) => {
+    if (isOffline) {
+      onAnnounce(needsConnectionMessage('attachmentUpload'));
+      return;
+    }
     try {
       await uploadAttachment(file, { kind: 'artifact', ...owner });
       await refreshTree();
@@ -1461,6 +1557,10 @@ export function NotesPage({
 
   const handleUploadInlineImage = useCallback(
     async (file: File): Promise<{ url: string; alt: string } | null> => {
+      if (isOffline) {
+        onAnnounce(needsConnectionMessage('attachmentUpload'));
+        return null;
+      }
       const note = activeNoteRef.current;
       if (!note) return null;
       try {
@@ -1479,7 +1579,7 @@ export function NotesPage({
         return null;
       }
     },
-    [onAnnounce],
+    [isOffline, onAnnounce],
   );
 
   const handleToolbarImagePicked = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -1497,6 +1597,10 @@ export function NotesPage({
     e.target.value = '';
     const note = activeNoteRef.current;
     if (!file || !note) return;
+    if (isOffline) {
+      onAnnounce(needsConnectionMessage('attachmentUpload'));
+      return;
+    }
     setUploadingArtifact(true);
     try {
       const { upload } = resolveAttachmentOwnerForNote(note);
@@ -1514,6 +1618,10 @@ export function NotesPage({
   };
 
   const handleDeleteNoteArtifact = async (artifact: AttachmentSummary) => {
+    if (isOffline) {
+      onAnnounce(needsConnectionMessage('attachmentEdit'));
+      return;
+    }
     try {
       await deleteAttachment(artifact.id);
       setNoteArtifacts((prev) => prev.filter((a) => a.id !== artifact.id));
@@ -1563,6 +1671,10 @@ export function NotesPage({
   };
 
   const handleCreateHandwrittenNote = async (folderId: string | null) => {
+    if (isOffline) {
+      onAnnounce(needsConnectionMessage('inkSketch'));
+      return;
+    }
     flushCurrentNote(false);
     flushHandwrittenSketch();
     try {
@@ -1602,6 +1714,10 @@ export function NotesPage({
 
   const persistHandwrittenSketch = useCallback(
     (sketchId: string, doc: InkDocument, title: string) => {
+      if (isOffline) {
+        onAnnounce(needsConnectionMessage('inkSketch'));
+        return Promise.resolve();
+      }
       return enqueueSketchSave(sketchId, async () => {
         if (activeNoteRef.current?.primarySketchId === sketchId) {
           setHandwrittenSketchSaveState('saving');
@@ -1633,7 +1749,7 @@ export function NotesPage({
         }
       });
     },
-    [enqueueSketchSave, onAnnounce],
+    [enqueueSketchSave, isOffline, onAnnounce],
   );
 
   const flushHandwrittenSketch = useCallback(() => {
@@ -1758,6 +1874,10 @@ export function NotesPage({
   );
 
   const handleTranscribeHandwrittenPage = useCallback(async () => {
+    if (isOffline) {
+      onAnnounce(needsConnectionMessage('inkSketch'));
+      return;
+    }
     const note = activeNoteRef.current;
     if (!note || transcribingHandwrittenPage) return;
     const targetNoteId = note.id;
@@ -1808,7 +1928,7 @@ export function NotesPage({
     } finally {
       setTranscribingHandwrittenPage(false);
     }
-  }, [flushCurrentNote, onAnnounce, transcribingHandwrittenPage]);
+  }, [flushCurrentNote, isOffline, onAnnounce, transcribingHandwrittenPage]);
 
   const closeSketchModal = useCallback(() => {
     setSketchModalOpen(false);
@@ -1825,15 +1945,23 @@ export function NotesPage({
   });
 
   const handleOpenInsertSketch = useCallback(() => {
+    if (isOffline) {
+      onAnnounce(needsConnectionMessage('inkSketch'));
+      return;
+    }
     setEditingSketchId(null);
     setEditingSketchTitle('Sketch');
     setSketchModalDoc(createEmptyInkDocument('dots', 'landscape'));
     setSketchModalError(null);
     setSketchModalOpen(true);
-  }, []);
+  }, [isOffline, onAnnounce]);
 
   const handleOpenEditSketch = useCallback(
     async (sketchId: string) => {
+      if (isOffline) {
+        onAnnounce(needsConnectionMessage('inkSketch'));
+        return;
+      }
       const targetNoteId = activeNoteRef.current?.id ?? null;
       try {
         const sketch = await getNoteSketch(sketchId);
@@ -1853,10 +1981,14 @@ export function NotesPage({
         );
       }
     },
-    [onAnnounce],
+    [isOffline, onAnnounce],
   );
 
   const handleSaveSketchModal = useCallback(async () => {
+    if (isOffline) {
+      setSketchModalError(needsConnectionMessage('inkSketch'));
+      return;
+    }
     const note = activeNoteRef.current;
     if (!note || sketchModalSaving) return;
     const targetNoteId = note.id;
@@ -1933,6 +2065,7 @@ export function NotesPage({
     editingSketchTitle,
     flushCurrentNote,
     handleContentChange,
+    isOffline,
     onAnnounce,
     sketchModalDoc,
     sketchModalSaving,
@@ -1940,6 +2073,10 @@ export function NotesPage({
 
   const handleTranscribeEmbeddedSketch = useCallback(
     async (sketchId: string) => {
+      if (isOffline) {
+        onAnnounce(needsConnectionMessage('inkSketch'));
+        return;
+      }
       const targetNoteId = activeNoteRef.current?.id ?? null;
       if (!targetNoteId || transcribingSketchId) return;
       setTranscribingSketchId(sketchId);
@@ -1969,10 +2106,14 @@ export function NotesPage({
         setTranscribingSketchId(null);
       }
     },
-    [flushCurrentNote, handleContentChange, onAnnounce, transcribingSketchId],
+    [flushCurrentNote, handleContentChange, isOffline, onAnnounce, transcribingSketchId],
   );
 
   const handleCreateUniversityItemNote = async (itemId: string) => {
+    if (isOffline) {
+      onAnnounce(needsConnectionMessage('linkedNoteCreate'));
+      return;
+    }
     flushCurrentNote(false);
     flushHandwrittenSketch();
     try {
@@ -2399,6 +2540,10 @@ export function NotesPage({
     onUpload: (files) => {
       const note = activeNoteRef.current;
       if (!note) return;
+      if (isOffline) {
+        onAnnounce(needsConnectionMessage('attachmentUpload'));
+        return;
+      }
       void (async () => {
         setUploadingArtifact(true);
         try {
@@ -2623,6 +2768,18 @@ export function NotesPage({
     () => stripFrontmatterForReading(draftContent),
     [draftContent],
   );
+  const offlineReadingBody = useMemo(
+    () =>
+      isOffline ? replaceOfflineMediaWithPlaceholders(readingBody) : readingBody,
+    [isOffline, readingBody],
+  );
+  const offlinePlaceholders = useMemo(
+    () =>
+      isOffline && activeNote
+        ? getOfflineNotePlaceholders(activeNote, noteArtifacts)
+        : [],
+    [activeNote, isOffline, noteArtifacts],
+  );
   const readingCitationIndex = useMemo(
     () => extractNoteCitations(readingBody),
     [readingBody],
@@ -2634,15 +2791,19 @@ export function NotesPage({
         citationIndex: readingCitationIndex,
         wikilinkNotes,
         onOpenWikilink: (detail) => void handleOpenWikilink(detail),
-        onEditSketch: (sketchId) => void handleOpenEditSketch(sketchId),
-        onTranscribeSketch: (sketchId) =>
-          void handleTranscribeEmbeddedSketch(sketchId),
+        onEditSketch: isOffline
+          ? undefined
+          : (sketchId) => void handleOpenEditSketch(sketchId),
+        onTranscribeSketch: isOffline
+          ? undefined
+          : (sketchId) => void handleTranscribeEmbeddedSketch(sketchId),
       }),
     [
       handleOpenCitation,
       handleOpenEditSketch,
       handleOpenWikilink,
       handleTranscribeEmbeddedSketch,
+      isOffline,
       readingCitationIndex,
       wikilinkNotes,
     ],
@@ -2733,7 +2894,7 @@ export function NotesPage({
         {
           id: 'note-attach',
           label: uploadingArtifact ? 'Uploading file…' : 'Attach file',
-          disabled: uploadingArtifact,
+          disabled: uploadingArtifact || isOffline,
           onSelect: () => noteArtifactInputRef.current?.click(),
         },
         {
@@ -2876,9 +3037,11 @@ export function NotesPage({
         <button
           type="button"
           className="btn btn-ghost btn-xs notes-fmt-btn"
-          title="Upload & insert image (Shift+Click for image URL)"
+          title={isOffline ? needsConnectionMessage('attachmentUpload') : 'Upload & insert image (Shift+Click for image URL)'}
+          disabled={isOffline}
           onMouseDown={keepFocus}
           onClick={(e) => {
+            if (isOffline) return;
             if (e.shiftKey) {
               editorRef.current?.runCommand(insertImage);
             } else {
@@ -2891,7 +3054,8 @@ export function NotesPage({
         <button
           type="button"
           className="btn btn-ghost btn-xs notes-fmt-btn"
-          title="Insert handwritten sketch"
+          title={isOffline ? needsConnectionMessage('inkSketch') : 'Insert handwritten sketch'}
+          disabled={isOffline}
           onMouseDown={keepFocus}
           onClick={handleOpenInsertSketch}
         >
@@ -3068,6 +3232,7 @@ export function NotesPage({
                 type="file"
                 accept="image/png,image/jpeg,image/webp,image/gif"
                 hidden
+                disabled={isOffline}
                 onChange={(e) => void handleToolbarImagePicked(e)}
               />
 
@@ -3107,7 +3272,8 @@ export function NotesPage({
               <button
                 type="button"
                 className="btn btn-secondary btn-xs"
-                disabled={transcribingHandwrittenPage || handwrittenLoading}
+                disabled={transcribingHandwrittenPage || handwrittenLoading || isOffline}
+                title={isOffline ? needsConnectionMessage('inkSketch') : undefined}
                 onClick={() => void handleTranscribeHandwrittenPage()}
               >
                 {transcribingHandwrittenPage ? (
@@ -3122,7 +3288,8 @@ export function NotesPage({
               <button
                 type="button"
                 className="btn btn-ghost btn-xs"
-                disabled={handwrittenLoading || !activeNote.primarySketchId}
+                disabled={handwrittenLoading || !activeNote.primarySketchId || isOffline}
+                title={isOffline ? needsConnectionMessage('inkSketch') : undefined}
                 onClick={() => {
                   if (activeNote.primarySketchId) {
                     if (handwrittenSaveTimerRef.current !== null) {
@@ -3364,6 +3531,13 @@ export function NotesPage({
           isOpen={sidebarOpen}
           folders={folders}
           notes={notes}
+          pendingNoteIds={pendingNoteIds}
+          conflictedNoteIds={conflictedNoteIds}
+          pendingFolderIds={pendingFolderIds}
+          conflictedFolderIds={conflictedFolderIds}
+          onResolveConflict={(entityType, entityId) => {
+            void openConflictDialog(entityType, entityId);
+          }}
           generalExplainers={generalExplainers}
           university={universityTree}
           learningCurriculums={learningTree}
@@ -3397,6 +3571,10 @@ export function NotesPage({
           onCreateNote={(folderId) => handleCreateNote(folderId)}
           onCreateHandwrittenNote={handleCreateHandwrittenNote}
           onCreateRecipe={async () => {
+            if (isOffline) {
+              onAnnounce(needsConnectionMessage('recipes'));
+              return;
+            }
             try {
               const created = await createRecipe({
                 title: 'Untitled Recipe',
@@ -3424,6 +3602,25 @@ export function NotesPage({
           {...canvasDropProps}
         >
           <div className="notes-canvas">
+            {activeNote && conflictedNoteIds.has(activeNote.id) && (
+              <div className="offline-sync-banner is-conflict" role="status">
+                <span>Sync conflict · your local copy is kept until resolved</span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-xs"
+                  onClick={() => void openConflictDialog('note', activeNote.id)}
+                >
+                  Resolve conflict…
+                </button>
+              </div>
+            )}
+            {activeNote &&
+              !conflictedNoteIds.has(activeNote.id) &&
+              pendingNoteIds.has(activeNote.id) && (
+                <div className="offline-sync-banner" role="status">
+                  Waiting to sync
+                </div>
+              )}
             {saveState === 'conflict' && conflictNote && (
               <div className="notes-conflict-banner" role="alert">
                 <span>
@@ -3454,6 +3651,27 @@ export function NotesPage({
               </p>
             )}
 
+            {activeNote && offlinePlaceholders.length > 0 && (
+              <div className="offline-note-placeholders" role="status" aria-live="polite">
+                <span className="meta-text">Unavailable offline:</span>
+                {offlinePlaceholders.map((placeholder) => (
+                  <span
+                    key={`${placeholder.kind}-${placeholder.id ?? placeholder.label}`}
+                    className="offline-media-placeholder"
+                    title={placeholder.message}
+                  >
+                    <span className="offline-media-placeholder-icon" aria-hidden="true">
+                      {placeholder.kind === 'sketch' ? '✎' : '📎'}
+                    </span>
+                    <span>
+                      {placeholder.kind === 'sketch' ? 'Sketch' : 'Attachment'}:{' '}
+                      {placeholder.label} — needs connection
+                    </span>
+                  </span>
+                ))}
+              </div>
+            )}
+
             {treeLoading && !activeNote ? (
               <p className="meta-text empty-state">Loading your notes vault…</p>
             ) : !activeNote ? (
@@ -3480,6 +3698,8 @@ export function NotesPage({
                   <button
                     type="button"
                     className="btn btn-secondary"
+                    disabled={isOffline}
+                    title={isOffline ? needsConnectionMessage('inkSketch') : undefined}
                     onClick={() => void handleCreateHandwrittenNote(null)}
                   >
                     <PencilIcon />
@@ -3521,6 +3741,27 @@ export function NotesPage({
                   </div>
                 )}
 
+                {isOffline ? (
+                  <div className="offline-handwritten-placeholder">
+                    <NeedsConnectionNotice feature="inkSketch" />
+                    <p className="meta-text">
+                      Showing the text transcript only. The ink sketch reopens
+                      when connectivity returns.
+                    </p>
+                    {offlineReadingBody.trim().length > 0 ? (
+                      <div className="notes-reading-prose">
+                        <ReadingMarkdown
+                          content={offlineReadingBody}
+                          components={readingComponents}
+                        />
+                      </div>
+                    ) : (
+                      <p className="meta-text empty-state">
+                        No text transcript saved for this handwritten note yet.
+                      </p>
+                    )}
+                  </div>
+                ) : (
                 <div className="notes-handwritten-split">
                   <div className="notes-handwritten-canvas-pane">
                     {handwrittenLoading ? (
@@ -3667,10 +3908,10 @@ export function NotesPage({
                         placeholder="Transcribe handwriting with Vision AI or add searchable Markdown notes and [[wikilinks]]…"
                       />
 
-                      {readingBody.trim().length > 0 && (
+                      {offlineReadingBody.trim().length > 0 && (
                         <div className="notes-handwritten-transcript-preview notes-reading-prose">
                           <ReadingMarkdown
-                            content={readingBody}
+                            content={offlineReadingBody}
                             components={readingComponents}
                           />
                         </div>
@@ -3678,6 +3919,7 @@ export function NotesPage({
                     </aside>
                   )}
                 </div>
+                )}
               </div>
             ) : (
               <>
@@ -3875,6 +4117,7 @@ export function NotesPage({
                 )}
 
                 {activeRecipe && activeRecipe.noteId === activeNote.id && (
+                  <OfflineFeatureGate feature="recipes" title="Recipe ingredients">
                   <RecipeIngredientsPanel
                     recipe={activeRecipe}
                     getCurrentDraft={() => ({
@@ -3915,6 +4158,7 @@ export function NotesPage({
                       void refreshTree();
                     }}
                   />
+                  </OfflineFeatureGate>
                 )}
 
                 <div className="notes-artifacts-strip" aria-label="Attached files">
@@ -3922,6 +4166,7 @@ export function NotesPage({
                     ref={noteArtifactInputRef}
                     type="file"
                     hidden
+                    disabled={isOffline}
                     onChange={(e) => void handleNoteArtifactPicked(e)}
                   />
                   {noteArtifacts.map((art) => (
@@ -3929,10 +4174,15 @@ export function NotesPage({
                       <button
                         type="button"
                         className="notes-artifact-download"
+                        disabled={isOffline}
                         onClick={() =>
                           void downloadAttachment(art.id, art.fileName)
                         }
-                        title={`Download ${art.fileName} (${formatFileSize(art.sizeBytes)})`}
+                        title={
+                          isOffline
+                            ? needsConnectionMessage('attachmentEdit')
+                            : `Download ${art.fileName} (${formatFileSize(art.sizeBytes)})`
+                        }
                       >
                         <span>📎</span>
                         <span className="notes-artifact-name">
@@ -3946,8 +4196,13 @@ export function NotesPage({
                         <button
                           type="button"
                           className="notes-artifact-view"
+                          disabled={isOffline}
                           onClick={() => handleViewPdf(art)}
-                          title={`View ${art.fileName} beside this note`}
+                          title={
+                            isOffline
+                              ? needsConnectionMessage('attachmentEdit')
+                              : `View ${art.fileName} beside this note`
+                          }
                         >
                           View
                         </button>
@@ -3958,6 +4213,8 @@ export function NotesPage({
                             type="button"
                             className="notes-artifact-remove"
                             aria-label={`Remove ${art.fileName}`}
+                            disabled={isOffline}
+                            title={isOffline ? needsConnectionMessage('attachmentEdit') : undefined}
                             onClick={() => void handleDeleteNoteArtifact(art)}
                           >
                             ×
@@ -3965,12 +4222,16 @@ export function NotesPage({
                         )}
                     </span>
                   ))}
+                  {isOffline && (
+                    <NeedsConnectionNotice feature="attachmentUpload" compact />
+                  )}
                   {mode !== 'reading' &&
                     !(activeRecipe && !activeRecipe.isOwner) && (
                       <button
                         type="button"
                         className="btn btn-ghost btn-xs notes-artifact-add-btn"
-                        disabled={uploadingArtifact}
+                        disabled={uploadingArtifact || isOffline}
+                        title={isOffline ? needsConnectionMessage('attachmentUpload') : undefined}
                         onClick={() => noteArtifactInputRef.current?.click()}
                       >
                         {uploadingArtifact ? 'Uploading…' : '+ Attach file'}
@@ -3992,7 +4253,7 @@ export function NotesPage({
                       </p>
                     ) : (
                       <ReadingMarkdown
-                        content={readingBody}
+                        content={offlineReadingBody}
                         components={readingComponents}
                       />
                     )}
@@ -4113,6 +4374,13 @@ export function NotesPage({
         onDelete={handleDeleteExplainer}
       />
 
+      <ConflictResolutionDialog
+        isOpen={conflictDialog !== null}
+        conflict={conflictDialog}
+        onClose={closeConflictDialog}
+        onResolved={handleConflictResolved}
+      />
+
       <dialog
         ref={sketchModalDialogRef}
         className="atrium-dialog ink-modal-dialog"
@@ -4137,7 +4405,7 @@ export function NotesPage({
           <div className="dialog-header-actions">
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
+              className="btn btn-ghost btn-compact"
               disabled={sketchModalSaving}
               onClick={closeSketchModal}
             >
@@ -4145,7 +4413,7 @@ export function NotesPage({
             </button>
             <button
               type="button"
-              className="btn btn-primary btn-sm"
+              className="btn btn-primary btn-compact"
               disabled={sketchModalSaving}
               onClick={() => void handleSaveSketchModal()}
             >

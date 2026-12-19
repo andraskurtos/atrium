@@ -5,8 +5,26 @@ import type {
   RecurrenceScope,
   UserCalendar,
 } from '../../types/atrium';
-import { apiFetch, authenticatedRawFetch } from '../account/authClient';
-import { formatClockTime, utcDateToKey } from '../../shared/lib/dateTime';
+import { apiFetch, authenticatedRawFetch } from '../account/authClient.ts';
+import { readThroughMirror } from '../offline/mirrorSync.ts';
+import {
+  canMutateEventOffline,
+  createEventLocally,
+  deleteEventLocally,
+  tryOfflineMutation,
+  updateEventLocally,
+} from '../offline/optimisticMutations.ts';
+import { readOutboxOperations } from '../offline/outbox.ts';
+import {
+  getActiveOfflineRepository,
+  getActiveOfflineStorage,
+  isOfflineMirrorSession,
+  recordMirrorSync,
+  triggerLocalMutationSync,
+} from '../offline/runtime.ts';
+import { formatClockTime, utcDateToKey } from '../../shared/lib/dateTime.ts';
+import { hasRecurrenceRule } from '../offline/offlineScope.ts';
+import type { OfflineStorageAdapter } from '../offline/types.ts';
 
 export const CALENDAR_COLOR_PALETTE = [
   '#c25438', // Terracotta
@@ -86,7 +104,19 @@ export interface UpdateEventInput {
 }
 
 export async function listCalendars(): Promise<UserCalendar[]> {
-  return apiFetch<UserCalendar[]>('/api/calendars', { method: 'GET' });
+  const repository = getActiveOfflineRepository();
+  if (!repository) {
+    return apiFetch<UserCalendar[]>('/api/calendars', { method: 'GET' });
+  }
+  return readThroughMirror({
+    fetchOnline: () => apiFetch<UserCalendar[]>('/api/calendars', { method: 'GET' }),
+    readMirror: () => repository.listCalendars(),
+    saveMirror: async (fresh) => {
+      await repository.saveCalendars(fresh);
+      await recordMirrorSync(repository);
+    },
+    preferMirror: isOfflineMirrorSession(),
+  });
 }
 
 export async function createCalendar(input: CreateCalendarInput): Promise<UserCalendar> {
@@ -110,6 +140,14 @@ export async function deleteCalendar(id: string): Promise<void> {
   return apiFetch<void>(`/api/calendars/${id}`, { method: 'DELETE' });
 }
 
+function hasQueuedCalendarWork(
+  storage: OfflineStorageAdapter,
+): Promise<boolean> {
+  return readOutboxOperations(storage).then((operations) =>
+    operations.some((op) => op.entityType === 'calendarEvent'),
+  );
+}
+
 export async function listEvents(params?: {
   from?: string;
   to?: string;
@@ -126,12 +164,41 @@ export async function listEvents(params?: {
     }
   }
   const query = search.toString();
-  return apiFetch<CalendarEvent[]>(`/api/events${query ? `?${query}` : ''}`, {
-    method: 'GET',
+  const path = `/api/events${query ? `?${query}` : ''}`;
+  const repository = getActiveOfflineRepository();
+  if (!repository) {
+    return apiFetch<CalendarEvent[]>(path, {
+      method: 'GET',
+    });
+  }
+  const storage = getActiveOfflineStorage();
+  if (
+    storage &&
+    (isOfflineMirrorSession() || (await hasQueuedCalendarWork(storage)))
+  ) {
+    return repository.listEvents(params);
+  }
+  return readThroughMirror({
+    fetchOnline: () =>
+      apiFetch<CalendarEvent[]>(path, {
+        method: 'GET',
+      }),
+    readMirror: () => repository.listEvents(params),
+    saveMirror: async (fresh) => {
+      await repository.saveEvents(fresh);
+      await recordMirrorSync(repository);
+    },
+    preferMirror: isOfflineMirrorSession(),
   });
 }
 
 export async function createEvent(input: CreateEventInput): Promise<CalendarEvent> {
+  const storage = getActiveOfflineStorage();
+  if (storage && !hasRecurrenceRule(input.recurrenceRule)) {
+    const created = await createEventLocally(storage, input);
+    triggerLocalMutationSync();
+    return created;
+  }
   return apiFetch<CalendarEvent>('/api/events', {
     method: 'POST',
     body: JSON.stringify(input),
@@ -142,6 +209,16 @@ export async function updateEvent(
   id: string,
   input: UpdateEventInput,
 ): Promise<CalendarEvent> {
+  const storage = getActiveOfflineStorage();
+  if (storage) {
+    const attempt = await tryOfflineMutation(() =>
+      updateEventLocally(storage, id, input),
+    );
+    if (attempt.hit) {
+      triggerLocalMutationSync();
+      return attempt.value;
+    }
+  }
   return apiFetch<CalendarEvent>(`/api/events/${id}`, {
     method: 'PUT',
     body: JSON.stringify(input),
@@ -152,6 +229,23 @@ export async function deleteEvent(
   id: string,
   options?: { scope?: RecurrenceScope; occurrenceStartAt?: string | null },
 ): Promise<void> {
+  const storage = getActiveOfflineStorage();
+  const canDeleteOffline =
+    (!options?.scope || options.scope === 'series') &&
+    !options?.occurrenceStartAt;
+  if (
+    storage &&
+    canDeleteOffline &&
+    (await canMutateEventOffline(storage, id))
+  ) {
+    const attempt = await tryOfflineMutation(() =>
+      deleteEventLocally(storage, id),
+    );
+    if (attempt.hit) {
+      triggerLocalMutationSync();
+      return;
+    }
+  }
   const search = new URLSearchParams();
   if (options?.scope) search.set('scope', options.scope);
   if (options?.occurrenceStartAt) {

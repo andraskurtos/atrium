@@ -44,6 +44,30 @@ builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection(Stor
 builder.Services.Configure<PlotRunnerOptions>(builder.Configuration.GetSection(PlotRunnerOptions.SectionName));
 builder.Services.Configure<PushOptions>(builder.Configuration.GetSection(PushOptions.SectionName));
 
+var corsOptions = new CorsOptions();
+builder.Configuration.GetSection(CorsOptions.SectionName).Bind(corsOptions);
+var envCorsOrigins = Environment.GetEnvironmentVariable("ATRIUM_CORS_ALLOWED_ORIGINS");
+if (!string.IsNullOrWhiteSpace(envCorsOrigins))
+{
+    // .env / shell single-underscore form used by local dev and docker-compose; the ASP.NET
+    // configuration binder only sees double-underscore keys (Atrium__Cors__AllowedOrigins__0).
+    corsOptions.AllowedOrigins = [.. corsOptions.AllowedOrigins, envCorsOrigins];
+}
+var allowedCorsOrigins = corsOptions.GetNormalizedOrigins();
+builder.Services.AddCors(options =>
+{
+    options.AddDefaultPolicy(policy =>
+    {
+        if (allowedCorsOrigins.Length > 0)
+        {
+            policy.WithOrigins(allowedCorsOrigins)
+                .WithHeaders("Authorization", "Content-Type")
+                .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+                .DisallowCredentials();
+        }
+    });
+});
+
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(connectionString));
 
@@ -267,6 +291,7 @@ if (builder.Configuration.GetValue("Atrium:Database:AutoMigrate", true))
 }
 
 app.UseForwardedHeaders();
+app.UseCors();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -310,6 +335,7 @@ app.MapExplainerEndpoints();
 app.MapDayEndpoints();
 app.MapNoteEndpoints();
 app.MapNoteSketchEndpoints();
+app.MapSyncEndpoints();
 app.MapRecipeEndpoints();
 app.MapAttachmentEndpoints();
 app.MapKnowledgeEndpoints();

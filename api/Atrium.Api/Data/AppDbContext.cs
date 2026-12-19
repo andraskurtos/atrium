@@ -448,6 +448,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(e => e.Source).HasColumnName("source").HasMaxLength(80);
             entity.Property(e => e.CreatedAt).HasColumnName("created_at");
             entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
+            entity.Property(e => e.DeletedAt).HasColumnName("deleted_at");
+            entity.Property(e => e.Version).HasColumnName("version").HasDefaultValue(1).IsConcurrencyToken();
 
             entity.HasIndex(e => new { e.UserId, e.StartAt, e.EndAt });
             entity.HasIndex(e => new { e.CalendarId, e.StartAt });
@@ -653,6 +655,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(f => f.AllowAgentRead).HasColumnName("allow_agent_read").HasDefaultValue(true);
             entity.Property(f => f.SyncToKnowledgeGraph).HasColumnName("sync_to_knowledge_graph");
             entity.Property(f => f.SortOrder).HasColumnName("sort_order").HasDefaultValue(0);
+            entity.Property(f => f.Version).HasColumnName("version").HasDefaultValue(1).IsConcurrencyToken();
             entity.Property(f => f.CreatedAt).HasColumnName("created_at");
             entity.Property(f => f.UpdatedAt).HasColumnName("updated_at");
             entity.Property(f => f.DeletedAt).HasColumnName("deleted_at");

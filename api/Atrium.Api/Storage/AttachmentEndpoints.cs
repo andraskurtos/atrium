@@ -224,7 +224,7 @@ public static class AttachmentEndpoints
                     var evt = await db.CalendarEvents
                         .AsNoTracking()
                         .Include(e => e.Calendar)
-                        .FirstOrDefaultAsync(e => e.Id == eventId.Value && e.UserId == userId.Value, ct);
+                        .FirstOrDefaultAsync(e => e.Id == eventId.Value && e.UserId == userId.Value && e.DeletedAt == null, ct);
                     if (evt is null) return Results.NotFound(new { error = "Target calendar event not found." });
 
                     var isUniEvent = string.Equals(evt.Calendar.Module, "university", StringComparison.OrdinalIgnoreCase)
@@ -409,7 +409,7 @@ public static class AttachmentEndpoints
                 var targetOccurrence = occurrenceStartAt?.ToUniversalTime();
                 var evt = await db.CalendarEvents
                     .AsNoTracking()
-                    .FirstOrDefaultAsync(e => e.Id == targetEventId && e.UserId == userId.Value, ct);
+                    .FirstOrDefaultAsync(e => e.Id == targetEventId && e.UserId == userId.Value && e.DeletedAt == null, ct);
                 if (evt is not null && evt.RecurrenceMasterId.HasValue)
                 {
                     targetEventId = evt.RecurrenceMasterId.Value;

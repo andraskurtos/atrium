@@ -7,7 +7,7 @@
 
 | Domain Folder | Source Files |
 | :--- | :--- |
-| `api/Atrium.Api/Auth/` | `AccountEndpoints.cs`, `AuthConstants.cs`, `AuthContracts.cs`, `AuthEndpoints.cs`, `AuthOptions.cs`, `ClaimsPrincipalExtensions.cs`, `HouseholdEndpoints.cs`, `JwtTokenService.cs`, `PatAuthenticationHandler.cs`, `RefreshCookieHelper.cs`, `SecretProtector.cs`, `TokenCrypto.cs`, `TokenEndpoints.cs` |
+| `api/Atrium.Api/Auth/` | `AccountEndpoints.cs`, `AuthConstants.cs`, `AuthContracts.cs`, `AuthEndpoints.cs`, `AuthOptions.cs`, `ClaimsPrincipalExtensions.cs`, `CorsOptions.cs`, `HouseholdEndpoints.cs`, `JwtTokenService.cs`, `PatAuthenticationHandler.cs`, `RefreshCookieHelper.cs`, `SecretProtector.cs`, `TokenCrypto.cs`, `TokenEndpoints.cs` |
 | `api/Atrium.Api/Calendar/` | `CalendarContracts.cs`, `CalendarEndpoints.cs`, `IcsParser.cs`, `RRuleExpander.cs` |
 | `api/Atrium.Api/Chat/` | `AiConfigContracts.cs`, `AiConfigEndpoints.cs`, `AiConfigService.cs`, `ChatAttachmentService.cs`, `ChatContracts.cs`, `ChatEndpoints.cs`, `HtmlMarkdownConverter.cs`, `OpenAiChatService.cs`, `PlotRunnerOptions.cs`, `PlotRunnerService.cs`, `SafeHttpFetcher.cs`, `VoiceContracts.cs`, `VoiceEndpoints.cs`, `VoiceService.cs`, `WebToolsService.cs` |
 | `api/Atrium.Api/Days/` | `DayContracts.cs`, `DayEndpoints.cs` |
@@ -21,6 +21,7 @@
 | `api/Atrium.Api/Proposals/` | `ProposalContracts.cs`, `ProposalEndpoints.cs`, `ProposalService.cs` |
 | `api/Atrium.Api/Recipes/` | `RecipeContracts.cs`, `RecipeEndpoints.cs`, `RecipeMarkdownSync.cs`, `RecipeService.cs` |
 | `api/Atrium.Api/Storage/` | `AttachmentContracts.cs`, `AttachmentEndpoints.cs`, `IAttachmentStorage.cs`, `StorageOptions.cs` |
+| `api/Atrium.Api/Sync/` | `SyncContracts.cs`, `SyncEndpoints.cs` |
 | `api/Atrium.Api/University/` | `ExplainerContracts.cs`, `ExplainerEndpoints.cs`, `FlashcardContracts.cs`, `FlashcardEndpoints.cs`, `QuizContracts.cs`, `QuizEndpoints.cs`, `UniversityAttendanceCalculator.cs`, `UniversityContracts.cs`, `UniversityEndpoints.cs`, `UniversityGradeCalculator.cs` |
 
 ## 2. API Route Inventory
@@ -41,6 +42,9 @@
 - `POST /api/auth/register`
 - `POST /api/auth/refresh`
 - `POST /api/auth/logout`
+- `POST /api/auth/native/login`
+- `POST /api/auth/native/refresh`
+- `POST /api/auth/native/logout`
 
 ### `api/Atrium.Api/Auth/HouseholdEndpoints.cs`
 - `GET /api/account/invites`
@@ -223,6 +227,9 @@
 - `GET /api/attachments/{id:guid}`
 - `DELETE /api/attachments/{id:guid}`
 
+### `api/Atrium.Api/Sync/SyncEndpoints.cs`
+- `GET /api/sync/changes`
+
 ### `api/Atrium.Api/University/ExplainerEndpoints.cs`
 - `GET /api/university/courses/{courseId:guid}/explainers`
 - `GET /api/learning/curriculums/{curriculumId:guid}/explainers`
@@ -293,7 +300,7 @@
 | `Data/Entities/Recipes/` | `Ingredient`, `Recipe`, `RecipeIngredient` |
 | `Data/Entities/University/` | `UniversityActivityItem`, `UniversityCourse`, `UniversityCourseActivity`, `UniversityExplainer`, `UniversityFlashcardDeck`, `UniversityQuiz` |
 
-## 4. EF Core Migrations (37 total)
+## 4. EF Core Migrations (38 total)
 
 - `20261125222000_InitialAuthAndAccounts`
 - `20261126120000_AddCalendarsAndEvents`
@@ -332,6 +339,7 @@
 - `20261222150000_AddNotificationPreferences`
 - `20261223120000_AddNotifications`
 - `20261224120000_AddCalendarEventAlerts`
+- `20261225120000_AddCalendarEventConcurrencyAndNoteFolderVersion`
 
 ## 5. MCP Server Tools (32 tools on `/mcp`)
 
@@ -378,7 +386,7 @@
 
 | Feature Folder | Files |
 | :--- | :--- |
-| `web/src/features/account/` | `AccountPage.tsx`, `authClient.ts`, `AuthScreen.tsx`, `notificationPreferences.ts`, `NotificationPreferencesCard.tsx`, `passwordRules.ts`, `PasswordRules.tsx` |
+| `web/src/features/account/` | `AccountPage.tsx`, `authClient.ts`, `AuthScreen.tsx`, `authStrategy.ts`, `nativeAuthStrategy.ts`, `notificationPreferences.ts`, `NotificationPreferencesCard.tsx`, `passwordRules.ts`, `PasswordRules.tsx` |
 | `web/src/features/calendar/` | `calendarAlertHelpers.ts`, `CalendarCard.tsx`, `calendarClient.ts`, `CalendarExpandedShell.tsx`, `calendarGridHelpers.ts`, `CalendarMonthGrid.tsx`, `EventAlertField.tsx` |
 | `web/src/features/chat/` | `aiConfigClient.ts`, `chatClient.ts`, `ChatComposer.tsx`, `ChatMessageBubble.tsx`, `chatModeHelpers.ts`, `ChatOptionsMenu.tsx`, `ChatSidebar.tsx`, `useChatAttachments.ts`, `useVoice.ts`, `voiceClient.ts`, `voiceHelpers.ts`, `VoiceSettingsCard.tsx` |
 | `web/src/features/dashboard/` | `AgentProposalsCard.tsx`, `bentoDashboardHelpers.ts`, `ChecklistCard.tsx`, `DailyNoteCard.tsx`, `dayClient.ts`, `LocalStatusCard.tsx`, `NotesCard.tsx`, `QuickCapture.tsx`, `StudyNextCard.tsx`, `studyNextHelpers.ts`, `TodayProgressRing.tsx`, `TodayTimelineCard.tsx`, `VaultCard.tsx` |
@@ -386,12 +394,13 @@
 | `web/src/features/learning/` | `CurriculumFormModal.tsx`, `knowledgeGraphClient.ts`, `knowledgeGraphHelpers.ts`, `KnowledgeMapView.tsx`, `learnClient.ts`, `learnHelpers.ts`, `learningClient.ts`, `learningHelpers.ts`, `LearningPage.tsx`, `LearnMobileHeader.ts`, `LearnMobileOverflowSheet.tsx`, `learnMobileSheet.ts`, `LearnPageGenerationControls.ts`, `LearnScratchpadMobileDialog.tsx`, `LearnScratchpadPane.tsx`, `LearnSourcePickerModal.tsx`, `LearnStagePills.tsx`, `LearnStudyPlanDrawer.tsx`, `LearnTextbookFooter.tsx`, `LearnTutorQaPane.tsx`, `LearnWorkspace.tsx`, `ModuleFormModal.tsx`, `TopicFormModal.tsx` |
 | `web/src/features/notes/` | `attachmentsClient.ts`, `fileDrop.ts`, `frontmatter.ts`, `InkCanvas.tsx`, `inkEngine.ts`, `keyedTaskQueue.ts`, `MarkdownAttachmentImage.tsx`, `markdownCommands.ts`, `MarkdownEditor.tsx`, `markdownLinks.ts`, `markdownLivePreview.ts`, `markdownReading.ts`, `markdownScanning.ts`, `markdownUtils.ts`, `noteCitations.ts`, `NotePropertiesBar.tsx`, `notesClient.ts`, `NoteSourcesFooter.tsx`, `NotesPage.tsx`, `notesPayload.ts`, `NotesSidebar.tsx`, `NotesSidebarSection.tsx`, `NotesToolbarCollapse.tsx`, `notesTreeExpand.ts`, `NotesTreeRow.tsx`, `noteWikilinks.ts`, `persistedBoolean.ts`, `ReadAloudScriptPanel.tsx`, `ReadingMarkdown.tsx`, `RecipeIngredientsPanel.tsx`, `recipesClient.ts`, `sketchClient.ts`, `SplitPanes.tsx`, `useFileDropUpload.ts`, `usePersistedBoolean.ts` |
 | `web/src/features/notifications/` | `notificationRoutes.ts`, `pushClient.ts`, `pushHelpers.ts`, `PushNotificationsCard.tsx` |
+| `web/src/features/offline/` | `conflictResolution.ts`, `ConflictResolutionDialog.tsx`, `conflicts.ts`, `draftReconciliation.ts`, `entityAdapters.ts`, `indexedDbStorage.ts`, `mirrorSync.ts`, `OfflineBanner.tsx`, `OfflineFeatureGate.tsx`, `offlineScope.ts`, `OfflineStatus.tsx`, `optimisticMutations.ts`, `outbox.ts`, `recurrence.ts`, `repository.ts`, `runtime.ts`, `sessionMarker.ts`, `sessionRecovery.ts`, `storage.ts`, `syncEngine.ts`, `SyncStatusBadge.tsx`, `syncTransport.ts`, `syncTriggers.ts`, `types.ts`, `useConflictResolutionDialog.ts`, `useOfflineSyncStatus.ts` |
 | `web/src/features/study/` | `explainerClient.ts`, `ExplainerGeneratorModal.tsx`, `explainerHtml.ts`, `explainerShell.ts`, `ExplainerViewerModal.tsx`, `flashcardClient.ts`, `FlashcardGeneratorModal.tsx`, `FlashcardPlayerModal.tsx`, `InlineExplainerFrame.tsx`, `quizClient.ts`, `QuizGeneratorModal.tsx`, `QuizPlayerModal.tsx`, `staticSvgFigure.ts`, `StaticSvgFigure.tsx`, `StudyGeneratorModal.tsx`, `svgSanitizer.ts`, `useStudyActivityLauncher.tsx` |
 | `web/src/features/university/` | `ActivityFormModal.tsx`, `CourseFormModal.tsx`, `CourseGradingCard.tsx`, `CourseGradingModal.tsx`, `ExamScopeModal.tsx`, `GenerateSeriesModal.tsx`, `ItemFormModal.tsx`, `ItemGradeModal.tsx`, `UniversityCalendarCard.tsx`, `universityClient.ts`, `universityFormHelpers.ts`, `UniversityPage.tsx`, `UniversityTileCard.tsx` |
 
 ## 8. Frontend Shared Primitives, Types & CSS Cascade
 
-- **Shared (`web/src/shared/`):** `components/CommandPalette.tsx`, `components/DialogHeader.tsx`, `components/FormField.tsx`, `components/FormFooter.tsx`, `components/FormGrid.tsx`, `components/iconGlyphs.ts`, `components/Icons.tsx`, `components/InlineConfirm.tsx`, `components/MobileActionSheet.tsx`, `components/MobileDepthPager.tsx`, `components/MobileTabBar.tsx`, `components/SecretField.tsx`, `components/SegmentedToggle.tsx`, `components/SplitView.ts`, `components/TimeInput.tsx`, `components/TopBar.tsx`, `hooks/useApiHealth.ts`, `hooks/useBusyIds.ts`, `hooks/useConfirmTarget.ts`, `hooks/useIsMobileViewport.ts`, `hooks/useNativeDialog.ts`, `hooks/useScopedLoad.ts`, `hooks/useSubmitAction.ts`, `hooks/useTheme.ts`, `hooks/useVisualViewport.ts`, `lib/dateTime.ts`, `lib/dialogDismiss.ts`, `lib/errorMessage.ts`, `lib/joinClasses.ts`, `lib/mobileDepthPager.ts`, `lib/mobileViewport.ts`
+- **Shared (`web/src/shared/`):** `apiBase.ts`, `components/CommandPalette.tsx`, `components/DialogHeader.tsx`, `components/FormField.tsx`, `components/FormFooter.tsx`, `components/FormGrid.tsx`, `components/iconGlyphs.ts`, `components/Icons.tsx`, `components/InlineConfirm.tsx`, `components/MobileActionSheet.tsx`, `components/MobileDepthPager.tsx`, `components/MobileTabBar.tsx`, `components/SecretField.tsx`, `components/SegmentedToggle.tsx`, `components/SplitView.ts`, `components/TimeInput.tsx`, `components/TopBar.tsx`, `hooks/useApiHealth.ts`, `hooks/useBusyIds.ts`, `hooks/useConfirmTarget.ts`, `hooks/useIsMobileViewport.ts`, `hooks/useNativeDialog.ts`, `hooks/useScopedLoad.ts`, `hooks/useSubmitAction.ts`, `hooks/useTheme.ts`, `hooks/useVisualViewport.ts`, `lib/dateTime.ts`, `lib/dialogDismiss.ts`, `lib/errorMessage.ts`, `lib/joinClasses.ts`, `lib/mobileDepthPager.ts`, `lib/mobileViewport.ts`
 - **Domain Types (`web/src/types/`):** `account.ts`, `ai.ts`, `atrium.ts`, `calendar.ts`, `core.ts`, `email.ts`, `knowledgeGraph.ts`, `learning.ts`, `notes.ts`, `recipes.ts`, `study.ts`, `university.ts`
 - **CSS Cascade Order (`web/src/styles.css` — keep `mobile-guard.css` LAST):**
   1. `web/src/styles/base.css`
@@ -416,12 +425,13 @@
   1. `web/src/styles/voice.css`
   1. `web/src/styles/email.css`
   1. `web/src/styles/mobile-pager.css`
+  1. `web/src/styles/offline.css`
   1. `web/src/styles/mobile-guard.css`
 
 ## 9. Test Suites
 
-- **Backend (`api/Atrium.Api.Tests/`, 56 suites):** `AccountAndTokensTests.cs`, `AgentProposalsTests.cs`, `AiConfigAndAttachmentsTests.cs`, `ArtifactTextExtractionTests.cs`, `AttachmentEndpointsTests.cs`, `AuthFlowTests.cs`, `CalendarEndpointsTests.cs`, `CalendarEventTriggerTests.cs`, `ChatEndpointsTests.cs`, `DayEndpointsTests.cs`, `DeadlineTriggerTests.cs`, `EmailChangeExtractionTests.cs`, `EmailDigestTests.cs`, `EmailDigestTriggerTests.cs`, `EmailMailboxTests.cs`, `EmailReadChatTests.cs`, `EmailScheduleCalculatorTests.cs`, `ExamRiskTriggerTests.cs`, `ExamScopeAndReadinessTests.cs`, `ExplainerEndpointsTests.cs`, `FlashcardTests.cs`, `FsrsSchedulerTests.cs`, `HealthEndpointTests.cs`, `HouseholdInvitesAndMembersTests.cs`, `IcsParserTests.cs`, `KnowledgeAndMcpTests.cs`, `KnowledgeGraphExtractionTests.cs`, `KnowledgeGraphServiceTests.cs`, `KnowledgeGraphToolsAndMcpTests.cs`, `LearnHarnessServiceTests.cs`, `LearningAiAndMcpTests.cs`, `LearningEndpointsTests.cs`, `LearnSessionEndpointsTests.cs`, `LinkedNoteEndpointsTests.cs`, `MasteryAndQuizAttemptsTests.cs`, `MigrationModelTests.cs`, `NoteEndpointsTests.cs`, `NoteSketchTests.cs`, `NotificationDispatcherTests.cs`, `NotificationScheduleCalculatorTests.cs`, `PlotRunnerTests.cs`, `ProposalNotificationTests.cs`, `PushDeliveryTests.cs`, `QuizTests.cs`, `RecipeEndpointsTests.cs`, `RecurringEventsTests.cs`, `ReviewQueueAndWholeExamTests.cs`, `RRuleExpanderTests.cs`, `StartupSecurityTests.cs`, `StaticSpaServingTests.cs`, `StudyNextEndpointsTests.cs`, `UniversityAttendanceCalculatorTests.cs`, `UniversityEndpointsTests.cs`, `UniversityGradeCalculatorTests.cs`, `VoiceEndpointsTests.cs`, `WebToolsTests.cs`
-- **Frontend (`web/tests/`, 50 suites):** `account-auth-botanical.test.mjs`, `bento-dashboard.test.mjs`, `botanical-tokens.test.mjs`, `calendar-alert-helpers.test.mjs`, `calendar-grid-helpers.test.mjs`, `calendar-notes-botanical.test.mjs`, `chat-composer.test.mjs`, `desktop-chat-mode.test.mjs`, `email-digest-card-helpers.test.mjs`, `email-digest-helpers.test.mjs`, `email-extraction-helpers.test.mjs`, `email-helpers.test.mjs`, `email-proposals.test.mjs`, `email-schedule-helpers.test.mjs`, `error-message.test.mjs`, `explainer-and-svg.test.mjs`, `form-modal-extraction.test.mjs`, `form-primitives.test.mjs`, `ink-engine.test.mjs`, `inline-confirm.test.mjs`, `knowledge-graph.test.mjs`, `learn-harness.test.mjs`, `learn-header-controls.test.mjs`, `learn-mobile-header.test.mjs`, `learning-core.test.mjs`, `markdown-notes.test.mjs`, `markdown-scanning.test.mjs`, `mobile-depth-pager.test.mjs`, `mobile-ui.test.mjs`, `note-citations.test.mjs`, `note-wikilinks.test.mjs`, `notes-client.test.mjs`, `notes-helpers.test.mjs`, `notes-tree-expand.test.mjs`, `notification-preferences.test.mjs`, `notification-routes.test.mjs`, `password-rules.test.mjs`, `proposal-badge-helpers.test.mjs`, `push-helpers.test.mjs`, `push-sw.test.mjs`, `shared-action-helpers.test.mjs`, `shared-date-time.test.mjs`, `shared-dialog-primitives.test.mjs`, `shared-hooks.test.mjs`, `shared-primitives-guard.test.mjs`, `split-view.test.mjs`, `study-generator-modal.test.mjs`, `study-next.test.mjs`, `university-learning-study.test.mjs`, `voice-helpers.test.mjs`
+- **Backend (`api/Atrium.Api.Tests/`, 59 suites):** `AccountAndTokensTests.cs`, `AgentProposalsTests.cs`, `AiConfigAndAttachmentsTests.cs`, `ArtifactTextExtractionTests.cs`, `AttachmentEndpointsTests.cs`, `AuthFlowTests.cs`, `CalendarEndpointsTests.cs`, `CalendarEventTriggerTests.cs`, `ChatEndpointsTests.cs`, `ClientGeneratedIdTests.cs`, `DayEndpointsTests.cs`, `DeadlineTriggerTests.cs`, `EmailChangeExtractionTests.cs`, `EmailDigestTests.cs`, `EmailDigestTriggerTests.cs`, `EmailMailboxTests.cs`, `EmailReadChatTests.cs`, `EmailScheduleCalculatorTests.cs`, `ExamRiskTriggerTests.cs`, `ExamScopeAndReadinessTests.cs`, `ExplainerEndpointsTests.cs`, `FlashcardTests.cs`, `FsrsSchedulerTests.cs`, `HealthEndpointTests.cs`, `HouseholdInvitesAndMembersTests.cs`, `IcsParserTests.cs`, `KnowledgeAndMcpTests.cs`, `KnowledgeGraphExtractionTests.cs`, `KnowledgeGraphServiceTests.cs`, `KnowledgeGraphToolsAndMcpTests.cs`, `LearnHarnessServiceTests.cs`, `LearningAiAndMcpTests.cs`, `LearningEndpointsTests.cs`, `LearnSessionEndpointsTests.cs`, `LinkedNoteEndpointsTests.cs`, `MasteryAndQuizAttemptsTests.cs`, `MigrationModelTests.cs`, `NativeAuthTests.cs`, `NoteEndpointsTests.cs`, `NoteSketchTests.cs`, `NotificationDispatcherTests.cs`, `NotificationScheduleCalculatorTests.cs`, `PlotRunnerTests.cs`, `ProposalNotificationTests.cs`, `PushDeliveryTests.cs`, `QuizTests.cs`, `RecipeEndpointsTests.cs`, `RecurringEventsTests.cs`, `ReviewQueueAndWholeExamTests.cs`, `RRuleExpanderTests.cs`, `StartupSecurityTests.cs`, `StaticSpaServingTests.cs`, `StudyNextEndpointsTests.cs`, `SyncEndpointsTests.cs`, `UniversityAttendanceCalculatorTests.cs`, `UniversityEndpointsTests.cs`, `UniversityGradeCalculatorTests.cs`, `VoiceEndpointsTests.cs`, `WebToolsTests.cs`
+- **Frontend (`web/tests/`, 67 suites):** `account-auth-botanical.test.mjs`, `auth-strategy.test.mjs`, `bento-dashboard.test.mjs`, `botanical-tokens.test.mjs`, `calendar-alert-helpers.test.mjs`, `calendar-grid-helpers.test.mjs`, `calendar-notes-botanical.test.mjs`, `chat-composer.test.mjs`, `desktop-chat-mode.test.mjs`, `email-digest-card-helpers.test.mjs`, `email-digest-helpers.test.mjs`, `email-extraction-helpers.test.mjs`, `email-helpers.test.mjs`, `email-proposals.test.mjs`, `email-schedule-helpers.test.mjs`, `error-message.test.mjs`, `explainer-and-svg.test.mjs`, `form-modal-extraction.test.mjs`, `form-primitives.test.mjs`, `ink-engine.test.mjs`, `inline-confirm.test.mjs`, `knowledge-graph.test.mjs`, `learn-harness.test.mjs`, `learn-header-controls.test.mjs`, `learn-mobile-header.test.mjs`, `learning-core.test.mjs`, `markdown-notes.test.mjs`, `markdown-scanning.test.mjs`, `mobile-depth-pager.test.mjs`, `mobile-targets-config.test.mjs`, `mobile-ui.test.mjs`, `native-auth-strategy.test.mjs`, `note-citations.test.mjs`, `note-wikilinks.test.mjs`, `notes-client.test.mjs`, `notes-helpers.test.mjs`, `notes-tree-expand.test.mjs`, `notification-preferences.test.mjs`, `notification-routes.test.mjs`, `offline-calendar-events.test.mjs`, `offline-conflict-resolution.test.mjs`, `offline-conflict-ui.test.mjs`, `offline-drafts.test.mjs`, `offline-local-mutations.test.mjs`, `offline-mirror-sync.test.mjs`, `offline-outbox.test.mjs`, `offline-recurrence.test.mjs`, `offline-repository.test.mjs`, `offline-scope.test.mjs`, `offline-session-recovery.test.mjs`, `offline-session.test.mjs`, `offline-sync-engine.test.mjs`, `offline-sync-triggers.test.mjs`, `password-rules.test.mjs`, `proposal-badge-helpers.test.mjs`, `push-helpers.test.mjs`, `push-sw.test.mjs`, `shared-action-helpers.test.mjs`, `shared-date-time.test.mjs`, `shared-dialog-primitives.test.mjs`, `shared-hooks.test.mjs`, `shared-primitives-guard.test.mjs`, `split-view.test.mjs`, `study-generator-modal.test.mjs`, `study-next.test.mjs`, `university-learning-study.test.mjs`, `voice-helpers.test.mjs`
 - **Plot Runner (`plot-runner/`):** `test_plot_runner.py`
 - **Repo Scripts (`scripts/`):** `check-docs.test.mjs`, `check-suppressions.test.mjs`
 

@@ -7,6 +7,12 @@ import type {
   UpdatePreferencesPayload,
   UserProfile,
 } from '../../types/atrium';
+import {
+  createWebCookieAuthStrategy,
+  type AuthRefreshOutcome,
+  type AuthTokenStrategy,
+} from './authStrategy.ts';
+import { resolveApiPath } from '../../shared/apiBase.ts';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -43,46 +49,51 @@ export interface CreateInvitePayload {
   invitePath: string;
 }
 
-// Access token is intentionally held in module memory only (never localStorage).
-let memoryAccessToken: string | null = null;
-let inFlightRefresh: Promise<boolean> | null = null;
+// Access token storage and refresh are pluggable so a native (keychain-backed)
+// strategy can replace the web cookie strategy without touching API clients.
+let authStrategy: AuthTokenStrategy = createWebCookieAuthStrategy();
+let inFlightRefresh: Promise<AuthRefreshOutcome> | null = null;
 let unauthorizedHandler: (() => void) | null = null;
+
+export function setAuthStrategy(strategy: AuthTokenStrategy): void {
+  authStrategy = strategy;
+  inFlightRefresh = null;
+}
+
+export function resetAuthStrategy(): void {
+  setAuthStrategy(createWebCookieAuthStrategy());
+}
 
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler;
 }
 
 export function clearAccessToken(): void {
-  memoryAccessToken = null;
+  authStrategy.setAccessToken(null);
 }
 
-export async function refreshAccessToken(): Promise<boolean> {
+async function runRefresh(): Promise<AuthRefreshOutcome> {
   if (inFlightRefresh) return inFlightRefresh;
-
   inFlightRefresh = (async () => {
     try {
-      const res = await fetch('/api/auth/refresh', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'X-Atrium-CSRF': '1',
-        },
-      });
-      if (!res.ok) {
-        memoryAccessToken = null;
-        return false;
-      }
-      const data = (await res.json()) as { accessToken: string };
-      memoryAccessToken = data.accessToken;
-      return true;
-    } catch {
-      return false;
+      return authStrategy.refreshWithOutcome
+        ? await authStrategy.refreshWithOutcome()
+        : (await authStrategy.refresh())
+          ? 'refreshed'
+          : 'rejected';
     } finally {
       inFlightRefresh = null;
     }
   })();
-
   return inFlightRefresh;
+}
+
+export async function refreshAccessTokenWithOutcome(): Promise<AuthRefreshOutcome> {
+  return runRefresh();
+}
+
+export async function refreshAccessToken(): Promise<boolean> {
+  return (await runRefresh()) === 'refreshed';
 }
 
 export async function authenticatedRawFetch(
@@ -95,22 +106,29 @@ export async function authenticatedRawFetch(
   if (options.body && !isFormData && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  if (authenticated && memoryAccessToken) {
-    headers.set('Authorization', `Bearer ${memoryAccessToken}`);
+  if (authenticated) {
+    const accessToken = authStrategy.getAccessToken();
+    if (accessToken) {
+      headers.set('Authorization', `Bearer ${accessToken}`);
+    }
   }
 
-  const response = await fetch(path, {
+  const response = await fetch(resolveApiPath(path), {
     ...options,
     headers,
     credentials: 'same-origin',
   });
 
   if (response.status === 401 && authenticated && retryOn401) {
-    const refreshed = await refreshAccessToken();
-    if (refreshed) {
+    const outcome = await runRefresh();
+    if (outcome === 'refreshed') {
       return authenticatedRawFetch(path, options, { authenticated, retryOn401: false });
     }
-    unauthorizedHandler?.();
+    if (outcome === 'rejected') {
+      unauthorizedHandler?.();
+    }
+    // Unreachable server: keep the local session and surface the 401 to callers
+    // (mirror read-through and sync retry handle it without clearing local data).
   }
 
   if (!response.ok) {
@@ -171,7 +189,7 @@ export async function setupOwner(payload: {
     { method: 'POST', body: JSON.stringify(payload) },
     { authenticated: false },
   );
-  memoryAccessToken = res.accessToken;
+  authStrategy.setAccessToken(res.accessToken);
   return res;
 }
 
@@ -179,12 +197,13 @@ export async function login(payload: {
   identifier: string;
   password: string;
 }): Promise<AuthSessionPayload> {
-  const res = await apiFetch<AuthSessionPayload>(
-    '/api/auth/login',
+  const res = await apiFetch<AuthSessionPayload & { refreshToken?: string }>(
+    authStrategy.loginPath ?? '/api/auth/login',
     { method: 'POST', body: JSON.stringify(payload) },
     { authenticated: false },
   );
-  memoryAccessToken = res.accessToken;
+  await authStrategy.onSessionEstablished?.(res);
+  authStrategy.setAccessToken(res.accessToken);
   return res;
 }
 
@@ -200,22 +219,12 @@ export async function registerWithInvite(payload: {
     { method: 'POST', body: JSON.stringify(payload) },
     { authenticated: false },
   );
-  memoryAccessToken = res.accessToken;
+  authStrategy.setAccessToken(res.accessToken);
   return res;
 }
 
 export async function logout(): Promise<void> {
-  try {
-    await fetch('/api/auth/logout', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        'X-Atrium-CSRF': '1',
-      },
-    });
-  } finally {
-    memoryAccessToken = null;
-  }
+  await authStrategy.logout();
 }
 
 export async function getAccountMe(): Promise<AccountMePayload> {

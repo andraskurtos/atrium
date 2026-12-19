@@ -29,6 +29,7 @@ import {
   getCourseExamReadiness,
 } from '../learning/learningClient';
 import { ExamScopeModal } from './ExamScopeModal';
+import { OfflineFeatureGate } from '../offline/OfflineFeatureGate';
 import { CourseFormModal } from './CourseFormModal';
 import { ActivityFormModal } from './ActivityFormModal';
 import { ItemFormModal } from './ItemFormModal';
@@ -1400,6 +1401,7 @@ export function UniversityPage({
   })();
 
   return (
+    <OfflineFeatureGate feature="university">
     <div
       className="dashboard-container university-page-container"
       data-uni-mobile-tab={mobileSubTab}
@@ -3515,5 +3517,6 @@ export function UniversityPage({
         onClose={() => setMobileSheet(null)}
       />
     </div>
+    </OfflineFeatureGate>
   );
 }

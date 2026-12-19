@@ -54,7 +54,12 @@ public sealed record CalendarEventDto(
     bool HasNote = false,
     int ArtifactCount = 0,
     bool Alert = false,
-    int AlertLeadTime = 30);
+    int AlertLeadTime = 30,
+    int Version = 1);
+
+public sealed record CalendarEventConflictResponse(
+    string Error,
+    CalendarEventDto CurrentEvent);
 
 public sealed record CreateEventRequest(
     Guid? CalendarId,
@@ -69,7 +74,8 @@ public sealed record CreateEventRequest(
     string? RecurrenceRule = null,
     string? Source = null,
     bool Alert = false,
-    int AlertLeadTime = 30);
+    int AlertLeadTime = 30,
+    Guid? Id = null);
 
 public sealed record UpdateEventRequest(
     Guid CalendarId,
@@ -85,7 +91,8 @@ public sealed record UpdateEventRequest(
     string? Scope = null,
     DateTimeOffset? OccurrenceStartAt = null,
     bool Alert = false,
-    int AlertLeadTime = 30);
+    int AlertLeadTime = 30,
+    int? ExpectedVersion = null);
 
 public sealed record IcsImportResponse(
     CalendarDto Calendar,

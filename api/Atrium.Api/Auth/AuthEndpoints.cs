@@ -101,53 +101,28 @@ public static class AuthEndpoints
             IOptions<AuthOptions> authOptions,
             CancellationToken ct) =>
         {
-            var identifier = (request.Identifier ?? string.Empty).Trim().TrimStart('@').ToLowerInvariant();
-            if (string.IsNullOrWhiteSpace(identifier) || string.IsNullOrEmpty(request.Password))
+            var outcome = await AuthenticateAndCreateSessionAsync(
+                request,
+                httpContext,
+                db,
+                passwordHasher,
+                jwtService,
+                authOptions.Value,
+                ct);
+
+            if (outcome is LoginOutcome.Failure loginFailure)
             {
-                return Results.Json(new { error = "Invalid credentials." }, statusCode: StatusCodes.Status401Unauthorized);
+                return Results.Json(new { error = loginFailure.Error }, statusCode: StatusCodes.Status401Unauthorized);
             }
 
-            var user = await db.Users
-                .Include(u => u.Preferences)
-                .FirstOrDefaultAsync(u => u.Username == identifier || u.Email == identifier, ct);
-
-            if (user is null || !user.IsActive)
-            {
-                return Results.Json(new { error = "Invalid credentials." }, statusCode: StatusCodes.Status401Unauthorized);
-            }
-
-            var verify = passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password);
-            if (verify == PasswordVerificationResult.Failed)
-            {
-                return Results.Json(new { error = "Invalid credentials." }, statusCode: StatusCodes.Status401Unauthorized);
-            }
-
-            var now = DateTimeOffset.UtcNow;
-            if (verify == PasswordVerificationResult.SuccessRehashNeeded)
-            {
-                user.PasswordHash = passwordHasher.HashPassword(user, request.Password);
-                user.UpdatedAt = now;
-            }
-
-            var prefs = user.Preferences;
-            if (prefs is null)
-            {
-                prefs = CreateDefaultPreferences(user.Id);
-                db.UserPreferences.Add(prefs);
-            }
-
-            var (session, rawRefresh) = CreateRefreshSession(user.Id, httpContext, now, authOptions.Value);
-            db.RefreshSessions.Add(session);
-            await db.SaveChangesAsync(ct);
-
-            var (accessToken, accessExpiresAt) = jwtService.CreateAccessToken(user, session.Id);
-            RefreshCookieHelper.AppendRefreshCookie(httpContext, rawRefresh, session.ExpiresAt);
+            var login = (LoginOutcome.Success)outcome;
+            RefreshCookieHelper.AppendRefreshCookie(httpContext, login.RawRefreshToken, login.Session.ExpiresAt);
 
             return Results.Ok(new AuthSessionResponse(
-                accessToken,
-                accessExpiresAt,
-                AuthMappings.ToUserDto(user),
-                AuthMappings.ToPreferencesDto(prefs)));
+                login.AccessToken,
+                login.AccessExpiresAt,
+                AuthMappings.ToUserDto(login.User),
+                AuthMappings.ToPreferencesDto(login.Preferences)));
         });
 
         group.MapPost("/register", async (
@@ -274,91 +249,24 @@ public static class AuthEndpoints
                 return Results.Json(new { error = "No active session." }, statusCode: StatusCodes.Status401Unauthorized);
             }
 
-            var now = DateTimeOffset.UtcNow;
-            var tokenHash = TokenCrypto.Sha256Hex(rawToken);
-            var existing = await db.RefreshSessions
-                .Include(s => s.User)
-                .FirstOrDefaultAsync(s => s.TokenHash == tokenHash, ct);
+            var outcome = await RotateRefreshSessionAsync(
+                rawToken,
+                httpContext,
+                db,
+                jwtService,
+                authOptions.Value,
+                clearCookiesOnFailure: true,
+                ct);
 
-            if (existing is null)
+            if (outcome is RefreshOutcome.Failure refreshFailure)
             {
-                RefreshCookieHelper.ClearRefreshCookie(httpContext);
-                return Results.Json(new { error = "Invalid session." }, statusCode: StatusCodes.Status401Unauthorized);
+                return Results.Json(new { error = refreshFailure.Error }, statusCode: StatusCodes.Status401Unauthorized);
             }
 
-            // Reuse detection: presenting an already-rotated/revoked token compromises the whole family.
-            if (existing.RevokedAt is not null)
-            {
-                var familySessions = await db.RefreshSessions
-                    .Where(s => s.FamilyId == existing.FamilyId && s.RevokedAt == null)
-                    .ToListAsync(ct);
+            var refreshed = (RefreshOutcome.Success)outcome;
+            RefreshCookieHelper.AppendRefreshCookie(httpContext, refreshed.NextRawToken, refreshed.NextSession.ExpiresAt);
 
-                foreach (var active in familySessions)
-                {
-                    active.RevokedAt = now;
-                }
-
-                await db.SaveChangesAsync(ct);
-                RefreshCookieHelper.ClearRefreshCookie(httpContext);
-                return Results.Json(new { error = "Session invalidated due to token reuse." }, statusCode: StatusCodes.Status401Unauthorized);
-            }
-
-            if (existing.ExpiresAt <= now || !existing.User.IsActive)
-            {
-                existing.RevokedAt = now;
-                await db.SaveChangesAsync(ct);
-                RefreshCookieHelper.ClearRefreshCookie(httpContext);
-                return Results.Json(new { error = "Session expired or account inactive." }, statusCode: StatusCodes.Status401Unauthorized);
-            }
-
-            var opts = authOptions.Value;
-            var slidingExpiry = now.AddDays(opts.RefreshSlidingDays);
-            var absoluteExpiry = existing.FamilyCreatedAt.AddDays(opts.RefreshAbsoluteDays);
-            var nextExpiry = slidingExpiry < absoluteExpiry ? slidingExpiry : absoluteExpiry;
-
-            var nextRawToken = TokenCrypto.GenerateOpaqueToken(32);
-            var nextSession = new RefreshSession
-            {
-                Id = Guid.NewGuid(),
-                UserId = existing.UserId,
-                FamilyId = existing.FamilyId,
-                FamilyCreatedAt = existing.FamilyCreatedAt,
-                TokenHash = TokenCrypto.Sha256Hex(nextRawToken),
-                DeviceLabel = TokenCrypto.ParseDeviceLabel(httpContext.Request.Headers.UserAgent.ToString()),
-                IpAddress = TokenCrypto.GetClientIp(httpContext),
-                CreatedAt = now,
-                LastActiveAt = now,
-                ExpiresAt = nextExpiry,
-            };
-
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
-
-            var rotated = await db.RefreshSessions
-                .Where(s => s.Id == existing.Id && s.RevokedAt == null)
-                .ExecuteUpdateAsync(
-                    setters => setters
-                        .SetProperty(s => s.RevokedAt, now)
-                        .SetProperty(s => s.ReplacedBySessionId, nextSession.Id),
-                    ct);
-
-            if (rotated != 1)
-            {
-                await db.RefreshSessions
-                    .Where(s => s.FamilyId == existing.FamilyId && s.RevokedAt == null)
-                    .ExecuteUpdateAsync(setters => setters.SetProperty(s => s.RevokedAt, now), ct);
-                await tx.CommitAsync(ct);
-                RefreshCookieHelper.ClearRefreshCookie(httpContext);
-                return Results.Json(new { error = "Session invalidated due to token reuse." }, statusCode: StatusCodes.Status401Unauthorized);
-            }
-
-            db.RefreshSessions.Add(nextSession);
-            await db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
-
-            var (accessToken, accessExpiresAt) = jwtService.CreateAccessToken(existing.User, nextSession.Id);
-            RefreshCookieHelper.AppendRefreshCookie(httpContext, nextRawToken, nextSession.ExpiresAt);
-
-            return Results.Ok(new RefreshResponse(accessToken, accessExpiresAt));
+            return Results.Ok(refreshed.Response);
         });
 
         group.MapPost("/logout", async (
@@ -386,6 +294,285 @@ public static class AuthEndpoints
             RefreshCookieHelper.ClearRefreshCookie(httpContext);
             return Results.NoContent();
         });
+
+        group.MapPost("/native/login", async (
+            LoginRequest request,
+            HttpContext httpContext,
+            AppDbContext db,
+            IPasswordHasher<User> passwordHasher,
+            JwtTokenService jwtService,
+            IOptions<AuthOptions> authOptions,
+            CancellationToken ct) =>
+        {
+            var outcome = await AuthenticateAndCreateSessionAsync(
+                request,
+                httpContext,
+                db,
+                passwordHasher,
+                jwtService,
+                authOptions.Value,
+                ct);
+
+            if (outcome is LoginOutcome.Failure nativeLoginFailure)
+            {
+                return Results.Json(new { error = nativeLoginFailure.Error }, statusCode: StatusCodes.Status401Unauthorized);
+            }
+
+            var nativeLogin = (LoginOutcome.Success)outcome;
+            return Results.Ok(new NativeSessionResponse(
+                nativeLogin.AccessToken,
+                nativeLogin.AccessExpiresAt,
+                nativeLogin.RawRefreshToken,
+                nativeLogin.Session.ExpiresAt,
+                AuthMappings.ToUserDto(nativeLogin.User),
+                AuthMappings.ToPreferencesDto(nativeLogin.Preferences)));
+        });
+
+        group.MapPost("/native/refresh", async (
+            NativeRefreshRequest request,
+            HttpContext httpContext,
+            AppDbContext db,
+            JwtTokenService jwtService,
+            IOptions<AuthOptions> authOptions,
+            CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.RefreshToken))
+            {
+                return Results.Json(new { error = "No active session." }, statusCode: StatusCodes.Status401Unauthorized);
+            }
+
+            var outcome = await RotateRefreshSessionAsync(
+                request.RefreshToken,
+                httpContext,
+                db,
+                jwtService,
+                authOptions.Value,
+                clearCookiesOnFailure: false,
+                ct);
+
+            if (outcome is RefreshOutcome.Failure nativeRefreshFailure)
+            {
+                return Results.Json(new { error = nativeRefreshFailure.Error }, statusCode: StatusCodes.Status401Unauthorized);
+            }
+
+            var nativeRefresh = (RefreshOutcome.Success)outcome;
+            return Results.Ok(new NativeRefreshResponse(
+                nativeRefresh.Response.AccessToken,
+                nativeRefresh.Response.ExpiresAt,
+                nativeRefresh.NextRawToken,
+                nativeRefresh.NextSession.ExpiresAt));
+        });
+
+        group.MapPost("/native/logout", async (
+            NativeLogoutRequest request,
+            AppDbContext db,
+            CancellationToken ct) =>
+        {
+            var rawToken = request.RefreshToken;
+            if (!string.IsNullOrWhiteSpace(rawToken))
+            {
+                var now = DateTimeOffset.UtcNow;
+                var tokenHash = TokenCrypto.Sha256Hex(rawToken);
+                var session = await db.RefreshSessions
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(s => s.TokenHash == tokenHash, ct);
+                if (session is not null)
+                {
+                    await db.RefreshSessions
+                        .Where(s => s.FamilyId == session.FamilyId && s.RevokedAt == null)
+                        .ExecuteUpdateAsync(setters => setters.SetProperty(s => s.RevokedAt, now), ct);
+                }
+            }
+
+            return Results.NoContent();
+        });
+    }
+
+    private abstract record LoginOutcome
+    {
+        public sealed record Success(
+            User User,
+            UserPreferences Preferences,
+            RefreshSession Session,
+            string RawRefreshToken,
+            string AccessToken,
+            DateTimeOffset AccessExpiresAt) : LoginOutcome;
+
+        public sealed record Failure(string Error) : LoginOutcome;
+    }
+
+    private abstract record RefreshOutcome
+    {
+        public sealed record Success(
+            RefreshResponse Response,
+            RefreshSession NextSession,
+            string NextRawToken) : RefreshOutcome;
+
+        public sealed record Failure(string Error) : RefreshOutcome;
+    }
+
+    private static async Task<LoginOutcome> AuthenticateAndCreateSessionAsync(
+        LoginRequest request,
+        HttpContext httpContext,
+        AppDbContext db,
+        IPasswordHasher<User> passwordHasher,
+        JwtTokenService jwtService,
+        AuthOptions opts,
+        CancellationToken ct)
+    {
+        var identifier = (request.Identifier ?? string.Empty).Trim().TrimStart('@').ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(identifier) || string.IsNullOrEmpty(request.Password))
+        {
+            return new LoginOutcome.Failure("Invalid credentials.");
+        }
+
+        var user = await db.Users
+            .Include(u => u.Preferences)
+            .FirstOrDefaultAsync(u => u.Username == identifier || u.Email == identifier, ct);
+
+        if (user is null || !user.IsActive)
+        {
+            return new LoginOutcome.Failure("Invalid credentials.");
+        }
+
+        var verify = passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password);
+        if (verify == PasswordVerificationResult.Failed)
+        {
+            return new LoginOutcome.Failure("Invalid credentials.");
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        if (verify == PasswordVerificationResult.SuccessRehashNeeded)
+        {
+            user.PasswordHash = passwordHasher.HashPassword(user, request.Password);
+            user.UpdatedAt = now;
+        }
+
+        var prefs = user.Preferences;
+        if (prefs is null)
+        {
+            prefs = CreateDefaultPreferences(user.Id);
+            db.UserPreferences.Add(prefs);
+        }
+
+        var (session, rawRefresh) = CreateRefreshSession(user.Id, httpContext, now, opts);
+        db.RefreshSessions.Add(session);
+        await db.SaveChangesAsync(ct);
+
+        var (accessToken, accessExpiresAt) = jwtService.CreateAccessToken(user, session.Id);
+        return new LoginOutcome.Success(user, prefs, session, rawRefresh, accessToken, accessExpiresAt);
+    }
+
+    private static async Task<RefreshOutcome> RotateRefreshSessionAsync(
+        string rawToken,
+        HttpContext httpContext,
+        AppDbContext db,
+        JwtTokenService jwtService,
+        AuthOptions opts,
+        bool clearCookiesOnFailure,
+        CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var tokenHash = TokenCrypto.Sha256Hex(rawToken);
+        var existing = await db.RefreshSessions
+            .Include(s => s.User)
+            .FirstOrDefaultAsync(s => s.TokenHash == tokenHash, ct);
+
+        if (existing is null)
+        {
+            if (clearCookiesOnFailure)
+            {
+                RefreshCookieHelper.ClearRefreshCookie(httpContext);
+            }
+
+            return new RefreshOutcome.Failure("Invalid session.");
+        }
+
+        // Reuse detection: presenting an already-rotated/revoked token compromises the whole family.
+        if (existing.RevokedAt is not null)
+        {
+            var familySessions = await db.RefreshSessions
+                .Where(s => s.FamilyId == existing.FamilyId && s.RevokedAt == null)
+                .ToListAsync(ct);
+
+            foreach (var active in familySessions)
+            {
+                active.RevokedAt = now;
+            }
+
+            await db.SaveChangesAsync(ct);
+            if (clearCookiesOnFailure)
+            {
+                RefreshCookieHelper.ClearRefreshCookie(httpContext);
+            }
+
+            return new RefreshOutcome.Failure("Session invalidated due to token reuse.");
+        }
+
+        if (existing.ExpiresAt <= now || !existing.User.IsActive)
+        {
+            existing.RevokedAt = now;
+            await db.SaveChangesAsync(ct);
+            if (clearCookiesOnFailure)
+            {
+                RefreshCookieHelper.ClearRefreshCookie(httpContext);
+            }
+
+            return new RefreshOutcome.Failure("Session expired or account inactive.");
+        }
+
+        var slidingExpiry = now.AddDays(opts.RefreshSlidingDays);
+        var absoluteExpiry = existing.FamilyCreatedAt.AddDays(opts.RefreshAbsoluteDays);
+        var nextExpiry = slidingExpiry < absoluteExpiry ? slidingExpiry : absoluteExpiry;
+
+        var nextRawToken = TokenCrypto.GenerateOpaqueToken(32);
+        var nextSession = new RefreshSession
+        {
+            Id = Guid.NewGuid(),
+            UserId = existing.UserId,
+            FamilyId = existing.FamilyId,
+            FamilyCreatedAt = existing.FamilyCreatedAt,
+            TokenHash = TokenCrypto.Sha256Hex(nextRawToken),
+            DeviceLabel = TokenCrypto.ParseDeviceLabel(httpContext.Request.Headers.UserAgent.ToString()),
+            IpAddress = TokenCrypto.GetClientIp(httpContext),
+            CreatedAt = now,
+            LastActiveAt = now,
+            ExpiresAt = nextExpiry,
+        };
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        var rotated = await db.RefreshSessions
+            .Where(s => s.Id == existing.Id && s.RevokedAt == null)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(s => s.RevokedAt, now)
+                    .SetProperty(s => s.ReplacedBySessionId, nextSession.Id),
+                ct);
+
+        if (rotated != 1)
+        {
+            await db.RefreshSessions
+                .Where(s => s.FamilyId == existing.FamilyId && s.RevokedAt == null)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(s => s.RevokedAt, now), ct);
+            await tx.CommitAsync(ct);
+            if (clearCookiesOnFailure)
+            {
+                RefreshCookieHelper.ClearRefreshCookie(httpContext);
+            }
+
+            return new RefreshOutcome.Failure("Session invalidated due to token reuse.");
+        }
+
+        db.RefreshSessions.Add(nextSession);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        var (accessToken, accessExpiresAt) = jwtService.CreateAccessToken(existing.User, nextSession.Id);
+        return new RefreshOutcome.Success(
+            new RefreshResponse(accessToken, accessExpiresAt),
+            nextSession,
+            nextRawToken);
     }
 
     private static string? ValidateRegistrationFields(

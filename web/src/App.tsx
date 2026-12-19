@@ -54,6 +54,41 @@ import {
   toDateKey,
 } from './data/mockData';
 import { useApiHealth } from './shared/hooks/useApiHealth';
+import { OfflineBanner } from './features/offline/OfflineBanner';
+import {
+  OfflineStatusProvider,
+  useOfflineStatus,
+} from './features/offline/OfflineStatus';
+import { OfflineFeatureGate } from './features/offline/OfflineFeatureGate';
+import {
+  needsConnectionMessage,
+  shouldExitOfflineMirror,
+} from './features/offline/offlineScope';
+import {
+  decideOfflineBoot,
+  offlineProfileFromMarker,
+} from './features/offline/sessionMarker';
+import { useOfflineSyncStatus } from './features/offline/useOfflineSyncStatus';
+import { bindSyncTriggers } from './features/offline/syncTriggers';
+import { ConflictResolutionDialog } from './features/offline/ConflictResolutionDialog';
+import { useConflictResolutionDialog } from './features/offline/useConflictResolutionDialog';
+import { entityIdsFromKeys } from './features/offline/conflicts';
+import {
+  clearOfflineUserData,
+  completeOfflineSignIn,
+  exitOfflineMirrorSession,
+  getOfflineSyncTriggerController,
+  handleOfflineSessionExpiry,
+  inspectOfflineMirrorAvailability,
+  loadOfflineMirrorSession,
+  readOfflineLastSyncedAt,
+  reconcileLegacyNotesDraftForActiveUser,
+  refreshOfflineSyncStatus,
+  requestOfflineSyncNow,
+  setActiveOfflineUser,
+  setOfflineMirrorSession,
+} from './features/offline/runtime';
+import { sessionRecoveryNotice } from './features/offline/sessionRecovery';
 import { useIsMobileViewport } from './shared/hooks/useIsMobileViewport';
 import { useTheme } from './shared/hooks/useTheme';
 import { useVisualViewport } from './shared/hooks/useVisualViewport';
@@ -72,7 +107,7 @@ import {
   listSessions,
   listTokens,
   logout,
-  refreshAccessToken,
+  refreshAccessTokenWithOutcome,
   revokeInvite,
   revokeOtherSessions,
   revokeSession,
@@ -155,6 +190,7 @@ import type {
   AccountPreferences,
   AgentToken,
   AiConfig,
+  ApiState,
   VoiceConfig,
   AppView,
   CalendarEvent,
@@ -263,17 +299,49 @@ function buildTodayFetchRange(today: Date): {
   };
 }
 
-export function App() {
-  const today = useMemo(() => new Date(), []);
-  const todayKey = useMemo(() => toDateKey(today), [today]);
-  const todayYear = today.getFullYear();
+interface AppContentProps {
+  apiState: ApiState;
+  apiLabel: string;
+  lastChecked: string;
+  refreshHealth: () => void;
+  offlineSession: boolean;
+  setOfflineSession: (active: boolean) => void;
+}
 
+export function App() {
   const {
     apiState,
     label: apiLabel,
     lastChecked,
     refresh: refreshHealth,
   } = useApiHealth();
+  const [offlineSession, setOfflineSession] = useState(false);
+  return (
+    <OfflineStatusProvider apiState={apiState} offlineSession={offlineSession}>
+      <AppContent
+        apiState={apiState}
+        apiLabel={apiLabel}
+        lastChecked={lastChecked}
+        refreshHealth={refreshHealth}
+        offlineSession={offlineSession}
+        setOfflineSession={setOfflineSession}
+      />
+    </OfflineStatusProvider>
+  );
+}
+
+function AppContent({
+  apiState,
+  apiLabel,
+  lastChecked,
+  refreshHealth,
+  offlineSession,
+  setOfflineSession,
+}: AppContentProps) {
+  const today = useMemo(() => new Date(), []);
+  const todayKey = useMemo(() => toDateKey(today), [today]);
+  const todayYear = today.getFullYear();
+
   const { theme, setTheme, cycleTheme } = useTheme();
   const { isKeyboardOpen } = useVisualViewport();
 
@@ -281,6 +349,18 @@ export function App() {
   const [initialized, setInitialized] = useState(true);
   const [initialInviteCode] = useState(readInviteCodeFromHash);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [mirrorLastSyncedAt, setMirrorLastSyncedAt] = useState<string | null>(null);
+  const [sessionExpiredNotice, setSessionExpiredNotice] = useState<string | null>(null);
+  const offlineSyncStatus = useOfflineSyncStatus();
+  const pendingEventIds = useMemo(
+    () => entityIdsFromKeys(offlineSyncStatus.pendingEntityKeys, 'calendarEvent'),
+    [offlineSyncStatus.pendingEntityKeys],
+  );
+  const conflictedEventIds = useMemo(
+    () => entityIdsFromKeys(offlineSyncStatus.conflictedEntityKeys, 'calendarEvent'),
+    [offlineSyncStatus.conflictedEntityKeys],
+  );
+  const { isOffline: offlineScopeActive } = useOfflineStatus();
   const [preferences, setPreferences] = useState<AccountPreferences>({
     theme: 'system',
     weekStartsOn: 'monday',
@@ -365,8 +445,15 @@ export function App() {
     setAnnouncement(message);
   }, []);
 
+  const { conflictDialog, openConflictDialog, closeConflictDialog } =
+    useConflictResolutionDialog(announce);
+
   const clearAuthState = useCallback(() => {
     clearAccessToken();
+    setActiveOfflineUser(null);
+    setOfflineMirrorSession(false);
+    setOfflineSession(false);
+    setMirrorLastSyncedAt(null);
     dayRequestSeqRef.current += 1;
     pendingNoteSavesRef.current.clear();
     setProfile(null);
@@ -395,7 +482,7 @@ export function App() {
     setLearnPickerInitialScope(null);
     setLearnPickerInitialTitle(null);
     setIsCommandOpen(false);
-  }, []);
+  }, [setOfflineSession]);
 
   const loadDayData = useCallback(async (targetDateKey: string) => {
     const seq = ++dayRequestSeqRef.current;
@@ -484,6 +571,10 @@ export function App() {
     },
     [today, todayYear],
   );
+
+  const handleCalendarConflictResolved = useCallback(async () => {
+    await reloadEvents().catch(() => undefined);
+  }, [reloadEvents]);
 
   const loadCalendarData = useCallback(
     async (targetYear = calendarViewYearRef.current) => {
@@ -577,54 +668,210 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    setUnauthorizedHandler(clearAuthState);
+    setUnauthorizedHandler(() => {
+      void (async () => {
+        try {
+          const recovery = await handleOfflineSessionExpiry('rejected');
+          if (recovery.action === 'prompt-relogin') {
+            setSessionExpiredNotice(sessionRecoveryNotice(recovery));
+          }
+        } finally {
+          // Non-destructive: clears in-memory auth state only; the user's
+          // mirror, outbox, cursor, and session marker stay intact.
+          clearAuthState();
+        }
+      })();
+    });
     return () => setUnauthorizedHandler(null);
   }, [clearAuthState]);
+
+  const bootFromOfflineMirror = useCallback(async (): Promise<boolean> => {
+    const session = await loadOfflineMirrorSession();
+    if (!session) return false;
+    setOfflineSession(true);
+    setSessionExpiredNotice(null);
+    setMirrorLastSyncedAt(session.lastSyncedAt);
+    await reconcileLegacyNotesDraftForActiveUser(session.marker.userId);
+    setProfile(offlineProfileFromMarker(session.marker));
+    try {
+      await loadCalendarData();
+    } catch {
+      // Calendar mirror may be empty; other views still work from the mirror.
+    }
+    return true;
+  }, [loadCalendarData, setOfflineSession]);
 
   useEffect(() => {
     let active = true;
     void (async () => {
+      let sessionValid = false;
+      let authRejected = false;
+      let serverReachable = false;
       try {
         const status = await getAuthStatus();
+        serverReachable = true;
         if (!active) return;
         setInitialized(status.initialized);
 
         if (status.initialized) {
-          const refreshed = await refreshAccessToken();
-          if (refreshed && active) {
-            const me = await getAccountMe();
-            if (!active) return;
-            setProfile(me.user);
-            setPreferences(me.preferences);
-            setTheme(me.preferences.theme);
-            await Promise.all([
-              loadAccountSecurityData(me.user.role),
-              loadUniversityData()
-                .catch(() => undefined)
-                .then(() => loadCalendarData()),
-              loadLearningCurriculums().catch(() => undefined),
-              loadPendingProposals(),
-            ]);
+          const outcome = await refreshAccessTokenWithOutcome();
+          if (!active) return;
+          if (outcome === 'refreshed') {
+            try {
+              const me = await getAccountMe();
+              if (!active) return;
+              sessionValid = true;
+              try {
+                await completeOfflineSignIn(me.user);
+              } catch {
+                // Storage/sync recovery is best-effort; never block a valid session.
+                setActiveOfflineUser(me.user.id);
+                setOfflineMirrorSession(false);
+                setOfflineSession(false);
+              }
+              if (!active) return;
+              setOfflineMirrorSession(false);
+              setOfflineSession(false);
+              setSessionExpiredNotice(null);
+              await reconcileLegacyNotesDraftForActiveUser(me.user.id);
+              if (!active) return;
+              setProfile(me.user);
+              setPreferences(me.preferences);
+              setTheme(me.preferences.theme);
+              setMirrorLastSyncedAt(await readOfflineLastSyncedAt(me.user.id));
+              await Promise.all([
+                loadAccountSecurityData(me.user.role),
+                loadUniversityData()
+                  .catch(() => undefined)
+                  .then(() => loadCalendarData()),
+                loadLearningCurriculums().catch(() => undefined),
+                loadPendingProposals(),
+              ]);
+            } catch {
+              // Session verification failed mid-boot; try the local mirror below.
+            }
+          } else if (outcome === 'rejected') {
+            authRejected = true;
+          } else {
+            serverReachable = false;
           }
         }
       } catch {
-        // API offline or unauthenticated; AuthScreen handles retry
-      } finally {
-        if (active) setAuthBooting(false);
+        // Server unreachable; try the local mirror below.
       }
+
+      if (active && !sessionValid) {
+        const availability = await inspectOfflineMirrorAvailability().catch(
+          () => ({ marker: null, mirrorHasData: false }),
+        );
+        const mode = decideOfflineBoot({
+          sessionValid,
+          serverReachable,
+          marker: availability.marker,
+          mirrorHasData: availability.mirrorHasData,
+        });
+        if (mode === 'offline-mirror') {
+          try {
+            await bootFromOfflineMirror();
+          } catch {
+            // No usable mirror; AuthScreen handles retry.
+          }
+        } else if (mode === 'signed-out' && authRejected) {
+          try {
+            const recovery = await handleOfflineSessionExpiry('rejected');
+            if (active && recovery.action === 'prompt-relogin') {
+              setSessionExpiredNotice(sessionRecoveryNotice(recovery));
+            }
+          } catch {
+            // No usable local state to preserve; AuthScreen still shows sign-in.
+          }
+        }
+      }
+      if (active) setAuthBooting(false);
     })();
 
     return () => {
       active = false;
     };
   }, [
+    bootFromOfflineMirror,
     loadAccountSecurityData,
     loadCalendarData,
     loadLearningCurriculums,
     loadPendingProposals,
     loadUniversityData,
+    setOfflineSession,
     setTheme,
   ]);
+
+  const offlineExitInFlightRef = useRef(false);
+  useEffect(() => {
+    if (!profile || !shouldExitOfflineMirror(apiState, offlineSession)) return;
+    if (offlineExitInFlightRef.current) return;
+    offlineExitInFlightRef.current = true;
+    let active = true;
+    void (async () => {
+      try {
+        const outcome = await refreshAccessTokenWithOutcome();
+        if (outcome !== 'refreshed') return;
+        const me = await getAccountMe();
+        if (!active) return;
+        const exited = await exitOfflineMirrorSession();
+        if (!exited) return;
+        setOfflineSession(false);
+        setSessionExpiredNotice(null);
+        await reconcileLegacyNotesDraftForActiveUser(me.user.id);
+        if (!active) return;
+        setProfile(me.user);
+        setPreferences(me.preferences);
+        setTheme(me.preferences.theme);
+        setMirrorLastSyncedAt(await readOfflineLastSyncedAt(me.user.id));
+        await Promise.all([
+          loadAccountSecurityData(me.user.role),
+          loadUniversityData()
+            .catch(() => undefined)
+            .then(() => loadCalendarData()),
+          loadLearningCurriculums().catch(() => undefined),
+          loadPendingProposals(),
+        ]);
+      } catch {
+        // Stay in mirror mode; the next health recovery retries the handoff.
+      } finally {
+        offlineExitInFlightRef.current = false;
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [
+    apiState,
+    offlineSession,
+    profile,
+    loadAccountSecurityData,
+    loadCalendarData,
+    loadLearningCurriculums,
+    loadPendingProposals,
+    loadUniversityData,
+    setOfflineSession,
+    setTheme,
+  ]);
+
+  useEffect(() => {
+    if (!profile) return;
+    const controller = getOfflineSyncTriggerController();
+    void refreshOfflineSyncStatus();
+    if (!offlineSession) {
+      void controller.trigger('boot');
+    }
+    let unbind: () => void = () => undefined;
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      unbind = bindSyncTriggers(controller, {
+        windowTarget: window,
+        documentTarget: document,
+      });
+    }
+    return () => unbind();
+  }, [profile, offlineSession]);
 
   useEffect(() => {
     if (!announcement) return;
@@ -634,8 +881,17 @@ export function App() {
 
   useEffect(() => {
     if (!profile) return;
+    if (offlineSession) {
+      dayRequestSeqRef.current += 1;
+      setDayItems([]);
+      setDayNote(null);
+      setDayLoadedDateKey(null);
+      setDayLoading(false);
+      setDayLoadError(null);
+      return;
+    }
     void loadDayData(selectedDateKey);
-  }, [loadDayData, profile, selectedDateKey]);
+  }, [loadDayData, offlineSession, profile, selectedDateKey]);
 
   useEffect(() => {
     const handleHashChange = () => {
@@ -748,6 +1004,19 @@ export function App() {
 
   const handleAuthenticated = async (session: AuthSessionPayload) => {
     setInitialized(true);
+    try {
+      await completeOfflineSignIn(session.user);
+    } catch {
+      // Storage/sync recovery is best-effort; never block a successful login.
+      setActiveOfflineUser(session.user.id);
+      setOfflineMirrorSession(false);
+      setOfflineSession(false);
+    }
+    setSessionExpiredNotice(null);
+    await reconcileLegacyNotesDraftForActiveUser(session.user.id).catch(
+      () => undefined,
+    );
+    void refreshOfflineSyncStatus();
     setProfile(session.user);
     setPreferences(session.preferences);
     setTheme(session.preferences.theme);
@@ -782,9 +1051,21 @@ export function App() {
   const handleSignOut = async () => {
     const signingOutUserId = profile?.id ?? '';
     signedOutNotesUserIdRef.current = signingOutUserId;
-    await logout();
+    setSessionExpiredNotice(null);
+    try {
+      await logout();
+    } catch {
+      // Offline sign-out: still clear local auth and mirror state below.
+    }
     clearNotesDraft(signingOutUserId);
     clearAuthState();
+    if (signingOutUserId) {
+      try {
+        await clearOfflineUserData(signingOutUserId);
+      } catch {
+        // Partition cleanup is best-effort.
+      }
+    }
     announce('Signed out');
   };
 
@@ -1170,6 +1451,10 @@ export function App() {
 
   const handleOpenLearnPicker = useCallback(
     (initialScope?: Partial<LearnScope>, initialTitle?: string | null) => {
+      if (offlineScopeActive) {
+        announce(needsConnectionMessage('learn'));
+        return;
+      }
       if (!isAiConfigured) {
         announce('Configure AI Assistant in Account settings first');
         return;
@@ -1178,7 +1463,7 @@ export function App() {
       setLearnPickerInitialTitle(initialTitle ?? null);
       setLearnPickerOpen(true);
     },
-    [announce, isAiConfigured],
+    [announce, isAiConfigured, offlineScopeActive],
   );
 
   const handleOpenLearnSession = useCallback(
@@ -1197,6 +1482,10 @@ export function App() {
 
   const handleStartLearnDirect = useCallback(
     async (scope: LearnScope, title?: string, autoPrompt?: string) => {
+      if (offlineScopeActive) {
+        announce(needsConnectionMessage('learn'));
+        return;
+      }
       if (!isAiConfigured) {
         announce('Configure AI Assistant in Account settings first');
         return;
@@ -1218,7 +1507,7 @@ export function App() {
         startingLearnRef.current = false;
       }
     },
-    [announce, handleOpenLearnSession, isAiConfigured],
+    [announce, handleOpenLearnSession, isAiConfigured, offlineScopeActive],
   );
 
   const handleOpenCourseChat = useCallback(
@@ -2819,6 +3108,7 @@ export function App() {
         apiState={apiState}
         apiLabel={apiLabel}
         theme={theme}
+        sessionNotice={sessionExpiredNotice ?? undefined}
         onCycleTheme={cycleTheme}
         onAuthenticated={handleAuthenticated}
       />
@@ -3075,6 +3365,13 @@ export function App() {
       className={`app-shell ${!isMobileViewport && isChatOpen && effectiveDesktopChatMode === 'sidecar' ? 'is-chat-sidecar-open' : ''}`}
       data-keyboard-open={isKeyboardOpen ? 'true' : undefined}
     >
+      <OfflineBanner
+        lastSyncedAt={offlineSyncStatus.lastSyncedAt ?? mirrorLastSyncedAt}
+        pendingCount={offlineSyncStatus.pendingCount}
+        conflictCount={offlineSyncStatus.conflictCount}
+        syncing={offlineSyncStatus.syncing}
+        onSyncNow={() => void requestOfflineSyncNow()}
+      />
       {isMobileViewport ? (
         activeView === 'email' ? (
           <div className="app-view-pane email-summaries-mobile">
@@ -3128,6 +3425,9 @@ export function App() {
                     setPendingNoteTarget(target);
                     handleSelectMobilePage(getMobilePageIndexById('notes'));
                   }}
+                  pendingEventIds={pendingEventIds}
+                  conflictedEventIds={conflictedEventIds}
+                  onResolveConflict={(eventId) => void openConflictDialog('calendarEvent', eventId)}
                 />
                 <TodayTimelineCard
                   selectedDateKey={selectedDateKey}
@@ -3797,6 +4097,9 @@ export function App() {
                     setPendingNoteTarget(target);
                     navigateTo('notes');
                   }}
+                  pendingEventIds={pendingEventIds}
+                  conflictedEventIds={conflictedEventIds}
+                  onResolveConflict={(eventId) => void openConflictDialog('calendarEvent', eventId)}
                 />
                 <TodayTimelineCard
                   selectedDateKey={selectedDateKey}
@@ -4214,6 +4517,9 @@ export function App() {
         }}
       />
 
+      {activeLearnSessionId && offlineScopeActive ? (
+        <OfflineFeatureGate feature="learn" />
+      ) : (
       <LearnWorkspace
         isOpen={Boolean(activeLearnSessionId)}
         sessionId={activeLearnSessionId}
@@ -4255,8 +4561,16 @@ export function App() {
           void studyLauncher.launchFlashcardDeck(deckId, options)
         }
       />
+      )}
 
       {studyLauncher.studyModals}
+
+      <ConflictResolutionDialog
+        isOpen={conflictDialog !== null}
+        conflict={conflictDialog}
+        onClose={closeConflictDialog}
+        onResolved={handleCalendarConflictResolved}
+      />
 
       <CommandPalette
         isOpen={isCommandOpen}

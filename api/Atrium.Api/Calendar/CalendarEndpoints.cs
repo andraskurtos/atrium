@@ -368,7 +368,7 @@ public static partial class CalendarEndpoints
             var rows = await db.CalendarEvents
                 .AsNoTracking()
                 .Include(e => e.RecurrenceMaster)
-                .Where(e => e.CalendarId == calendar.Id && e.UserId == userId)
+                .Where(e => e.CalendarId == calendar.Id && e.UserId == userId && e.DeletedAt == null)
                 .OrderBy(e => e.StartAt)
                 .ThenBy(e => e.EndAt)
                 .ToListAsync(ct);
@@ -449,7 +449,7 @@ public static partial class CalendarEndpoints
             IQueryable<CalendarEvent> baseQuery = db.CalendarEvents
                 .AsNoTracking()
                 .Include(e => e.Calendar)
-                .Where(e => e.UserId == userId);
+                .Where(e => e.UserId == userId && e.DeletedAt == null);
 
             if (calendarId is { Length: > 0 })
             {
@@ -593,7 +593,7 @@ public static partial class CalendarEndpoints
                 .AsNoTracking()
                 .Include(e => e.Calendar)
                 .Include(e => e.RecurrenceMaster)
-                .FirstOrDefaultAsync(e => e.Id == id && e.UserId == userId && !e.IsRecurrenceExceptionDeleted, ct);
+                .FirstOrDefaultAsync(e => e.Id == id && e.UserId == userId && e.DeletedAt == null && !e.IsRecurrenceExceptionDeleted, ct);
 
             return evt is null ? Results.NotFound() : Results.Ok(ToEventDto(evt, evt.Calendar));
         }).RequireAuthorization(AuthConstants.HumanOrAgentPolicy);
@@ -606,6 +606,31 @@ public static partial class CalendarEndpoints
         {
             var userId = principal.GetUserId();
             if (userId is null) return Results.Unauthorized();
+
+            if (request.Id.HasValue)
+            {
+                var requestedId = request.Id.Value;
+                var existingEvent = await db.CalendarEvents
+                    .AsNoTracking()
+                    .Include(e => e.Calendar)
+                    .Include(e => e.RecurrenceMaster)
+                    .FirstOrDefaultAsync(e => e.Id == requestedId, ct);
+                if (existingEvent is not null)
+                {
+                    if (existingEvent.UserId != userId.Value || existingEvent.DeletedAt is not null || existingEvent.IsRecurrenceExceptionDeleted)
+                    {
+                        return Results.Conflict(new { error = ClientIdOwnership.ConflictError });
+                    }
+
+                    return Results.Ok(ToEventDto(existingEvent, existingEvent.Calendar));
+                }
+
+                if (await ClientIdOwnership.IsTakenByOtherAsync(
+                        db, requestedId, userId.Value, ClientIdEntityKind.CalendarEvent, ct))
+                {
+                    return Results.Conflict(new { error = ClientIdOwnership.ConflictError });
+                }
+            }
 
             var validationError = ValidateEventPayload(
                 request.Title,
@@ -644,7 +669,7 @@ public static partial class CalendarEndpoints
             var now = DateTimeOffset.UtcNow;
             var evt = new CalendarEvent
             {
-                Id = Guid.NewGuid(),
+                Id = request.Id ?? Guid.NewGuid(),
                 CalendarId = targetCalendar.Id,
                 UserId = userId.Value,
                 Title = normalizedTitle,
@@ -682,14 +707,36 @@ public static partial class CalendarEndpoints
             if (userId is null) return Results.Unauthorized();
 
             var evt = await db.CalendarEvents
+                .Include(e => e.Calendar)
                 .Include(e => e.RecurrenceMaster)
-                .FirstOrDefaultAsync(e => e.Id == id && e.UserId == userId.Value, ct);
+                .FirstOrDefaultAsync(e => e.Id == id && e.UserId == userId.Value && e.DeletedAt == null, ct);
             if (evt is null) return Results.NotFound();
 
             var effectiveScope = NormalizeRecurrenceScope(request.Scope ?? scope);
             if (effectiveScope is null)
             {
                 return Results.BadRequest(new { error = "Scope must be 'single' or 'series'." });
+            }
+
+            // Editing a whole series from an exception row targets the master row,
+            // so expectedVersion must be checked against (and bumped on) that row.
+            CalendarEvent? seriesMaster = null;
+            if (effectiveScope == "series" && evt.RecurrenceMasterId is not null)
+            {
+                seriesMaster = await db.CalendarEvents
+                    .Include(e => e.Calendar)
+                    .FirstOrDefaultAsync(
+                        e => e.Id == evt.RecurrenceMasterId.Value && e.UserId == userId.Value && e.DeletedAt == null,
+                        ct);
+                if (seriesMaster is null) return Results.NotFound();
+            }
+
+            var versionTarget = seriesMaster ?? evt;
+            if (request.ExpectedVersion.HasValue && request.ExpectedVersion.Value != versionTarget.Version)
+            {
+                return Results.Conflict(new CalendarEventConflictResponse(
+                    "Event was modified by another session.",
+                    ToEventDto(versionTarget, versionTarget.Calendar)));
             }
 
             var effectiveOccurrenceStart = (request.OccurrenceStartAt ?? occurrenceStartAt)?.ToUniversalTime();
@@ -739,6 +786,7 @@ public static partial class CalendarEndpoints
                     evt.Status = normalizedStatus;
                     evt.IsRecurrenceExceptionDeleted = false;
                     evt.UpdatedAt = now;
+                    evt.Version += 1;
 
                     await db.SaveChangesAsync(ct);
                     return Results.Ok(ToEventDto(evt, targetCalendar));
@@ -769,7 +817,9 @@ public static partial class CalendarEndpoints
                     existingOverride.Timezone = string.IsNullOrWhiteSpace(request.Timezone) ? targetCalendar.Timezone : request.Timezone.Trim();
                     existingOverride.Status = normalizedStatus;
                     existingOverride.IsRecurrenceExceptionDeleted = false;
+                    existingOverride.DeletedAt = null;
                     existingOverride.UpdatedAt = now;
+                    existingOverride.Version += 1;
 
                     await db.SaveChangesAsync(ct);
                     return Results.Ok(ToEventDto(existingOverride, targetCalendar));
@@ -803,11 +853,7 @@ public static partial class CalendarEndpoints
             }
 
             // Case 2: Editing a standalone event OR editing an entire recurring series
-            var master = evt.RecurrenceMasterId.HasValue
-                ? await db.CalendarEvents.FirstOrDefaultAsync(
-                    e => e.Id == evt.RecurrenceMasterId.Value && e.UserId == userId.Value,
-                    ct)
-                : evt;
+            var master = evt.RecurrenceMasterId.HasValue ? seriesMaster : evt;
             if (master is null) return Results.NotFound();
 
             var isSeries = !string.IsNullOrWhiteSpace(master.RecurrenceRule);
@@ -827,7 +873,7 @@ public static partial class CalendarEndpoints
                 if (startDelta != TimeSpan.Zero)
                 {
                     var childOverrides = await db.CalendarEvents
-                        .Where(e => e.UserId == userId.Value && e.RecurrenceMasterId == master.Id && e.RecurrenceOriginalStartAt != null)
+                        .Where(e => e.UserId == userId.Value && e.RecurrenceMasterId == master.Id && e.DeletedAt == null && e.RecurrenceOriginalStartAt != null)
                         .ToListAsync(ct);
                     foreach (var child in childOverrides)
                     {
@@ -852,15 +898,17 @@ public static partial class CalendarEndpoints
             master.Status = normalizedStatus;
             master.RecurrenceRule = normalizedRRule;
             master.UpdatedAt = now;
+            master.Version += 1;
 
             if (normalizedRRule is null)
             {
                 var orphanedOverrides = await db.CalendarEvents
-                    .Where(e => e.UserId == userId.Value && e.RecurrenceMasterId == master.Id)
+                    .Where(e => e.UserId == userId.Value && e.RecurrenceMasterId == master.Id && e.DeletedAt == null)
                     .ToListAsync(ct);
-                if (orphanedOverrides.Count > 0)
+                foreach (var orphanedOverride in orphanedOverrides)
                 {
-                    db.CalendarEvents.RemoveRange(orphanedOverrides);
+                    orphanedOverride.DeletedAt = now;
+                    orphanedOverride.UpdatedAt = now;
                 }
 
                 await db.SaveChangesAsync(ct);
@@ -899,6 +947,7 @@ public static partial class CalendarEndpoints
             Guid id,
             string? scope,
             DateTimeOffset? occurrenceStartAt,
+            int? expectedVersion,
             ClaimsPrincipal principal,
             AppDbContext db,
             CancellationToken ct) =>
@@ -907,13 +956,35 @@ public static partial class CalendarEndpoints
             if (userId is null) return Results.Unauthorized();
 
             var evt = await db.CalendarEvents
-                .FirstOrDefaultAsync(e => e.Id == id && e.UserId == userId.Value, ct);
+                .Include(e => e.Calendar)
+                .FirstOrDefaultAsync(e => e.Id == id && e.UserId == userId.Value && e.DeletedAt == null, ct);
             if (evt is null) return Results.NotFound();
 
             var effectiveScope = NormalizeRecurrenceScope(scope);
             if (effectiveScope is null)
             {
                 return Results.BadRequest(new { error = "Scope must be 'single' or 'series'." });
+            }
+
+            // Deleting a whole series from an exception row targets the master row,
+            // so expectedVersion must be checked against the row whose version changes.
+            CalendarEvent? seriesMaster = null;
+            if (effectiveScope == "series" && evt.RecurrenceMasterId is not null)
+            {
+                seriesMaster = await db.CalendarEvents
+                    .Include(e => e.Calendar)
+                    .FirstOrDefaultAsync(
+                        e => e.Id == evt.RecurrenceMasterId.Value && e.UserId == userId.Value && e.DeletedAt == null,
+                        ct);
+                if (seriesMaster is null) return Results.NotFound();
+            }
+
+            var versionTarget = seriesMaster ?? evt;
+            if (expectedVersion.HasValue && expectedVersion.Value != versionTarget.Version)
+            {
+                return Results.Conflict(new CalendarEventConflictResponse(
+                    "Event was modified by another session.",
+                    ToEventDto(versionTarget, versionTarget.Calendar)));
             }
 
             var now = DateTimeOffset.UtcNow;
@@ -923,6 +994,7 @@ public static partial class CalendarEndpoints
                 if (evt.RecurrenceMasterId is not null)
                 {
                     evt.IsRecurrenceExceptionDeleted = true;
+                    evt.DeletedAt = now;
                     evt.UpdatedAt = now;
                     await db.SaveChangesAsync(ct);
                     return Results.NoContent();
@@ -943,6 +1015,7 @@ public static partial class CalendarEndpoints
                 if (existingOverride is not null)
                 {
                     existingOverride.IsRecurrenceExceptionDeleted = true;
+                    existingOverride.DeletedAt = now;
                     existingOverride.UpdatedAt = now;
                 }
                 else
@@ -965,6 +1038,7 @@ public static partial class CalendarEndpoints
                         Source = evt.Source ?? "Manual",
                         CreatedAt = now,
                         UpdatedAt = now,
+                        DeletedAt = now,
                     });
                 }
 
@@ -972,20 +1046,51 @@ public static partial class CalendarEndpoints
                 return Results.NoContent();
             }
 
-            // Whole series delete (or standalone event delete)
-            if (evt.RecurrenceMasterId.HasValue)
+            // Whole series delete (or standalone event delete): soft-delete master and exception rows
+            var master = seriesMaster ?? evt;
+            if (master.RecurrenceMasterId.HasValue)
             {
-                var master = await db.CalendarEvents
-                    .FirstOrDefaultAsync(e => e.Id == evt.RecurrenceMasterId.Value && e.UserId == userId.Value, ct);
-                if (master is not null)
+                var resolvedMaster = await db.CalendarEvents
+                    .FirstOrDefaultAsync(e => e.Id == master.RecurrenceMasterId.Value && e.UserId == userId.Value && e.DeletedAt == null, ct);
+                if (resolvedMaster is not null)
                 {
-                    db.CalendarEvents.Remove(master);
-                    await db.SaveChangesAsync(ct);
-                    return Results.NoContent();
+                    master = resolvedMaster;
                 }
             }
 
-            db.CalendarEvents.Remove(evt);
+            var exceptions = await db.CalendarEvents
+                .Where(e => e.UserId == userId.Value && e.RecurrenceMasterId == master.Id && e.DeletedAt == null)
+                .ToListAsync(ct);
+            foreach (var exception in exceptions)
+            {
+                exception.DeletedAt = now;
+                exception.UpdatedAt = now;
+            }
+
+            master.DeletedAt = now;
+            master.UpdatedAt = now;
+
+            // Preserve prior hard-delete FK semantics: notes and university items linked to a
+            // deleted event become unlinked instead of disappearing from their trees.
+            var removedEventIds = exceptions.Select(x => x.Id).Append(master.Id).ToList();
+            var linkedNotes = await db.Notes
+                .Where(n => n.UserId == userId.Value && n.CalendarEventId != null && removedEventIds.Contains(n.CalendarEventId.Value))
+                .ToListAsync(ct);
+            foreach (var linkedNote in linkedNotes)
+            {
+                linkedNote.CalendarEventId = null;
+                linkedNote.CalendarOccurrenceStartAt = null;
+                linkedNote.UpdatedAt = now;
+            }
+
+            var linkedItems = await db.UniversityActivityItems
+                .Where(i => i.UserId == userId.Value && i.CalendarEventId != null && removedEventIds.Contains(i.CalendarEventId.Value))
+                .ToListAsync(ct);
+            foreach (var linkedItem in linkedItems)
+            {
+                linkedItem.CalendarEventId = null;
+            }
+
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         }).RequireAuthorization(AuthConstants.HumanJwtOnlyPolicy);
@@ -1164,7 +1269,7 @@ public static partial class CalendarEndpoints
         var existingByUid = uids.Count == 0
             ? new Dictionary<string, CalendarEvent>(StringComparer.Ordinal)
             : await db.CalendarEvents
-                .Where(e => e.CalendarId == calendar.Id && e.RecurrenceMasterId == null && e.ExternalUid != null && uids.Contains(e.ExternalUid))
+                .Where(e => e.CalendarId == calendar.Id && e.DeletedAt == null && e.RecurrenceMasterId == null && e.ExternalUid != null && uids.Contains(e.ExternalUid))
                 .ToDictionaryAsync(e => e.ExternalUid!, StringComparer.Ordinal, ct);
 
         var importedCount = 0;
@@ -1254,6 +1359,7 @@ public static partial class CalendarEndpoints
             : (await db.CalendarEvents
                 .Where(e =>
                     e.UserId == calendar.UserId
+                    && e.DeletedAt == null
                     && e.RecurrenceMasterId != null
                     && masterIdsWithExceptions.Contains(e.RecurrenceMasterId.Value)
                     && e.RecurrenceOriginalStartAt != null)
@@ -1502,7 +1608,7 @@ public static partial class CalendarEndpoints
         c.UpdatedAt,
         c.Module);
 
-    private static CalendarEventDto ToEventDto(CalendarEvent e, UserCalendar c)
+    internal static CalendarEventDto ToEventDto(CalendarEvent e, UserCalendar c)
     {
         var isException = e.RecurrenceMasterId.HasValue;
         var isRecurring = isException || !string.IsNullOrWhiteSpace(e.RecurrenceRule);
@@ -1539,7 +1645,8 @@ public static partial class CalendarEndpoints
             isRecurring,
             isException,
             Alert: effectiveAlert,
-            AlertLeadTime: effectiveAlertLeadTime);
+            AlertLeadTime: effectiveAlertLeadTime,
+            Version: e.Version);
     }
 
     private static async Task<List<CalendarEventDto>> EnrichCalendarEventLinksAsync(
@@ -1639,5 +1746,6 @@ public static partial class CalendarEndpoints
             IsRecurring: true,
             IsRecurrenceException: false,
             Alert: master.Alert,
-            AlertLeadTime: master.AlertLeadTime);
+            AlertLeadTime: master.AlertLeadTime,
+            Version: master.Version);
 }

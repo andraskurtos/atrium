@@ -5,6 +5,7 @@ import { errorMessage } from '../../shared/lib/errorMessage';
 import { formatDateTime } from '../../shared/lib/dateTime';
 import type { EmailDigest } from '../../types/email';
 import { listEmailDigests, runEmailDigest } from './emailClient';
+import { OfflineFeatureGate } from '../offline/OfflineFeatureGate';
 import {
   DIGEST_CATEGORY_LABELS,
   DIGEST_HISTORY_PAGE_SIZE,
@@ -74,6 +75,7 @@ export function EmailSummariesPage({
   const groups = groupDigestsByDay(digests);
 
   return (
+    <OfflineFeatureGate feature="email">
     <div className="page-container email-summaries-page">
       <main className="email-summaries-main">
         <header className="stream-header email-summaries-header">
@@ -259,5 +261,6 @@ export function EmailSummariesPage({
         )}
       </main>
     </div>
+    </OfflineFeatureGate>
   );
 }

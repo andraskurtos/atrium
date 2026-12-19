@@ -35,9 +35,11 @@ Read this file first before exploring the repository. It is designed so you can 
 | **Email Mailboxes (IMAP read-only)** | `Email/` | `Email/` | `email/` | `types/email.ts`, `styles/email.css` | `EmailMailboxTests`, `EmailReadChatTests`, `web/tests/email-helpers` |
 | **Agent Proposals (suggestion write path)** | `Proposals/` | `Proposals/` | `email/proposalsClient.ts`, `dashboard/AgentProposalsCard.tsx` | `types/email.ts`, `styles/email.css` | `AgentProposalsTests`, `web/tests/email-proposals` |
 | **Push Notifications (Web Push)** | `Notifications/` | `Notifications/` | `notifications/`, `account/` | `types/account.ts`, `styles/account.css` | `PushDeliveryTests`, `web/tests/push-helpers`, `web/tests/push-sw` |
+| **Sync Change Feed & Offline Client** | `Sync/` | *(Notes, Calendar, Auth)* | `offline/` | `types/core.ts`, `types/notes.ts`, `types/calendar.ts`, `styles/offline.css` | `SyncEndpointsTests`, `web/tests/offline-*` |
 | **App Shell, Mobile UI & Shared Hooks** | `Program.cs`, `Health/` | — | `App.tsx`, `shared/` | `types/core.ts`, `styles/tokens.css`, `styles/base.css`, `styles/mobile-guard.css` | `HealthEndpointTests`, `StaticSpaServingTests`, `web/tests/mobile-ui` |
 
 Full route, entity, migration, and MCP tool inventory: [`docs/architecture/codebase-map.md`](docs/architecture/codebase-map.md).
+Offline client: `api/Atrium.Api/Sync/` serves the pull change feed and `web/src/features/offline/` holds the per-user mirror, outbox, sync engine, recurrence expansion, conflict resolution, and scope gating. The Tauri v2 desktop/mobile wrapper lives in `src-tauri/` (bundles `web/dist`; Android project committed under `src-tauri/gen/android`, iOS generated on macOS; see [`docs/deployment.md`](docs/deployment.md)).
 Functional overview of all modules: [`docs/architecture/modules.md`](docs/architecture/modules.md).
 
 ---
@@ -47,7 +49,7 @@ Functional overview of all modules: [`docs/architecture/modules.md`](docs/archit
 - **Branching:** Never commit or push directly to `main`. Work on `feature/<slug>` or `bugfix/<slug>` (enforced by `.githooks/pre-push` and CI).
 - **Zero Undocumented Warnings:** Both .NET (`-warnaserror`) and TypeScript (`strict`, `noUnusedLocals`, `noUnusedParameters`) treat warnings as errors. Never use `@ts-ignore` or `@ts-nocheck`. Any unavoidable suppression MUST have an inline `Justification: <reason>` checked by `scripts/check-suppressions.mjs` (and project-wide entries logged in [`docs/engineering/warning-justifications.md`](docs/engineering/warning-justifications.md)).
 - **Security & Privacy Invariants:**
-  - Always scope DB queries by authenticated `userId` (except explicit household-shared resources like canonical ingredients, shared recipes, or Owner AI/voice config when opted in).
+  - Always scope DB queries by authenticated `userId` (except explicit household-shared resources like canonical ingredients, shared recipes, or Owner AI/voice config when opted in, and the deliberate global-id ownership check for client-generated id collisions, which returns no foreign entity data).
   - Every PAT-accessible endpoint and MCP tool MUST enforce both `AuthConstants.AllowedScopes` and per-note/folder `effectiveAllowAgentRead`.
   - Encrypt persisted third-party API keys via `SecretProtector`; never return raw secrets in DTOs.
   - **Email & proposals (read-only, suggestion-based):** IMAP access is read-only with no SMTP anywhere; raw email bodies are never persisted or logged; mailbox app passwords are `SecretProtector`-encrypted and never returned (`HasPassword` only); `/api/email/*` and `/api/proposals/*` are `HumanJwtOnlyPolicy`; chat email tools are gated by `EnableEmailRead` / `AllowEmailSuggestions` (both default off) and excluded from the Learn harness; only an explicitly approved `AgentProposal` may mutate calendar/university data (approve is the sole write path, with room/location mapping to the activity's default location + linked calendar event location).

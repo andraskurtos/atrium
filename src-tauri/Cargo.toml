@@ -1,0 +1,33 @@
+[package]
+name = "atrium"
+version = "0.1.0"
+description = "Atrium desktop and mobile wrapper (Linux, macOS, iOS, Android)"
+authors = ["Atrium"]
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "atrium_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+keyring = { version = "3", features = ["apple-native", "sync-secret-service", "crypto-rust"] }
+
+# Android stores the refresh token in SharedPreferences encrypted with an Android Keystore key
+# (keyring 3 has no Android credential store; Tauri/tao initializes ndk-context for us).
+[target.'cfg(target_os = "android")'.dependencies]
+android-native-keyring-store = "2"
+keyring-core = "1"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

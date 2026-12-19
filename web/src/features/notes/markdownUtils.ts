@@ -243,6 +243,44 @@ export function loadNotesDraft(userId?: string): string {
   }
 }
 
+export function loadNotesDraftIncludingLegacy(userId?: string): string {
+  if (typeof window === 'undefined') return DEFAULT_SAMPLE_NOTE;
+  try {
+    const scoped = window.localStorage.getItem(getNotesDraftStorageKey(userId));
+    if (scoped !== null) return scoped;
+    const legacy = window.localStorage.getItem(NOTES_DRAFT_STORAGE_KEY);
+    if (legacy !== null) return legacy;
+    return DEFAULT_SAMPLE_NOTE;
+  } catch {
+    return DEFAULT_SAMPLE_NOTE;
+  }
+}
+
+export interface LegacyDraftAdoptionPlan {
+  title: string;
+  content: string;
+}
+
+/**
+ * Single-source-of-truth reconciliation for the legacy localStorage editor
+ * draft: once the offline mirror/outbox exists, a legacy draft is adopted at
+ * most once (skipped when its content already exists in the mirror).
+ */
+export function planLegacyDraftAdoption(
+  draft: string | null | undefined,
+  existingContents: readonly string[],
+): LegacyDraftAdoptionPlan | null {
+  if (draft === null || draft === undefined) return null;
+  if (!draft.trim()) return null;
+  if (draft === DEFAULT_SAMPLE_NOTE) return null;
+  const trimmed = draft.trim();
+  const alreadyMirrored = existingContents.some(
+    (content) => content === draft || content.trim() === trimmed,
+  );
+  if (alreadyMirrored) return null;
+  return { title: 'Imported Draft', content: draft };
+}
+
 export function saveNotesDraft(content: string, userId?: string): void {
   if (typeof window === 'undefined') return;
   try {

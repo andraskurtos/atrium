@@ -9,6 +9,7 @@ public sealed class NoteFolder
     public bool AllowAgentRead { get; set; } = true;
     public bool? SyncToKnowledgeGraph { get; set; }
     public int SortOrder { get; set; }
+    public int Version { get; set; } = 1;
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
