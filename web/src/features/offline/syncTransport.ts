@@ -1,5 +1,5 @@
 import { ApiError, apiFetch } from '../account/authClient.ts';
-import type { NoteDetail, NoteFolder } from '../../types/atrium';
+import type { CalendarEvent, NoteDetail, NoteFolder } from '../../types/atrium';
 import type { OutboxOperation } from './outbox.ts';
 import type {
   PushResult,
@@ -104,6 +104,28 @@ async function pushOperation(
         `/api/notes/folders/${id}${deleteSuffix(expectedVersion)}`,
         { method: 'DELETE' },
       );
+      return { status: 'ok', deleted: true };
+    }
+    case 'calendarEvent': {
+      if (operation.kind === 'create') {
+        const event = await apiFetch<CalendarEvent>('/api/events', {
+          method: 'POST',
+          body: JSON.stringify({ ...operation.payload, id: operation.entityId }),
+        });
+        return { status: 'ok', entity: event, version: event.version };
+      }
+      if (operation.kind === 'update') {
+        const event = await apiFetch<CalendarEvent>(`/api/events/${id}`, {
+          method: 'PUT',
+          body: JSON.stringify(
+            withExpectedVersion(operation.payload, expectedVersion),
+          ),
+        });
+        return { status: 'ok', entity: event, version: event.version };
+      }
+      await apiFetch<void>(`/api/events/${id}${deleteSuffix(expectedVersion)}`, {
+        method: 'DELETE',
+      });
       return { status: 'ok', deleted: true };
     }
     default:

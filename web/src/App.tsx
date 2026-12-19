@@ -61,9 +61,12 @@ import { isOfflineForScope, needsConnectionMessage } from './features/offline/of
 import { offlineProfileFromMarker } from './features/offline/sessionMarker';
 import { useOfflineSyncStatus } from './features/offline/useOfflineSyncStatus';
 import { bindSyncTriggers } from './features/offline/syncTriggers';
+import { ConflictResolutionDialog } from './features/offline/ConflictResolutionDialog';
+import type { OfflineConflictState } from './features/offline/conflicts';
 import {
   clearOfflineUserData,
   completeOfflineSignIn,
+  getActiveConflict,
   getOfflineSyncTriggerController,
   handleOfflineSessionExpiry,
   loadOfflineMirrorSession,
@@ -254,6 +257,18 @@ function readDateKeyFromHash(): string | null {
   return isValidDateKey(match[1]) ? match[1] : null;
 }
 
+function entityIdsFromKeys(
+  keys: readonly string[],
+  entityType: 'calendarEvent',
+): ReadonlySet<string> {
+  const prefix = `${entityType}:`;
+  return new Set(
+    keys
+      .filter((key) => key.startsWith(prefix))
+      .map((key) => key.slice(prefix.length)),
+  );
+}
+
 function getRelativeDayLabel(selectedDateKey: string, todayKey: string): string {
   if (selectedDateKey === todayKey) return 'Today';
   if (selectedDateKey === shiftDateKey(todayKey, -1)) return 'Yesterday';
@@ -306,6 +321,14 @@ export function App() {
   const [mirrorLastSyncedAt, setMirrorLastSyncedAt] = useState<string | null>(null);
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState<string | null>(null);
   const offlineSyncStatus = useOfflineSyncStatus();
+  const pendingEventIds = useMemo(
+    () => entityIdsFromKeys(offlineSyncStatus.pendingEntityKeys, 'calendarEvent'),
+    [offlineSyncStatus.pendingEntityKeys],
+  );
+  const conflictedEventIds = useMemo(
+    () => entityIdsFromKeys(offlineSyncStatus.conflictedEntityKeys, 'calendarEvent'),
+    [offlineSyncStatus.conflictedEntityKeys],
+  );
   const offlineScopeActive = isOfflineForScope(
     apiState,
     offlineSession,
@@ -339,6 +362,7 @@ export function App() {
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [todayEvents, setTodayEvents] = useState<CalendarEvent[]>([]);
   const [calendarLoading, setCalendarLoading] = useState(false);
+  const [conflictDialog, setConflictDialog] = useState<OfflineConflictState | null>(null);
   const [universityCalendar, setUniversityCalendar] = useState<UserCalendar | null>(null);
   const [universitySemesters, setUniversitySemesters] = useState<string[]>([]);
   const [universityCourses, setUniversityCourses] = useState<UniversityCourse[]>([]);
@@ -394,6 +418,18 @@ export function App() {
   const announce = useCallback((message: string) => {
     setAnnouncement(message);
   }, []);
+
+  const openConflictDialog = useCallback(
+    async (entityType: 'calendarEvent', entityId: string) => {
+      const conflict = await getActiveConflict(entityType, entityId);
+      if (!conflict) {
+        announce('That sync conflict is no longer active.');
+        return;
+      }
+      setConflictDialog(conflict);
+    },
+    [announce],
+  );
 
   const clearAuthState = useCallback(() => {
     clearAccessToken();
@@ -518,6 +554,10 @@ export function App() {
     },
     [today, todayYear],
   );
+
+  const handleCalendarConflictResolved = useCallback(async () => {
+    await reloadEvents().catch(() => undefined);
+  }, [reloadEvents]);
 
   const loadCalendarData = useCallback(
     async (targetYear = calendarViewYearRef.current) => {
@@ -3302,6 +3342,9 @@ export function App() {
                     setPendingNoteTarget(target);
                     handleSelectMobilePage(getMobilePageIndexById('notes'));
                   }}
+                  pendingEventIds={pendingEventIds}
+                  conflictedEventIds={conflictedEventIds}
+                  onResolveConflict={(eventId) => void openConflictDialog('calendarEvent', eventId)}
                 />
                 <TodayTimelineCard
                   selectedDateKey={selectedDateKey}
@@ -3971,6 +4014,9 @@ export function App() {
                     setPendingNoteTarget(target);
                     navigateTo('notes');
                   }}
+                  pendingEventIds={pendingEventIds}
+                  conflictedEventIds={conflictedEventIds}
+                  onResolveConflict={(eventId) => void openConflictDialog('calendarEvent', eventId)}
                 />
                 <TodayTimelineCard
                   selectedDateKey={selectedDateKey}
@@ -4435,6 +4481,13 @@ export function App() {
       )}
 
       {studyLauncher.studyModals}
+
+      <ConflictResolutionDialog
+        isOpen={conflictDialog !== null}
+        conflict={conflictDialog}
+        onClose={() => setConflictDialog(null)}
+        onResolved={handleCalendarConflictResolved}
+      />
 
       <CommandPalette
         isOpen={isCommandOpen}

@@ -112,6 +112,9 @@ interface CalendarCardProps {
   pendingProposals: ProposalRecord[];
   onApproveProposal: (id: string) => Promise<void>;
   onRejectProposal: (id: string) => Promise<void>;
+  pendingEventIds?: ReadonlySet<string>;
+  conflictedEventIds?: ReadonlySet<string>;
+  onResolveConflict?: (eventId: string) => void;
 }
 
 export function CalendarCard({
@@ -138,6 +141,9 @@ export function CalendarCard({
   pendingProposals,
   onApproveProposal,
   onRejectProposal,
+  pendingEventIds,
+  conflictedEventIds,
+  onResolveConflict,
 }: CalendarCardProps) {
   const { isOffline } = useOfflineStatus();
   const selectedDate = parseDateKey(selectedDateKey);
@@ -1091,6 +1097,36 @@ export function CalendarCard({
           <div className="event-body">
             <Heading className="row-title">{evt.title}</Heading>
             <div className="event-meta">
+              {conflictedEventIds?.has(evt.id) ? (
+                <span
+                  className="notes-sync-badge is-conflict is-actionable"
+                  role="button"
+                  tabIndex={0}
+                  title="Sync conflict — click to resolve"
+                  aria-label="Resolve sync conflict"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onResolveConflict?.(evt.id);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onResolveConflict?.(evt.id);
+                    }
+                  }}
+                >
+                  !
+                </span>
+              ) : pendingEventIds?.has(evt.id) ? (
+                <span
+                  className="notes-sync-badge is-pending"
+                  title="Waiting to sync"
+                  aria-label="Pending sync"
+                >
+                  •
+                </span>
+              ) : null}
               <span className="calendar-name-tag">
                 <span
                   className="calendar-swatch-dot"

@@ -1,11 +1,18 @@
-import type { NoteDetail, NoteFolder, NoteKind } from '../../types/atrium';
+import type {
+  CalendarEvent,
+  CalendarEventStatus,
+  NoteDetail,
+  NoteFolder,
+  NoteKind,
+} from '../../types/atrium';
 import { buildCreateNoteBody } from '../notes/notesPayload.ts';
 import {
   parseFrontmatter,
   updateFrontmatterTags,
 } from '../notes/frontmatter.ts';
 import type { MirroredNote, OfflineStorageAdapter } from './types.ts';
-import { createOfflineRepository } from './repository.ts';
+import { createOfflineRepository, eventMirrorKey } from './repository.ts';
+import { isRecurringCalendarEvent } from './offlineScope.ts';
 import {
   appendOutboxOperation,
   generateClientId,
@@ -67,6 +74,39 @@ export interface LocalUpdateNoteInput {
   readAloudScript?: string | null;
 }
 
+export interface LocalCreateEventInput {
+  calendarId?: string;
+  title: string;
+  startAt: string;
+  endAt: string;
+  isAllDay?: boolean;
+  location?: string | null;
+  description?: string | null;
+  timezone?: string | null;
+  status?: CalendarEventStatus;
+  recurrenceRule?: string | null;
+  source?: string | null;
+  alert?: boolean;
+  alertLeadTime?: number;
+}
+
+export interface LocalUpdateEventInput {
+  calendarId?: string;
+  title?: string;
+  startAt?: string;
+  endAt?: string;
+  isAllDay?: boolean;
+  location?: string | null;
+  description?: string | null;
+  timezone?: string | null;
+  status?: CalendarEventStatus;
+  recurrenceRule?: string | null;
+  scope?: 'single' | 'series';
+  occurrenceStartAt?: string | null;
+  alert?: boolean;
+  alertLeadTime?: number;
+}
+
 export interface LocalCreateFolderInput {
   name: string;
   parentFolderId?: string | null;
@@ -93,6 +133,34 @@ function noteIsOfflineEligible(detail: {
 
 export function isNoteRecordOfflineEligible(record: MirroredNote): boolean {
   return noteIsOfflineEligible(record.summary);
+}
+
+function hasRecurrenceRule(rule: string | null | undefined): boolean {
+  return typeof rule === 'string' && rule.trim().length > 0;
+}
+
+export function isEventRecordOfflineEligible(event: CalendarEvent): boolean {
+  return !event.occurrenceStartAt && !isRecurringCalendarEvent(event);
+}
+
+export async function getMirroredCalendarEvent(
+  adapter: OfflineStorageAdapter,
+  eventId: string,
+): Promise<CalendarEvent | null> {
+  const events = await adapter.getAll<CalendarEvent>('calendarEvents');
+  return (
+    events.find((event) => event.id === eventId && !event.occurrenceStartAt) ??
+    events.find((event) => event.id === eventId) ??
+    null
+  );
+}
+
+export async function canMutateEventOffline(
+  adapter: OfflineStorageAdapter,
+  eventId: string,
+): Promise<boolean> {
+  const event = await getMirroredCalendarEvent(adapter, eventId);
+  return event ? isEventRecordOfflineEligible(event) : false;
 }
 
 export async function getMirroredNoteRecord(
@@ -301,6 +369,261 @@ export async function deleteNoteLocally(
     {
       entityType: 'note',
       entityId: noteId,
+      kind: 'delete',
+      payload: {},
+      baseVersion,
+    },
+    options,
+  );
+}
+
+export async function createEventLocally(
+  adapter: OfflineStorageAdapter,
+  input: LocalCreateEventInput,
+  options: LocalMutationOptions = {},
+): Promise<CalendarEvent> {
+  if (hasRecurrenceRule(input.recurrenceRule)) {
+    throw new OfflineMutationUnsupportedError(
+      'Recurring events need a connection to create.',
+    );
+  }
+  const calendars = await adapter.getAll<{
+    id: string;
+    name: string;
+    color: string;
+    timezone: string;
+    isDefault: boolean;
+  }>('calendars');
+  const calendarId =
+    input.calendarId ??
+    calendars.find((cal) => cal.isDefault)?.id ??
+    calendars[0]?.id ??
+    '';
+  if (!calendarId) {
+    throw new Error('Create or select a calendar first.');
+  }
+  const calendar = calendars.find((cal) => cal.id === calendarId) ?? null;
+  const timestamp = nowIso(options);
+  const clientId = newId(options);
+  const title = input.title.trim() || 'Untitled';
+  const location = input.location?.trim() || null;
+  const description = input.description?.trim() || null;
+  const timezone = input.timezone?.trim() || calendar?.timezone || null;
+  const status = input.status ?? 'confirmed';
+  const alert = input.alert ?? false;
+  const alertLeadTime = input.alertLeadTime ?? 30;
+
+  const event: CalendarEvent = {
+    id: clientId,
+    calendarId,
+    calendarName: calendar?.name ?? '',
+    calendarColor: calendar?.color ?? '',
+    title,
+    description,
+    location,
+    startAt: input.startAt,
+    endAt: input.endAt,
+    isAllDay: input.isAllDay ?? false,
+    timezone,
+    status,
+    externalUid: null,
+    recurrenceRule: null,
+    source: input.source?.trim() || 'Manual',
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    seriesMasterId: null,
+    occurrenceStartAt: null,
+    isRecurring: false,
+    isRecurrenceException: false,
+    alert,
+    alertLeadTime,
+    version: 1,
+    hasNote: false,
+    artifactCount: 0,
+  };
+
+  await adapter.put('calendarEvents', eventMirrorKey(event), event);
+  await appendOutboxOperation(
+    adapter,
+    {
+      entityType: 'calendarEvent',
+      entityId: clientId,
+      kind: 'create',
+      payload: {
+        id: clientId,
+        calendarId,
+        title,
+        startAt: input.startAt,
+        endAt: input.endAt,
+        isAllDay: event.isAllDay,
+        location,
+        description,
+        timezone,
+        status,
+        recurrenceRule: null,
+        alert,
+        alertLeadTime,
+      },
+      baseVersion: null,
+    },
+    options,
+  );
+  return event;
+}
+
+export async function updateEventLocally(
+  adapter: OfflineStorageAdapter,
+  eventId: string,
+  input: LocalUpdateEventInput,
+  options: LocalMutationOptions = {},
+): Promise<CalendarEvent> {
+  const existing = await getMirroredCalendarEvent(adapter, eventId);
+  if (!existing) {
+    throw new OfflineMutationMissError('Calendar event is not mirrored locally yet.');
+  }
+  if (!isEventRecordOfflineEligible(existing)) {
+    throw new OfflineMutationUnsupportedError(
+      'Only standalone calendar events can be edited offline.',
+    );
+  }
+  if (input.scope === 'single' || input.occurrenceStartAt) {
+    throw new OfflineMutationUnsupportedError(
+      'Recurring events need a connection to edit.',
+    );
+  }
+  if (hasRecurrenceRule(input.recurrenceRule)) {
+    throw new OfflineMutationUnsupportedError(
+      'Recurring events need a connection to edit.',
+    );
+  }
+
+  const next: CalendarEvent = { ...existing };
+  let changed = false;
+
+  if (input.calendarId !== undefined) {
+    next.calendarId = input.calendarId;
+    const calendars = await adapter.getAll<{
+      id: string;
+      name: string;
+      color: string;
+      timezone: string;
+    }>('calendars');
+    const calendar = calendars.find((cal) => cal.id === input.calendarId);
+    if (calendar) {
+      next.calendarName = calendar.name;
+      next.calendarColor = calendar.color;
+    }
+    changed = true;
+  }
+  if (input.title !== undefined) {
+    next.title = input.title.trim() || 'Untitled';
+    changed = true;
+  }
+  if (input.startAt !== undefined) {
+    next.startAt = input.startAt;
+    changed = true;
+  }
+  if (input.endAt !== undefined) {
+    next.endAt = input.endAt;
+    changed = true;
+  }
+  if (input.isAllDay !== undefined) {
+    next.isAllDay = input.isAllDay;
+    changed = true;
+  }
+  if (input.location !== undefined) {
+    next.location = input.location?.trim() || null;
+    changed = true;
+  }
+  if (input.description !== undefined) {
+    next.description = input.description?.trim() || null;
+    changed = true;
+  }
+  if (input.timezone !== undefined) {
+    next.timezone = input.timezone?.trim() || existing.timezone || null;
+    changed = true;
+  }
+  if (input.status !== undefined) {
+    next.status = input.status;
+    changed = true;
+  }
+  if (input.alert !== undefined) {
+    next.alert = input.alert;
+    changed = true;
+  }
+  if (input.alertLeadTime !== undefined) {
+    next.alertLeadTime = input.alertLeadTime;
+    changed = true;
+  }
+
+  if (!changed) {
+    return existing;
+  }
+
+  next.updatedAt = nowIso(options);
+  await adapter.put('calendarEvents', eventMirrorKey(next), next);
+  await appendOutboxOperation(
+    adapter,
+    {
+      entityType: 'calendarEvent',
+      entityId: eventId,
+      kind: 'update',
+      payload: {
+        calendarId: next.calendarId,
+        title: next.title,
+        startAt: next.startAt,
+        endAt: next.endAt,
+        isAllDay: next.isAllDay,
+        location: next.location,
+        description: next.description,
+        timezone: next.timezone,
+        status: next.status,
+        recurrenceRule: null,
+        scope: 'series',
+        occurrenceStartAt: null,
+        alert: next.alert,
+        alertLeadTime: next.alertLeadTime,
+      },
+      baseVersion: existing.version ?? 1,
+    },
+    options,
+  );
+  return next;
+}
+
+export async function deleteEventLocally(
+  adapter: OfflineStorageAdapter,
+  eventId: string,
+  options: LocalMutationOptions = {},
+): Promise<void> {
+  const record = await getMirroredCalendarEvent(adapter, eventId);
+  if (!record) {
+    throw new OfflineMutationMissError('Calendar event is not mirrored locally yet.');
+  }
+  if (!isEventRecordOfflineEligible(record)) {
+    throw new OfflineMutationUnsupportedError(
+      'Only standalone calendar events can be deleted offline.',
+    );
+  }
+  const baseVersion = record.version ?? 1;
+  const ops = await readOutboxOperations(adapter);
+  const hasPendingCreate = ops.some(
+    (op) =>
+      op.entityType === 'calendarEvent' &&
+      op.entityId === eventId &&
+      op.kind === 'create',
+  );
+
+  await adapter.delete('calendarEvents', eventMirrorKey(record));
+  if (hasPendingCreate) {
+    await removeEntityOperations(adapter, 'calendarEvent', eventId);
+    return;
+  }
+  await appendOutboxOperation(
+    adapter,
+    {
+      entityType: 'calendarEvent',
+      entityId: eventId,
       kind: 'delete',
       payload: {},
       baseVersion,
