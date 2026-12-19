@@ -328,6 +328,7 @@ app.MapExplainerEndpoints();
 app.MapDayEndpoints();
 app.MapNoteEndpoints();
 app.MapNoteSketchEndpoints();
+app.MapSyncEndpoints();
 app.MapRecipeEndpoints();
 app.MapAttachmentEndpoints();
 app.MapKnowledgeEndpoints();

@@ -1582,7 +1582,7 @@ public static partial class CalendarEndpoints
         c.UpdatedAt,
         c.Module);
 
-    private static CalendarEventDto ToEventDto(CalendarEvent e, UserCalendar c)
+    internal static CalendarEventDto ToEventDto(CalendarEvent e, UserCalendar c)
     {
         var isException = e.RecurrenceMasterId.HasValue;
         var isRecurring = isException || !string.IsNullOrWhiteSpace(e.RecurrenceRule);

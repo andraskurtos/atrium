@@ -1470,7 +1470,7 @@ public static class NoteEndpoints
         return null;
     }
 
-    private static Dictionary<Guid, bool> ComputeEffectiveFolderAccess(
+    internal static Dictionary<Guid, bool> ComputeEffectiveFolderAccess(
         Dictionary<Guid, NoteFolder> folderMap)
     {
         var result = new Dictionary<Guid, bool>(folderMap.Count);
@@ -1482,7 +1482,7 @@ public static class NoteEndpoints
         return result;
     }
 
-    private static async Task<bool> GetGlobalAutoExtractAsync(AppDbContext db, Guid userId, CancellationToken ct)
+    internal static async Task<bool> GetGlobalAutoExtractAsync(AppDbContext db, Guid userId, CancellationToken ct)
     {
         var prefs = await db.UserPreferences.AsNoTracking().FirstOrDefaultAsync(p => p.UserId == userId, ct);
         return prefs?.AutoExtractNotesToGraph ?? false;
@@ -1494,7 +1494,7 @@ public static class NoteEndpoints
         return prefs?.DefaultAllowAgentRead ?? true;
     }
 
-    private static bool ComputeEffectiveFolderGraphSync(
+    internal static bool ComputeEffectiveFolderGraphSync(
         NoteFolder folder,
         Dictionary<Guid, NoteFolder> folderMap,
         bool effectiveFolderAccess,
@@ -1554,7 +1554,7 @@ public static class NoteEndpoints
         return allowed;
     }
 
-    private static bool IsNoteAgentReadable(
+    internal static bool IsNoteAgentReadable(
         Note note,
         Dictionary<Guid, bool> effectiveFolderAccess)
     {
@@ -1681,7 +1681,7 @@ public static class NoteEndpoints
         }
     }
 
-    private static NoteFolderDto ToFolderDto(NoteFolder f, bool effectiveAgent, bool effectiveSync) => new(
+    internal static NoteFolderDto ToFolderDto(NoteFolder f, bool effectiveAgent, bool effectiveSync) => new(
         f.Id,
         f.ParentFolderId,
         f.Name,
@@ -1734,7 +1734,7 @@ public static class NoteEndpoints
         return NoteLinkKinds.General;
     }
 
-    private static string? BuildRecipeLinkLabel(Note n, Guid viewerUserId)
+    internal static string? BuildRecipeLinkLabel(Note n, Guid viewerUserId)
     {
         if (n.Recipe is not { DeletedAt: null } recipe) return null;
         if (recipe.UserId == viewerUserId) return recipe.IsShared ? "Recipe · Shared" : "Recipe";
@@ -1776,7 +1776,7 @@ public static class NoteEndpoints
         return isRecurring ? $"{eventTitle} · Shared" : eventTitle;
     }
 
-    private static async Task<Dictionary<Guid, string>> BuildLinkLabelsAsync(
+    internal static async Task<Dictionary<Guid, string>> BuildLinkLabelsAsync(
         AppDbContext db,
         Guid userId,
         IReadOnlyList<Note> notes,
@@ -2215,7 +2215,7 @@ public static class NoteEndpoints
             n.PrimarySketchId);
     }
 
-    private static NoteDetailDto ToDetailDto(Note n, bool effectiveAgent, string? linkLabel = null, bool? effectiveSync = null) =>
+    internal static NoteDetailDto ToDetailDto(Note n, bool effectiveAgent, string? linkLabel = null, bool? effectiveSync = null) =>
         new(
             n.Id,
             n.FolderId,
