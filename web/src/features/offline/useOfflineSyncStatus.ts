@@ -3,7 +3,7 @@ import {
   getOfflineSyncStatusSnapshot,
   subscribeOfflineSyncStatus,
   type OfflineSyncStatus,
-} from './runtime';
+} from './runtime.ts';
 
 /** Reactive view of pending/conflict/last-synced state from the offline runtime. */
 export function useOfflineSyncStatus(): OfflineSyncStatus {

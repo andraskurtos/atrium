@@ -124,3 +124,77 @@ async function createDraftNote(repository, content) {
     noteKind: 'markdown',
   });
 }
+
+test('pending draft restore is mirror-aware and disappears after reconciliation', async () => {
+  const { getPendingLegacyNotesDraft } = await import(
+    '../src/features/offline/draftReconciliation.ts'
+  );
+  const { configureOfflineRuntime, getPendingRestorableNotesDraft } = await import(
+    '../src/features/offline/runtime.ts'
+  );
+  const store = new Map();
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    },
+  };
+
+  try {
+    const storageFactory = createInMemoryStorageFactory();
+    configureOfflineRuntime({ storageFactory, sessionStore: null });
+    const adapter = storageFactory.open('user-1');
+    const repository = createOfflineRepository(adapter);
+    saveNotesDraft('Unsynced thoughts', 'user-1');
+
+    assert.equal(
+      await getPendingLegacyNotesDraft(adapter, 'user-1'),
+      'Unsynced thoughts',
+    );
+    assert.equal(await getPendingRestorableNotesDraft('user-1'), 'Unsynced thoughts');
+
+    await createDraftNote(repository, 'Unsynced thoughts');
+    assert.equal(
+      await getPendingLegacyNotesDraft(adapter, 'user-1'),
+      null,
+      'draft already present in the mirror must not offer a competing restore',
+    );
+
+    // Fresh draft is adopted by reconciliation and the restore banner clears.
+    saveNotesDraft('Brand new draft', 'user-1');
+    const adopted = await reconcileLegacyNotesDraft(adapter, 'user-1');
+    assert.equal(adopted.adopted, true);
+    assert.equal(await getPendingLegacyNotesDraft(adapter, 'user-1'), null);
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test('boot awaits draft reconciliation before mounting notes and notes page uses mirror-aware restore', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const webRoot = path.resolve(import.meta.dirname, '..');
+  const appSource = fs.readFileSync(path.join(webRoot, 'src', 'App.tsx'), 'utf8');
+  const notesPageSource = fs.readFileSync(
+    path.join(webRoot, 'src', 'features', 'notes', 'NotesPage.tsx'),
+    'utf8',
+  );
+
+  assert.doesNotMatch(appSource, /void reconcileLegacyNotesDraftForActiveUser/);
+  assert.match(
+    appSource,
+    /await reconcileLegacyNotesDraftForActiveUser\(me\.user\.id\);\s*\n\s*if \(!active\) return;\s*\n\s*setProfile\(me\.user\)/,
+  );
+  assert.match(
+    appSource,
+    /await reconcileLegacyNotesDraftForActiveUser\(session\.user\.id\)[\s\S]{0,160}setProfile\(session\.user\)/,
+  );
+  assert.doesNotMatch(notesPageSource, /\bloadNotesDraft\(/);
+  assert.match(notesPageSource, /getPendingRestorableNotesDraft\(userId\)/);
+  assert.match(
+    notesPageSource,
+    /import[\s\S]*getPendingRestorableNotesDraft[\s\S]*from '\.\.\/offline\/runtime'/,
+  );
+});

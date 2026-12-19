@@ -1,4 +1,4 @@
-import type { CalendarEvent, NoteDetail, NoteFolder, UserCalendar } from '../../types/atrium';
+import type { CalendarEvent, NoteDetail, NoteFolder } from '../../types/atrium';
 import type { MirroredNote, OfflineStorageAdapter } from './types.ts';
 import {
   appendOutboxOperation,
@@ -15,6 +15,7 @@ import {
   type OfflineConflictState,
 } from './conflicts.ts';
 import { createOfflineRepository, eventMirrorKey } from './repository.ts';
+import { getOfflineEntityAdapter } from './entityAdapters.ts';
 
 export type ConflictResolutionChoice = 'keep-mine' | 'keep-server' | 'keep-both';
 
@@ -111,7 +112,7 @@ export function conflictChoiceLabel(
   const entity = conflictEntityLabel(conflict.entityType);
   if (choice === 'keep-mine') {
     if (conflict.kind === 'delete') return 'Keep delete';
-    if (conflict.serverCopy === null) return `Keep mine (save as new ${entity})`;
+    if (conflict.serverCopy === null) return `Keep mine (save copy as new ${entity})`;
     return 'Keep mine';
   }
   if (choice === 'keep-server') {
@@ -131,7 +132,7 @@ export function conflictChoiceDescription(
       return `Delete the ${entity} on the server using its current version.`;
     }
     if (conflict.serverCopy === null) {
-      return `The server deleted this ${entity}; save your local copy as a new ${entity}.`;
+      return `The server deleted this ${entity}; save your local copy as a new ${entity} titled "${CONFLICTED_COPY_SUFFIX.trim()}".`;
     }
     return `Overwrite the server copy with your local changes using the server's version.`;
   }
@@ -249,45 +250,7 @@ async function updateMirrorVersion(
   entityId: string,
   version: number,
 ): Promise<void> {
-  switch (entityType) {
-    case 'note': {
-      const record = await storage.get<MirroredNote>('notes', entityId);
-      if (!record) return;
-      if (record.detail) {
-        await createOfflineRepository(storage).saveNote({
-          ...record.detail,
-          version,
-        });
-      } else {
-        await storage.put('notes', entityId, {
-          ...record,
-          summary: { ...record.summary, version },
-        });
-      }
-      return;
-    }
-    case 'noteFolder': {
-      const folder = await storage.get<NoteFolder>('noteFolders', entityId);
-      if (!folder) return;
-      await storage.put('noteFolders', entityId, { ...folder, version });
-      return;
-    }
-    case 'calendar': {
-      const calendar = await storage.get<UserCalendar>('calendars', entityId);
-      if (!calendar) return;
-      return;
-    }
-    case 'calendarEvent': {
-      const events = await storage.getAll<CalendarEvent>('calendarEvents');
-      const match = events.find((event) => event.id === entityId);
-      if (!match) return;
-      await storage.put('calendarEvents', eventMirrorKey(match), {
-        ...match,
-        version,
-      });
-      return;
-    }
-  }
+  await getOfflineEntityAdapter(entityType).updateMirrorVersion(storage, entityId, version);
 }
 
 async function removeMirrorItem(
@@ -295,25 +258,7 @@ async function removeMirrorItem(
   entityType: OfflineEntityType,
   entityId: string,
 ): Promise<void> {
-  switch (entityType) {
-    case 'note':
-      await storage.delete('notes', entityId);
-      return;
-    case 'noteFolder':
-      await storage.delete('noteFolders', entityId);
-      return;
-    case 'calendar':
-      await storage.delete('calendars', entityId);
-      return;
-    case 'calendarEvent': {
-      const events = await storage.getAll<CalendarEvent>('calendarEvents');
-      const doomed = events.filter((event) => event.id === entityId);
-      await Promise.all(
-        doomed.map((event) => storage.delete('calendarEvents', eventMirrorKey(event))),
-      );
-      return;
-    }
-  }
+  await getOfflineEntityAdapter(entityType).removeMirrorItem(storage, entityId);
 }
 
 async function adoptServerCopy(
@@ -321,25 +266,89 @@ async function adoptServerCopy(
   entityType: OfflineEntityType,
   serverCopy: unknown,
 ): Promise<void> {
+  await getOfflineEntityAdapter(entityType).adoptServerCopy(storage, serverCopy);
+}
+
+/**
+ * Snapshot of the user's full local view for Keep mine so overwriting the
+ * server copy never leaves server-only fields silently merged in.
+ */
+async function buildFullLocalUpdatePayload(
+  storage: OfflineStorageAdapter,
+  entityType: OfflineEntityType,
+  entityId: string,
+): Promise<Record<string, unknown> | null> {
   switch (entityType) {
-    case 'note':
-      await createOfflineRepository(storage).saveNote(serverCopy as NoteDetail);
-      return;
-    case 'noteFolder': {
-      const folder = serverCopy as NoteFolder;
-      await storage.put('noteFolders', folder.id, folder);
-      return;
+    case 'note': {
+      const record = await storage.get<MirroredNote>('notes', entityId);
+      const detail = record?.detail;
+      if (!detail) return null;
+      const payload: Record<string, unknown> = {
+        title: detail.title,
+        content: detail.content,
+        allowAgentRead: detail.allowAgentRead,
+      };
+      if (detail.folderId) {
+        payload.folderId = detail.folderId;
+      } else {
+        payload.moveToRoot = true;
+      }
+      if (detail.syncToKnowledgeGraph === null || detail.syncToKnowledgeGraph === undefined) {
+        payload.clearSyncToKnowledgeGraph = true;
+      } else {
+        payload.syncToKnowledgeGraph = detail.syncToKnowledgeGraph;
+      }
+      if (detail.readAloudScript) {
+        payload.readAloudScript = detail.readAloudScript;
+      } else {
+        payload.clearReadAloudScript = true;
+      }
+      return payload;
     }
-    case 'calendar': {
-      const calendar = serverCopy as UserCalendar;
-      await storage.put('calendars', calendar.id, calendar);
-      return;
+    case 'noteFolder': {
+      const folder = await storage.get<NoteFolder>('noteFolders', entityId);
+      if (!folder) return null;
+      const payload: Record<string, unknown> = {
+        name: folder.name,
+        allowAgentRead: folder.allowAgentRead,
+      };
+      if (folder.parentFolderId) {
+        payload.parentFolderId = folder.parentFolderId;
+      } else {
+        payload.moveToRoot = true;
+      }
+      if (folder.syncToKnowledgeGraph === null || folder.syncToKnowledgeGraph === undefined) {
+        payload.clearSyncToKnowledgeGraph = true;
+      } else {
+        payload.syncToKnowledgeGraph = folder.syncToKnowledgeGraph;
+      }
+      return payload;
     }
     case 'calendarEvent': {
-      const event = serverCopy as CalendarEvent;
-      await storage.put('calendarEvents', eventMirrorKey(event), event);
-      return;
+      const events = await storage.getAll<CalendarEvent>('calendarEvents');
+      const event =
+        events.find((candidate) => candidate.id === entityId && !candidate.occurrenceStartAt) ??
+        events.find((candidate) => candidate.id === entityId);
+      if (!event) return null;
+      return {
+        calendarId: event.calendarId,
+        title: event.title,
+        startAt: event.startAt,
+        endAt: event.endAt,
+        isAllDay: event.isAllDay,
+        location: event.location,
+        description: event.description,
+        timezone: event.timezone,
+        status: event.status,
+        recurrenceRule: event.recurrenceRule ?? null,
+        scope: 'series',
+        occurrenceStartAt: null,
+        alert: event.alert,
+        alertLeadTime: event.alertLeadTime,
+      };
     }
+    case 'calendar':
+      return null;
   }
 }
 
@@ -501,6 +510,7 @@ async function rebaseEntityOperations(
   entityType: OfflineEntityType,
   entityId: string,
   version: number,
+  fullUpdatePayload: Record<string, unknown> | null,
 ): Promise<void> {
   await updateEntityOperations(
     storage,
@@ -509,6 +519,10 @@ async function rebaseEntityOperations(
     (operation): OutboxOperation => ({
       ...operation,
       baseVersion: version,
+      payload:
+        operation.kind === 'update' && fullUpdatePayload
+          ? fullUpdatePayload
+          : operation.payload,
     }),
   );
 }
@@ -532,7 +546,17 @@ export async function resolveConflict(
   if (choice === 'keep-mine') {
     if (conflict.serverCopy !== null) {
       if (serverVersion !== null) {
-        await rebaseEntityOperations(storage, entityType, entityId, serverVersion);
+        const fullUpdatePayload =
+          conflict.kind === 'delete'
+            ? null
+            : await buildFullLocalUpdatePayload(storage, entityType, entityId);
+        await rebaseEntityOperations(
+          storage,
+          entityType,
+          entityId,
+          serverVersion,
+          fullUpdatePayload,
+        );
       }
       await clearConflictAndOps(deps, entityType, entityId, false);
       if (conflict.kind === 'delete') {
@@ -566,7 +590,7 @@ export async function resolveConflict(
       };
     }
     const copyId = deps.newId ? deps.newId() : generateClientId();
-    await createConflictedCopy(deps, conflict, copyId, '');
+    await createConflictedCopy(deps, conflict, copyId, CONFLICTED_COPY_SUFFIX);
     await clearConflictAndOps(deps, entityType, entityId, true);
     await removeMirrorItem(storage, entityType, entityId);
     await triggerSync(deps);

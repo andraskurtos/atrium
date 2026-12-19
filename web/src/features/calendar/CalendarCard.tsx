@@ -82,9 +82,12 @@ import type { ProposalRecord } from '../../types/email';
 import { useOfflineStatus } from '../offline/OfflineStatus';
 import { NeedsConnectionNotice } from '../offline/OfflineFeatureGate';
 import {
+  canCreateCalendarEvent,
+  canEditCalendarEvent,
   canImportIcs,
   needsConnectionMessage,
 } from '../offline/offlineScope';
+import { SyncStatusBadge } from '../offline/SyncStatusBadge';
 interface CalendarCardProps {
   todayKey: string;
   selectedDateKey: string;
@@ -333,7 +336,7 @@ export function CalendarCard({
   };
 
   const openEditEventForm = (evt: CalendarEvent) => {
-    if (isOffline && evt.isRecurring) return;
+    if (!canEditCalendarEvent(evt, isOffline)) return;
     const fields = eventToFormFields(evt);
     setEditingEventRefObj(evt);
     setEditingEventId(evt.id);
@@ -477,11 +480,13 @@ export function CalendarCard({
 
     const rrule = showRepeatRule ? buildRRuleString(recurrence) : null;
 
-    if (isOffline && editingEventId && editingIsRecurring) {
-      setEventError(needsConnectionMessage('recurringEventEdit'));
-      return;
-    }
-    if (isOffline && rrule) {
+    const recurrenceAllowed = editingEventId
+      ? canEditCalendarEvent(
+          { isRecurring: editingIsRecurring, recurrenceRule: rrule },
+          isOffline,
+        )
+      : canCreateCalendarEvent({ recurrenceRule: rrule }, isOffline);
+    if (!recurrenceAllowed) {
       setEventError(
         needsConnectionMessage(
           editingEventId ? 'recurringEventEdit' : 'recurringEventCreate',
@@ -1045,14 +1050,40 @@ export function CalendarCard({
           className="btn btn-primary btn-compact"
           disabled={
             eventSaving ||
-            (isOffline && (editingIsRecurring || recurrence.freq !== 'NONE'))
+            (editingEventId
+              ? !canEditCalendarEvent(
+                  {
+                    isRecurring: editingIsRecurring,
+                    recurrenceRule: recurrence.freq !== 'NONE' ? recurrence.freq : null,
+                  },
+                  isOffline,
+                )
+              : !canCreateCalendarEvent(
+                  {
+                    recurrenceRule: recurrence.freq !== 'NONE' ? recurrence.freq : null,
+                  },
+                  isOffline,
+                ))
           }
           title={
-            isOffline && (editingIsRecurring || recurrence.freq !== 'NONE')
-              ? needsConnectionMessage(
-                  editingEventId ? 'recurringEventEdit' : 'recurringEventCreate',
+            editingEventId
+              ? !canEditCalendarEvent(
+                  {
+                    isRecurring: editingIsRecurring,
+                    recurrenceRule: recurrence.freq !== 'NONE' ? recurrence.freq : null,
+                  },
+                  isOffline,
                 )
-              : undefined
+                ? needsConnectionMessage('recurringEventEdit')
+                : undefined
+              : !canCreateCalendarEvent(
+                  {
+                    recurrenceRule: recurrence.freq !== 'NONE' ? recurrence.freq : null,
+                  },
+                  isOffline,
+                )
+                ? needsConnectionMessage('recurringEventCreate')
+                : undefined
           }
         >
           {eventSaving
@@ -1097,36 +1128,11 @@ export function CalendarCard({
           <div className="event-body">
             <Heading className="row-title">{evt.title}</Heading>
             <div className="event-meta">
-              {conflictedEventIds?.has(evt.id) ? (
-                <span
-                  className="notes-sync-badge is-conflict is-actionable"
-                  role="button"
-                  tabIndex={0}
-                  title="Sync conflict — click to resolve"
-                  aria-label="Resolve sync conflict"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onResolveConflict?.(evt.id);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      onResolveConflict?.(evt.id);
-                    }
-                  }}
-                >
-                  !
-                </span>
-              ) : pendingEventIds?.has(evt.id) ? (
-                <span
-                  className="notes-sync-badge is-pending"
-                  title="Waiting to sync"
-                  aria-label="Pending sync"
-                >
-                  •
-                </span>
-              ) : null}
+              <SyncStatusBadge
+                conflicted={conflictedEventIds?.has(evt.id) ?? false}
+                pending={pendingEventIds?.has(evt.id) ?? false}
+                onResolve={() => onResolveConflict?.(evt.id)}
+              />
               <span className="calendar-name-tag">
                 <span
                   className="calendar-swatch-dot"
@@ -1171,9 +1177,9 @@ export function CalendarCard({
             <button
               type="button"
               className="btn btn-ghost btn-xs"
-              disabled={isOffline && evt.isRecurring}
+              disabled={!canEditCalendarEvent(evt, isOffline)}
               title={
-                isOffline && evt.isRecurring
+                !canEditCalendarEvent(evt, isOffline)
                   ? needsConnectionMessage('recurringEventEdit')
                   : undefined
               }
@@ -1185,15 +1191,15 @@ export function CalendarCard({
             <button
               type="button"
               className="btn btn-ghost btn-icon-sm row-remove-btn"
-              disabled={isOffline && evt.isRecurring}
+              disabled={!canEditCalendarEvent(evt, isOffline)}
               title={
-                isOffline && evt.isRecurring
+                !canEditCalendarEvent(evt, isOffline)
                   ? needsConnectionMessage('recurringEventEdit')
                   : 'Remove event'
               }
               onClick={() => {
                 if (evt.isRecurring) {
-                  if (isOffline) return;
+                  if (!canEditCalendarEvent(evt, isOffline)) return;
                   eventDeleteConfirm.toggle(instanceKey);
                 } else {
                   void onDeleteEvent(evt, 'series');

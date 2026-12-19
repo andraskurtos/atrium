@@ -1,6 +1,4 @@
-import type { NoteDetail, NoteFolder, CalendarEvent, UserCalendar } from '../../types/atrium';
 import type { OfflineStorageAdapter } from './types.ts';
-import { createOfflineRepository, eventMirrorKey } from './repository.ts';
 import {
   entityOperationKey,
   parkEntityOperations,
@@ -8,6 +6,7 @@ import {
   removeEntityOperations,
   removeOutboxOperation,
   unparkEntityOperations,
+  updateEntityOperations,
   type OfflineEntityType,
   type OutboxOperation,
 } from './outbox.ts';
@@ -19,6 +18,8 @@ import {
   setEntityConflict,
   type OfflineConflictState,
 } from './conflicts.ts';
+import { getOfflineEntityAdapter } from './entityAdapters.ts';
+import { errorMessage } from '../../shared/lib/errorMessage.ts';
 
 export type SyncChangeEntityType =
   | 'note'
@@ -131,10 +132,9 @@ export function computeBackoffDelayMs(
   return Math.min(maxMs, baseMs * 2 ** exponent);
 }
 
-function errorMessage(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message;
+function syncErrorText(error: unknown): string {
   if (typeof error === 'string' && error) return error;
-  return 'Sync failed';
+  return errorMessage(error, 'Sync failed');
 }
 
 async function applyUpsert(
@@ -143,28 +143,7 @@ async function applyUpsert(
   entity: unknown,
 ): Promise<void> {
   if (!entity || typeof entity !== 'object') return;
-  switch (entityType) {
-    case 'note': {
-      const detail = entity as NoteDetail;
-      await createOfflineRepository(storage).saveNote(detail);
-      return;
-    }
-    case 'noteFolder': {
-      const folder = entity as NoteFolder;
-      await storage.put('noteFolders', folder.id, folder);
-      return;
-    }
-    case 'calendar': {
-      const calendar = entity as UserCalendar;
-      await storage.put('calendars', calendar.id, calendar);
-      return;
-    }
-    case 'calendarEvent': {
-      const event = entity as CalendarEvent;
-      await storage.put('calendarEvents', eventMirrorKey(event), event);
-      return;
-    }
-  }
+  await getOfflineEntityAdapter(entityType).applyUpsert(storage, entity);
 }
 
 async function applyTombstone(
@@ -172,29 +151,7 @@ async function applyTombstone(
   entityType: SyncChangeEntityType,
   entityId: string,
 ): Promise<void> {
-  switch (entityType) {
-    case 'note':
-      await storage.delete('notes', entityId);
-      return;
-    case 'noteFolder':
-      await storage.delete('noteFolders', entityId);
-      return;
-    case 'calendar':
-      await storage.delete('calendars', entityId);
-      return;
-    case 'calendarEvent': {
-      const events = await storage.getAll<CalendarEvent>('calendarEvents');
-      const doomed = events.filter(
-        (event) => event.id === entityId || event.seriesMasterId === entityId,
-      );
-      await Promise.all(
-        doomed.map((event) =>
-          storage.delete('calendarEvents', eventMirrorKey(event)),
-        ),
-      );
-      return;
-    }
-  }
+  await getOfflineEntityAdapter(entityType).applyTombstone(storage, entityId);
 }
 
 export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
@@ -237,7 +194,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     consecutiveFailures += 1;
     nextRetryAt =
       startedAt + computeBackoffDelayMs(consecutiveFailures, backoffBaseMs, backoffMaxMs);
-    lastError = errorMessage(error);
+    lastError = syncErrorText(error);
     emit();
     return {
       status: 'retry',
@@ -334,7 +291,20 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         pushed += 1;
 
         if (typeof result.version === 'number') {
-          resolvedVersions.set(key, result.version);
+          const nextVersion = result.version;
+          resolvedVersions.set(key, nextVersion);
+          // Rebase any remaining queued ops for this entity onto the new
+          // server version so a later sync (or crash/retry) does not compare
+          // against the stale pre-push baseVersion and self-conflict.
+          await updateEntityOperations(
+            storage,
+            operation.entityType,
+            operation.entityId,
+            (queued) => ({
+              ...queued,
+              baseVersion: nextVersion,
+            }),
+          );
         }
 
         if (result.entity !== undefined && result.entity !== null) {

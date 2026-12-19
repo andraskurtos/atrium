@@ -11,13 +11,18 @@ import {
   updateFrontmatterTags,
 } from '../notes/frontmatter.ts';
 import type { MirroredNote, OfflineStorageAdapter } from './types.ts';
-import { createOfflineRepository, eventMirrorKey } from './repository.ts';
-import { isRecurringCalendarEvent } from './offlineScope.ts';
+import {
+  createOfflineRepository,
+  eventMirrorKey,
+  collectSubtreeFolderIds,
+} from './repository.ts';
+import { hasRecurrenceRule, isRecurringCalendarEvent } from './offlineScope.ts';
 import {
   appendOutboxOperation,
   generateClientId,
   readOutboxOperations,
   removeEntityOperations,
+  updateEntityOperations,
 } from './outbox.ts';
 
 export class OfflineMutationMissError extends Error {
@@ -37,6 +42,30 @@ export class OfflineMutationUnsupportedError extends Error {
 export interface LocalMutationOptions {
   now?: () => string;
   newId?: () => string;
+}
+
+export type OfflineMutationAttempt<T> =
+  | { hit: true; value: T }
+  | { hit: false };
+
+/**
+ * Runs a local optimistic mutation, falling back to the online path only when
+ * the item is not mirrored or is ineligible for offline mutation.
+ */
+export async function tryOfflineMutation<T>(
+  task: () => Promise<T>,
+): Promise<OfflineMutationAttempt<T>> {
+  try {
+    return { hit: true, value: await task() };
+  } catch (err) {
+    if (
+      err instanceof OfflineMutationMissError ||
+      err instanceof OfflineMutationUnsupportedError
+    ) {
+      return { hit: false };
+    }
+    throw err;
+  }
 }
 
 function nowIso(options: LocalMutationOptions): string {
@@ -133,10 +162,6 @@ function noteIsOfflineEligible(detail: {
 
 export function isNoteRecordOfflineEligible(record: MirroredNote): boolean {
   return noteIsOfflineEligible(record.summary);
-}
-
-function hasRecurrenceRule(rule: string | null | undefined): boolean {
-  return typeof rule === 'string' && rule.trim().length > 0;
 }
 
 export function isEventRecordOfflineEligible(event: CalendarEvent): boolean {
@@ -632,25 +657,6 @@ export async function deleteEventLocally(
   );
 }
 
-function subtreeFolderIds(folders: NoteFolder[], rootId: string): Set<string> {
-  const result = new Set<string>([rootId]);
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const folder of folders) {
-      if (
-        folder.parentFolderId &&
-        result.has(folder.parentFolderId) &&
-        !result.has(folder.id)
-      ) {
-        result.add(folder.id);
-        changed = true;
-      }
-    }
-  }
-  return result;
-}
-
 function computeEffectiveFolderAccess(folders: NoteFolder[]): Map<string, boolean> {
   const byId = new Map(folders.map((folder) => [folder.id, folder]));
   const resolved = new Map<string, boolean>();
@@ -818,7 +824,7 @@ export async function deleteFolderLocally(
     throw new OfflineMutationMissError('Folder is not mirrored locally yet.');
   }
 
-  const subtreeIds = subtreeFolderIds(allFolders, folderId);
+  const subtreeIds = collectSubtreeFolderIds(allFolders, folderId);
   const allNotes = await adapter.getAll<MirroredNote>('notes');
   const subtreeNotes = allNotes.filter(
     (record) =>
@@ -834,14 +840,49 @@ export async function deleteFolderLocally(
   );
 
   if (topFolderHasPendingCreate) {
-    // A folder that never reached the server can simply drop its queued
-    // mutations along with everything that lived inside it.
+    // The folder never reached the server: cancel its queued mutations and
+    // drop locally-created children. Pre-existing server notes that were only
+    // moved into this subtree are preserved and restored to the root.
     for (const id of subtreeIds) {
       await removeEntityOperations(adapter, 'noteFolder', id);
     }
     for (const record of subtreeNotes) {
-      await removeEntityOperations(adapter, 'note', record.summary.id);
+      const noteId = record.summary.id;
+      const hasPendingCreate = ops.some(
+        (op) =>
+          op.entityType === 'note' &&
+          op.entityId === noteId &&
+          op.kind === 'create',
+      );
+      if (hasPendingCreate) {
+        await removeEntityOperations(adapter, 'note', noteId);
+        await adapter.delete('notes', noteId);
+        continue;
+      }
+      const restored: MirroredNote = {
+        ...record,
+        summary: { ...record.summary, folderId: null },
+        detail: record.detail ? { ...record.detail, folderId: null } : null,
+      };
+      await adapter.put('notes', noteId, restored);
+      await updateEntityOperations(adapter, 'note', noteId, (operation) => {
+        if (operation.kind !== 'update' || !operation.payload) return operation;
+        const folderTarget = operation.payload.folderId;
+        if (typeof folderTarget !== 'string' || !subtreeIds.has(folderTarget)) {
+          return operation;
+        }
+        const nextPayload: Record<string, unknown> = {
+          ...operation.payload,
+          moveToRoot: true,
+        };
+        delete nextPayload.folderId;
+        return { ...operation, payload: nextPayload };
+      });
     }
+    await Promise.all(
+      Array.from(subtreeIds).map((id) => adapter.delete('noteFolders', id)),
+    );
+    return;
   }
 
   await Promise.all([
@@ -849,17 +890,15 @@ export async function deleteFolderLocally(
     ...subtreeNotes.map((record) => adapter.delete('notes', record.summary.id)),
   ]);
 
-  if (!topFolderHasPendingCreate) {
-    await appendOutboxOperation(
-      adapter,
-      {
-        entityType: 'noteFolder',
-        entityId: folderId,
-        kind: 'delete',
-        payload: {},
-        baseVersion: root.version ?? 1,
-      },
-      options,
-    );
-  }
+  await appendOutboxOperation(
+    adapter,
+    {
+      entityType: 'noteFolder',
+      entityId: folderId,
+      kind: 'delete',
+      payload: {},
+      baseVersion: root.version ?? 1,
+    },
+    options,
+  );
 }

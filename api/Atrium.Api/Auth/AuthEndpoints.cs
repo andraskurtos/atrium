@@ -110,19 +110,19 @@ public static class AuthEndpoints
                 authOptions.Value,
                 ct);
 
-            if (!outcome.Succeeded)
+            if (outcome is LoginOutcome.Failure loginFailure)
             {
-                return Results.Json(new { error = outcome.Error }, statusCode: StatusCodes.Status401Unauthorized);
+                return Results.Json(new { error = loginFailure.Error }, statusCode: StatusCodes.Status401Unauthorized);
             }
 
-            var session = outcome.Session!;
-            RefreshCookieHelper.AppendRefreshCookie(httpContext, outcome.RawRefreshToken!, session.ExpiresAt);
+            var login = (LoginOutcome.Success)outcome;
+            RefreshCookieHelper.AppendRefreshCookie(httpContext, login.RawRefreshToken, login.Session.ExpiresAt);
 
             return Results.Ok(new AuthSessionResponse(
-                outcome.AccessToken!,
-                outcome.AccessExpiresAt,
-                AuthMappings.ToUserDto(outcome.User!),
-                AuthMappings.ToPreferencesDto(outcome.Preferences!)));
+                login.AccessToken,
+                login.AccessExpiresAt,
+                AuthMappings.ToUserDto(login.User),
+                AuthMappings.ToPreferencesDto(login.Preferences)));
         });
 
         group.MapPost("/register", async (
@@ -258,15 +258,15 @@ public static class AuthEndpoints
                 clearCookiesOnFailure: true,
                 ct);
 
-            if (!outcome.Succeeded)
+            if (outcome is RefreshOutcome.Failure refreshFailure)
             {
-                return Results.Json(new { error = outcome.Error }, statusCode: StatusCodes.Status401Unauthorized);
+                return Results.Json(new { error = refreshFailure.Error }, statusCode: StatusCodes.Status401Unauthorized);
             }
 
-            var nextSession = outcome.NextSession!;
-            RefreshCookieHelper.AppendRefreshCookie(httpContext, outcome.NextRawToken!, nextSession.ExpiresAt);
+            var refreshed = (RefreshOutcome.Success)outcome;
+            RefreshCookieHelper.AppendRefreshCookie(httpContext, refreshed.NextRawToken, refreshed.NextSession.ExpiresAt);
 
-            return Results.Ok(outcome.Response!);
+            return Results.Ok(refreshed.Response);
         });
 
         group.MapPost("/logout", async (
@@ -313,19 +313,19 @@ public static class AuthEndpoints
                 authOptions.Value,
                 ct);
 
-            if (!outcome.Succeeded)
+            if (outcome is LoginOutcome.Failure nativeLoginFailure)
             {
-                return Results.Json(new { error = outcome.Error }, statusCode: StatusCodes.Status401Unauthorized);
+                return Results.Json(new { error = nativeLoginFailure.Error }, statusCode: StatusCodes.Status401Unauthorized);
             }
 
-            var session = outcome.Session!;
+            var nativeLogin = (LoginOutcome.Success)outcome;
             return Results.Ok(new NativeSessionResponse(
-                outcome.AccessToken!,
-                outcome.AccessExpiresAt,
-                outcome.RawRefreshToken!,
-                session.ExpiresAt,
-                AuthMappings.ToUserDto(outcome.User!),
-                AuthMappings.ToPreferencesDto(outcome.Preferences!)));
+                nativeLogin.AccessToken,
+                nativeLogin.AccessExpiresAt,
+                nativeLogin.RawRefreshToken,
+                nativeLogin.Session.ExpiresAt,
+                AuthMappings.ToUserDto(nativeLogin.User),
+                AuthMappings.ToPreferencesDto(nativeLogin.Preferences)));
         });
 
         group.MapPost("/native/refresh", async (
@@ -350,17 +350,17 @@ public static class AuthEndpoints
                 clearCookiesOnFailure: false,
                 ct);
 
-            if (!outcome.Succeeded)
+            if (outcome is RefreshOutcome.Failure nativeRefreshFailure)
             {
-                return Results.Json(new { error = outcome.Error }, statusCode: StatusCodes.Status401Unauthorized);
+                return Results.Json(new { error = nativeRefreshFailure.Error }, statusCode: StatusCodes.Status401Unauthorized);
             }
 
-            var nextSession = outcome.NextSession!;
+            var nativeRefresh = (RefreshOutcome.Success)outcome;
             return Results.Ok(new NativeRefreshResponse(
-                outcome.Response!.AccessToken,
-                outcome.Response.ExpiresAt,
-                outcome.NextRawToken!,
-                nextSession.ExpiresAt));
+                nativeRefresh.Response.AccessToken,
+                nativeRefresh.Response.ExpiresAt,
+                nativeRefresh.NextRawToken,
+                nativeRefresh.NextSession.ExpiresAt));
         });
 
         group.MapPost("/native/logout", async (
@@ -388,29 +388,27 @@ public static class AuthEndpoints
         });
     }
 
-    private sealed record LoginOutcome(
-        bool Succeeded,
-        string? Error,
-        User? User,
-        UserPreferences? Preferences,
-        RefreshSession? Session,
-        string? RawRefreshToken,
-        string? AccessToken,
-        DateTimeOffset AccessExpiresAt)
+    private abstract record LoginOutcome
     {
-        public static LoginOutcome Fail(string error) =>
-            new(false, error, null, null, null, null, null, default);
+        public sealed record Success(
+            User User,
+            UserPreferences Preferences,
+            RefreshSession Session,
+            string RawRefreshToken,
+            string AccessToken,
+            DateTimeOffset AccessExpiresAt) : LoginOutcome;
+
+        public sealed record Failure(string Error) : LoginOutcome;
     }
 
-    private sealed record RefreshOutcome(
-        bool Succeeded,
-        string? Error,
-        RefreshResponse? Response,
-        RefreshSession? NextSession,
-        string? NextRawToken)
+    private abstract record RefreshOutcome
     {
-        public static RefreshOutcome Fail(string error) =>
-            new(false, error, null, null, null);
+        public sealed record Success(
+            RefreshResponse Response,
+            RefreshSession NextSession,
+            string NextRawToken) : RefreshOutcome;
+
+        public sealed record Failure(string Error) : RefreshOutcome;
     }
 
     private static async Task<LoginOutcome> AuthenticateAndCreateSessionAsync(
@@ -425,7 +423,7 @@ public static class AuthEndpoints
         var identifier = (request.Identifier ?? string.Empty).Trim().TrimStart('@').ToLowerInvariant();
         if (string.IsNullOrWhiteSpace(identifier) || string.IsNullOrEmpty(request.Password))
         {
-            return LoginOutcome.Fail("Invalid credentials.");
+            return new LoginOutcome.Failure("Invalid credentials.");
         }
 
         var user = await db.Users
@@ -434,13 +432,13 @@ public static class AuthEndpoints
 
         if (user is null || !user.IsActive)
         {
-            return LoginOutcome.Fail("Invalid credentials.");
+            return new LoginOutcome.Failure("Invalid credentials.");
         }
 
         var verify = passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password);
         if (verify == PasswordVerificationResult.Failed)
         {
-            return LoginOutcome.Fail("Invalid credentials.");
+            return new LoginOutcome.Failure("Invalid credentials.");
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -462,7 +460,7 @@ public static class AuthEndpoints
         await db.SaveChangesAsync(ct);
 
         var (accessToken, accessExpiresAt) = jwtService.CreateAccessToken(user, session.Id);
-        return new LoginOutcome(true, null, user, prefs, session, rawRefresh, accessToken, accessExpiresAt);
+        return new LoginOutcome.Success(user, prefs, session, rawRefresh, accessToken, accessExpiresAt);
     }
 
     private static async Task<RefreshOutcome> RotateRefreshSessionAsync(
@@ -487,7 +485,7 @@ public static class AuthEndpoints
                 RefreshCookieHelper.ClearRefreshCookie(httpContext);
             }
 
-            return RefreshOutcome.Fail("Invalid session.");
+            return new RefreshOutcome.Failure("Invalid session.");
         }
 
         // Reuse detection: presenting an already-rotated/revoked token compromises the whole family.
@@ -508,7 +506,7 @@ public static class AuthEndpoints
                 RefreshCookieHelper.ClearRefreshCookie(httpContext);
             }
 
-            return RefreshOutcome.Fail("Session invalidated due to token reuse.");
+            return new RefreshOutcome.Failure("Session invalidated due to token reuse.");
         }
 
         if (existing.ExpiresAt <= now || !existing.User.IsActive)
@@ -520,7 +518,7 @@ public static class AuthEndpoints
                 RefreshCookieHelper.ClearRefreshCookie(httpContext);
             }
 
-            return RefreshOutcome.Fail("Session expired or account inactive.");
+            return new RefreshOutcome.Failure("Session expired or account inactive.");
         }
 
         var slidingExpiry = now.AddDays(opts.RefreshSlidingDays);
@@ -563,7 +561,7 @@ public static class AuthEndpoints
                 RefreshCookieHelper.ClearRefreshCookie(httpContext);
             }
 
-            return RefreshOutcome.Fail("Session invalidated due to token reuse.");
+            return new RefreshOutcome.Failure("Session invalidated due to token reuse.");
         }
 
         db.RefreshSessions.Add(nextSession);
@@ -571,9 +569,7 @@ public static class AuthEndpoints
         await tx.CommitAsync(ct);
 
         var (accessToken, accessExpiresAt) = jwtService.CreateAccessToken(existing.User, nextSession.Id);
-        return new RefreshOutcome(
-            true,
-            null,
+        return new RefreshOutcome.Success(
             new RefreshResponse(accessToken, accessExpiresAt),
             nextSession,
             nextRawToken);

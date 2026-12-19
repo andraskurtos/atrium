@@ -1,9 +1,6 @@
-import type { ApiState } from '../../types/atrium';
-import { isOfflineForScope } from './offlineScope';
+import { useOfflineStatus } from './OfflineStatus.tsx';
 
 export interface OfflineBannerProps {
-  apiState: ApiState;
-  offlineSession: boolean;
   lastSyncedAt: string | null;
   pendingCount?: number;
   conflictCount?: number;
@@ -29,19 +26,13 @@ function plural(count: number, singular: string, pluralLabel: string): string {
 }
 
 export function OfflineBanner({
-  apiState,
-  offlineSession,
   lastSyncedAt,
   pendingCount = 0,
   conflictCount = 0,
   syncing = false,
   onSyncNow,
 }: OfflineBannerProps) {
-  const isOffline = isOfflineForScope(
-    apiState,
-    offlineSession,
-    typeof navigator === 'undefined' ? true : navigator.onLine !== false,
-  );
+  const { isOffline, offlineSession } = useOfflineStatus();
   const hasPending = pendingCount > 0 || conflictCount > 0;
   if (!isOffline && !hasPending && !syncing) return null;
 

@@ -247,6 +247,7 @@ test('calendars replace cleanly and events filter by range, calendar, and visibi
       'event-1:',
       'master-1:2026-01-15T09:00:00.000Z',
       'master-1:2026-01-22T09:00:00.000Z',
+      'master-1:2026-01-29T09:00:00.000Z',
     ],
   );
 

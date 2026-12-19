@@ -902,21 +902,26 @@ test('calendar UI wires offline mutations, pending/conflict badges, and the shar
   assert.match(calendarClient, /createEventLocally/);
   assert.match(calendarClient, /updateEventLocally/);
   assert.match(calendarClient, /deleteEventLocally/);
-  assert.match(calendarClient, /notifyOfflineLocalMutation/);
+  assert.match(calendarClient, /triggerLocalMutationSync/);
   assert.match(calendarClient, /readOutboxOperations/);
 
+  const syncBadge = read('src/features/offline/SyncStatusBadge.tsx');
   assert.match(calendarCard, /pendingEventIds/);
   assert.match(calendarCard, /conflictedEventIds/);
   assert.match(calendarCard, /onResolveConflict/);
-  assert.match(calendarCard, /notes-sync-badge is-conflict/);
-  assert.match(calendarCard, /Sync conflict — click to resolve/);
-  assert.match(calendarCard, /notes-sync-badge is-pending/);
+  assert.match(calendarCard, /<SyncStatusBadge/);
+  assert.match(syncBadge, /offline-sync-badge is-conflict/);
+  assert.match(syncBadge, /Sync conflict — click to resolve/);
+  assert.match(syncBadge, /offline-sync-badge is-pending/);
   assert.match(calendarCard, /NeedsConnectionNotice feature="recurringEventEdit"/);
   assert.match(calendarCard, /recurringEventCreate/);
-  assert.match(calendarCard, /disabled=\{isOffline && evt\.isRecurring\}/);
+  assert.match(calendarCard, /canEditCalendarEvent\(evt, isOffline\)/);
+  assert.match(calendarCard, /canCreateCalendarEvent\(/);
 
+  const conflictHook = read('src/features/offline/useConflictResolutionDialog.ts');
   assert.match(app, /import \{ ConflictResolutionDialog \}/);
-  assert.match(app, /getActiveConflict/);
+  assert.match(app, /useConflictResolutionDialog/);
+  assert.match(conflictHook, /getActiveConflict\(entityType, entityId\)/);
   assert.match(app, /entityIdsFromKeys\(offlineSyncStatus\.pendingEntityKeys, 'calendarEvent'\)/);
   assert.match(app, /entityIdsFromKeys\(offlineSyncStatus\.conflictedEntityKeys, 'calendarEvent'\)/);
   assert.match(app, /pendingEventIds=\{pendingEventIds\}/);

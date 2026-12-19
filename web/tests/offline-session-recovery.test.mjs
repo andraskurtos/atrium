@@ -447,3 +447,45 @@ test("sign-out wipes the signed-out user's mirror, outbox, cursor, and session m
   assert.equal((await repoB.getMetadata()).syncCursor, 'cursor-b');
   assert.equal((await repoB.getMetadata()).sessionMarker?.userId, 'user-b');
 });
+
+test('exiting offline mirror mode clears the mirror read bias and replays pending work', async () => {
+  const transport = createFakeTransport();
+  const { storageFactory } = setupRuntime({ transport });
+  const adapterA = storageFactory.open('user-a');
+  const repoA = createOfflineRepository(adapterA);
+  await repoA.saveNote(noteDetail({ id: 'note-a', version: 1 }));
+  await seedPendingNoteUpdate(adapterA, 'note-a', { baseVersion: 1 });
+  await rememberOfflineSession({
+    id: 'user-a',
+    email: 'ada@example.com',
+    displayName: 'Ada',
+  });
+
+  const booted = await loadOfflineMirrorSession();
+  assert.ok(booted);
+  const runtime = await import('../src/features/offline/runtime.ts');
+  assert.equal(runtime.isOfflineMirrorSession(), true);
+
+  const exited = await runtime.exitOfflineMirrorSession();
+  assert.equal(exited, true);
+  assert.equal(runtime.isOfflineMirrorSession(), false);
+  assert.equal(transport.pushed.length, 1);
+  assert.equal(transport.pushed[0].operation.entityId, 'note-a');
+  assert.equal((await readOutboxOperations(adapterA)).length, 0);
+
+  assert.equal(await runtime.exitOfflineMirrorSession(), false);
+});
+
+test('app boot and reconnect wiring use the shared boot/exit transition rules', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const appSource = fs.readFileSync(
+    path.resolve(import.meta.dirname, '..', 'src', 'App.tsx'),
+    'utf8',
+  );
+  assert.match(appSource, /decideOfflineBoot\(/);
+  assert.match(appSource, /inspectOfflineMirrorAvailability\(/);
+  assert.match(appSource, /shouldExitOfflineMirror\(/);
+  assert.match(appSource, /exitOfflineMirrorSession\(/);
+  assert.match(appSource, /refreshAccessTokenWithOutcome\(\)/);
+});

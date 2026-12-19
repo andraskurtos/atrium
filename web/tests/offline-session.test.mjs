@@ -110,7 +110,11 @@ test('boot decision chooses online, offline mirror, or signed-out', () => {
   );
   assert.equal(
     decideOfflineBoot({ sessionValid: false, serverReachable: true, marker, mirrorHasData: true }),
-    'offline-mirror',
+    'signed-out',
+  );
+  assert.equal(
+    decideOfflineBoot({ sessionValid: false, serverReachable: true, marker, mirrorHasData: false }),
+    'signed-out',
   );
   assert.equal(
     decideOfflineBoot({ sessionValid: false, serverReachable: false, marker: null, mirrorHasData: true }),

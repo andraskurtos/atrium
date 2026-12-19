@@ -93,3 +93,16 @@ export async function readConflictKeys(
   const map = await readConflictMap(adapter);
   return new Set(Object.keys(map));
 }
+
+/** Extracts entity ids of one type from pending/conflicted operation keys. */
+export function entityIdsFromKeys(
+  keys: readonly string[],
+  entityType: OfflineEntityType,
+): ReadonlySet<string> {
+  const prefix = `${entityType}:`;
+  return new Set(
+    keys
+      .filter((key) => key.startsWith(prefix))
+      .map((key) => key.slice(prefix.length)),
+  );
+}

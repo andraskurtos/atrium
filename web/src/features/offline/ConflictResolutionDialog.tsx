@@ -2,7 +2,7 @@ import { useEffect, useId } from 'react';
 import { DialogHeader } from '../../shared/components/DialogHeader';
 import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
 import { useSubmitAction } from '../../shared/hooks/useSubmitAction';
-import type { OfflineConflictState } from './conflicts';
+import type { OfflineConflictState } from './conflicts.ts';
 import {
   availableConflictChoices,
   conflictChoiceDescription,
@@ -11,8 +11,8 @@ import {
   isDeleteVsEditConflict,
   type ConflictResolutionChoice,
   type ConflictResolutionResult,
-} from './conflictResolution';
-import { resolveConflict } from './runtime';
+} from './conflictResolution.ts';
+import { resolveConflict } from './runtime.ts';
 
 function readStringField(
   value: unknown,
@@ -153,7 +153,7 @@ export function ConflictResolutionDialog({
             <div className="conflict-dialog-actions">
               <button
                 type="button"
-                className="btn btn-ghost btn-sm"
+                className="btn btn-ghost btn-xs"
                 disabled={saving}
                 onClick={onClose}
               >
