@@ -208,7 +208,7 @@ npm --prefix web run build
 cd src-tauri && npm install && npm run tauri build
 ```
 
-Outputs: `src-tauri/target/release/bundle/deb/atrium_0.1.0_amd64.deb` and `src-tauri/target/release/bundle/appimage/Atrium_0.1.0_amd64.AppImage`. `tauri.linux.conf.json` selects the `deb` and `appimage` targets.
+Outputs: `src-tauri/target/release/bundle/deb/atrium_0.1.0_amd64.deb` and `src-tauri/target/release/bundle/appimage/Atrium_0.1.0_amd64.AppImage`. `tauri.linux.conf.json` selects the `deb` and `appimage` targets. The window applies a 1.25 webview zoom by default (matching the 125% browser zoom the UI is tuned for); override with `ATRIUM_UI_ZOOM` (valid range 0.5–3.0).
 
 **Build on macOS** (Xcode Command Line Tools + Rust; locally built ad-hoc signed app, no notarization and no Apple Developer membership):
 

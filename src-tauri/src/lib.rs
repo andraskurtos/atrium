@@ -10,6 +10,18 @@ const ENV_SERVER_URL: &str = "ATRIUM_SERVER_URL";
 /// Mobile builds have no usable runtime environment: bake the server URL at build time.
 const COMPILE_TIME_SERVER_URL: Option<&str> = option_env!("ATRIUM_SERVER_URL");
 const DEFAULT_SERVER_URL: &str = "http://127.0.0.1:5000";
+/// Default webview zoom; matches the 125% browser zoom the app is designed around.
+const DEFAULT_UI_ZOOM: f64 = 1.25;
+const MIN_UI_ZOOM: f64 = 0.5;
+const MAX_UI_ZOOM: f64 = 3.0;
+
+/// Resolves the webview zoom factor from `ATRIUM_UI_ZOOM` (if a valid in-range number),
+/// falling back to `DEFAULT_UI_ZOOM`.
+fn parse_zoom_scale(raw: Option<&str>) -> f64 {
+    raw.and_then(|value| value.trim().parse::<f64>().ok())
+        .filter(|zoom| zoom.is_finite() && (MIN_UI_ZOOM..=MAX_UI_ZOOM).contains(zoom))
+        .unwrap_or(DEFAULT_UI_ZOOM)
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -158,7 +170,16 @@ fn get_server_config(app: tauri::AppHandle) -> ServerConfig {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let zoom_scale = parse_zoom_scale(std::env::var("ATRIUM_UI_ZOOM").ok().as_deref());
     tauri::Builder::default()
+        .setup(move |app| {
+            if let Some(window) = app.get_webview_window("main") {
+                if let Err(err) = window.set_zoom(zoom_scale) {
+                    eprintln!("atrium: unable to set webview zoom to {zoom_scale}: {err}");
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             keychain_get_refresh_token,
             keychain_set_refresh_token,
@@ -167,4 +188,21 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Atrium");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_zoom_scale_defaults_and_clamps() {
+        assert_eq!(parse_zoom_scale(None), 1.25);
+        assert_eq!(parse_zoom_scale(Some("")), 1.25);
+        assert_eq!(parse_zoom_scale(Some("1.5")), 1.5);
+        assert_eq!(parse_zoom_scale(Some(" 1.1 ")), 1.1);
+        assert_eq!(parse_zoom_scale(Some("0.1")), 1.25);
+        assert_eq!(parse_zoom_scale(Some("4")), 1.25);
+        assert_eq!(parse_zoom_scale(Some("NaN")), 1.25);
+        assert_eq!(parse_zoom_scale(Some("abc")), 1.25);
+    }
 }
