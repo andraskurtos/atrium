@@ -146,6 +146,10 @@ import { NoteReadPane, PdfViewerPane } from './SplitPanes';
 import { SplitView } from '../../shared/components/SplitView';
 import { errorMessage } from '../../shared/lib/errorMessage';
 import { useOfflineSyncStatus } from '../offline/useOfflineSyncStatus';
+import { ConflictResolutionDialog } from '../offline/ConflictResolutionDialog';
+import type { OfflineConflictState } from '../offline/conflicts';
+import { getActiveConflict } from '../offline/runtime';
+import type { OfflineEntityType } from '../offline/outbox';
 
 function entityIdsFromKeys(
   keys: readonly string[],
@@ -472,6 +476,7 @@ export function NotesPage({
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflictNote, setConflictNote] = useState<NoteDetail | null>(null);
+  const [conflictDialog, setConflictDialog] = useState<OfflineConflictState | null>(null);
   const noteDeleteConfirm = useConfirmTarget<string>();
   const cancelNoteDelete = noteDeleteConfirm.cancel;
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
@@ -539,6 +544,39 @@ export function NotesPage({
     setSearchRefreshTick((t) => t + 1);
     return data;
   }, []);
+
+  const openConflictDialog = useCallback(
+    async (entityType: OfflineEntityType, entityId: string) => {
+      const conflict = await getActiveConflict(entityType, entityId);
+      if (!conflict) {
+        onAnnounce('That sync conflict is no longer active.');
+        return;
+      }
+      setConflictDialog(conflict);
+    },
+    [onAnnounce],
+  );
+
+  const handleConflictResolved = useCallback(async () => {
+    await refreshTree().catch(() => undefined);
+    const current = activeNoteRef.current;
+    if (!current) return;
+    try {
+      const detail = await getNote(current.id);
+      setActiveNote(detail);
+      activeNoteRef.current = detail;
+      setSelectedNoteId(detail.id);
+      setDraftTitle(detail.title);
+      draftTitleRef.current = detail.title;
+      setDraftContent(detail.content);
+      draftContentRef.current = detail.content;
+      dirtyRef.current = false;
+    } catch {
+      setActiveNote(null);
+      activeNoteRef.current = null;
+      setSelectedNoteId(null);
+    }
+  }, [refreshTree]);
 
   useEffect(() => {
     if (!activeNote || activeNote.linkKind !== 'recipe') {
@@ -3512,6 +3550,9 @@ export function NotesPage({
           conflictedNoteIds={conflictedNoteIds}
           pendingFolderIds={pendingFolderIds}
           conflictedFolderIds={conflictedFolderIds}
+          onResolveConflict={(entityType, entityId) => {
+            void openConflictDialog(entityType, entityId);
+          }}
           generalExplainers={generalExplainers}
           university={universityTree}
           learningCurriculums={learningTree}
@@ -3578,7 +3619,14 @@ export function NotesPage({
           <div className="notes-canvas">
             {activeNote && conflictedNoteIds.has(activeNote.id) && (
               <div className="notes-sync-banner is-conflict" role="status">
-                Sync conflict · your local copy is kept until resolved
+                <span>Sync conflict · your local copy is kept until resolved</span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-xs"
+                  onClick={() => void openConflictDialog('note', activeNote.id)}
+                >
+                  Resolve conflict…
+                </button>
               </div>
             )}
             {activeNote &&
@@ -4339,6 +4387,13 @@ export function NotesPage({
         }}
         onRestoreRevision={handleRestoreExplainerRevision}
         onDelete={handleDeleteExplainer}
+      />
+
+      <ConflictResolutionDialog
+        isOpen={conflictDialog !== null}
+        conflict={conflictDialog}
+        onClose={() => setConflictDialog(null)}
+        onResolved={handleConflictResolved}
       />
 
       <dialog

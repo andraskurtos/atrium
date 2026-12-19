@@ -87,6 +87,10 @@ interface NotesSidebarProps {
   conflictedNoteIds?: ReadonlySet<string>;
   pendingFolderIds?: ReadonlySet<string>;
   conflictedFolderIds?: ReadonlySet<string>;
+  onResolveConflict?: (
+    entityType: 'note' | 'noteFolder',
+    entityId: string,
+  ) => void;
   generalExplainers?: UniversityExplainerSummary[];
   university: UniversitySemesterNotesTree[];
   learningCurriculums?: LearningCurriculumNotesTree[];
@@ -136,6 +140,7 @@ export function NotesSidebar({
   conflictedNoteIds = EMPTY_ID_SET,
   pendingFolderIds = EMPTY_ID_SET,
   conflictedFolderIds = EMPTY_ID_SET,
+  onResolveConflict,
   generalExplainers = [],
   university,
   learningCurriculums = [],
@@ -546,9 +551,22 @@ export function NotesSidebar({
       <span className="notes-tree-note-title">{note.title}</span>
       {conflictedNoteIds.has(note.id) ? (
         <span
-          className="notes-sync-badge is-conflict"
-          title="Sync conflict — local changes kept"
-          aria-label="Sync conflict"
+          className="notes-sync-badge is-conflict is-actionable"
+          role="button"
+          tabIndex={0}
+          title="Sync conflict — click to resolve"
+          aria-label="Resolve sync conflict"
+          onClick={(e) => {
+            e.stopPropagation();
+            onResolveConflict?.('note', note.id);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              onResolveConflict?.('note', note.id);
+            }
+          }}
         >
           !
         </span>
@@ -651,9 +669,22 @@ export function NotesSidebar({
                 <span>{folder.name}</span>
                 {conflictedFolderIds.has(folder.id) ? (
                   <span
-                    className="notes-sync-badge is-conflict"
-                    title="Sync conflict — local changes kept"
-                    aria-label="Sync conflict"
+                    className="notes-sync-badge is-conflict is-actionable"
+                    role="button"
+                    tabIndex={0}
+                    title="Sync conflict — click to resolve"
+                    aria-label="Resolve sync conflict"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onResolveConflict?.('noteFolder', folder.id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onResolveConflict?.('noteFolder', folder.id);
+                      }
+                    }}
                   >
                     !
                   </span>

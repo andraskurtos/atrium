@@ -16,7 +16,17 @@ import {
   type SyncTriggerReason,
 } from './syncTriggers.ts';
 import { entityOperationKey, readOutboxOperations } from './outbox.ts';
-import { readEntityConflicts } from './conflicts.ts';
+import {
+  getEntityConflict,
+  readEntityConflicts,
+  type OfflineConflictState,
+} from './conflicts.ts';
+import {
+  resolveConflict as resolveConflictState,
+  type ConflictResolutionChoice,
+  type ConflictResolutionResult,
+} from './conflictResolution.ts';
+import type { OfflineEntityType } from './outbox.ts';
 import { reconcileLegacyNotesDraft } from './draftReconciliation.ts';
 
 let configuredStorageFactory: OfflineStorageFactory | null = null;
@@ -362,6 +372,53 @@ export async function notifyOfflineLocalMutation(): Promise<boolean> {
 
 export function requestOfflineSyncNow(): Promise<boolean> {
   return getOfflineSyncTriggerController().syncNow();
+}
+
+// --- Ticket #124: conflict resolution API for notes, folders, and calendar events ---
+
+export async function listActiveConflicts(): Promise<OfflineConflictState[]> {
+  if (!activeStorage) return [];
+  return readEntityConflicts(activeStorage);
+}
+
+export async function getActiveConflict(
+  entityType: OfflineEntityType,
+  entityId: string,
+): Promise<OfflineConflictState | null> {
+  if (!activeStorage) return null;
+  return getEntityConflict(activeStorage, entityType, entityId);
+}
+
+/**
+ * Resolves an unresolved conflict on the active user partition:
+ * - `keep-mine` overwrites/rebases the parked ops onto the server's version
+ * - `keep-server` discards local ops and adopts the server copy (or tombstone)
+ * - `keep-both` duplicates the local content (new note / event with
+ *   "(conflicted copy)") and adopts the server copy for the original.
+ * Parked ops are resumed or discarded accordingly, and a sync is triggered when
+ * online (offline resolutions stay queued in the outbox until the next trigger).
+ */
+export async function resolveConflict(
+  entityType: OfflineEntityType,
+  entityId: string,
+  choice: ConflictResolutionChoice,
+): Promise<ConflictResolutionResult> {
+  const adapter = activeStorage;
+  if (!adapter) {
+    throw new Error('No active offline partition is available.');
+  }
+  const result = await resolveConflictState(
+    {
+      storage: adapter,
+      engine: activeEngine,
+      requestSync: () => notifyOfflineLocalMutation(),
+    },
+    entityType,
+    entityId,
+    choice,
+  );
+  await refreshOfflineSyncStatus();
+  return result;
 }
 
 export async function reconcileLegacyNotesDraftForActiveUser(
