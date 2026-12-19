@@ -1,4 +1,5 @@
 import type { ApiState } from '../../types/atrium';
+import { isOfflineForScope } from './offlineScope';
 
 export interface OfflineBannerProps {
   apiState: ApiState;
@@ -36,7 +37,11 @@ export function OfflineBanner({
   syncing = false,
   onSyncNow,
 }: OfflineBannerProps) {
-  const isOffline = offlineSession || apiState === 'offline';
+  const isOffline = isOfflineForScope(
+    apiState,
+    offlineSession,
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+  );
   const hasPending = pendingCount > 0 || conflictCount > 0;
   if (!isOffline && !hasPending && !syncing) return null;
 
@@ -45,10 +50,10 @@ export function OfflineBanner({
   const conflictLabel =
     conflictCount === 1 ? '1 sync conflict' : `${conflictCount} sync conflicts`;
 
-  let label = 'Offline · showing cached notes and calendar when available';
-  if (offlineSession) {
-    label = 'Offline · reading from your local mirror';
-  } else if (!isOffline) {
+  let label = offlineSession
+    ? 'Offline · reading from your local mirror'
+    : 'Offline · showing cached notes and calendar when available';
+  if (!isOffline) {
     if (conflictCount > 0) {
       label = conflictLabel;
     } else if (syncing) {

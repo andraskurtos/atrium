@@ -14,6 +14,7 @@ import {
 } from '../notes/attachmentsClient';
 import { CALENDAR_COLOR_PALETTE } from '../calendar/calendarClient';
 import { useScopedLoad } from '../../shared/hooks/useScopedLoad';
+import { OfflineFeatureGate } from '../offline/OfflineFeatureGate';
 import { useConfirmTarget } from '../../shared/hooks/useConfirmTarget';
 import { InlineConfirm } from '../../shared/components/InlineConfirm';
 import {
@@ -2431,6 +2432,7 @@ export function LearningPage({
   }, [learnSessions, sessionStageFilter]);
 
   const renderKnowledgeMapView = () => (
+    <OfflineFeatureGate feature="knowledgeGraph">
     <KnowledgeMapView
       theme={theme}
       initialConceptId={initialConceptId}
@@ -2441,6 +2443,7 @@ export function LearningPage({
       onOpenCurriculum={(curriculumId) => onOpenCurriculum?.(curriculumId)}
       onOpenLearnSession={(sessionId) => onOpenLearnSession?.(sessionId)}
     />
+    </OfflineFeatureGate>
   );
 
   const renderSessionsView = () => (
@@ -2625,6 +2628,7 @@ export function LearningPage({
   );
 
   return (
+    <OfflineFeatureGate feature="learn">
     <main className="page-container learn-page-container">
       <div className="learn-page-header bento-page-header">
         <div className="learn-header-title-row">
@@ -2810,5 +2814,6 @@ export function LearningPage({
         onClose={() => setMobileSheet(null)}
       />
     </main>
+    </OfflineFeatureGate>
   );
 }

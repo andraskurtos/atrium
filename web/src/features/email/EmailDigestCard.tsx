@@ -4,6 +4,8 @@ import { errorMessage } from '../../shared/lib/errorMessage';
 import { useSubmitAction } from '../../shared/hooks/useSubmitAction';
 import type { EmailDigest } from '../../types/email';
 import { getEmailDigest, listEmailDigests, runEmailDigest } from './emailClient';
+import { useOfflineStatus } from '../offline/OfflineStatus';
+import { NeedsConnectionNotice } from '../offline/OfflineFeatureGate';
 import {
   DEFAULT_DIGEST_PREVIEW_COUNT,
   DIGEST_CATEGORY_LABELS,
@@ -33,6 +35,7 @@ export function EmailDigestCard({
   onOpenSummaries,
   onAnnounce,
 }: EmailDigestCardProps) {
+  const { isOffline } = useOfflineStatus();
   const [digest, setDigest] = useState<EmailDigest | null>(null);
   const [latestDigest, setLatestDigest] = useState<EmailDigest | null>(null);
   const [loading, setLoading] = useState(true);
@@ -83,6 +86,7 @@ export function EmailDigestCard({
   }, [dateKey, reloadKey]);
 
   const handleRunDigest = () => {
+    if (isOffline) return;
     void submit.run(async () => {
       const saved = await runEmailDigest(dateKey);
       setDigest(saved);
@@ -103,7 +107,7 @@ export function EmailDigestCard({
       id="email-digest-run-btn"
       type="button"
       className="btn btn-secondary btn-compact"
-      disabled={submit.saving}
+      disabled={submit.saving || isOffline}
       onClick={handleRunDigest}
     >
       {submit.saving ? 'Running…' : 'Run digest'}
@@ -123,6 +127,10 @@ export function EmailDigestCard({
           <span className="meta-text mono-num">{digestItemCountLabel(totalItems)}</span>
         )}
       </div>
+
+      {isOffline && (
+        <NeedsConnectionNotice feature="email" compact className="email-digest-offline-notice" />
+      )}
 
       {submit.error && (
         <p className="email-digest-error meta-text" role="alert">

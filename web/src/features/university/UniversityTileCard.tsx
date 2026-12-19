@@ -7,6 +7,8 @@ import {
 } from './universityClient';
 import type { UniversityCourse } from '../../types/atrium';
 import { ArrowRightIcon, GraduationCapIcon } from '../../shared/components/Icons';
+import { useOfflineStatus } from '../offline/OfflineStatus';
+import { NeedsConnectionNotice } from '../offline/OfflineFeatureGate';
 
 interface UniversityTileCardProps {
   courses: UniversityCourse[];
@@ -21,6 +23,7 @@ export function UniversityTileCard({
   timeFormat = '24h',
   onOpenUniversity,
 }: UniversityTileCardProps) {
+  const { isOffline } = useOfflineStatus();
   const activeCourses = useMemo(
     () => courses.filter((c) => c.status === 'active'),
     [courses],
@@ -121,12 +124,15 @@ export function UniversityTileCard({
           id="dashboard-open-university-btn"
           type="button"
           className="btn btn-ghost btn-compact"
+          disabled={isOffline}
           onClick={() => onOpenUniversity()}
         >
           <span>Open</span>
           <ArrowRightIcon />
         </button>
       </div>
+
+      {isOffline && <NeedsConnectionNotice feature="university" compact />}
 
       {loading && courses.length === 0 ? (
         <p className="meta-text">Loading university schedule…</p>

@@ -55,6 +55,9 @@ import {
 } from './data/mockData';
 import { useApiHealth } from './shared/hooks/useApiHealth';
 import { OfflineBanner } from './features/offline/OfflineBanner';
+import { OfflineStatusProvider } from './features/offline/OfflineStatus';
+import { OfflineFeatureGate } from './features/offline/OfflineFeatureGate';
+import { isOfflineForScope, needsConnectionMessage } from './features/offline/offlineScope';
 import { offlineProfileFromMarker } from './features/offline/sessionMarker';
 import { useOfflineSyncStatus } from './features/offline/useOfflineSyncStatus';
 import { bindSyncTriggers } from './features/offline/syncTriggers';
@@ -300,6 +303,11 @@ export function App() {
   const [offlineSession, setOfflineSession] = useState(false);
   const [mirrorLastSyncedAt, setMirrorLastSyncedAt] = useState<string | null>(null);
   const offlineSyncStatus = useOfflineSyncStatus();
+  const offlineScopeActive = isOfflineForScope(
+    apiState,
+    offlineSession,
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+  );
   const [preferences, setPreferences] = useState<AccountPreferences>({
     theme: 'system',
     weekStartsOn: 'monday',
@@ -1272,6 +1280,10 @@ export function App() {
 
   const handleOpenLearnPicker = useCallback(
     (initialScope?: Partial<LearnScope>, initialTitle?: string | null) => {
+      if (offlineScopeActive) {
+        announce(needsConnectionMessage('learn'));
+        return;
+      }
       if (!isAiConfigured) {
         announce('Configure AI Assistant in Account settings first');
         return;
@@ -1280,7 +1292,7 @@ export function App() {
       setLearnPickerInitialTitle(initialTitle ?? null);
       setLearnPickerOpen(true);
     },
-    [announce, isAiConfigured],
+    [announce, isAiConfigured, offlineScopeActive],
   );
 
   const handleOpenLearnSession = useCallback(
@@ -1299,6 +1311,10 @@ export function App() {
 
   const handleStartLearnDirect = useCallback(
     async (scope: LearnScope, title?: string, autoPrompt?: string) => {
+      if (offlineScopeActive) {
+        announce(needsConnectionMessage('learn'));
+        return;
+      }
       if (!isAiConfigured) {
         announce('Configure AI Assistant in Account settings first');
         return;
@@ -1320,7 +1336,7 @@ export function App() {
         startingLearnRef.current = false;
       }
     },
-    [announce, handleOpenLearnSession, isAiConfigured],
+    [announce, handleOpenLearnSession, isAiConfigured, offlineScopeActive],
   );
 
   const handleOpenCourseChat = useCallback(
@@ -3173,6 +3189,7 @@ export function App() {
   );
 
   return (
+    <OfflineStatusProvider apiState={apiState} offlineSession={offlineSession}>
     <div
       className={`app-shell ${!isMobileViewport && isChatOpen && effectiveDesktopChatMode === 'sidecar' ? 'is-chat-sidecar-open' : ''}`}
       data-keyboard-open={isKeyboardOpen ? 'true' : undefined}
@@ -4325,6 +4342,9 @@ export function App() {
         }}
       />
 
+      {activeLearnSessionId && offlineScopeActive ? (
+        <OfflineFeatureGate feature="learn" />
+      ) : (
       <LearnWorkspace
         isOpen={Boolean(activeLearnSessionId)}
         sessionId={activeLearnSessionId}
@@ -4366,6 +4386,7 @@ export function App() {
           void studyLauncher.launchFlashcardDeck(deckId, options)
         }
       />
+      )}
 
       {studyLauncher.studyModals}
 
@@ -4382,5 +4403,6 @@ export function App() {
         </div>
       )}
     </div>
+    </OfflineStatusProvider>
   );
 }

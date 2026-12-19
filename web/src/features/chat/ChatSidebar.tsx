@@ -25,6 +25,8 @@ import {
 } from './chatModeHelpers';
 import { ChatMessageBubble } from './ChatMessageBubble';
 import { ChatOptionsMenu } from './ChatOptionsMenu';
+import { useOfflineStatus } from '../offline/OfflineStatus';
+import { NeedsConnectionNotice } from '../offline/OfflineFeatureGate';
 
 interface ChatSidebarProps {
   isOpen: boolean;
@@ -106,6 +108,7 @@ export function ChatSidebar({
   voiceConfig = null,
   prefillDraft = null,
 }: ChatSidebarProps) {
+  const { isOffline } = useOfflineStatus();
   const [draft, setDraft] = useState('');
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [rendered, setRendered] = useState(isOpen);
@@ -245,7 +248,13 @@ export function ChatSidebar({
       voiceBannerTimerRef.current = null;
       setVoiceHeardBanner((prev) => (prev === trimmed ? null : prev));
     }, 4500);
-    if (voiceModeRef.current && isConfigured && !streaming && !loadingThread) {
+    if (
+      voiceModeRef.current &&
+      isConfigured &&
+      !streaming &&
+      !loadingThread &&
+      !isOffline
+    ) {
       isNearBottomRef.current = true;
       onSend(trimmed, []);
     } else {
@@ -286,6 +295,7 @@ export function ChatSidebar({
   }, [isOpen, isFullscreen, onClose, onToggleFullscreen]);
 
   function submitDraft() {
+    if (isOffline) return;
     voice.stopSpeaking();
     voice.cancelListening();
     const trimmed = draft.trim();
@@ -656,6 +666,10 @@ export function ChatSidebar({
               </div>
             </div>
 
+            {isOffline && (
+              <NeedsConnectionNotice feature="aiChat" compact className="chat-offline-notice" />
+            )}
+
             <ChatComposer
               attachments={chatAttachments}
               voice={voice}
@@ -667,6 +681,7 @@ export function ChatSidebar({
               onDraftChange={setDraft}
               onSubmit={submitDraft}
               streaming={streaming}
+              disabled={isOffline}
               onStop={onStop}
               accept=".ics,.pdf,.docx,.pptx,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp"
               placeholder={
@@ -701,9 +716,9 @@ export function ChatSidebar({
               <button
                 type="button"
                 className="btn btn-ghost btn-icon-sm chat-attach-btn"
-                disabled={!isConfigured || streaming || uploadingFiles}
+                disabled={!isConfigured || streaming || uploadingFiles || isOffline}
                 onClick={() => chatAttachments.openFilePicker()}
-                title="Attach .ics, PDF, DOCX, PPTX, text, or image"
+                title={isOffline ? 'Attaching files needs a connection' : 'Attach .ics, PDF, DOCX, PPTX, text, or image'}
                 aria-label="Attach file"
               >
                 {uploadingFiles ? (
@@ -730,7 +745,7 @@ export function ChatSidebar({
                         )
                     : undefined
                 }
-                learnDisabled={!isConfigured || streaming}
+                learnDisabled={!isConfigured || streaming || isOffline}
               />
               {models.length > 0 && (
                 <select

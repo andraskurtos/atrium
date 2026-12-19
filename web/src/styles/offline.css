@@ -78,3 +78,85 @@
   border-color: var(--danger);
   color: var(--text);
 }
+
+/* Offline scope gating & read-only placeholders (botanical tokens only) */
+.offline-needs-connection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.offline-needs-connection.is-compact {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: 0.75rem;
+}
+
+.offline-needs-connection-badge {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.offline-needs-connection-text {
+  min-width: 0;
+}
+
+.offline-gated-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  max-width: 640px;
+  margin: var(--space-6) auto;
+  padding: var(--space-6);
+}
+
+.offline-gated-panel-hint {
+  color: var(--text-faint);
+}
+
+.offline-note-placeholders {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-subtle);
+  font-size: 0.8125rem;
+}
+
+.offline-media-placeholder {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.offline-media-placeholder-icon {
+  line-height: 1;
+}
+
+.offline-handwritten-placeholder {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-subtle);
+}
