@@ -8,8 +8,14 @@ import {
   readSessionMarker,
   writeSessionMarker,
 } from './sessionMarker.ts';
-import { createSyncEngine, type SyncEngine, type SyncRunResult } from './syncEngine.ts';
+import { createSyncEngine, type SyncEngine, type SyncRunResult, type SyncTransport } from './syncEngine.ts';
 import { createHttpSyncTransport } from './syncTransport.ts';
+import {
+  decideAccountTransition,
+  decideRefreshFailureRecovery,
+  type OfflineRecoveryDecision,
+  type RefreshFailureOutcome,
+} from './sessionRecovery.ts';
 import {
   createSyncTriggerController,
   type SyncTriggerController,
@@ -32,6 +38,7 @@ import { reconcileLegacyNotesDraft } from './draftReconciliation.ts';
 let configuredStorageFactory: OfflineStorageFactory | null = null;
 let configuredSessionStore: OfflineKeyValueStore | null | undefined;
 let configuredIsOnline: (() => boolean) | null = null;
+let configuredTransportFactory: ((userId: string) => SyncTransport) | null = null;
 let resolvedStorageFactory: OfflineStorageFactory | null = null;
 let activeUserId: string | null = null;
 let activeRepository: OfflineRepository | null = null;
@@ -39,6 +46,7 @@ let activeStorage: OfflineStorageAdapter | null = null;
 let activeEngine: SyncEngine | null = null;
 let triggerController: SyncTriggerController | null = null;
 let offlineMirrorSession = false;
+let offlineAuthExpired = false;
 
 export interface OfflineSyncStatus {
   syncing: boolean;
@@ -83,6 +91,7 @@ export interface OfflineRuntimeConfig {
   storageFactory?: OfflineStorageFactory | null;
   sessionStore?: OfflineKeyValueStore | null;
   isOnline?: (() => boolean) | null;
+  transportFactory?: ((userId: string) => SyncTransport) | null;
 }
 
 /** Test/boot seam: inject the storage partition factory and marker store. */
@@ -90,6 +99,7 @@ export function configureOfflineRuntime(config: OfflineRuntimeConfig = {}): void
   configuredStorageFactory = config.storageFactory ?? null;
   configuredSessionStore = config.sessionStore;
   configuredIsOnline = config.isOnline ?? null;
+  configuredTransportFactory = config.transportFactory ?? null;
   resolvedStorageFactory = null;
   activeUserId = null;
   activeRepository = null;
@@ -97,6 +107,7 @@ export function configureOfflineRuntime(config: OfflineRuntimeConfig = {}): void
   activeEngine = null;
   triggerController = null;
   offlineMirrorSession = false;
+  offlineAuthExpired = false;
   syncRunningCount = 0;
   setSyncStatusSnapshot(createEmptySyncStatus());
 }
@@ -147,7 +158,8 @@ export function setActiveOfflineUser(userId: string | null): void {
   activeRepository = createOfflineRepository(adapter);
   activeEngine = createSyncEngine({
     storage: adapter,
-    transport: createHttpSyncTransport(),
+    transport:
+      configuredTransportFactory?.(userId) ?? createHttpSyncTransport(),
     onStatusChange: () => {
       void refreshOfflineSyncStatus();
     },
@@ -165,6 +177,14 @@ export function setOfflineMirrorSession(active: boolean): void {
 
 export function isOfflineMirrorSession(): boolean {
   return offlineMirrorSession;
+}
+
+export function isOfflineAuthExpired(): boolean {
+  return offlineAuthExpired;
+}
+
+export function setOfflineAuthExpired(active: boolean): void {
+  offlineAuthExpired = active;
 }
 
 export function readStoredSessionMarker(): OfflineSessionMarker | null {
@@ -211,11 +231,16 @@ export interface OfflineBootSession {
 export async function loadOfflineMirrorSession(): Promise<OfflineBootSession | null> {
   const marker = readStoredSessionMarker();
   if (!marker) return null;
-  const repository = getOfflineRepository(marker.userId);
-  const hasData = await repository.hasMirrorData().catch(() => false);
-  if (!hasData) return null;
+  const adapter = getStorageFactory().open(marker.userId);
+  const repository = createOfflineRepository(adapter);
+  const [hasMirrorData, pendingOperations] = await Promise.all([
+    repository.hasMirrorData().catch(() => false),
+    readOutboxOperations(adapter).catch(() => []),
+  ]);
+  if (!hasMirrorData && pendingOperations.length === 0) return null;
   setActiveOfflineUser(marker.userId);
   setOfflineMirrorSession(true);
+  offlineAuthExpired = false;
   const metadata = await repository.getMetadata().catch(() => null);
   const lastSyncedAt = metadata?.lastSyncedAt ?? null;
   await refreshOfflineSyncStatus();
@@ -223,15 +248,122 @@ export async function loadOfflineMirrorSession(): Promise<OfflineBootSession | n
 }
 
 /**
+ * Handles a failed token refresh without ever wiping local state:
+ * network failures keep the mirror session, definite rejections preserve the
+ * user's mirror/outbox/marker and mark a non-destructive auth-expired state so
+ * the UI can prompt re-login and replay pending operations on return.
+ */
+export async function handleOfflineSessionExpiry(
+  outcome: RefreshFailureOutcome,
+): Promise<OfflineRecoveryDecision> {
+  const marker = readStoredSessionMarker();
+  const userId = activeUserId ?? marker?.userId ?? null;
+  let mirrorHasData = false;
+  let pendingOperationCount = 0;
+  if (userId) {
+    try {
+      const adapter = getStorageFactory().open(userId);
+      const [hasMirror, operations] = await Promise.all([
+        createOfflineRepository(adapter).hasMirrorData(),
+        readOutboxOperations(adapter),
+      ]);
+      mirrorHasData = hasMirror;
+      pendingOperationCount = operations.length;
+    } catch {
+      // Treat an unreadable partition as having no local data.
+    }
+  }
+  const decision = decideRefreshFailureRecovery({
+    outcome,
+    marker: marker && marker.userId === userId ? marker : null,
+    mirrorHasData,
+    pendingOperationCount,
+  });
+  offlineAuthExpired = decision.authExpired;
+  if (decision.action === 'signed-out' && marker) {
+    clearSessionMarker(getSessionStore());
+  }
+  return decision;
+}
+
+export interface OfflineSignInResult {
+  userId: string;
+  previousUserId: string | null;
+  sameUser: boolean;
+  accountSwitched: boolean;
+  pendingOperationCount: number;
+  replayed: boolean;
+  syncStatus: SyncRunResult['status'] | 'none';
+}
+
+/**
+ * Activates the signing-in user's partition (leaving any other user's
+ * partition untouched), clears auth-expired state, and replays that user's
+ * pending outbox operations if present.
+ */
+export async function completeOfflineSignIn(user: {
+  id: string;
+  email: string;
+  displayName: string;
+}): Promise<OfflineSignInResult> {
+  const previousUserId = activeUserId ?? readStoredSessionMarker()?.userId ?? null;
+  let pendingOperationCount = 0;
+  try {
+    const adapter = getStorageFactory().open(user.id);
+    pendingOperationCount = (await readOutboxOperations(adapter)).length;
+  } catch {
+    // Best-effort inspection; login itself still proceeds.
+  }
+  const transition = decideAccountTransition({
+    previousUserId,
+    nextUserId: user.id,
+    nextUserPendingCount: pendingOperationCount,
+  });
+  setActiveOfflineUser(user.id);
+  setOfflineMirrorSession(false);
+  offlineAuthExpired = false;
+  try {
+    await rememberOfflineSession(user);
+  } catch {
+    // Marker persistence is best-effort.
+  }
+  let replayed = false;
+  let syncStatus: OfflineSignInResult['syncStatus'] = 'none';
+  if (transition.replayPending) {
+    try {
+      const result = await syncOfflineNow({ force: true });
+      if (result) {
+        syncStatus = result.status;
+        replayed = result.status === 'synced';
+      }
+    } catch {
+      syncStatus = 'retry';
+    }
+  }
+  await refreshOfflineSyncStatus();
+  return {
+    userId: user.id,
+    previousUserId,
+    sameUser: transition.sameUser,
+    accountSwitched: transition.accountSwitched,
+    pendingOperationCount,
+    replayed,
+    syncStatus,
+  };
+}
+
+/**
  * Clears a user's mirror, metadata, and session marker. Other users'
  * partitions remain untouched.
  */
 export async function clearOfflineUserData(userId: string): Promise<void> {
+  const wasActive = activeUserId === userId;
   try {
     await getOfflineRepository(userId).clear();
   } finally {
-    if (activeUserId === userId) {
+    if (wasActive) {
       setActiveOfflineUser(null);
+      offlineAuthExpired = false;
     }
     const store = getSessionStore();
     const marker = readSessionMarker(store);

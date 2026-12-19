@@ -9,6 +9,7 @@ import type {
 } from '../../types/atrium';
 import {
   createWebCookieAuthStrategy,
+  type AuthRefreshOutcome,
   type AuthTokenStrategy,
 } from './authStrategy.ts';
 import { resolveApiPath } from '../../shared/apiBase.ts';
@@ -51,12 +52,14 @@ export interface CreateInvitePayload {
 // Access token storage and refresh are pluggable so a native (keychain-backed)
 // strategy can replace the web cookie strategy without touching API clients.
 let authStrategy: AuthTokenStrategy = createWebCookieAuthStrategy();
-let inFlightRefresh: Promise<boolean> | null = null;
+let inFlightRefresh: Promise<AuthRefreshOutcome> | null = null;
+let lastRefreshOutcome: AuthRefreshOutcome | null = null;
 let unauthorizedHandler: (() => void) | null = null;
 
 export function setAuthStrategy(strategy: AuthTokenStrategy): void {
   authStrategy = strategy;
   inFlightRefresh = null;
+  lastRefreshOutcome = null;
 }
 
 export function resetAuthStrategy(): void {
@@ -71,18 +74,34 @@ export function clearAccessToken(): void {
   authStrategy.setAccessToken(null);
 }
 
-export async function refreshAccessToken(): Promise<boolean> {
-  if (inFlightRefresh) return inFlightRefresh;
+export function getLastRefreshOutcome(): AuthRefreshOutcome | null {
+  return lastRefreshOutcome;
+}
 
+async function runRefresh(): Promise<AuthRefreshOutcome> {
+  if (inFlightRefresh) return inFlightRefresh;
   inFlightRefresh = (async () => {
     try {
-      return await authStrategy.refresh();
+      const outcome = authStrategy.refreshWithOutcome
+        ? await authStrategy.refreshWithOutcome()
+        : (await authStrategy.refresh())
+          ? 'refreshed'
+          : 'rejected';
+      lastRefreshOutcome = outcome;
+      return outcome;
     } finally {
       inFlightRefresh = null;
     }
   })();
-
   return inFlightRefresh;
+}
+
+export async function refreshAccessTokenWithOutcome(): Promise<AuthRefreshOutcome> {
+  return runRefresh();
+}
+
+export async function refreshAccessToken(): Promise<boolean> {
+  return (await runRefresh()) === 'refreshed';
 }
 
 export async function authenticatedRawFetch(
@@ -109,11 +128,15 @@ export async function authenticatedRawFetch(
   });
 
   if (response.status === 401 && authenticated && retryOn401) {
-    const refreshed = await refreshAccessToken();
-    if (refreshed) {
+    const outcome = await runRefresh();
+    if (outcome === 'refreshed') {
       return authenticatedRawFetch(path, options, { authenticated, retryOn401: false });
     }
-    unauthorizedHandler?.();
+    if (outcome === 'rejected') {
+      unauthorizedHandler?.();
+    }
+    // Unreachable server: keep the local session and surface the 401 to callers
+    // (mirror read-through and sync retry handle it without clearing local data).
   }
 
   if (!response.ok) {
@@ -175,6 +198,7 @@ export async function setupOwner(payload: {
     { authenticated: false },
   );
   authStrategy.setAccessToken(res.accessToken);
+  lastRefreshOutcome = null;
   return res;
 }
 
@@ -189,6 +213,7 @@ export async function login(payload: {
   );
   await authStrategy.onSessionEstablished?.(res);
   authStrategy.setAccessToken(res.accessToken);
+  lastRefreshOutcome = null;
   return res;
 }
 
@@ -205,6 +230,7 @@ export async function registerWithInvite(payload: {
     { authenticated: false },
   );
   authStrategy.setAccessToken(res.accessToken);
+  lastRefreshOutcome = null;
   return res;
 }
 

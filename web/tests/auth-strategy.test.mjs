@@ -5,8 +5,10 @@ import {
   apiFetch,
   authenticatedRawFetch,
   clearAccessToken,
+  getLastRefreshOutcome,
   login,
   logout,
+  refreshAccessTokenWithOutcome,
   resetAuthStrategy,
   setAuthStrategy,
   setUnauthorizedHandler,
@@ -94,6 +96,35 @@ test('web cookie strategy clears the token on non-ok refresh and returns false o
   failing.setAccessToken('stale');
   assert.equal(await failing.refresh(), false);
   assert.equal(failing.getAccessToken(), 'stale');
+});
+
+test('web cookie strategy reports refresh outcomes so network failures differ from rejections', async () => {
+  const refreshed = createWebCookieAuthStrategy(async () =>
+    jsonResponse(200, { accessToken: 'fresh' }),
+  );
+  assert.equal(await refreshed.refreshWithOutcome(), 'refreshed');
+  assert.equal(refreshed.getAccessToken(), 'fresh');
+
+  const rejected = createWebCookieAuthStrategy(async () =>
+    jsonResponse(401, { error: 'expired' }),
+  );
+  rejected.setAccessToken('stale');
+  assert.equal(await rejected.refreshWithOutcome(), 'rejected');
+  assert.equal(rejected.getAccessToken(), null);
+
+  const serverError = createWebCookieAuthStrategy(async () =>
+    jsonResponse(503, { error: 'down' }),
+  );
+  serverError.setAccessToken('stale');
+  assert.equal(await serverError.refreshWithOutcome(), 'unreachable');
+  assert.equal(serverError.getAccessToken(), 'stale');
+
+  const network = createWebCookieAuthStrategy(async () => {
+    throw new TypeError('offline');
+  });
+  network.setAccessToken('stale');
+  assert.equal(await network.refreshWithOutcome(), 'unreachable');
+  assert.equal(network.getAccessToken(), 'stale');
 });
 
 test('web cookie strategy posts logout with CSRF and clears the token', async () => {
@@ -243,6 +274,55 @@ test('a failed refresh invokes the unauthorized handler and surfaces the 401 as 
   );
   assert.equal(unauthorizedCalls, 1);
   assert.equal(state.refreshCalls, 1);
+});
+
+test('a 401 whose refresh is unreachable keeps session state and skips the unauthorized handler', async () => {
+  const strategy = {
+    getAccessToken: () => 'stale-token',
+    setAccessToken: () => {},
+    refresh: async () => false,
+    refreshWithOutcome: async () => 'unreachable',
+    logout: async () => {},
+  };
+  setAuthStrategy(strategy);
+  globalThis.fetch = async () => jsonResponse(401, { error: 'session expired' });
+  let unauthorizedCalls = 0;
+  setUnauthorizedHandler(() => {
+    unauthorizedCalls += 1;
+  });
+
+  await assert.rejects(
+    () => authenticatedRawFetch('/api/notes'),
+    (error) => error instanceof ApiError && error.status === 401,
+  );
+  assert.equal(unauthorizedCalls, 0);
+  assert.equal(getLastRefreshOutcome(), 'unreachable');
+
+  const outcome = await refreshAccessTokenWithOutcome();
+  assert.equal(outcome, 'unreachable');
+});
+
+test('a 401 whose refresh is definitely rejected invokes the unauthorized handler', async () => {
+  const strategy = {
+    getAccessToken: () => 'stale-token',
+    setAccessToken: () => {},
+    refresh: async () => false,
+    refreshWithOutcome: async () => 'rejected',
+    logout: async () => {},
+  };
+  setAuthStrategy(strategy);
+  globalThis.fetch = async () => jsonResponse(401, { error: 'session expired' });
+  let unauthorizedCalls = 0;
+  setUnauthorizedHandler(() => {
+    unauthorizedCalls += 1;
+  });
+
+  await assert.rejects(
+    () => authenticatedRawFetch('/api/notes'),
+    (error) => error instanceof ApiError && error.status === 401,
+  );
+  assert.equal(unauthorizedCalls, 1);
+  assert.equal(getLastRefreshOutcome(), 'rejected');
 });
 
 test('login stores the token via the strategy, logout delegates to it, and clearAccessToken clears it', async () => {
