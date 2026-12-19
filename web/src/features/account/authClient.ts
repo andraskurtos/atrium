@@ -7,6 +7,10 @@ import type {
   UpdatePreferencesPayload,
   UserProfile,
 } from '../../types/atrium';
+import {
+  createWebCookieAuthStrategy,
+  type AuthTokenStrategy,
+} from './authStrategy.ts';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -43,17 +47,27 @@ export interface CreateInvitePayload {
   invitePath: string;
 }
 
-// Access token is intentionally held in module memory only (never localStorage).
-let memoryAccessToken: string | null = null;
+// Access token storage and refresh are pluggable so a native (keychain-backed)
+// strategy can replace the web cookie strategy without touching API clients.
+let authStrategy: AuthTokenStrategy = createWebCookieAuthStrategy();
 let inFlightRefresh: Promise<boolean> | null = null;
 let unauthorizedHandler: (() => void) | null = null;
+
+export function setAuthStrategy(strategy: AuthTokenStrategy): void {
+  authStrategy = strategy;
+  inFlightRefresh = null;
+}
+
+export function resetAuthStrategy(): void {
+  setAuthStrategy(createWebCookieAuthStrategy());
+}
 
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler;
 }
 
 export function clearAccessToken(): void {
-  memoryAccessToken = null;
+  authStrategy.setAccessToken(null);
 }
 
 export async function refreshAccessToken(): Promise<boolean> {
@@ -61,22 +75,7 @@ export async function refreshAccessToken(): Promise<boolean> {
 
   inFlightRefresh = (async () => {
     try {
-      const res = await fetch('/api/auth/refresh', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'X-Atrium-CSRF': '1',
-        },
-      });
-      if (!res.ok) {
-        memoryAccessToken = null;
-        return false;
-      }
-      const data = (await res.json()) as { accessToken: string };
-      memoryAccessToken = data.accessToken;
-      return true;
-    } catch {
-      return false;
+      return await authStrategy.refresh();
     } finally {
       inFlightRefresh = null;
     }
@@ -95,8 +94,11 @@ export async function authenticatedRawFetch(
   if (options.body && !isFormData && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  if (authenticated && memoryAccessToken) {
-    headers.set('Authorization', `Bearer ${memoryAccessToken}`);
+  if (authenticated) {
+    const accessToken = authStrategy.getAccessToken();
+    if (accessToken) {
+      headers.set('Authorization', `Bearer ${accessToken}`);
+    }
   }
 
   const response = await fetch(path, {
@@ -171,7 +173,7 @@ export async function setupOwner(payload: {
     { method: 'POST', body: JSON.stringify(payload) },
     { authenticated: false },
   );
-  memoryAccessToken = res.accessToken;
+  authStrategy.setAccessToken(res.accessToken);
   return res;
 }
 
@@ -184,7 +186,7 @@ export async function login(payload: {
     { method: 'POST', body: JSON.stringify(payload) },
     { authenticated: false },
   );
-  memoryAccessToken = res.accessToken;
+  authStrategy.setAccessToken(res.accessToken);
   return res;
 }
 
@@ -200,22 +202,12 @@ export async function registerWithInvite(payload: {
     { method: 'POST', body: JSON.stringify(payload) },
     { authenticated: false },
   );
-  memoryAccessToken = res.accessToken;
+  authStrategy.setAccessToken(res.accessToken);
   return res;
 }
 
 export async function logout(): Promise<void> {
-  try {
-    await fetch('/api/auth/logout', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        'X-Atrium-CSRF': '1',
-      },
-    });
-  } finally {
-    memoryAccessToken = null;
-  }
+  await authStrategy.logout();
 }
 
 export async function getAccountMe(): Promise<AccountMePayload> {
