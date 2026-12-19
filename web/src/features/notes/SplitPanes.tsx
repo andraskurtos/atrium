@@ -20,6 +20,8 @@ import type { AttachmentSummary, NoteDetail } from '../../types/atrium';
 import { SplitPane } from '../../shared/components/SplitView';
 import { NoteSourcesFooter } from './NoteSourcesFooter';
 import { errorMessage } from '../../shared/lib/errorMessage';
+import { useOfflineStatus } from '../offline/OfflineStatus';
+import { replaceOfflineMediaWithPlaceholders } from '../offline/offlineScope';
 
 export function PdfViewerPane({
   attachment,
@@ -147,6 +149,7 @@ export function NoteReadPane({
   onSwap: () => void;
   onClose: () => void;
 }) {
+  const { isOffline } = useOfflineStatus();
   const [note, setNote] = useState<NoteDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const articleRef = useRef<HTMLElement | null>(null);
@@ -178,6 +181,10 @@ export function NoteReadPane({
   }, [noteId, refreshKey]);
 
   const body = note ? stripFrontmatterForReading(note.content) : '';
+  const readableBody = useMemo(
+    () => (isOffline ? replaceOfflineMediaWithPlaceholders(body) : body),
+    [body, isOffline],
+  );
   const citationIndex = useMemo(() => extractNoteCitations(body), [body]);
   const components = useMemo(
     () =>
@@ -315,11 +322,11 @@ export function NoteReadPane({
         <p className="meta-text empty-state">{error}</p>
       ) : !note ? (
         <p className="meta-text empty-state">Loading note…</p>
-      ) : body.trim().length === 0 ? (
+      ) : readableBody.trim().length === 0 ? (
         <p className="meta-text empty-state">This note is empty.</p>
       ) : (
         <article ref={articleRef} className="notes-reading-prose">
-          <ReadingMarkdown content={body} components={components} />
+          <ReadingMarkdown content={readableBody} components={components} />
           <NoteSourcesFooter
             citations={citationIndex.items}
             onOpenCitation={(citation) => {

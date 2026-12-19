@@ -79,6 +79,12 @@ import {
   pendingProposalsFor,
 } from '../email/proposalHelpers';
 import type { ProposalRecord } from '../../types/email';
+import { useOfflineStatus } from '../offline/OfflineStatus';
+import { NeedsConnectionNotice } from '../offline/OfflineFeatureGate';
+import {
+  canImportIcs,
+  needsConnectionMessage,
+} from '../offline/offlineScope';
 interface CalendarCardProps {
   todayKey: string;
   selectedDateKey: string;
@@ -133,6 +139,7 @@ export function CalendarCard({
   onApproveProposal,
   onRejectProposal,
 }: CalendarCardProps) {
+  const { isOffline } = useOfflineStatus();
   const selectedDate = parseDateKey(selectedDateKey);
   const [viewYear, setViewYear] = useState(selectedDate.getFullYear());
   const [viewMonth, setViewMonth] = useState(selectedDate.getMonth());
@@ -320,6 +327,7 @@ export function CalendarCard({
   };
 
   const openEditEventForm = (evt: CalendarEvent) => {
+    if (isOffline && evt.isRecurring) return;
     const fields = eventToFormFields(evt);
     setEditingEventRefObj(evt);
     setEditingEventId(evt.id);
@@ -373,6 +381,10 @@ export function CalendarCard({
     e.target.value = '';
     const evt = editingEventRefObj;
     if (!file || !evt) return;
+    if (isOffline) {
+      setEventError(needsConnectionMessage('attachmentUpload'));
+      return;
+    }
     setUploadingEventArtifact(true);
     try {
       const targetEventId = evt.seriesMasterId ?? evt.id;
@@ -393,6 +405,10 @@ export function CalendarCard({
   };
 
   const handleDeleteEventArtifact = async (art: AttachmentSummary) => {
+    if (isOffline) {
+      setEventError(needsConnectionMessage('attachmentEdit'));
+      return;
+    }
     try {
       await deleteAttachment(art.id);
       setEditingEventArtifacts((prev) => prev.filter((a) => a.id !== art.id));
@@ -454,6 +470,19 @@ export function CalendarCard({
     }
 
     const rrule = showRepeatRule ? buildRRuleString(recurrence) : null;
+
+    if (isOffline && editingEventId && editingIsRecurring) {
+      setEventError(needsConnectionMessage('recurringEventEdit'));
+      return;
+    }
+    if (isOffline && rrule) {
+      setEventError(
+        needsConnectionMessage(
+          editingEventId ? 'recurringEventEdit' : 'recurringEventCreate',
+        ),
+      );
+      return;
+    }
 
     setEventSaving(true);
     setEventError(null);
@@ -523,6 +552,13 @@ export function CalendarCard({
   const handleIcsFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!canImportIcs(isOffline)) {
+      setImportError(needsConnectionMessage('icsImport'));
+      if (icsInputRef.current) {
+        icsInputRef.current.value = '';
+      }
+      return;
+    }
     setImportBusy(true);
     setImportError(null);
     try {
@@ -697,12 +733,19 @@ export function CalendarCard({
 
         {showRepeatControls && (
           <div className="recurrence-controls">
+            {isOffline && (
+              <NeedsConnectionNotice
+                feature={editingEventId && editingIsRecurring ? 'recurringEventEdit' : 'recurringEventCreate'}
+                compact
+              />
+            )}
             <label className="calendar-field-label">
               <span className="meta-text">Repeat</span>
               <select
                 id={`${prefix}-event-repeat-freq`}
                 className="input"
                 value={recurrence.freq}
+                disabled={isOffline}
                 onChange={(e) => {
                   const nextFreq = e.target.value as RecurrenceFrequency;
                   setRecurrence((prev) => ({
@@ -885,6 +928,8 @@ export function CalendarCard({
                     <button
                       type="button"
                       className="btn btn-secondary btn-xs"
+                      disabled={isOffline}
+                      title={isOffline ? needsConnectionMessage('linkedNoteCreate') : undefined}
                       onClick={() => {
                         closeEventForm();
                         onOpenLinkedNote({
@@ -899,6 +944,8 @@ export function CalendarCard({
                     <button
                       type="button"
                       className="btn btn-ghost btn-xs"
+                      disabled={isOffline}
+                      title={isOffline ? needsConnectionMessage('linkedNoteCreate') : undefined}
                       onClick={() => {
                         closeEventForm();
                         onOpenLinkedNote({
@@ -915,6 +962,12 @@ export function CalendarCard({
                   <button
                     type="button"
                     className="btn btn-secondary btn-xs"
+                    disabled={isOffline && !editingEventRefObj.hasNote}
+                    title={
+                      isOffline && !editingEventRefObj.hasNote
+                        ? needsConnectionMessage('linkedNoteCreate')
+                        : undefined
+                    }
                     onClick={() => {
                       closeEventForm();
                       onOpenLinkedNote({
@@ -931,7 +984,8 @@ export function CalendarCard({
                 <button
                   type="button"
                   className="btn btn-ghost btn-xs"
-                  disabled={uploadingEventArtifact}
+                  disabled={uploadingEventArtifact || isOffline}
+                  title={isOffline ? needsConnectionMessage('attachmentUpload') : undefined}
                   onClick={() => eventArtifactInputRef.current?.click()}
                 >
                   {uploadingEventArtifact ? 'Uploading…' : '+ Attach file'}
@@ -963,6 +1017,8 @@ export function CalendarCard({
                         type="button"
                         className="notes-artifact-remove"
                         aria-label={`Delete ${art.fileName}`}
+                        disabled={isOffline}
+                        title={isOffline ? needsConnectionMessage('attachmentEdit') : undefined}
                         onClick={() => void handleDeleteEventArtifact(art)}
                       >
                         ×
@@ -981,7 +1037,17 @@ export function CalendarCard({
           id={`${prefix}-event-submit`}
           type="submit"
           className="btn btn-primary btn-compact"
-          disabled={eventSaving}
+          disabled={
+            eventSaving ||
+            (isOffline && (editingIsRecurring || recurrence.freq !== 'NONE'))
+          }
+          title={
+            isOffline && (editingIsRecurring || recurrence.freq !== 'NONE')
+              ? needsConnectionMessage(
+                  editingEventId ? 'recurringEventEdit' : 'recurringEventCreate',
+                )
+              : undefined
+          }
         >
           {eventSaving
             ? 'Saving…'
@@ -1061,11 +1127,20 @@ export function CalendarCard({
             {evt.description && (
               <p className="meta-text event-description">{evt.description}</p>
             )}
+            {isOffline && evt.isRecurring && (
+              <NeedsConnectionNotice feature="recurringEventEdit" compact />
+            )}
           </div>
           <div className="event-row-actions">
             <button
               type="button"
               className="btn btn-ghost btn-xs"
+              disabled={isOffline && evt.isRecurring}
+              title={
+                isOffline && evt.isRecurring
+                  ? needsConnectionMessage('recurringEventEdit')
+                  : undefined
+              }
               onClick={() => openEditEventForm(evt)}
               aria-label={`Edit event: ${evt.title}`}
             >
@@ -1074,15 +1149,21 @@ export function CalendarCard({
             <button
               type="button"
               className="btn btn-ghost btn-icon-sm row-remove-btn"
+              disabled={isOffline && evt.isRecurring}
+              title={
+                isOffline && evt.isRecurring
+                  ? needsConnectionMessage('recurringEventEdit')
+                  : 'Remove event'
+              }
               onClick={() => {
                 if (evt.isRecurring) {
+                  if (isOffline) return;
                   eventDeleteConfirm.toggle(instanceKey);
                 } else {
                   void onDeleteEvent(evt, 'series');
                 }
               }}
               aria-label={`Remove event: ${evt.title}`}
-              title="Remove event"
             >
               <CloseIcon />
             </button>
@@ -1271,12 +1352,14 @@ export function CalendarCard({
               id="schedule-import-trigger"
               type="button"
               className="btn btn-ghost btn-xs"
+              disabled={isOffline}
+              title={isOffline ? needsConnectionMessage('icsImport') : 'Import standard .ics calendar file'}
               onClick={() => {
+                if (isOffline) return;
                 onToggleExpanded(true);
                 setShowNewCalendarForm(false);
                 setShowImportPanel(true);
               }}
-              title="Import standard .ics calendar file"
             >
               <UploadIcon />
               <span>.ics</span>
@@ -1343,7 +1426,10 @@ export function CalendarCard({
               id="calendar-modal-import-btn"
               type="button"
               className="btn btn-secondary btn-compact"
+              disabled={isOffline}
+              title={isOffline ? needsConnectionMessage('icsImport') : undefined}
               onClick={() => {
+                if (isOffline) return;
                 setShowImportPanel((prev) => {
                   const next = !prev;
                   if (next) setShowNewCalendarForm(false);
@@ -1517,6 +1603,9 @@ export function CalendarCard({
 
           {showImportPanel && (
             <div className="calendar-import-panel">
+              {isOffline && (
+                <NeedsConnectionNotice feature="icsImport" compact />
+              )}
               <div className="calendar-import-row">
                 <label className="calendar-field-label">
                   <span className="meta-text">Import target</span>
@@ -1544,7 +1633,7 @@ export function CalendarCard({
                     type="file"
                     accept=".ics,.ical,.ifb,.icalendar,text/calendar"
                     onChange={(e) => void handleIcsFileChange(e)}
-                    disabled={importBusy}
+                    disabled={importBusy || isOffline}
                     hidden
                   />
                 </label>

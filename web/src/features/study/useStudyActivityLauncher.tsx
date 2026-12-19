@@ -20,6 +20,9 @@ import {
 import { QuizPlayerModal } from './QuizPlayerModal';
 import { FlashcardPlayerModal } from './FlashcardPlayerModal';
 import { errorMessage } from '../../shared/lib/errorMessage';
+import { useOfflineStatus } from '../offline/OfflineStatus';
+import { OfflineFeatureGate } from '../offline/OfflineFeatureGate';
+import { needsConnectionMessage } from '../offline/offlineScope';
 
 export interface LaunchQuizOptions {
   learnSessionId?: string | null;
@@ -54,6 +57,7 @@ export function useStudyActivityLauncher({
   onActivityChanged,
   onAnnounce,
 }: UseStudyActivityLauncherOptions) {
+  const { isOffline } = useOfflineStatus();
   const [quizRefreshKey, setQuizRefreshKey] = useState(0);
   const [flashcardRefreshKey, setFlashcardRefreshKey] = useState(0);
 
@@ -86,6 +90,10 @@ export function useStudyActivityLauncher({
 
   const launchQuiz = useCallback(
     async (quizId: string, options?: LaunchQuizOptions) => {
+      if (isOffline) {
+        onAnnounce?.(needsConnectionMessage('quizzes'));
+        return;
+      }
       setQuizOptions(options ?? null);
       setLoadingQuiz(true);
       try {
@@ -99,11 +107,15 @@ export function useStudyActivityLauncher({
         setLoadingQuiz(false);
       }
     },
-    [onAnnounce],
+    [isOffline, onAnnounce],
   );
 
   const launchFlashcardDeck = useCallback(
     async (deckId: string, options?: LaunchFlashcardDeckOptions) => {
+      if (isOffline) {
+        onAnnounce?.(needsConnectionMessage('fsrs'));
+        return;
+      }
       setDeckOptions(options ?? null);
       setLoadingDeck(true);
       try {
@@ -117,7 +129,7 @@ export function useStudyActivityLauncher({
         setLoadingDeck(false);
       }
     },
-    [onAnnounce],
+    [isOffline, onAnnounce],
   );
 
   const handleRecordQuizAttempt = useCallback(
@@ -225,6 +237,10 @@ export function useStudyActivityLauncher({
 
   const studyModals = (
     <>
+      {isOffline && (activeQuiz || activeDeck || loadingQuiz || loadingDeck) ? (
+        <OfflineFeatureGate feature="quizzes" />
+      ) : (
+      <>
       <QuizPlayerModal
         quiz={activeQuiz}
         loading={loadingQuiz}
@@ -248,6 +264,8 @@ export function useStudyActivityLauncher({
         onRecordAttempt={handleRecordFlashcardAttempt}
         onDelete={handleDeleteFlashcardDeck}
       />
+      </>
+      )}
     </>
   );
 

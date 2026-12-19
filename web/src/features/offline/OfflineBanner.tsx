@@ -1,4 +1,5 @@
 import type { ApiState } from '../../types/atrium';
+import { isOfflineForScope } from './offlineScope';
 
 export interface OfflineBannerProps {
   apiState: ApiState;
@@ -24,7 +25,11 @@ export function OfflineBanner({
   offlineSession,
   lastSyncedAt,
 }: OfflineBannerProps) {
-  const isOffline = offlineSession || apiState === 'offline';
+  const isOffline = isOfflineForScope(
+    apiState,
+    offlineSession,
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+  );
   if (!isOffline) return null;
   return (
     <div className="offline-banner" role="status" aria-live="polite">

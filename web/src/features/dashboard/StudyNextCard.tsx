@@ -12,6 +12,9 @@ import {
   formatDeadlineCountdown,
   formatExamCountdown,
 } from './studyNextHelpers';
+import { useOfflineStatus } from '../offline/OfflineStatus';
+import { NeedsConnectionNotice } from '../offline/OfflineFeatureGate';
+import { needsConnectionMessage } from '../offline/offlineScope';
 
 interface StudyNextCardProps {
   refreshKey?: number;
@@ -34,6 +37,7 @@ export function StudyNextCard({
   onLaunchFlashcardDeck,
   onAnnounce,
 }: StudyNextCardProps) {
+  const { isOffline } = useOfflineStatus();
   const [data, setData] = useState<StudyNextResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [completingDeadlineIds, setCompletingDeadlineIds] = useState<Set<string>>(
@@ -56,6 +60,10 @@ export function StudyNextCard({
   }, [loadStudyNext, refreshKey]);
 
   const handleToggleDeadline = async (itemId: string, title: string) => {
+    if (isOffline) {
+      onAnnounce?.(needsConnectionMessage('university'));
+      return;
+    }
     setCompletingDeadlineIds((prev) => new Set(prev).add(itemId));
     try {
       await updateUniversityItemCompletion(itemId, true);
@@ -82,6 +90,10 @@ export function StudyNextCard({
   };
 
   const handleRecommendationClick = (rec: ReviewRecommendation) => {
+    if (isOffline) {
+      onAnnounce?.(needsConnectionMessage('learn'));
+      return;
+    }
     dispatchStudyNextAction(rec, {
       onLaunchQuiz,
       onLaunchFlashcardDeck,
@@ -94,6 +106,24 @@ export function StudyNextCard({
   const hasExams = (data?.upcomingExams.length ?? 0) > 0;
   const hasDeadlines = (data?.upcomingDeadlines.length ?? 0) > 0;
   const hasRecs = (data?.recommendations.length ?? 0) > 0;
+
+  if (isOffline) {
+    return (
+      <section className="card study-next-card" aria-labelledby="study-next-heading">
+        <div className="card-header study-next-header">
+          <div>
+            <h2 id="study-next-heading" className="card-title">
+              Study Next
+            </h2>
+            <p className="meta-text">
+              FSRS review priorities, upcoming exams, and deadlines
+            </p>
+          </div>
+        </div>
+        <NeedsConnectionNotice feature="learn" compact />
+      </section>
+    );
+  }
 
   if (!loading && !hasExams && !hasDeadlines && !hasRecs) {
     return null;
