@@ -56,11 +56,17 @@ import {
 import { useApiHealth } from './shared/hooks/useApiHealth';
 import { OfflineBanner } from './features/offline/OfflineBanner';
 import { offlineProfileFromMarker } from './features/offline/sessionMarker';
+import { useOfflineSyncStatus } from './features/offline/useOfflineSyncStatus';
+import { bindSyncTriggers } from './features/offline/syncTriggers';
 import {
   clearOfflineUserData,
+  getOfflineSyncTriggerController,
   loadOfflineMirrorSession,
   readOfflineLastSyncedAt,
+  reconcileLegacyNotesDraftForActiveUser,
+  refreshOfflineSyncStatus,
   rememberOfflineSession,
+  requestOfflineSyncNow,
   setActiveOfflineUser,
   setOfflineMirrorSession,
 } from './features/offline/runtime';
@@ -293,6 +299,7 @@ export function App() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [offlineSession, setOfflineSession] = useState(false);
   const [mirrorLastSyncedAt, setMirrorLastSyncedAt] = useState<string | null>(null);
+  const offlineSyncStatus = useOfflineSyncStatus();
   const [preferences, setPreferences] = useState<AccountPreferences>({
     theme: 'system',
     weekStartsOn: 'monday',
@@ -379,6 +386,7 @@ export function App() {
 
   const clearAuthState = useCallback(() => {
     clearAccessToken();
+    setActiveOfflineUser(null);
     setOfflineMirrorSession(false);
     setOfflineSession(false);
     setMirrorLastSyncedAt(null);
@@ -601,6 +609,7 @@ export function App() {
     if (!session) return false;
     setOfflineSession(true);
     setMirrorLastSyncedAt(session.lastSyncedAt);
+    await reconcileLegacyNotesDraftForActiveUser(session.marker.userId);
     setProfile(offlineProfileFromMarker(session.marker));
     try {
       await loadCalendarData();
@@ -635,6 +644,7 @@ export function App() {
               setTheme(me.preferences.theme);
               void rememberOfflineSession(me.user);
               setMirrorLastSyncedAt(await readOfflineLastSyncedAt(me.user.id));
+              await reconcileLegacyNotesDraftForActiveUser(me.user.id);
               await Promise.all([
                 loadAccountSecurityData(me.user.role),
                 loadUniversityData()
@@ -674,6 +684,23 @@ export function App() {
     loadUniversityData,
     setTheme,
   ]);
+
+  useEffect(() => {
+    if (!profile) return;
+    const controller = getOfflineSyncTriggerController();
+    void refreshOfflineSyncStatus();
+    if (!offlineSession) {
+      void controller.trigger('boot');
+    }
+    let unbind: () => void = () => undefined;
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      unbind = bindSyncTriggers(controller, {
+        windowTarget: window,
+        documentTarget: document,
+      });
+    }
+    return () => unbind();
+  }, [profile, offlineSession]);
 
   useEffect(() => {
     if (!announcement) return;
@@ -810,6 +837,8 @@ export function App() {
     setOfflineMirrorSession(false);
     setOfflineSession(false);
     await rememberOfflineSession(session.user);
+    void refreshOfflineSyncStatus();
+    void reconcileLegacyNotesDraftForActiveUser(session.user.id);
     setProfile(session.user);
     setPreferences(session.preferences);
     setTheme(session.preferences.theme);
@@ -3151,7 +3180,11 @@ export function App() {
       <OfflineBanner
         apiState={apiState}
         offlineSession={offlineSession}
-        lastSyncedAt={mirrorLastSyncedAt}
+        lastSyncedAt={offlineSyncStatus.lastSyncedAt ?? mirrorLastSyncedAt}
+        pendingCount={offlineSyncStatus.pendingCount}
+        conflictCount={offlineSyncStatus.conflictCount}
+        syncing={offlineSyncStatus.syncing}
+        onSyncNow={() => void requestOfflineSyncNow()}
       />
       {isMobileViewport ? (
         activeView === 'email' ? (
