@@ -607,6 +607,31 @@ public static partial class CalendarEndpoints
             var userId = principal.GetUserId();
             if (userId is null) return Results.Unauthorized();
 
+            if (request.Id.HasValue)
+            {
+                var requestedId = request.Id.Value;
+                var existingEvent = await db.CalendarEvents
+                    .AsNoTracking()
+                    .Include(e => e.Calendar)
+                    .Include(e => e.RecurrenceMaster)
+                    .FirstOrDefaultAsync(e => e.Id == requestedId, ct);
+                if (existingEvent is not null)
+                {
+                    if (existingEvent.UserId != userId.Value || existingEvent.DeletedAt is not null || existingEvent.IsRecurrenceExceptionDeleted)
+                    {
+                        return Results.Conflict(new { error = ClientIdOwnership.ConflictError });
+                    }
+
+                    return Results.Ok(ToEventDto(existingEvent, existingEvent.Calendar));
+                }
+
+                if (await ClientIdOwnership.IsTakenByOtherAsync(
+                        db, requestedId, userId.Value, ClientIdEntityKind.CalendarEvent, ct))
+                {
+                    return Results.Conflict(new { error = ClientIdOwnership.ConflictError });
+                }
+            }
+
             var validationError = ValidateEventPayload(
                 request.Title,
                 request.StartAt,
@@ -644,7 +669,7 @@ public static partial class CalendarEndpoints
             var now = DateTimeOffset.UtcNow;
             var evt = new CalendarEvent
             {
-                Id = Guid.NewGuid(),
+                Id = request.Id ?? Guid.NewGuid(),
                 CalendarId = targetCalendar.Id,
                 UserId = userId.Value,
                 Title = normalizedTitle,

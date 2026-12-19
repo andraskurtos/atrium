@@ -178,7 +178,8 @@ public sealed record CreateNoteFolderRequest(
     string Name,
     Guid? ParentFolderId = null,
     bool AllowAgentRead = true,
-    bool? SyncToKnowledgeGraph = null);
+    bool? SyncToKnowledgeGraph = null,
+    Guid? Id = null);
 
 public sealed record UpdateNoteFolderRequest(
     string? Name = null,
@@ -200,7 +201,8 @@ public sealed record CreateNoteRequest(
     Guid? LearningTopicId = null,
     bool? SyncToKnowledgeGraph = null,
     string? NoteKind = null,
-    string? ReadAloudScript = null);
+    string? ReadAloudScript = null,
+    Guid? Id = null);
 
 public sealed record UpdateNoteRequest(
     string? Title = null,

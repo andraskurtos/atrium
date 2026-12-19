@@ -74,7 +74,8 @@ public sealed record CreateEventRequest(
     string? RecurrenceRule = null,
     string? Source = null,
     bool Alert = false,
-    int AlertLeadTime = 30);
+    int AlertLeadTime = 30,
+    Guid? Id = null);
 
 public sealed record UpdateEventRequest(
     Guid CalendarId,

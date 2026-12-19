@@ -356,6 +356,43 @@ public static class NoteEndpoints
             var userId = principal.GetUserId();
             if (userId is null) return Results.Unauthorized();
 
+            if (request.Id.HasValue)
+            {
+                var requestedId = request.Id.Value;
+                var existingFolder = await db.NoteFolders
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(f => f.Id == requestedId, ct);
+                if (existingFolder is not null)
+                {
+                    if (existingFolder.UserId != userId.Value || existingFolder.DeletedAt is not null)
+                    {
+                        return Results.Conflict(new { error = ClientIdOwnership.ConflictError });
+                    }
+
+                    var existingFolders = await db.NoteFolders
+                        .Where(f => f.UserId == userId.Value && f.DeletedAt == null)
+                        .ToListAsync(ct);
+                    var existingFolderMap = existingFolders.ToDictionary(f => f.Id);
+                    var existingEffective = ComputeEffectiveFolderAccess(existingFolderMap)
+                        .GetValueOrDefault(existingFolder.Id, existingFolder.AllowAgentRead);
+                    var existingGlobalAutoExtract = await GetGlobalAutoExtractAsync(db, userId.Value, ct);
+                    return Results.Ok(ToFolderDto(
+                        existingFolder,
+                        existingEffective,
+                        ComputeEffectiveFolderGraphSync(
+                            existingFolder,
+                            existingFolderMap,
+                            existingEffective,
+                            existingGlobalAutoExtract)));
+                }
+
+                if (await ClientIdOwnership.IsTakenByOtherAsync(
+                        db, requestedId, userId.Value, ClientIdEntityKind.NoteFolder, ct))
+                {
+                    return Results.Conflict(new { error = ClientIdOwnership.ConflictError });
+                }
+            }
+
             var trimmedName = (request.Name ?? string.Empty).Trim();
             if (trimmedName.Length == 0 || trimmedName.Length > MaxFolderNameLength)
             {
@@ -380,7 +417,7 @@ public static class NoteEndpoints
             var now = DateTimeOffset.UtcNow;
             var folder = new NoteFolder
             {
-                Id = Guid.NewGuid(),
+                Id = request.Id ?? Guid.NewGuid(),
                 UserId = userId.Value,
                 ParentFolderId = request.ParentFolderId,
                 Name = trimmedName,
@@ -601,6 +638,46 @@ public static class NoteEndpoints
             var userId = principal.GetUserId();
             if (userId is null) return Results.Unauthorized();
 
+            if (request.Id.HasValue)
+            {
+                var requestedId = request.Id.Value;
+                var existingNote = await db.Notes
+                    .AsNoTracking()
+                    .Include(n => n.Tags)
+                    .Include(n => n.Recipe)
+                        .ThenInclude(r => r!.User)
+                    .FirstOrDefaultAsync(n => n.Id == requestedId, ct);
+                if (existingNote is not null)
+                {
+                    if (existingNote.UserId != userId.Value || existingNote.DeletedAt is not null)
+                    {
+                        return Results.Conflict(new { error = ClientIdOwnership.ConflictError });
+                    }
+
+                    var existingActiveFolders = await db.NoteFolders
+                        .AsNoTracking()
+                        .Where(f => f.UserId == userId.Value && f.DeletedAt == null)
+                        .ToListAsync(ct);
+                    var existingFolderMap = existingActiveFolders.ToDictionary(f => f.Id);
+                    var existingEffectiveFolderAccess = ComputeEffectiveFolderAccess(existingFolderMap);
+                    var existingEffectiveAgent = IsNoteAgentReadable(existingNote, existingEffectiveFolderAccess);
+                    var existingLabels = await BuildLinkLabelsAsync(db, userId.Value, [existingNote], ct);
+                    var existingLabel = existingLabels.GetValueOrDefault(existingNote.Id)
+                        ?? BuildRecipeLinkLabel(existingNote, userId.Value);
+                    var existingGlobalAutoExtract = await GetGlobalAutoExtractAsync(db, userId.Value, ct);
+                    var existingEffectiveSync = KnowledgeGraphService.ComputeEffectiveNoteGraphSync(
+                        existingNote, existingFolderMap, existingGlobalAutoExtract, existingEffectiveAgent);
+                    return Results.Ok(ToDetailDto(
+                        existingNote, existingEffectiveAgent, existingLabel, existingEffectiveSync));
+                }
+
+                if (await ClientIdOwnership.IsTakenByOtherAsync(
+                        db, requestedId, userId.Value, ClientIdEntityKind.Note, ct))
+                {
+                    return Results.Conflict(new { error = ClientIdOwnership.ConflictError });
+                }
+            }
+
             var content = request.Content ?? string.Empty;
             if (content.Length > MaxNoteContentLength)
             {
@@ -730,7 +807,7 @@ public static class NoteEndpoints
             var defaultAllowAgentRead = await GetDefaultAllowAgentReadAsync(db, userId.Value, ct);
             var note = new Note
             {
-                Id = Guid.NewGuid(),
+                Id = request.Id ?? Guid.NewGuid(),
                 UserId = userId.Value,
                 FolderId = request.FolderId,
                 UniversityCourseId = resolvedCourseId,
