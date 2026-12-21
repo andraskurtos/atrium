@@ -3447,7 +3447,16 @@ function AppContent({
             ),
             today: (
               <>
-                <header className="stream-header bento-header">
+                <header
+                  className="stream-header bento-header"
+                  data-daylight={
+                    new Date().getHours() >= 6 && new Date().getHours() < 12
+                      ? 'morning'
+                      : new Date().getHours() >= 12 && new Date().getHours() < 18
+                        ? 'afternoon'
+                        : 'evening'
+                  }
+                >
                   <div className="bento-header-top mobile-today-header-row">
                     <div className="stream-header-titles">
                       <p className="kicker">{greetingText}</p>
@@ -4138,7 +4147,17 @@ function AppContent({
             </aside>
 
             <main className="bento-main focus-stream">
-              <header className="bento-header-card" data-mobile-section="stream">
+              <header
+                className="bento-header-card"
+                data-mobile-section="stream"
+                data-daylight={
+                  new Date().getHours() >= 6 && new Date().getHours() < 12
+                    ? 'morning'
+                    : new Date().getHours() >= 12 && new Date().getHours() < 18
+                      ? 'afternoon'
+                      : 'evening'
+                }
+              >
                 <div className="day-header-row">
                   <div className="day-header-title-group">
                     <TodayProgressRing

@@ -145,10 +145,20 @@
   min-height: 112px;
   max-height: 240px;
   overflow-y: auto;
-  padding: 6px 10px;
+  padding: 10px 14px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background-color: var(--surface-subtle);
+  border-left: 2px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  border-radius: 10px;
+  background-color: color-mix(in srgb, var(--surface-subtle) 85%, var(--bg));
+  transition:
+    border-color var(--dur-fast) var(--ease-spring),
+    background-color var(--dur-fast) var(--ease-spring);
+}
+
+.daily-note-content:focus-within {
+  border-color: var(--border-strong);
+  border-left-color: var(--accent);
+  background-color: var(--surface);
 }
 
 .daily-note-content .notes-cm-host {
@@ -519,6 +529,8 @@
 }
 
 .bento-header-card {
+  position: relative;
+  overflow: hidden;
   background-color: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -527,6 +539,23 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+
+.bento-header-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background-color: var(--accent);
+  opacity: 0.7;
+}
+
+.bento-header-card[data-daylight='morning']::before {
+  background-color: var(--warn);
+}
+
+.bento-header-card[data-daylight='evening']::before {
+  background-color: color-mix(in srgb, var(--accent) 55%, var(--text-muted));
 }
 
 .bento-header-titles {
@@ -538,10 +567,10 @@
 
 .bento-header-titles .page-title {
   margin: 0;
-  font-family: var(--font-display);
-  font-size: 1.45rem;
-  font-weight: 650;
-  letter-spacing: -0.025em;
+  font-family: var(--font-editorial);
+  font-size: 1.65rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
   line-height: 1.15;
 }
 
@@ -960,7 +989,10 @@
   }
 
   .mobile-today-header-row .stream-greeting {
-    font-size: 1.35rem;
+    font-family: var(--font-editorial);
+    font-size: 1.5rem;
+    font-weight: 500;
+    letter-spacing: -0.02em;
     margin: 2px 0 0;
   }
 

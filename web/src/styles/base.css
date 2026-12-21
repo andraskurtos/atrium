@@ -164,11 +164,11 @@ select {
 
 .page-title {
   margin: var(--space-1) 0 0;
-  font-family: var(--font-display);
-  font-size: 1.5rem;
-  font-weight: 650;
-  line-height: 1.2;
-  letter-spacing: -0.025em;
+  font-family: var(--font-editorial);
+  font-size: 1.65rem;
+  font-weight: 500;
+  line-height: 1.18;
+  letter-spacing: -0.02em;
   color: var(--text);
 }
 
