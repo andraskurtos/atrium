@@ -32,8 +32,8 @@ textarea,
 body {
   background-color: var(--bg);
   background-image: radial-gradient(
-    color-mix(in srgb, var(--text) 7%, transparent) 1px,
-    transparent 1px
+    color-mix(in srgb, var(--text) 13%, transparent) 1.25px,
+    transparent 1.25px
   );
   background-size: 24px 24px;
   color: var(--text);
@@ -41,6 +41,22 @@ body {
   font-size: 0.875rem;
   line-height: 1.5;
   overscroll-behavior-x: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) body {
+    background-image: radial-gradient(
+      color-mix(in srgb, var(--text) 7%, transparent) 1px,
+      transparent 1px
+    );
+  }
+}
+
+:root[data-theme='dark'] body {
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--text) 7%, transparent) 1px,
+    transparent 1px
+  );
 }
 
 /* Hide scrollbars app-wide while keeping every scroll container functional. */
