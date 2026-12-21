@@ -263,6 +263,7 @@
 
 .learn-curriculum-card {
   justify-content: space-between;
+  border-left: 3px solid var(--accent);
 }
 
 .learn-goal-line {

@@ -238,6 +238,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  border-left: 3px solid var(--border-strong);
   cursor: pointer;
   transition:
     border-color var(--duration-fast) var(--ease-tactile),
@@ -246,6 +247,7 @@
 
 .uni-course-card:hover {
   border-color: var(--border-strong);
+  border-left-color: var(--accent);
 }
 
 .uni-course-card-head {

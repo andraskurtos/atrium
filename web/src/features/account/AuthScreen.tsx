@@ -15,9 +15,7 @@ import { PasswordRules } from './PasswordRules';
 import { errorMessage } from '../../shared/lib/errorMessage';
 import { evaluatePasswordRules } from './passwordRules';
 import {
-  ArrowRightIcon,
   MoonIcon,
-  ShieldIcon,
   SunIcon,
   SystemThemeIcon,
 } from '../../shared/components/Icons';
