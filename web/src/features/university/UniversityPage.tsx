@@ -1550,7 +1550,8 @@ export function UniversityPage({
               {filteredCourses.map((course) => (
                 <article
                   key={course.id}
-                  className="card uni-course-card"
+                  className={`card uni-course-card${course.activities.length === 0 ? ' is-empty' : ''}`}
+                  style={{ borderLeftColor: course.color }}
                   onClick={() => setSelectedCourseId(course.id)}
                 >
                   <div className="uni-course-card-head">
@@ -1691,9 +1692,8 @@ export function UniversityPage({
                       })}
                     </div>
                   ) : (
-                    <p className="meta-text text-faint">
-                      No activities added yet — open to add lectures, labs,
-                      homeworks, or exams.
+                    <p className="meta-text text-faint uni-course-empty-hint">
+                      No activities yet
                     </p>
                   )}
                 </article>

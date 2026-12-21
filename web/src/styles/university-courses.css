@@ -245,9 +245,17 @@
     background-color var(--duration-fast) var(--ease-tactile);
 }
 
+.uni-course-card.is-empty {
+  padding: 14px 18px;
+  gap: var(--space-2);
+}
+
+.uni-course-empty-hint {
+  font-size: 0.78rem;
+}
+
 .uni-course-card:hover {
   border-color: var(--border-strong);
-  border-left-color: var(--accent);
 }
 
 .uni-course-card-head {
