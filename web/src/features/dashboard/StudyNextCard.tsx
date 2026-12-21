@@ -13,6 +13,7 @@ import {
   formatExamCountdown,
 } from './studyNextHelpers';
 import { useOfflineStatus } from '../offline/OfflineStatus';
+import { useI18n } from '../../shared/i18n';
 import { NeedsConnectionNotice } from '../offline/OfflineFeatureGate';
 import { needsConnectionMessage } from '../offline/offlineScope';
 
@@ -106,6 +107,7 @@ export function StudyNextCard({
   const hasExams = (data?.upcomingExams.length ?? 0) > 0;
   const hasDeadlines = (data?.upcomingDeadlines.length ?? 0) > 0;
   const hasRecs = (data?.recommendations.length ?? 0) > 0;
+  const { t } = useI18n();
 
   if (isOffline) {
     return (
@@ -134,10 +136,10 @@ export function StudyNextCard({
         <div className="card-header study-next-header">
           <div>
             <h2 id="study-next-heading" className="card-title">
-              Study Next
+              {t('today.studyNextTitle')}
             </h2>
             <p className="meta-text">
-              FSRS review priorities, upcoming exams, and deadlines
+              {t('today.studyNextSubtitle')}
             </p>
           </div>
           <button
@@ -145,21 +147,21 @@ export function StudyNextCard({
             className="btn btn-ghost btn-compact"
             onClick={onOpenReviewQueue}
           >
-            Full queue
+            {t('today.studyNextFullQueue')}
           </button>
         </div>
 
         {loading ? (
           <p className="empty-state meta-text" role="status">
-            Loading study priorities…
+            {t('today.studyNextLoading')}
           </p>
         ) : (
           <div className="study-next-body">
             {(hasExams || hasDeadlines) && (
               <div className="study-next-reminders">
                 {hasExams && (
-                  <div className="study-next-strip" aria-label="Upcoming exams">
-                    <span className="kicker">Exams</span>
+                  <div className="study-next-strip" aria-label={t('today.studyNextExams')}>
+                    <span className="kicker">{t('today.studyNextExams')}</span>
                     <div className="study-next-exam-chips">
                       {data!.upcomingExams.slice(0, 3).map((exam) => {
                         const projected = Math.round(
@@ -196,8 +198,8 @@ export function StudyNextCard({
                               />
                             </span>
                             <span className="study-next-exam-meta mono-num">
-                              <span>{projected}% mastery</span>
-                              <span>Target {exam.targetMasteryPercent}%</span>
+                              <span>{t('today.studyNextMastery', { pct: projected })}</span>
+                              <span>{t('today.studyNextTarget', { pct: exam.targetMasteryPercent })}</span>
                             </span>
                           </button>
                         );

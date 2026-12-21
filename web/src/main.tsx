@@ -7,6 +7,7 @@ import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import '@fontsource/ibm-plex-mono/600.css';
 import { App } from './App';
+import { I18nProvider } from './shared/i18n';
 import 'katex/dist/katex.min.css';
 import './styles/tokens.css';
 import './styles.css';
@@ -49,7 +50,9 @@ async function bootstrap() {
   await installDesktopRuntime();
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <App />
+      <I18nProvider>
+        <App />
+      </I18nProvider>
     </StrictMode>,
   );
 }

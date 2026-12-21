@@ -23,6 +23,7 @@ import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import { FormField } from '../../shared/components/FormField';
 import { FormFooter } from '../../shared/components/FormFooter';
 import { FormGrid } from '../../shared/components/FormGrid';
+import { SUPPORTED_LOCALES, useI18n, type Locale } from '../../shared/i18n';
 import { SecretField } from '../../shared/components/SecretField';
 import { PasswordRules } from './PasswordRules';
 import { NotificationPreferencesCard } from './NotificationPreferencesCard';
@@ -187,6 +188,7 @@ export function AccountPage({
   onRefreshProposals,
 }: AccountPageProps) {
   const isOwner = profile.role === 'Owner';
+  const { locale, setLocale, t } = useI18n();
 
   // Profile draft state
   const [activePage, setActivePage] = useState<AccountSettingsPage>('profile');
@@ -1373,6 +1375,30 @@ export function AccountPage({
                 >
                   <option value="24h">24-hour (14:30)</option>
                   <option value="12h">12-hour (2:30 PM)</option>
+                </select>
+              </FormField>
+
+              <FormField
+                htmlFor="pref-language"
+                label={t('account.languageLabel')}
+                hint={t('account.languageHint')}
+              >
+                <select
+                  id="pref-language"
+                  className="input"
+                  value={locale}
+                  onChange={(e) => {
+                    const next = e.target.value as Locale;
+                    setLocale(next);
+                    const match = SUPPORTED_LOCALES.find((l) => l.code === next);
+                    onAnnounce(`Language set to ${match?.nativeLabel ?? next}`);
+                  }}
+                >
+                  {SUPPORTED_LOCALES.map((item) => (
+                    <option key={item.code} value={item.code}>
+                      {item.nativeLabel} ({item.label})
+                    </option>
+                  ))}
                 </select>
               </FormField>
             </FormGrid>

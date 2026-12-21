@@ -17,6 +17,7 @@ import {
   shouldMountMobileSlide,
   type MobileDepthPageId,
 } from '../lib/mobileDepthPager';
+import { useI18n, type TranslationKey } from '../i18n';
 import {
   CalendarIcon,
   ChatIcon,
@@ -35,6 +36,16 @@ const PAGE_ICONS: Record<MobileDepthPageId, (props: SVGProps<SVGSVGElement>) => 
   uni: GraduationCapIcon,
   learning: LearningIcon,
   ai: ChatIcon,
+};
+
+const PAGE_LABEL_KEYS: Record<MobileDepthPageId, TranslationKey> = {
+  calendar: 'nav.calendar',
+  today: 'nav.today',
+  email: 'nav.email',
+  notes: 'nav.notes',
+  uni: 'nav.university',
+  learning: 'nav.learning',
+  ai: 'nav.ai',
 };
 
 const BOTTOM_EDGE_ZONE_PX = 76;
@@ -69,6 +80,9 @@ export function MobileDepthPager({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [isPagePillOpen, setIsPagePillOpen] = useState(false);
   const clampedActive = clampMobilePageIndex(activeIndex);
+  const { t } = useI18n();
+  const activePageId = MOBILE_DEPTH_PAGES[clampedActive]?.id ?? 'today';
+  const activePageLabel = t(PAGE_LABEL_KEYS[activePageId]);
 
   useEffect(() => {
     if (!isAccountOpen) return;
@@ -156,13 +170,11 @@ export function MobileDepthPager({
         <button
           type="button"
           className="mobile-topbar-pager-trigger"
-          aria-label={`Current page: ${MOBILE_DEPTH_PAGES[clampedActive]?.label ?? 'Today'}. Open page switcher`}
+          aria-label={t('nav.openPageSwitcher', { page: activePageLabel })}
           aria-expanded={isPagePillOpen}
           onClick={() => setIsPagePillOpen((open) => !open)}
         >
-          <span className="mobile-topbar-label">
-            {MOBILE_DEPTH_PAGES[clampedActive]?.label ?? 'Today'}
-          </span>
+          <span className="mobile-topbar-label">{activePageLabel}</span>
           <span className="mobile-topbar-dots" aria-hidden="true">
             {MOBILE_DEPTH_PAGES.map((page, index) => (
               <span
