@@ -70,8 +70,12 @@ _Avoid_: Fullscreen chat, full-focus mode
 ### Push Notifications
 
 **Notification**:
-A native push delivered to a user's installed PWA over the Web Push protocol and surfaced by the OS outside the app.
+An OS-level alert surfaced outside the app, delivered either as a Web Push to an installed PWA or as a local **Desktop Notification** in the Tauri app.
 _Avoid_: Toast, in-app alert
+
+**Desktop Notification**:
+A **Notification** surfaced by the operating system from the Tauri desktop app's client-side scheduler (and, when connected, server-produced events pulled on sync) rather than a remote push service.
+_Avoid_: Local push, native push
 
 **Notification Trigger**:
 One of six conditions that cause a **Notification**: an **Exam** behind its **Projected Mastery** target, a non-empty study-next queue, a scheduled email digest containing new mail, a newly created agent proposal, a **Calendar Alert** falling due, or an upcoming **Deadline** within its horizon.
