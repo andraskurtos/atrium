@@ -212,8 +212,10 @@
 .study-next-exam-chip {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 210px;
+  flex: 1 1 210px;
   padding: 10px 14px;
   border-radius: 10px;
   border: 1px solid var(--border);
@@ -237,16 +239,65 @@
   border-left-color: var(--warn);
 }
 
+.study-next-exam-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
 .study-next-exam-title {
   font-size: 0.8125rem;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text);
+}
+
+.study-next-exam-countdown {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--warn);
+  white-space: nowrap;
+}
+
+.study-next-exam-chip.is-on-track .study-next-exam-countdown {
+  color: var(--accent);
+}
+
+.study-next-exam-bar {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background-color: var(--border);
+  overflow: visible;
+}
+
+.study-next-exam-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent);
+}
+
+.study-next-exam-chip.is-at-risk .study-next-exam-bar-fill {
+  background-color: var(--warn);
+}
+
+.study-next-exam-bar-target {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  border-radius: 1px;
+  background-color: var(--text-muted);
 }
 
 .study-next-exam-meta {
   display: flex;
+  justify-content: space-between;
   gap: var(--space-2);
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   color: var(--text-muted);
 }
 
@@ -308,10 +359,15 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding: 10px var(--space-3);
-  border-radius: var(--radius-md);
+  border-radius: 10px;
   border: 1px solid var(--border);
   background-color: var(--surface-subtle);
   box-shadow: var(--shadow-soft);
+}
+
+.study-next-rec-row.is-primary {
+  border-left: 3px solid var(--accent);
+  background-color: color-mix(in srgb, var(--accent) 5%, var(--surface));
 }
 
 .study-next-rec-info {
@@ -870,6 +926,20 @@
 }
 
 @media (max-width: 640px) {
+  .mobile-today-header-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: nowrap;
+  }
+
+  .mobile-today-header-row .stream-greeting {
+    font-size: 1.35rem;
+    margin: 2px 0 0;
+  }
+
   .composer-pill {
     padding: 5px 6px;
   }

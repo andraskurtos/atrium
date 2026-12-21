@@ -176,15 +176,28 @@ export function StudyNextCard({
                             }
                             title={`${exam.courseName} · Projected ${projected}% vs target ${exam.targetMasteryPercent}%`}
                           >
-                            <span className="study-next-exam-title">
-                              {exam.courseCode ? `${exam.courseCode} · ` : ''}
-                              {exam.title}
+                            <span className="study-next-exam-top">
+                              <span className="study-next-exam-title">
+                                {exam.courseCode ? `${exam.courseCode} · ` : ''}
+                                {exam.title}
+                              </span>
+                              <span className="study-next-exam-countdown mono-num">
+                                {formatExamCountdown(exam.daysRemaining)}
+                              </span>
+                            </span>
+                            <span className="study-next-exam-bar" aria-hidden="true">
+                              <span
+                                className="study-next-exam-bar-fill"
+                                style={{ width: `${Math.max(2, Math.min(100, projected))}%` }}
+                              />
+                              <span
+                                className="study-next-exam-bar-target"
+                                style={{ left: `${Math.min(100, exam.targetMasteryPercent)}%` }}
+                              />
                             </span>
                             <span className="study-next-exam-meta mono-num">
-                              <span>{formatExamCountdown(exam.daysRemaining)}</span>
-                              <span>
-                                {projected}% / {exam.targetMasteryPercent}%
-                              </span>
+                              <span>{projected}% mastery</span>
+                              <span>Target {exam.targetMasteryPercent}%</span>
                             </span>
                           </button>
                         );
@@ -245,7 +258,7 @@ export function StudyNextCard({
                   return (
                     <li
                       key={`${rec.targetKind}:${rec.targetId}:${rec.isWholeExamPractice ? 'exam' : 'item'}`}
-                      className="study-next-rec-row"
+                      className={`study-next-rec-row${item.isPrimaryAction ? ' is-primary' : ''}`}
                     >
                       <div className="study-next-rec-info">
                         <div className="study-next-rec-title-line">

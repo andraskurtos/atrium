@@ -3448,13 +3448,13 @@ function AppContent({
             today: (
               <>
                 <header className="stream-header bento-header">
-                  <div className="bento-header-top">
+                  <div className="bento-header-top mobile-today-header-row">
                     <div className="stream-header-titles">
-                      <h1 className="stream-greeting">{greetingText}</h1>
-                      <p className="stream-date">
+                      <p className="kicker">{greetingText}</p>
+                      <h1 className="stream-greeting">
                         {selectedDateFormatted}
                         {relativeDayLabel ? ` · ${relativeDayLabel}` : ''}
-                      </p>
+                      </h1>
                     </div>
                     <TodayProgressRing
                       completed={
