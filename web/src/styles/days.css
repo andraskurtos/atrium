@@ -233,6 +233,12 @@
   border-color: var(--border-strong);
   border-left-color: var(--accent);
   background-color: var(--surface-muted);
+  box-shadow: var(--shadow-soft);
+  transform: translateY(-1px);
+}
+
+.study-next-exam-chip:active {
+  transform: scale(0.992);
 }
 
 .study-next-exam-chip.is-at-risk {
@@ -363,6 +369,15 @@
   border: 1px solid var(--border);
   background-color: var(--surface-subtle);
   box-shadow: var(--shadow-soft);
+  transition:
+    border-color var(--duration-fast) var(--ease-tactile),
+    box-shadow var(--duration-fast) var(--ease-tactile),
+    transform var(--duration-fast) var(--ease-tactile);
+}
+
+.study-next-rec-row:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
 }
 
 .study-next-rec-row.is-primary {
@@ -628,6 +643,15 @@
   line-height: 1;
 }
 
+.today-progress-ring.is-complete {
+  border-radius: var(--radius-pill);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.today-progress-ring.is-complete .today-progress-ring-label {
+  color: var(--accent);
+}
+
 /* ── Today's Timeline (Sticky Left Rail) ── */
 .today-timeline-section {
   display: flex;
@@ -746,8 +770,8 @@
 }
 
 .composer-pill:focus-within {
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow-card-hover);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-card-hover);
 }
 
 .composer-pill-form {

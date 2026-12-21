@@ -1551,7 +1551,12 @@ export function UniversityPage({
                 <article
                   key={course.id}
                   className={`card uni-course-card${course.activities.length === 0 ? ' is-empty' : ''}`}
-                  style={{ borderLeftColor: course.color }}
+                  style={
+                    {
+                      borderLeftColor: course.color,
+                      '--course-color': course.color,
+                    } as React.CSSProperties
+                  }
                   onClick={() => setSelectedCourseId(course.id)}
                 >
                   <div className="uni-course-card-head">

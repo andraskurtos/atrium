@@ -8,10 +8,11 @@ interface TodayProgressRingProps {
 export function TodayProgressRing({ completed, total }: TodayProgressRingProps) {
   const radius = 16;
   const metrics = computeChecklistProgress(completed, total, radius);
+  const isComplete = metrics.total > 0 && metrics.completed === metrics.total;
 
   return (
     <div
-      className="today-progress-ring"
+      className={`today-progress-ring${isComplete ? ' is-complete' : ''}`}
       role="progressbar"
       aria-label={`Checklist progress: ${metrics.completed} of ${metrics.total} completed`}
       aria-valuemin={0}

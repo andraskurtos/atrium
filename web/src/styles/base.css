@@ -31,6 +31,11 @@ textarea,
 
 body {
   background-color: var(--bg);
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--text) 7%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 24px 24px;
   color: var(--text);
   font-family: var(--font-body);
   font-size: 0.875rem;

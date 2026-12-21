@@ -664,6 +664,7 @@
   border-color: var(--accent);
   color: var(--accent-fg);
   font-weight: 600;
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 .calendar-day.is-today:hover {
