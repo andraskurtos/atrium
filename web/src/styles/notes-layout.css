@@ -96,10 +96,11 @@
 }
 
 @media (min-width: 768px) {
-  /* Keep inner content at full width while the sidebar width collapses/expands */
+  /* Keep inner content aligned to the sidebar box without clipping on the right */
   .notes-sidebar-top,
   .notes-sidebar-scroll {
-    min-width: 272px;
+    width: 100%;
+    min-width: 0;
   }
 }
 

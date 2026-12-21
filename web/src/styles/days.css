@@ -338,25 +338,25 @@
 }
 
 /* Compact Study Next capsules whenever the card narrows (e.g. Sidecar open) */
-@container study-next (max-width: 420px) {
+@container study-next (max-width: 440px) {
   .study-next-header .meta-text {
     display: none;
   }
 
   .study-next-rec-row {
-    padding: 8px 10px;
-    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 10px 12px;
+    gap: 8px 12px;
+  }
+
+  .study-next-rec-info {
+    flex: 1 1 160px;
   }
 
   .study-next-rec-title-line {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 6px;
-  }
-
-  .study-next-rec-title-line > :first-child {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .study-next-rec-meta {
@@ -377,6 +377,7 @@
   .study-next-action-btn {
     padding: 5px 10px;
     font-size: 0.75rem;
+    margin-left: auto;
   }
 }
 
@@ -438,7 +439,7 @@
   container-name: bento-main;
 }
 
-@container bento-main (max-width: 680px) {
+@container bento-main (max-width: 780px) {
   .bento-grid-2col {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -864,6 +865,21 @@
 .composer-send-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .composer-pill {
+    padding: 5px 6px;
+  }
+
+  .composer-pill-form {
+    gap: 6px;
+  }
+
+  .composer-seg-btn {
+    padding: 5px 10px;
+    font-size: 0.78rem;
+  }
 }
 
 @media (max-width: 960px) {

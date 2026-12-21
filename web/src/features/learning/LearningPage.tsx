@@ -2654,7 +2654,7 @@ export function LearningPage({
             value={activeTab}
             onChange={switchSubTab}
             ariaLabel="Structured Learning sections"
-            columns={2}
+            columns={4}
             options={[
               {
                 id: 'curriculums',

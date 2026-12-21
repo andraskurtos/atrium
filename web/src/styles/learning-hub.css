@@ -206,12 +206,18 @@
 
 .learn-subnav {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   padding: 4px;
   border-radius: var(--radius-md);
   background-color: var(--surface-subtle);
   border: 1px solid var(--border);
+}
+
+@media (max-width: 640px) {
+  .learn-subnav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .learn-toolbar-row {

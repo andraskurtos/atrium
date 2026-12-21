@@ -155,6 +155,26 @@ export function MobileDepthPager({
 
         <button
           type="button"
+          className="mobile-topbar-pager-trigger"
+          aria-label={`Current page: ${MOBILE_DEPTH_PAGES[clampedActive]?.label ?? 'Today'}. Open page switcher`}
+          aria-expanded={isPagePillOpen}
+          onClick={() => setIsPagePillOpen((open) => !open)}
+        >
+          <span className="mobile-topbar-label">
+            {MOBILE_DEPTH_PAGES[clampedActive]?.label ?? 'Today'}
+          </span>
+          <span className="mobile-topbar-dots" aria-hidden="true">
+            {MOBILE_DEPTH_PAGES.map((page, index) => (
+              <span
+                key={page.id}
+                className={`mobile-topbar-dot ${index === clampedActive ? 'is-active' : ''}`}
+              />
+            ))}
+          </span>
+        </button>
+
+        <button
+          type="button"
           className="mobile-topbar-avatar"
           aria-label={`Open Account for ${userDisplayName}`}
           title="Account"
