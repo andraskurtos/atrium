@@ -70,8 +70,12 @@ _Avoid_: Fullscreen chat, full-focus mode
 ### Push Notifications
 
 **Notification**:
-A native push delivered to a user's installed PWA over the Web Push protocol and surfaced by the OS outside the app.
+An OS-level alert surfaced outside the app, delivered either as a Web Push to an installed PWA or as a local **Desktop Notification** in the Tauri app.
 _Avoid_: Toast, in-app alert
+
+**Desktop Notification**:
+A **Notification** surfaced by the operating system from the Tauri desktop app's client-side scheduler (and, when connected, server-produced events pulled on sync) rather than a remote push service.
+_Avoid_: Local push, native push
 
 **Notification Trigger**:
 One of six conditions that cause a **Notification**: an **Exam** behind its **Projected Mastery** target, a non-empty study-next queue, a scheduled email digest containing new mail, a newly created agent proposal, a **Calendar Alert** falling due, or an upcoming **Deadline** within its horizon.
@@ -92,5 +96,17 @@ _Avoid_: Device token, registration
 ### Offline & Device Clients
 
 **Vault**:
-A user-visible folder of plain Markdown files on a device that serves as the source of truth for **Note**s and can be read or edited by other apps such as Obsidian.
+A user-visible folder of plain Markdown files on a device holding **Note**s; the files can be edited outside Atrium and such edits are detected by the client.
 _Avoid_: Offline folder, local store
+
+**Standalone Mode**:
+The Tauri app configuration with no Atrium server configured: all data stays on the device and sync, email, agentic automations, and other server-only integrations are disabled.
+_Avoid_: Offline mode, local-only app
+
+**Standalone Mode**:
+An Atrium client mode in which the Tauri app runs entirely without an Atrium server, keeping all data on the device and calling external AI providers directly with user-supplied keys.
+_Avoid_: Offline mode, local mode
+
+**Connected Mode**:
+An Atrium client mode in which the Tauri app signs in to an Atrium server, which stays the sync hub and version authority.
+_Avoid_: Synced mode, cloud mode
