@@ -5,6 +5,7 @@ import { formatChatModeShortcut } from '../../features/chat/chatModeHelpers';
 import type { AppView, ThemePreference, UserProfile } from '../../types/atrium';
 import {
   ArrowLeftIcon,
+  ChatIcon,
   GraduationCapIcon,
   LearningIcon,
   LogOutIcon,
@@ -288,7 +289,9 @@ export function TopBar({
               aria-label="Toggle AI Assistant"
               title={`Toggle AI Assistant (${formatChatModeShortcut('sidecar')} Sidecar / ${formatChatModeShortcut('spotlight')} Spotlight)`}
             >
-              <span className="topbar-ai-spark" aria-hidden="true">✦</span>
+              <span className="topbar-ai-spark" aria-hidden="true">
+                <ChatIcon width={15} height={15} />
+              </span>
               <span className="topbar-chat-label">AI</span>
             </button>
           )}

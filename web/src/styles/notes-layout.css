@@ -356,15 +356,14 @@
   border: none;
   background: transparent;
   color: var(--text-muted);
-  padding: 5px 10px;
-  border-radius: var(--radius-pill);
+  padding: 5px 8px;
+  border-radius: 8px;
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0;
   cursor: pointer;
   transition:
     color var(--dur-fast) var(--ease-spring),
