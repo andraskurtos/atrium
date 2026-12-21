@@ -213,10 +213,11 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
-  padding: 8px var(--space-3);
-  border-radius: var(--radius-md);
+  gap: 3px;
+  padding: 10px 14px;
+  border-radius: 10px;
   border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
   background-color: var(--surface-subtle);
   color: var(--text);
   cursor: pointer;
@@ -228,11 +229,12 @@
 
 .study-next-exam-chip:hover {
   border-color: var(--border-strong);
+  border-left-color: var(--accent);
   background-color: var(--surface-muted);
 }
 
 .study-next-exam-chip.is-at-risk {
-  border-color: var(--warn);
+  border-left-color: var(--warn);
 }
 
 .study-next-exam-title {

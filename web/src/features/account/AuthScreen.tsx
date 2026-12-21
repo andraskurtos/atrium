@@ -336,33 +336,16 @@ export function AuthScreen({
 
             <FormFooter
               className="auth-form-footer"
-              hintClassName="status-inline auth-security-note"
-              hint={
-                <>
-                  <ShieldIcon className="meta-icon" />
-                  <span>HttpOnly rotating sessions</span>
-                </>
-              }
               submitId="auth-submit-btn"
               submitClassName="btn btn-primary auth-submit-btn"
               saving={submitting}
-              savingLabel={
-                <>
-                  <span>Working…</span>
-                  <ArrowRightIcon />
-                </>
-              }
+              savingLabel="Working…"
               submitLabel={
-                <>
-                  <span>
-                    {mode === 'setup'
-                      ? 'Create Owner Account'
-                      : mode === 'invite'
-                        ? 'Create Account'
-                        : 'Sign In'}
-                  </span>
-                  <ArrowRightIcon />
-                </>
+                mode === 'setup'
+                  ? 'Create Owner Account'
+                  : mode === 'invite'
+                    ? 'Create Account'
+                    : 'Sign In'
               }
             />
           </form>
@@ -372,10 +355,6 @@ export function AuthScreen({
               <span className="status-dot" data-state={apiState} aria-hidden="true" />
               <span className="meta-text">{apiLabel}</span>
             </div>
-            <span className="auth-footer-note meta-text">
-              <ShieldIcon className="meta-icon" />
-              <span>Self-hosted · private by default</span>
-            </span>
           </div>
         </section>
       </main>

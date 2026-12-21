@@ -770,9 +770,7 @@
 .auth-shell {
   position: relative;
   isolation: isolate;
-  background:
-    radial-gradient(ellipse 70% 50% at 50% -10%, var(--accent-soft), transparent 70%),
-    radial-gradient(ellipse 40% 35% at 90% 100%, var(--ok-soft), transparent 72%);
+  background-color: var(--bg);
 }
 
 .auth-topbar {
@@ -813,20 +811,12 @@
   border-radius: var(--radius-lg);
   border: 1px solid var(--border);
   background-color: var(--surface);
-  box-shadow: var(--shadow-card-hover);
+  box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
   position: relative;
   overflow: hidden;
-}
-
-.auth-card::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 3px;
-  background: linear-gradient(90deg, var(--accent), transparent);
 }
 
 .auth-brand {
