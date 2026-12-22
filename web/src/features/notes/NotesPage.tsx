@@ -3673,7 +3673,13 @@ export function NotesPage({
             )}
 
             {treeLoading && !activeNote ? (
-              <p className="meta-text empty-state">Loading your notes vault…</p>
+              <div className="notes-loading-sheet" role="status" aria-label="Loading notes">
+                <div className="notes-skeleton-title" />
+                <div className="notes-skeleton-line is-w-90" />
+                <div className="notes-skeleton-line is-w-75" />
+                <div className="notes-skeleton-line is-w-85" />
+                <div className="notes-skeleton-line is-w-50" />
+              </div>
             ) : !activeNote ? (
               <div className="card notes-empty-state">
                 <h2 className="card-title">Your Knowledge Base</h2>
@@ -3723,7 +3729,13 @@ export function NotesPage({
                 </div>
               </div>
             ) : noteLoading ? (
-              <p className="meta-text empty-state">Loading note…</p>
+              <div className="notes-loading-sheet" role="status" aria-label="Loading note">
+                <div className="notes-skeleton-title" />
+                <div className="notes-skeleton-line is-w-90" />
+                <div className="notes-skeleton-line is-w-75" />
+                <div className="notes-skeleton-line is-w-85" />
+                <div className="notes-skeleton-line is-w-50" />
+              </div>
             ) : activeNote.noteKind === 'handwritten' ? (
               <div
                 className={`notes-handwritten-workspace${handwrittenFullscreen ? ' is-fullscreen' : ''}`}

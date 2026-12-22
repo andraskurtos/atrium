@@ -1089,3 +1089,55 @@
   top: 8px;
   right: 8px;
 }
+
+/* Calm delayed paper-sheet skeleton for Notes loading (avoids <120ms flicker) */
+@keyframes notes-loading-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.notes-loading-sheet {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  opacity: 0;
+  animation: notes-loading-fade-in 180ms ease 120ms forwards;
+}
+
+.notes-skeleton-title {
+  height: 28px;
+  width: 44%;
+  border-radius: 6px;
+  background-color: var(--surface-rail);
+  margin-bottom: var(--space-2);
+}
+
+.notes-skeleton-line {
+  height: 12px;
+  border-radius: 6px;
+  background-color: var(--surface-rail);
+}
+
+.notes-skeleton-line.is-w-90 {
+  width: 90%;
+}
+
+.notes-skeleton-line.is-w-85 {
+  width: 85%;
+}
+
+.notes-skeleton-line.is-w-75 {
+  width: 75%;
+}
+
+.notes-skeleton-line.is-w-50 {
+  width: 50%;
+}
