@@ -3332,7 +3332,17 @@ function AppContent({
       fallback={
         <main className="notes-page-shell" role="status" aria-live="polite">
           <div className="notes-canvas">
-            <p className="meta-text">Loading Markdown editor…</p>
+            <div className="notes-loading-shell" role="status" aria-label="Loading notes">
+              <div className="card notes-loading-sheet">
+                <div className="notes-skeleton-kicker" />
+                <div className="notes-skeleton-title" />
+                <div className="notes-skeleton-divider" />
+                <div className="notes-skeleton-line is-w-90" />
+                <div className="notes-skeleton-line is-w-75" />
+                <div className="notes-skeleton-line is-w-85" />
+                <div className="notes-skeleton-line is-w-50" />
+              </div>
+            </div>
           </div>
         </main>
       }
@@ -4043,7 +4053,17 @@ function AppContent({
                 aria-live="polite"
               >
                 <div className="notes-canvas">
-                  <p className="meta-text">Loading Markdown editor…</p>
+                  <div className="notes-loading-shell" role="status" aria-label="Loading notes">
+              <div className="card notes-loading-sheet">
+                <div className="notes-skeleton-kicker" />
+                <div className="notes-skeleton-title" />
+                <div className="notes-skeleton-divider" />
+                <div className="notes-skeleton-line is-w-90" />
+                <div className="notes-skeleton-line is-w-75" />
+                <div className="notes-skeleton-line is-w-85" />
+                <div className="notes-skeleton-line is-w-50" />
+              </div>
+            </div>
                 </div>
               </main>
             }
