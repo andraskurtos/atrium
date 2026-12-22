@@ -62,4 +62,48 @@ export const hu: Record<TranslationKey, string> = {
   // Account Preferences
   'account.languageLabel': 'Nyelv',
   'account.languageHint': 'A felület nyelve a navigációhoz, gombokhoz és címkékhez.',
+
+  // University
+  'uni.title': 'Egyetem',
+  'uni.newCourse': 'Új tárgy',
+  'uni.allSemesters': 'Összes félév',
+  'uni.noActivitiesYet': 'Még nincsenek órák vagy feladatok',
+  'uni.open': 'Megnyitás',
+  'uni.calendarTitle': 'Egyetemi naptár',
+  'uni.showOnToday': 'Megjelenítés a Mai naptárban',
+  'uni.noEventsToday': 'Ma nincs egyetemi esemény.',
+
+  // Learning
+  'learn.kicker': 'Strukturált tanulás',
+  'learn.title': 'Önálló elsajátítás',
+  'learn.tabCurriculums': 'Tantervek ({count})',
+  'learn.tabSessions': 'Alkalmak ({count})',
+  'learn.tabReviewQueue': 'Ismétlési sor',
+  'learn.tabReviewQueueCount': 'Ismétlési sor ({count})',
+  'learn.tabKnowledgeMap': 'Tudástérkép',
+  'learn.generateWithAi': 'Generálás AI-val',
+  'learn.newCurriculum': 'Új tanterv',
+  'learn.mastery': 'Elsajátítás',
+
+  // Email
+  'email.kicker': 'Atrium · Email',
+  'email.title': 'Email összefoglalók',
+  'email.subtitle': 'Napi kivonatok a fontos olvasatlan levelekről, napokra bontva.',
+  'email.runDigest': 'Összefoglaló futtatása',
+  'email.runningDigest': 'Futtatás…',
+  'email.backToToday': 'Vissza a Mai napra',
+
+  // Notes
+  'notes.newNote': 'Új jegyzet',
+  'notes.handwritten': 'Kézírás',
+  'notes.newFolder': 'Új mappa',
+  'notes.searchTitles': 'Címek keresése…',
+  'notes.modeTitles': 'Címek',
+  'notes.modeContent': 'Tartalom',
+  'notes.modeTags': 'Címkék',
+  'notes.sectionGeneral': 'Általános',
+  'notes.sectionUniversity': 'Egyetem',
+  'notes.sectionLearning': 'Strukturált tanulás',
+  'notes.sectionDaily': 'Napi',
+  'notes.sectionRecipes': 'Receptek',
 };

@@ -1,3 +1,4 @@
+import { useI18n } from '../../shared/i18n';
 import {
   useCallback,
   useEffect,
@@ -249,6 +250,7 @@ export function LearningPage({
   onAnnounce,
 }: LearningPageProps) {
   const [activeTab, setActiveTab] = useState<LearningSubTab>(initialTab);
+  const { t } = useI18n();
   const [statusFilter, setStatusFilter] = useState<
     LearningCurriculumStatus | 'all'
   >('active');
@@ -2163,9 +2165,9 @@ export function LearningPage({
                 )}
 
                 {curr.masteryPercent !== null && (
-                  <div className="learn-mastery-meter" aria-label={`Mastery ${Math.round(curr.masteryPercent)}%`}>
+                  <div className="learn-mastery-meter" aria-label={`${t('learn.mastery')} ${Math.round(curr.masteryPercent)}%`}>
                     <div className="learn-mastery-meter-head">
-                      <span className="meta-text">Mastery</span>
+                      <span className="meta-text">{t('learn.mastery')}</span>
                       <span className="mono-num learn-mastery-meter-pct">
                         {Math.round(curr.masteryPercent)}%
                       </span>
@@ -2649,13 +2651,13 @@ export function LearningPage({
               onClick={onBackToDashboard}
             >
               <ArrowLeftIcon />
-              <span>Today</span>
+              <span>{t('nav.today')}</span>
             </button>
             <div>
-              <p className="kicker">Structured Learning</p>
+              <p className="kicker">{t('learn.kicker')}</p>
               <h1 className="page-title learn-main-title">
                 <LearningIcon />
-                <span>Self-Paced Mastery</span>
+                <span>{t('learn.title')}</span>
               </h1>
             </div>
           </div>
@@ -2663,28 +2665,31 @@ export function LearningPage({
           <SegmentedToggle
             value={activeTab}
             onChange={switchSubTab}
-            ariaLabel="Structured Learning sections"
+            ariaLabel={t('learn.kicker')}
             columns={4}
             options={[
               {
                 id: 'curriculums',
                 domId: 'learn-tab-curriculums',
-                label: `Curriculums (${curriculums.length})`,
+                label: t('learn.tabCurriculums', { count: curriculums.length }),
               },
               {
                 id: 'sessions',
                 domId: 'learn-tab-sessions',
-                label: `Sessions (${learnSessions.length})`,
+                label: t('learn.tabSessions', { count: learnSessions.length }),
               },
               {
                 id: 'review',
                 domId: 'learn-tab-review',
-                label: `Review Queue${dueCount > 0 ? ` (${dueCount})` : ''}`,
+                label:
+                  dueCount > 0
+                    ? t('learn.tabReviewQueueCount', { count: dueCount })
+                    : t('learn.tabReviewQueue'),
               },
               {
                 id: 'graph',
                 domId: 'learn-tab-graph',
-                label: 'Knowledge Map',
+                label: t('learn.tabKnowledgeMap'),
               },
             ]}
           />

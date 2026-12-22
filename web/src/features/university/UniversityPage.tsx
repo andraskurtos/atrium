@@ -1,3 +1,4 @@
+import { useI18n } from '../../shared/i18n';
 import {
   useEffect,
   useMemo,
@@ -444,6 +445,7 @@ export function UniversityPage({
   onApproveProposal,
   onRejectProposal,
 }: UniversityPageProps) {
+  const { t } = useI18n();
   const pendingProposalIndex = useMemo(
     () => buildPendingProposalIndex(pendingProposals),
     [pendingProposals],
@@ -1481,7 +1483,7 @@ export function UniversityPage({
                   ariaLabel="Semester filter"
                   className="uni-semester-pills"
                   options={[
-                    { id: 'all', label: 'All semesters' },
+                    { id: 'all', label: t('uni.allSemesters') },
                     ...semesters.map((sem) => ({ id: sem, label: sem })),
                     ...(hasUnassignedSemester
                       ? [{ id: '__unassigned__', label: 'Unassigned' }]
@@ -1698,7 +1700,7 @@ export function UniversityPage({
                     </div>
                   ) : (
                     <p className="meta-text text-faint uni-course-empty-hint">
-                      No activities yet
+                      {t('uni.noActivitiesYet')}
                     </p>
                   )}
                 </article>

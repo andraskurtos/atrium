@@ -60,6 +60,50 @@ export const en = {
   // Account Preferences
   'account.languageLabel': 'Language',
   'account.languageHint': 'Interface language for navigation, buttons, and labels.',
+
+  // University
+  'uni.title': 'University',
+  'uni.newCourse': 'New course',
+  'uni.allSemesters': 'All semesters',
+  'uni.noActivitiesYet': 'No activities yet',
+  'uni.open': 'Open',
+  'uni.calendarTitle': 'University Calendar',
+  'uni.showOnToday': 'Show on Today calendar',
+  'uni.noEventsToday': 'No university events scheduled for today.',
+
+  // Learning
+  'learn.kicker': 'Structured Learning',
+  'learn.title': 'Self-Paced Mastery',
+  'learn.tabCurriculums': 'Curriculums ({count})',
+  'learn.tabSessions': 'Sessions ({count})',
+  'learn.tabReviewQueue': 'Review Queue',
+  'learn.tabReviewQueueCount': 'Review Queue ({count})',
+  'learn.tabKnowledgeMap': 'Knowledge Map',
+  'learn.generateWithAi': 'Generate with AI',
+  'learn.newCurriculum': 'New Curriculum',
+  'learn.mastery': 'Mastery',
+
+  // Email
+  'email.kicker': 'Atrium · Email',
+  'email.title': 'Email summaries',
+  'email.subtitle': 'Daily digests of the unread email that mattered, grouped by day.',
+  'email.runDigest': 'Run digest',
+  'email.runningDigest': 'Running…',
+  'email.backToToday': 'Back to Today',
+
+  // Notes
+  'notes.newNote': 'New note',
+  'notes.handwritten': 'Handwritten',
+  'notes.newFolder': 'New folder',
+  'notes.searchTitles': 'Search titles…',
+  'notes.modeTitles': 'Titles',
+  'notes.modeContent': 'Content',
+  'notes.modeTags': 'Tags',
+  'notes.sectionGeneral': 'General',
+  'notes.sectionUniversity': 'University',
+  'notes.sectionLearning': 'Structured Learning',
+  'notes.sectionDaily': 'Daily',
+  'notes.sectionRecipes': 'Recipes',
 } as const;
 
 export type TranslationKey = keyof typeof en;
