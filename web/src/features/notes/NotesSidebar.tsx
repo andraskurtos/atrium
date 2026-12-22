@@ -1,3 +1,4 @@
+import { useI18n } from '../../shared/i18n';
 import {
   useEffect,
   useMemo,
@@ -180,6 +181,7 @@ export function NotesSidebar({
   onDeleteFolder,
 }: NotesSidebarProps) {
   const { isOffline } = useOfflineStatus();
+  const { t } = useI18n();
   const [showUni, toggleShowUni] = usePersistedBoolean(SHOW_UNI_KEY, true);
   const [showLearning, toggleShowLearning] = usePersistedBoolean(
     SHOW_LEARNING_KEY,
@@ -836,7 +838,7 @@ export function NotesSidebar({
               >
                 <span>
                   <PencilIcon width={13} height={13} />
-                  Handwritten
+                  {t('notes.handwritten')}
                 </span>
               </button>
             )}
@@ -851,7 +853,7 @@ export function NotesSidebar({
                 setNewFolderName('');
               }}
             >
-              <span>New folder</span>
+              <span>{t('notes.newFolder')}</span>
             </button>
           </div>
 
@@ -912,7 +914,7 @@ export function NotesSidebar({
               className="input notes-search-input"
               placeholder={
                 searchMode === 'titles'
-                  ? 'Search titles…'
+                  ? t('notes.searchTitles')
                   : searchMode === 'content'
                     ? 'Search note content…'
                     : 'Search tags…'
@@ -928,9 +930,9 @@ export function NotesSidebar({
             ariaLabel="Search mode"
             columns={3}
             options={[
-              { id: 'titles', label: 'Titles' },
-              { id: 'content', label: 'Content' },
-              { id: 'tags', label: 'Tags' },
+              { id: 'titles', label: t('notes.modeTitles') },
+              { id: 'content', label: t('notes.modeContent') },
+              { id: 'tags', label: t('notes.modeTags') },
             ]}
           />
 
