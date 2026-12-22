@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { DailyCheckItem } from '../../types/atrium';
 import { ArrowRightIcon, CloseIcon } from '../../shared/components/Icons';
+import { useI18n } from '../../shared/i18n';
 
 interface ChecklistCardProps {
   dateLabel: string;
@@ -26,6 +27,7 @@ export function ChecklistCard({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
   const [busyIds, setBusyIds] = useState<Record<string, boolean>>({});
+  const { t } = useI18n();
 
   const completedCount = items.filter((item) => item.isCompleted).length;
 
@@ -66,7 +68,7 @@ export function ChecklistCard({
     <section className="card" aria-labelledby="checklist-heading">
       <div className="card-header">
         <h2 id="checklist-heading" className="card-title">
-          {isToday ? "Today's Checklist" : `${dateLabel} Checklist`}
+          {t('today.checklistTitle', { date: isToday ? t('nav.today') : dateLabel })}
         </h2>
         <span className="pill-neutral mono-num">
           {completedCount} / {items.length}
@@ -77,7 +79,7 @@ export function ChecklistCard({
         <p className="empty-state meta-text">Loading checklist…</p>
       ) : items.length === 0 ? (
         <p className="empty-state meta-text">
-          Nothing on the list for {dateLabel}. Use Quick Capture above to add a task.
+          {t('today.checklistEmpty', { date: isToday ? t('nav.today') : dateLabel })}
         </p>
       ) : (
         <ul className="hairline-list">

@@ -14,6 +14,7 @@ import { SecretField } from '../../shared/components/SecretField';
 import { PasswordRules } from './PasswordRules';
 import { errorMessage } from '../../shared/lib/errorMessage';
 import { evaluatePasswordRules } from './passwordRules';
+import { useI18n } from '../../shared/i18n';
 import {
   MoonIcon,
   SunIcon,
@@ -59,6 +60,7 @@ export function AuthScreen({
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const { t } = useI18n();
 
   const ThemeIcon =
     theme === 'light' ? SunIcon : theme === 'dark' ? MoonIcon : SystemThemeIcon;
@@ -174,10 +176,10 @@ export function AuthScreen({
             <div className="auth-brand-copy">
               <p className="kicker">
                 {mode === 'setup'
-                  ? 'FIRST-RUN OWNER SETUP'
+                  ? t('auth.setupTitle')
                   : mode === 'invite'
-                    ? 'INVITE-ONLY ACCESS'
-                    : 'AUTHENTICATION'}
+                    ? t('auth.inviteTitle')
+                    : t('auth.kicker')}
               </p>
               <h1 id="auth-heading" className="page-title auth-title">
                 {heading}
@@ -195,8 +197,8 @@ export function AuthScreen({
               groupRole="tablist"
               optionRole="tab"
               options={[
-                { id: 'login', label: 'Sign in' },
-                { id: 'invite', label: 'Invite code' },
+                { id: 'login', label: t('auth.signInTab') },
+                { id: 'invite', label: t('auth.inviteTab') },
               ]}
             />
           )}
@@ -226,7 +228,7 @@ export function AuthScreen({
             )}
 
             {mode === 'login' ? (
-              <FormField htmlFor="auth-identifier" label="Username or email">
+              <FormField htmlFor="auth-identifier" label={t('auth.usernameOrEmail')}>
                 <input
                   id="auth-identifier"
                   type="text"
@@ -291,12 +293,12 @@ export function AuthScreen({
 
             <SecretField
               id="auth-password"
-              label="Password"
+              label={t('auth.password')}
               value={password}
               onChange={setPassword}
               autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
               placeholder={
-                mode === 'login' ? 'Enter your password' : 'Minimum 12 characters'
+                mode === 'login' ? t('auth.passwordPlaceholder') : 'Minimum 12 characters'
               }
               showToggleText
               visible={showPassword}
@@ -337,13 +339,13 @@ export function AuthScreen({
               submitId="auth-submit-btn"
               submitClassName="btn btn-primary auth-submit-btn"
               saving={submitting}
-              savingLabel="Working…"
+              savingLabel={t('auth.working')}
               submitLabel={
                 mode === 'setup'
-                  ? 'Create Owner Account'
+                  ? t('auth.createOwnerAction')
                   : mode === 'invite'
-                    ? 'Create Account'
-                    : 'Sign In'
+                    ? t('auth.createAccountAction')
+                    : t('auth.signInAction')
               }
             />
           </form>

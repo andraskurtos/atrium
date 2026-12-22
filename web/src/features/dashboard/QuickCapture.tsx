@@ -2,6 +2,7 @@ import { useState, type FormEvent, type RefObject } from 'react';
 import type { CaptureKind } from '../../types/atrium';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import { TimeInput } from '../../shared/components/TimeInput';
+import { useI18n } from '../../shared/i18n';
 
 interface QuickCaptureProps {
   inputRef: RefObject<HTMLInputElement | null>;
@@ -23,6 +24,7 @@ export function QuickCapture({
   const [kind, setKind] = useState<CaptureKind>('task');
   const [text, setText] = useState('');
   const [eventTime, setEventTime] = useState('15:30');
+  const { t } = useI18n();
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -38,8 +40,8 @@ export function QuickCapture({
 
   const placeholder =
     kind === 'task'
-      ? `Add a checklist item for ${selectedDateLabel}…`
-      : `Schedule an event for ${selectedDateLabel}…`;
+      ? t('today.quickCaptureTaskPlaceholder', { date: selectedDateLabel })
+      : t('today.quickCaptureEventPlaceholder', { date: selectedDateLabel });
 
   return (
     <section className="composer-pill" aria-label="Quick capture">
@@ -51,8 +53,8 @@ export function QuickCapture({
           groupRole="radiogroup"
           optionRole="radio"
           options={[
-            { id: 'task', label: 'Task', domId: 'capture-mode-task' },
-            { id: 'event', label: 'Event', domId: 'capture-mode-event' },
+            { id: 'task', label: t('today.quickCaptureTask'), domId: 'capture-mode-task' },
+            { id: 'event', label: t('today.quickCaptureEvent'), domId: 'capture-mode-event' },
           ]}
         />
 
