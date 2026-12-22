@@ -206,12 +206,18 @@
 
 .learn-subnav {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   padding: 4px;
   border-radius: var(--radius-md);
   background-color: var(--surface-subtle);
   border: 1px solid var(--border);
+}
+
+@media (max-width: 640px) {
+  .learn-subnav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .learn-toolbar-row {
@@ -257,6 +263,40 @@
 
 .learn-curriculum-card {
   justify-content: space-between;
+  border-left: 3px solid var(--accent);
+}
+
+.learn-mastery-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.learn-mastery-meter-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.learn-mastery-meter-pct {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.learn-mastery-bar {
+  width: 100%;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background-color: var(--border);
+  overflow: hidden;
+}
+
+.learn-mastery-bar-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent);
 }
 
 .learn-goal-line {

@@ -106,8 +106,9 @@
   --warn-soft: color-mix(in srgb, var(--warn) 12%, transparent);
   --danger-soft: color-mix(in srgb, var(--danger) 12%, transparent);
 
-  /* Typography (self-hosted Outfit + Inter + IBM Plex Mono) */
+  /* Typography (self-hosted Outfit + Inter + Newsreader + IBM Plex Mono) */
   --font-display: 'Outfit', 'Outfit Variable', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-editorial: 'Newsreader Variable', 'Newsreader', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
   --font-body: 'Inter', 'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
 

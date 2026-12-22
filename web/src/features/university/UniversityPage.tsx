@@ -1,3 +1,4 @@
+import { useI18n } from '../../shared/i18n';
 import {
   useEffect,
   useMemo,
@@ -444,6 +445,7 @@ export function UniversityPage({
   onApproveProposal,
   onRejectProposal,
 }: UniversityPageProps) {
+  const { t } = useI18n();
   const pendingProposalIndex = useMemo(
     () => buildPendingProposalIndex(pendingProposals),
     [pendingProposals],
@@ -1481,7 +1483,7 @@ export function UniversityPage({
                   ariaLabel="Semester filter"
                   className="uni-semester-pills"
                   options={[
-                    { id: 'all', label: 'All semesters' },
+                    { id: 'all', label: t('uni.allSemesters') },
                     ...semesters.map((sem) => ({ id: sem, label: sem })),
                     ...(hasUnassignedSemester
                       ? [{ id: '__unassigned__', label: 'Unassigned' }]
@@ -1550,7 +1552,13 @@ export function UniversityPage({
               {filteredCourses.map((course) => (
                 <article
                   key={course.id}
-                  className="card uni-course-card"
+                  className={`card uni-course-card${course.activities.length === 0 ? ' is-empty' : ''}`}
+                  style={
+                    {
+                      borderLeftColor: course.color,
+                      '--course-color': course.color,
+                    } as React.CSSProperties
+                  }
                   onClick={() => setSelectedCourseId(course.id)}
                 >
                   <div className="uni-course-card-head">
@@ -1691,9 +1699,8 @@ export function UniversityPage({
                       })}
                     </div>
                   ) : (
-                    <p className="meta-text text-faint">
-                      No activities added yet — open to add lectures, labs,
-                      homeworks, or exams.
+                    <p className="meta-text text-faint uni-course-empty-hint">
+                      {t('uni.noActivitiesYet')}
                     </p>
                   )}
                 </article>

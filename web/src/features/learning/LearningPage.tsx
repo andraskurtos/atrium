@@ -1,3 +1,4 @@
+import { useI18n } from '../../shared/i18n';
 import {
   useCallback,
   useEffect,
@@ -249,6 +250,7 @@ export function LearningPage({
   onAnnounce,
 }: LearningPageProps) {
   const [activeTab, setActiveTab] = useState<LearningSubTab>(initialTab);
+  const { t } = useI18n();
   const [statusFilter, setStatusFilter] = useState<
     LearningCurriculumStatus | 'all'
   >('active');
@@ -2121,6 +2123,7 @@ export function LearningPage({
               <article
                 key={curr.id}
                 className="card uni-course-card learn-curriculum-card"
+                style={curr.color ? { borderLeftColor: curr.color } : undefined}
                 tabIndex={0}
                 onClick={() => setSelectedCurriculumId(curr.id)}
                 onKeyDown={(e) => {
@@ -2142,16 +2145,6 @@ export function LearningPage({
                         <span className="pill-neutral">
                           {CURRICULUM_STATUS_LABELS[curr.status]}
                         </span>
-                        {curr.masteryPercent !== null && (
-                          <span
-                            className={getMasteryToneClass(
-                              curr.masteryPercent,
-                              80,
-                            )}
-                          >
-                            {Math.round(curr.masteryPercent)}% mastery
-                          </span>
-                        )}
                       </div>
                       <h2 className="card-title uni-course-name">
                         {curr.title}
@@ -2169,6 +2162,25 @@ export function LearningPage({
                   <p className="meta-text uni-course-desc">
                     {curr.description}
                   </p>
+                )}
+
+                {curr.masteryPercent !== null && (
+                  <div className="learn-mastery-meter" aria-label={`${t('learn.mastery')} ${Math.round(curr.masteryPercent)}%`}>
+                    <div className="learn-mastery-meter-head">
+                      <span className="meta-text">{t('learn.mastery')}</span>
+                      <span className="mono-num learn-mastery-meter-pct">
+                        {Math.round(curr.masteryPercent)}%
+                      </span>
+                    </div>
+                    <div className="learn-mastery-bar" aria-hidden="true">
+                      <div
+                        className="learn-mastery-bar-fill"
+                        style={{
+                          width: `${Math.max(2, Math.min(100, Math.round(curr.masteryPercent)))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
                 )}
 
                 <div className="learn-card-footer">
@@ -2639,13 +2651,13 @@ export function LearningPage({
               onClick={onBackToDashboard}
             >
               <ArrowLeftIcon />
-              <span>Today</span>
+              <span>{t('nav.today')}</span>
             </button>
             <div>
-              <p className="kicker">Structured Learning</p>
+              <p className="kicker">{t('learn.kicker')}</p>
               <h1 className="page-title learn-main-title">
                 <LearningIcon />
-                <span>Self-Paced Mastery</span>
+                <span>{t('learn.title')}</span>
               </h1>
             </div>
           </div>
@@ -2653,28 +2665,31 @@ export function LearningPage({
           <SegmentedToggle
             value={activeTab}
             onChange={switchSubTab}
-            ariaLabel="Structured Learning sections"
-            columns={2}
+            ariaLabel={t('learn.kicker')}
+            columns={4}
             options={[
               {
                 id: 'curriculums',
                 domId: 'learn-tab-curriculums',
-                label: `Curriculums (${curriculums.length})`,
+                label: t('learn.tabCurriculums', { count: curriculums.length }),
               },
               {
                 id: 'sessions',
                 domId: 'learn-tab-sessions',
-                label: `Sessions (${learnSessions.length})`,
+                label: t('learn.tabSessions', { count: learnSessions.length }),
               },
               {
                 id: 'review',
                 domId: 'learn-tab-review',
-                label: `Review Queue${dueCount > 0 ? ` (${dueCount})` : ''}`,
+                label:
+                  dueCount > 0
+                    ? t('learn.tabReviewQueueCount', { count: dueCount })
+                    : t('learn.tabReviewQueue'),
               },
               {
                 id: 'graph',
                 domId: 'learn-tab-graph',
-                label: 'Knowledge Map',
+                label: t('learn.tabKnowledgeMap'),
               },
             ]}
           />

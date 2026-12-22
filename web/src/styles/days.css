@@ -145,10 +145,20 @@
   min-height: 112px;
   max-height: 240px;
   overflow-y: auto;
-  padding: 6px 10px;
+  padding: 10px 14px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background-color: var(--surface-subtle);
+  border-left: 2px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  border-radius: 10px;
+  background-color: color-mix(in srgb, var(--surface-subtle) 85%, var(--bg));
+  transition:
+    border-color var(--dur-fast) var(--ease-spring),
+    background-color var(--dur-fast) var(--ease-spring);
+}
+
+.daily-note-content:focus-within {
+  border-color: var(--border-strong);
+  border-left-color: var(--accent);
+  background-color: var(--surface);
 }
 
 .daily-note-content .notes-cm-host {
@@ -212,11 +222,14 @@
 .study-next-exam-chip {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 8px var(--space-3);
-  border-radius: var(--radius-md);
+  align-items: stretch;
+  gap: 6px;
+  min-width: 210px;
+  flex: 1 1 210px;
+  padding: 10px 14px;
+  border-radius: 10px;
   border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
   background-color: var(--surface-subtle);
   color: var(--text);
   cursor: pointer;
@@ -228,23 +241,79 @@
 
 .study-next-exam-chip:hover {
   border-color: var(--border-strong);
+  border-left-color: var(--accent);
   background-color: var(--surface-muted);
+  box-shadow: var(--shadow-soft);
+  transform: translateY(-1px);
+}
+
+.study-next-exam-chip:active {
+  transform: scale(0.992);
 }
 
 .study-next-exam-chip.is-at-risk {
-  border-color: var(--warn);
+  border-left-color: var(--warn);
+}
+
+.study-next-exam-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
 .study-next-exam-title {
   font-size: 0.8125rem;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text);
+}
+
+.study-next-exam-countdown {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--warn);
+  white-space: nowrap;
+}
+
+.study-next-exam-chip.is-on-track .study-next-exam-countdown {
+  color: var(--accent);
+}
+
+.study-next-exam-bar {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background-color: var(--border);
+  overflow: visible;
+}
+
+.study-next-exam-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent);
+}
+
+.study-next-exam-chip.is-at-risk .study-next-exam-bar-fill {
+  background-color: var(--warn);
+}
+
+.study-next-exam-bar-target {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  border-radius: 1px;
+  background-color: var(--text-muted);
 }
 
 .study-next-exam-meta {
   display: flex;
+  justify-content: space-between;
   gap: var(--space-2);
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   color: var(--text-muted);
 }
 
@@ -306,10 +375,24 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding: 10px var(--space-3);
-  border-radius: var(--radius-md);
+  border-radius: 10px;
   border: 1px solid var(--border);
   background-color: var(--surface-subtle);
   box-shadow: var(--shadow-soft);
+  transition:
+    border-color var(--duration-fast) var(--ease-tactile),
+    box-shadow var(--duration-fast) var(--ease-tactile),
+    transform var(--duration-fast) var(--ease-tactile);
+}
+
+.study-next-rec-row:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+.study-next-rec-row.is-primary {
+  border-left: 3px solid var(--accent);
+  background-color: color-mix(in srgb, var(--accent) 5%, var(--surface));
 }
 
 .study-next-rec-info {
@@ -338,25 +421,25 @@
 }
 
 /* Compact Study Next capsules whenever the card narrows (e.g. Sidecar open) */
-@container study-next (max-width: 420px) {
+@container study-next (max-width: 440px) {
   .study-next-header .meta-text {
     display: none;
   }
 
   .study-next-rec-row {
-    padding: 8px 10px;
-    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 10px 12px;
+    gap: 8px 12px;
+  }
+
+  .study-next-rec-info {
+    flex: 1 1 160px;
   }
 
   .study-next-rec-title-line {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 6px;
-  }
-
-  .study-next-rec-title-line > :first-child {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .study-next-rec-meta {
@@ -377,6 +460,7 @@
   .study-next-action-btn {
     padding: 5px 10px;
     font-size: 0.75rem;
+    margin-left: auto;
   }
 }
 
@@ -438,13 +522,15 @@
   container-name: bento-main;
 }
 
-@container bento-main (max-width: 680px) {
+@container bento-main (max-width: 780px) {
   .bento-grid-2col {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
 .bento-header-card {
+  position: relative;
+  overflow: hidden;
   background-color: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -453,6 +539,23 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+
+.bento-header-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background-color: var(--accent);
+  opacity: 0.7;
+}
+
+.bento-header-card[data-daylight='morning']::before {
+  background-color: var(--warn);
+}
+
+.bento-header-card[data-daylight='evening']::before {
+  background-color: color-mix(in srgb, var(--accent) 55%, var(--text-muted));
 }
 
 .bento-header-titles {
@@ -464,10 +567,10 @@
 
 .bento-header-titles .page-title {
   margin: 0;
-  font-family: var(--font-display);
-  font-size: 1.45rem;
-  font-weight: 650;
-  letter-spacing: -0.025em;
+  font-family: var(--font-editorial);
+  font-size: 1.65rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
   line-height: 1.15;
 }
 
@@ -567,6 +670,15 @@
   font-weight: 600;
   color: var(--text-muted);
   line-height: 1;
+}
+
+.today-progress-ring.is-complete {
+  border-radius: var(--radius-pill);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.today-progress-ring.is-complete .today-progress-ring-label {
+  color: var(--accent);
 }
 
 /* ── Today's Timeline (Sticky Left Rail) ── */
@@ -687,8 +799,8 @@
 }
 
 .composer-pill:focus-within {
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow-card-hover);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-card-hover);
 }
 
 .composer-pill-form {
@@ -864,6 +976,38 @@
 .composer-send-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .mobile-today-header-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: nowrap;
+  }
+
+  .mobile-today-header-row .stream-greeting {
+    font-family: var(--font-editorial);
+    font-size: 1.5rem;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    margin: 2px 0 0;
+  }
+
+  .composer-pill {
+    padding: 5px 6px;
+  }
+
+  .composer-pill-form {
+    gap: 6px;
+  }
+
+  .composer-seg-btn {
+    padding: 5px 10px;
+    font-size: 0.78rem;
+  }
 }
 
 @media (max-width: 960px) {

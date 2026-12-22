@@ -3,8 +3,10 @@ import { getInitials } from '../../data/mockData';
 import { shouldShowUniLearnSwitcher } from '../../features/learning/learningHelpers';
 import { formatChatModeShortcut } from '../../features/chat/chatModeHelpers';
 import type { AppView, ThemePreference, UserProfile } from '../../types/atrium';
+import { useI18n } from '../i18n';
 import {
   ArrowLeftIcon,
+  ChatIcon,
   GraduationCapIcon,
   LearningIcon,
   LogOutIcon,
@@ -51,17 +53,18 @@ export function TopBar({
     theme === 'light' ? 'Light' : theme === 'dark' ? 'Dark' : 'System';
 
   const initials = getInitials(profile.displayName, profile.username);
+  const { t } = useI18n();
   const breadcrumbLabel =
     activeView === 'account'
-      ? 'Account'
+      ? t('nav.account')
       : activeView === 'university'
-        ? 'University'
+        ? t('nav.university')
         : activeView === 'learning'
-          ? 'Learning'
+          ? t('nav.learning')
           : activeView === 'notes'
-            ? 'Notes'
+            ? t('nav.notes')
             : activeView === 'email'
-              ? 'Email'
+              ? t('nav.email')
               : 'Today';
   const resolvedMobileTitle = mobileTitle ?? breadcrumbLabel;
   const showUniLearnSwitcher = shouldShowUniLearnSwitcher(activeView);
@@ -203,7 +206,7 @@ export function TopBar({
             aria-current={activeView === 'dashboard' ? 'page' : undefined}
             title="Today's Dashboard"
           >
-            <span className="topbar-nav-pill-label">Today</span>
+            <span className="topbar-nav-pill-label">{t('nav.today')}</span>
           </button>
 
           <button
@@ -220,7 +223,7 @@ export function TopBar({
             title="University Courses & Calendar"
           >
             <GraduationCapIcon />
-            <span className="topbar-nav-pill-label">University</span>
+            <span className="topbar-nav-pill-label">{t('nav.university')}</span>
           </button>
 
           <button
@@ -237,7 +240,7 @@ export function TopBar({
             title="Structured Learning & Review Queue"
           >
             <LearningIcon />
-            <span className="topbar-nav-pill-label">Learning</span>
+            <span className="topbar-nav-pill-label">{t('nav.learning')}</span>
           </button>
 
           <button
@@ -254,7 +257,7 @@ export function TopBar({
             title="Markdown Notes Editor"
           >
             <NoteIcon />
-            <span className="topbar-nav-pill-label">Notes</span>
+            <span className="topbar-nav-pill-label">{t('nav.notes')}</span>
           </button>
 
           <button
@@ -271,7 +274,7 @@ export function TopBar({
             title="Email summaries"
           >
             <MailIcon />
-            <span className="topbar-nav-pill-label">Email</span>
+            <span className="topbar-nav-pill-label">{t('nav.email')}</span>
           </button>
         </nav>
 
@@ -288,7 +291,9 @@ export function TopBar({
               aria-label="Toggle AI Assistant"
               title={`Toggle AI Assistant (${formatChatModeShortcut('sidecar')} Sidecar / ${formatChatModeShortcut('spotlight')} Spotlight)`}
             >
-              <span className="topbar-ai-spark" aria-hidden="true">✦</span>
+              <span className="topbar-ai-spark" aria-hidden="true">
+                <ChatIcon width={15} height={15} />
+              </span>
               <span className="topbar-chat-label">AI</span>
             </button>
           )}

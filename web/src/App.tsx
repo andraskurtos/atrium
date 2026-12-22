@@ -3332,7 +3332,17 @@ function AppContent({
       fallback={
         <main className="notes-page-shell" role="status" aria-live="polite">
           <div className="notes-canvas">
-            <p className="meta-text">Loading Markdown editor…</p>
+            <div className="notes-loading-shell" role="status" aria-label="Loading notes">
+              <div className="card notes-loading-sheet">
+                <div className="notes-skeleton-kicker" />
+                <div className="notes-skeleton-title" />
+                <div className="notes-skeleton-divider" />
+                <div className="notes-skeleton-line is-w-90" />
+                <div className="notes-skeleton-line is-w-75" />
+                <div className="notes-skeleton-line is-w-85" />
+                <div className="notes-skeleton-line is-w-50" />
+              </div>
+            </div>
           </div>
         </main>
       }
@@ -3447,14 +3457,23 @@ function AppContent({
             ),
             today: (
               <>
-                <header className="stream-header bento-header">
-                  <div className="bento-header-top">
+                <header
+                  className="stream-header bento-header"
+                  data-daylight={
+                    new Date().getHours() >= 6 && new Date().getHours() < 12
+                      ? 'morning'
+                      : new Date().getHours() >= 12 && new Date().getHours() < 18
+                        ? 'afternoon'
+                        : 'evening'
+                  }
+                >
+                  <div className="bento-header-top mobile-today-header-row">
                     <div className="stream-header-titles">
-                      <h1 className="stream-greeting">{greetingText}</h1>
-                      <p className="stream-date">
+                      <p className="kicker">{greetingText}</p>
+                      <h1 className="stream-greeting">
                         {selectedDateFormatted}
                         {relativeDayLabel ? ` · ${relativeDayLabel}` : ''}
-                      </p>
+                      </h1>
                     </div>
                     <TodayProgressRing
                       completed={
@@ -4034,7 +4053,17 @@ function AppContent({
                 aria-live="polite"
               >
                 <div className="notes-canvas">
-                  <p className="meta-text">Loading Markdown editor…</p>
+                  <div className="notes-loading-shell" role="status" aria-label="Loading notes">
+              <div className="card notes-loading-sheet">
+                <div className="notes-skeleton-kicker" />
+                <div className="notes-skeleton-title" />
+                <div className="notes-skeleton-divider" />
+                <div className="notes-skeleton-line is-w-90" />
+                <div className="notes-skeleton-line is-w-75" />
+                <div className="notes-skeleton-line is-w-85" />
+                <div className="notes-skeleton-line is-w-50" />
+              </div>
+            </div>
                 </div>
               </main>
             }
@@ -4138,7 +4167,17 @@ function AppContent({
             </aside>
 
             <main className="bento-main focus-stream">
-              <header className="bento-header-card" data-mobile-section="stream">
+              <header
+                className="bento-header-card"
+                data-mobile-section="stream"
+                data-daylight={
+                  new Date().getHours() >= 6 && new Date().getHours() < 12
+                    ? 'morning'
+                    : new Date().getHours() >= 12 && new Date().getHours() < 18
+                      ? 'afternoon'
+                      : 'evening'
+                }
+              >
                 <div className="day-header-row">
                   <div className="day-header-title-group">
                     <TodayProgressRing

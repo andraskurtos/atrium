@@ -14,6 +14,7 @@ import {
   type WikilinkNoteEntry,
 } from '../notes/noteWikilinks';
 import { errorMessage as formatErrorMessage } from '../../shared/lib/errorMessage';
+import { useI18n } from '../../shared/i18n';
 
 const MarkdownEditor = lazy(() =>
   import('../notes/MarkdownEditor').then((m) => ({ default: m.MarkdownEditor })),
@@ -53,6 +54,7 @@ export function DailyNoteCard({
 }: DailyNoteCardProps) {
   const [draft, setDraft] = useState(initialContent);
   const [saveState, setSaveState] = useState<SaveState>('idle');
+  const { t } = useI18n();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [wikilinkNotes, setWikilinkNotes] = useState<
     WikilinkNoteEntry[] | undefined
@@ -325,9 +327,9 @@ export function DailyNoteCard({
               type="button"
               className="btn btn-ghost btn-xs daily-note-open-btn"
               onClick={openFullNote}
-              title="Open full Markdown note"
+              title={t('today.dailyNoteOpen')}
             >
-              Open →
+              {t('today.dailyNoteOpen')}
             </button>
           )}
         </div>

@@ -23,6 +23,7 @@ import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import { FormField } from '../../shared/components/FormField';
 import { FormFooter } from '../../shared/components/FormFooter';
 import { FormGrid } from '../../shared/components/FormGrid';
+import { SUPPORTED_LOCALES, useI18n, type Locale } from '../../shared/i18n';
 import { SecretField } from '../../shared/components/SecretField';
 import { PasswordRules } from './PasswordRules';
 import { NotificationPreferencesCard } from './NotificationPreferencesCard';
@@ -128,16 +129,6 @@ type AccountSettingsPage =
   | 'ai'
   | 'developer';
 
-const ACCOUNT_PAGE_DESCRIPTIONS: Record<AccountSettingsPage, string> = {
-  profile: 'Identity, contact details, timezone, and profile photo shown across Atrium.',
-  preferences: 'Appearance, calendar and time formats, notifications, and daily brief behavior.',
-  defaults: 'Defaults applied to newly created notes, AI agents, Knowledge Map extraction, and models.',
-  security: 'Password, passkeys, and account security controls.',
-  household: 'Invite people, manage household members, and control shared access.',
-  ai: 'AI providers, shared models, web search, and voice settings for the assistant.',
-  developer: 'Scoped MCP agent tokens and personal data export.',
-};
-
 const AVAILABLE_SCOPES = [
   'calendar:read',
   'calendar:write',
@@ -187,6 +178,7 @@ export function AccountPage({
   onRefreshProposals,
 }: AccountPageProps) {
   const isOwner = profile.role === 'Owner';
+  const { locale, setLocale, t } = useI18n();
 
   // Profile draft state
   const [activePage, setActivePage] = useState<AccountSettingsPage>('profile');
@@ -793,14 +785,23 @@ export function AccountPage({
   };
 
   const otherSessionCount = sessions.filter((s) => !s.isCurrent).length;
+  const pageDescriptions: Record<AccountSettingsPage, string> = {
+    profile: t('account.descProfile'),
+    preferences: t('account.descPreferences'),
+    defaults: t('account.descDefaults'),
+    security: t('account.descSecurity'),
+    household: t('account.descHousehold'),
+    ai: t('account.descAi'),
+    developer: t('account.descDeveloper'),
+  };
   const settingsPageOptions: { id: AccountSettingsPage; label: string }[] = [
-    { id: 'profile', label: 'Profile' },
-    { id: 'preferences', label: 'Preferences' },
-    { id: 'defaults', label: 'Defaults' },
-    { id: 'security', label: 'Security' },
-    ...(isOwner ? [{ id: 'household' as const, label: 'Household' }] : []),
-    { id: 'ai', label: 'AI & Voice' },
-    { id: 'developer', label: 'Developer' },
+    { id: 'profile', label: t('account.tabProfile') },
+    { id: 'preferences', label: t('account.tabPreferences') },
+    { id: 'defaults', label: t('account.tabDefaults') },
+    { id: 'security', label: t('account.tabSecurity') },
+    ...(isOwner ? [{ id: 'household' as const, label: t('account.tabHousehold') }] : []),
+    { id: 'ai', label: t('account.tabAi') },
+    { id: 'developer', label: t('account.tabDeveloper') },
   ];
 
   return (
@@ -815,12 +816,12 @@ export function AccountPage({
               onClick={onBackToDashboard}
             >
               <ArrowLeftIcon />
-              <span>Back to Today</span>
+              <span>{t('email.backToToday')}</span>
             </button>
           </div>
-          <p className="kicker">ATRIUM · ACCOUNT &amp; SECURITY</p>
-          <h1 className="page-title">Account &amp; Settings</h1>
-          <p className="stream-summary">{ACCOUNT_PAGE_DESCRIPTIONS[activePage]}</p>
+          <p className="kicker">{t('account.kicker')}</p>
+          <h1 className="page-title">{t('account.title')}</h1>
+          <p className="stream-summary">{pageDescriptions[activePage]}</p>
         </header>
 
         <div className="account-settings-nav">
@@ -840,7 +841,7 @@ export function AccountPage({
         <section className="card" aria-labelledby="profile-heading">
           <div className="card-header">
             <h2 id="profile-heading" className="card-title">
-              Profile &amp; Identity
+              {t('account.profileHeading')}
             </h2>
             <span className="pill-accent">{profile.role}</span>
           </div>
@@ -855,9 +856,9 @@ export function AccountPage({
             </div>
 
             <div className="avatar-controls">
-              <p className="row-title">Profile picture</p>
+              <p className="row-title">{t('account.profilePicture')}</p>
               <p className="meta-text">
-                Stored in your Atrium PostgreSQL instance. PNG, JPG, or WebP up to 2 MB.
+                {t('account.profilePictureHint')}
               </p>
               <div className="avatar-actions">
                 <input
@@ -875,7 +876,7 @@ export function AccountPage({
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <UploadIcon />
-                  <span>Upload photo</span>
+                  <span>{t('account.uploadPhoto')}</span>
                 </button>
                 {profile.avatarDataUrl && (
                   <button
@@ -884,7 +885,7 @@ export function AccountPage({
                     className="btn btn-ghost btn-compact"
                     onClick={handleRemoveAvatar}
                   >
-                    Remove
+                    {t('account.removePhoto')}
                   </button>
                 )}
               </div>
@@ -898,7 +899,7 @@ export function AccountPage({
 
           <form className="settings-form" onSubmit={handleProfileSubmit}>
             <FormGrid>
-              <FormField htmlFor="account-display-name" label="Display name">
+              <FormField htmlFor="account-display-name" label={t('account.displayName')}>
                 <input
                   id="account-display-name"
                   type="text"
@@ -910,7 +911,7 @@ export function AccountPage({
                 />
               </FormField>
 
-              <FormField htmlFor="account-username" label="Username">
+              <FormField htmlFor="account-username" label={t('account.username')}>
                 <div className="input-prefix-wrap">
                   <span className="input-prefix mono-num" aria-hidden="true">
                     @
@@ -928,7 +929,7 @@ export function AccountPage({
                 </div>
               </FormField>
 
-              <FormField htmlFor="account-email" label="Email address">
+              <FormField htmlFor="account-email" label={t('account.emailAddress')}>
                 <input
                   id="account-email"
                   type="email"
@@ -941,7 +942,7 @@ export function AccountPage({
                 />
               </FormField>
 
-              <FormField htmlFor="account-timezone" label="Timezone">
+              <FormField htmlFor="account-timezone" label={t('account.timezone')}>
                 <select
                   id="account-timezone"
                   className="input"
@@ -959,7 +960,7 @@ export function AccountPage({
 
             <FormField
               htmlFor="account-bio"
-              label="Short bio / workspace role"
+              label={t('account.bio')}
             >
               <input
                 id="account-bio"
@@ -1268,25 +1269,25 @@ export function AccountPage({
         <section className="card" aria-labelledby="preferences-heading">
           <div className="card-header">
             <h2 id="preferences-heading" className="card-title">
-              Preferences &amp; Notifications
+              {t('account.preferencesHeading')}
             </h2>
           </div>
 
           <div className="preferences-stack">
-            <FormField labelAs="span" label="Color theme">
+            <FormField labelAs="span" label={t('account.colorTheme')}>
               <SegmentedToggle
                 value={theme}
-                ariaLabel="Color theme"
+                ariaLabel={t('account.colorTheme')}
                 columns={3}
                 groupRole="radiogroup"
                 optionRole="radio"
                 onChange={(nextTheme) => {
                   const label =
                     nextTheme === 'light'
-                      ? 'Light · Warm Linen'
+                      ? t('account.themeLight')
                       : nextTheme === 'dark'
-                        ? 'Dark · Warm Obsidian'
-                        : 'System';
+                        ? t('account.themeDark')
+                        : t('account.themeSystem');
                   onSetTheme(nextTheme);
                   void onUpdatePreferences({
                     ...preferences,
@@ -1300,8 +1301,8 @@ export function AccountPage({
                     domId: 'pref-theme-system',
                     label: (
                       <>
-                        <span className="seg-label-desktop">System</span>
-                        <span className="seg-label-mobile">System</span>
+                        <span className="seg-label-desktop">{t('account.themeSystem')}</span>
+                        <span className="seg-label-mobile">{t('account.themeSystem')}</span>
                       </>
                     ),
                   },
@@ -1311,9 +1312,9 @@ export function AccountPage({
                     label: (
                       <>
                         <span className="seg-label-desktop">
-                          Light · Warm Linen
+                          {t('account.themeLight')}
                         </span>
-                        <span className="seg-label-mobile">Light</span>
+                        <span className="seg-label-mobile">{t('account.themeLightShort')}</span>
                       </>
                     ),
                   },
@@ -1323,9 +1324,9 @@ export function AccountPage({
                     label: (
                       <>
                         <span className="seg-label-desktop">
-                          Dark · Warm Obsidian
+                          {t('account.themeDark')}
                         </span>
-                        <span className="seg-label-mobile">Dark</span>
+                        <span className="seg-label-mobile">{t('account.themeDarkShort')}</span>
                       </>
                     ),
                   },
@@ -1336,7 +1337,7 @@ export function AccountPage({
             <FormGrid>
               <FormField
                 htmlFor="pref-week-start"
-                label="Calendar week starts on"
+                label={t('account.weekStartsOn')}
               >
                 <select
                   id="pref-week-start"
@@ -1352,14 +1353,14 @@ export function AccountPage({
                     );
                   }}
                 >
-                  <option value="monday">Monday (Swiss / ISO)</option>
-                  <option value="sunday">Sunday</option>
+                  <option value="monday">{t('account.monday')}</option>
+                  <option value="sunday">{t('account.sunday')}</option>
                 </select>
               </FormField>
 
               <FormField
                 htmlFor="pref-time-format"
-                label="Time display format"
+                label={t('account.timeFormat')}
               >
                 <select
                   id="pref-time-format"
@@ -1371,8 +1372,32 @@ export function AccountPage({
                     onAnnounce(`Time format set to ${value}`);
                   }}
                 >
-                  <option value="24h">24-hour (14:30)</option>
-                  <option value="12h">12-hour (2:30 PM)</option>
+                  <option value="24h">{t('account.time24h')}</option>
+                  <option value="12h">{t('account.time12h')}</option>
+                </select>
+              </FormField>
+
+              <FormField
+                htmlFor="pref-language"
+                label={t('account.languageLabel')}
+                hint={t('account.languageHint')}
+              >
+                <select
+                  id="pref-language"
+                  className="input"
+                  value={locale}
+                  onChange={(e) => {
+                    const next = e.target.value as Locale;
+                    setLocale(next);
+                    const match = SUPPORTED_LOCALES.find((l) => l.code === next);
+                    onAnnounce(`Language set to ${match?.nativeLabel ?? next}`);
+                  }}
+                >
+                  {SUPPORTED_LOCALES.map((item) => (
+                    <option key={item.code} value={item.code}>
+                      {item.nativeLabel} ({item.label})
+                    </option>
+                  ))}
                 </select>
               </FormField>
             </FormGrid>

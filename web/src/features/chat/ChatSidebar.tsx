@@ -17,7 +17,7 @@ import type {
   ThemePreference,
   VoiceConfig,
 } from '../../types/atrium';
-import { CloseIcon, PlusIcon } from '../../shared/components/Icons';
+import { ChatIcon, CloseIcon, PlusIcon } from '../../shared/components/Icons';
 import { SegmentedToggle } from '../../shared/components/SegmentedToggle';
 import {
   formatChatModeShortcut,
@@ -348,7 +348,9 @@ export function ChatSidebar({
         >
           History ({threads.length})
         </button>
-        <span className="chat-brand-badge" aria-hidden="true">✦</span>
+        <span className="chat-brand-badge" aria-hidden="true">
+          <ChatIcon width={15} height={15} />
+        </span>
         <div className="chat-sidebar-title-text">
           <h2 className="chat-sidebar-title">Atrium AI</h2>
           <span className="meta-text chat-sidebar-subtitle">

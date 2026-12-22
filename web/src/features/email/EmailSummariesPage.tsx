@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeftIcon } from '../../shared/components/Icons';
+import { useI18n } from '../../shared/i18n';
 import { useSubmitAction } from '../../shared/hooks/useSubmitAction';
 import { errorMessage } from '../../shared/lib/errorMessage';
 import { formatDateTime } from '../../shared/lib/dateTime';
@@ -38,6 +39,7 @@ export function EmailSummariesPage({
   const [reloadKey, setReloadKey] = useState(0);
 
   const submit = useSubmitAction();
+  const { t } = useI18n();
 
   useEffect(() => {
     let cancelled = false;
@@ -87,13 +89,13 @@ export function EmailSummariesPage({
               onClick={onBackToDashboard}
             >
               <ArrowLeftIcon />
-              <span>Back to Today</span>
+              <span>{t('email.backToToday')}</span>
             </button>
           </div>
-          <p className="kicker">ATRIUM · EMAIL</p>
-          <h1 className="page-title">Email summaries</h1>
+          <p className="kicker">{t('email.kicker')}</p>
+          <h1 className="page-title">{t('email.title')}</h1>
           <p className="stream-summary">
-            Daily digests of the unread email that mattered, grouped by day.
+            {t('email.subtitle')}
           </p>
           <div className="email-digest-actions">
             <button
@@ -103,7 +105,7 @@ export function EmailSummariesPage({
               disabled={submit.saving}
               onClick={handleRunDigest}
             >
-              {submit.saving ? 'Running…' : 'Run digest'}
+              {submit.saving ? t('email.runningDigest') : t('email.runDigest')}
             </button>
           </div>
         </header>
