@@ -3186,6 +3186,37 @@ export function NotesPage({
             <span className="notes-label-mobile">Files</span>
           </button>
 
+          {!activeNote && (treeLoading || noteLoading) && (
+            <div className="notes-toolbar-loading-placeholder" aria-hidden="true">
+              <SegmentedToggle
+                value={mode}
+                onChange={() => {}}
+                ariaLabel="Editor view mode"
+                className="notes-mode-switcher is-loading-placeholder"
+                options={[
+                  {
+                    id: 'live',
+                    label: (
+                      <>
+                        <span className="notes-label-desktop">Live Preview</span>
+                        <span className="notes-label-mobile">Live</span>
+                      </>
+                    ),
+                  },
+                  {
+                    id: 'reading',
+                    label: (
+                      <>
+                        <span className="notes-label-desktop">Reading</span>
+                        <span className="notes-label-mobile">Read</span>
+                      </>
+                    ),
+                  },
+                ]}
+              />
+            </div>
+          )}
+
           {activeNote && activeNote.noteKind !== 'handwritten' && (
             <>
               <SegmentedToggle
@@ -3672,9 +3703,11 @@ export function NotesPage({
               </div>
             )}
 
-            {treeLoading && !activeNote ? (
-              <div className="notes-loading-sheet" role="status" aria-label="Loading notes">
+            {(treeLoading || noteLoading) && !activeNote ? (
+              <div className="card notes-loading-sheet" role="status" aria-label="Loading notes">
+                <div className="notes-skeleton-kicker" />
                 <div className="notes-skeleton-title" />
+                <div className="notes-skeleton-divider" />
                 <div className="notes-skeleton-line is-w-90" />
                 <div className="notes-skeleton-line is-w-75" />
                 <div className="notes-skeleton-line is-w-85" />
@@ -3729,8 +3762,10 @@ export function NotesPage({
                 </div>
               </div>
             ) : noteLoading ? (
-              <div className="notes-loading-sheet" role="status" aria-label="Loading note">
+              <div className="card notes-loading-sheet" role="status" aria-label="Loading note">
+                <div className="notes-skeleton-kicker" />
                 <div className="notes-skeleton-title" />
+                <div className="notes-skeleton-divider" />
                 <div className="notes-skeleton-line is-w-90" />
                 <div className="notes-skeleton-line is-w-75" />
                 <div className="notes-skeleton-line is-w-85" />
